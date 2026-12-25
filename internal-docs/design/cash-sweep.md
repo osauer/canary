@@ -8,7 +8,7 @@ settlement, `keep_cash`), it proposes one bill sale.
 The funding-weighted reserve is built but not commissioned: it is not in use
 yet. The ETF fallback is not built.
 
-Code: `internal/daemon/proposal_cash_sweep.go`, `cash_sweep_*.go`,
+Code: `internal/daemon/proposal_cash_sweep.go`, `cash_sweep_*.go`, `bondline`,
 `order_preview_bond.go`, `policyfiles/protection.go` (the settings),
 `internal/rpc/cash_sweep.go`, `pkg/ibkr/bond*.go` and
 `internal/risk/cash_sweep_*.go`. Authority and policy rules are in the root
@@ -277,7 +277,7 @@ order path.
 ## Broker assumptions
 
 Each of these is an assumption to verify, never a fact. The constants are in
-`cashSweepInstrumentConventions` (`cash_sweep_instruments.go`).
+`cashSweepInstrumentConventions` (`bondline/conventions.go`).
 
 - A1: IBKR pays about benchmark − 0.5% above 10,000 per currency. For the
   estimate, the Flex tier rates replace this.

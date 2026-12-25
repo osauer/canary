@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package bondline
 
 import (
 	"maps"
@@ -13,14 +13,14 @@ import (
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
-// cashSweepInstrumentConvention is how the broker counts and prices one
+// Convention is how the broker counts and prices one
 // vocabulary instrument, and when its orders can fill. EVERY VALUE IS AN
 // ASSUMPTION TO VERIFY on the post-install proof
 // (internal-docs/design/cash-sweep.md, A5). The order path sizes and prices
 // by them: an invest row's quantity is whole QuantityUnits, its limit is per
 // 100 of face, and a held bill's quantity turns into face value for the
 // ladder.
-type cashSweepInstrumentConvention struct {
+type Convention struct {
 	// QuantityUnit is what one unit of order quantity counts
 	// (rpc.BondQuantityUnit*); FacePerUnit is that unit in face value of
 	// the instrument's currency (0 for ETF shares).
@@ -64,7 +64,7 @@ type cashSweepInstrumentConvention struct {
 //     us_tbill is asked as BILL only; a German, French, UK or Canadian bill
 //     is asked as BILL first and BOND second, and the row records which one
 //     resolved.
-var cashSweepInstrumentConventions = map[string]cashSweepInstrumentConvention{
+var cashSweepInstrumentConventions = map[string]Convention{
 	policyfiles.SweepUSTBill: {QuantityUnit: rpc.BondQuantityUnitFace1000, FacePerUnit: 1000, PriceConvention: rpc.BondPriceConventionPer100,
 		SecTypes:     []string{ibkrlib.SecTypeBill},
 		SessionLabel: "US Treasury bills", TimeZone: "America/New_York", Open: 800, Close: 1700},
@@ -83,20 +83,26 @@ var cashSweepInstrumentConventions = map[string]cashSweepInstrumentConvention{
 	policyfiles.SweepETF: {QuantityUnit: rpc.BondQuantityUnitShares, PriceConvention: rpc.BondPriceConventionPerShare},
 }
 
-// cashSweepInstrumentSecTypes are the IBKR security types a vocabulary
+// ConventionOf is the convention of a vocabulary instrument; the
+// zero convention, which has no unit, for any other.
+func ConventionOf(instrument string) Convention {
+	return cashSweepInstrumentConventions[instrument]
+}
+
+// InstrumentSecTypes are the IBKR security types a vocabulary
 // bill is asked as, in order; any other instrument is asked as BOND.
-func cashSweepInstrumentSecTypes(instrument string) []string {
+func InstrumentSecTypes(instrument string) []string {
 	if secTypes := cashSweepInstrumentConventions[instrument].SecTypes; len(secTypes) > 0 {
 		return slices.Clone(secTypes)
 	}
 	return []string{ibkrlib.SecTypeBond}
 }
 
-// cashSweepHeldSecTypes are the types a held line is asked as by contract
+// HeldSecTypes are the types a held line is asked as by contract
 // id: the position's own type first, then the instrument's.
-func cashSweepHeldSecTypes(positionSecType, instrument string) []string {
+func HeldSecTypes(positionSecType, instrument string) []string {
 	out := []string{ibkrlib.BillOrBondSecType(positionSecType)}
-	for _, secType := range cashSweepInstrumentSecTypes(instrument) {
+	for _, secType := range InstrumentSecTypes(instrument) {
 		if !slices.Contains(out, secType) {
 			out = append(out, secType)
 		}
@@ -104,14 +110,14 @@ func cashSweepHeldSecTypes(positionSecType, instrument string) []string {
 	return out
 }
 
-// cashSweepIdentifierInstrument names the vocabulary bill an identifier
+// IdentifierInstrument names the vocabulary bill an identifier
 // would be, or "": a US Treasury bill CUSIP (or its US ISIN) is us_tbill;
 // another ISIN follows its issuer country. A line of that country may still
 // be a bond; the lookup asks both types.
-func cashSweepIdentifierInstrument(idType, id string) string {
+func IdentifierInstrument(idType, id string) string {
 	switch idType {
 	case ibkrlib.BondIdentifierCUSIP:
-		if usTreasuryBillCUSIP(id) {
+		if IsUSTreasuryBillCUSIP(id) {
 			return policyfiles.SweepUSTBill
 		}
 	case ibkrlib.BondIdentifierISIN:
@@ -119,7 +125,7 @@ func cashSweepIdentifierInstrument(idType, id string) string {
 			return ""
 		}
 		if id[:2] == "US" {
-			if usTreasuryBillCUSIP(id[2:11]) {
+			if IsUSTreasuryBillCUSIP(id[2:11]) {
 				return policyfiles.SweepUSTBill
 			}
 			return ""
@@ -129,14 +135,14 @@ func cashSweepIdentifierInstrument(idType, id string) string {
 	return ""
 }
 
-// cashSweepBondConvention is the convention of a bill or bond line in ccy
+// LineConvention is the convention of a bill or bond line in ccy
 // that is not known to be a vocabulary bill: a working order or a fill
 // Canary's journal holds for it, or a bond named by identifier. A BILL line
 // takes its currency's bill unit (USD and EUR 1,000 of face, proven; GBP and
 // CAD 1, assumed); any other line its currency's bond unit (A5): USD 1,000
 // of face, EUR, GBP and CAD 1, unproven for EUR bonds. Any other currency
 // has none and stays unvalued.
-func cashSweepBondConvention(secType, ccy string) (cashSweepInstrumentConvention, bool) {
+func LineConvention(secType, ccy string) (Convention, bool) {
 	for _, instrument := range slices.Sorted(maps.Keys(policyfiles.SweepBillCurrency)) {
 		if policyfiles.SweepBillCurrency[instrument] != normCcy(ccy) {
 			continue
@@ -152,7 +158,7 @@ func cashSweepBondConvention(secType, ccy string) (cashSweepInstrumentConvention
 		}
 		return conv, true
 	}
-	return cashSweepInstrumentConvention{}, false
+	return Convention{}, false
 }
 
 // cashSweepBondFacePerUnit is a BOND line's face per order unit by currency
@@ -163,21 +169,21 @@ var cashSweepBondFacePerUnit = map[string]float64{"USD": 1000, "EUR": 1, "GBP": 
 // has issued bills under. A CUSIP outside them is not a T-bill.
 var usTreasuryBillCUSIPPrefixes = []string{"912794", "912795", "912796", "912797"}
 
-func usTreasuryBillCUSIP(cusip string) bool {
+func IsUSTreasuryBillCUSIP(cusip string) bool {
 	return slices.ContainsFunc(usTreasuryBillCUSIPPrefixes, func(p string) bool { return strings.HasPrefix(cusip, p) })
 }
 
-// cashSweepHeldBillInstrument names the vocabulary instrument a classified
+// HeldBillInstrument names the vocabulary instrument a classified
 // bill belongs to, or "" when it is not a vocabulary bill of ccy: a US bill
 // by its Treasury CUSIP, any other by its ISIN's issuer country.
-func cashSweepHeldBillInstrument(b rpc.PositionBond, ccy string) string {
+func HeldBillInstrument(b rpc.PositionBond, ccy string) string {
 	if b.Class != rpc.BondClassBill {
 		return ""
 	}
 	instrument := ""
 	switch {
 	case ccy == "USD":
-		if usTreasuryBillCUSIP(b.CUSIP) || (strings.HasPrefix(b.ISIN, "US") && usTreasuryBillCUSIP(b.ISIN[2:])) {
+		if IsUSTreasuryBillCUSIP(b.CUSIP) || (strings.HasPrefix(b.ISIN, "US") && IsUSTreasuryBillCUSIP(b.ISIN[2:])) {
 			instrument = policyfiles.SweepUSTBill
 		}
 	case len(b.ISIN) == 12:

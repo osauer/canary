@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
@@ -326,7 +327,7 @@ func cashSweepPlanCurrency(bucket *policyfiles.CashSweep, in cashSweepInput, ccy
 	}
 	st.SettlementProjection = rpc.CloneCashSweepSettlementProjection(in.FlexProjections[ccy])
 	st.Evidence = append(st.Evidence, flexCashProjectionEvidence(st.SettlementProjection)...)
-	today := cashSweepDay(now)
+	today := bondline.Day(now)
 
 	// Figures first, so every state shows what was observed.
 	row, inLedger := in.Ledger[ccy]
@@ -384,7 +385,7 @@ func cashSweepPlanCurrency(bucket *policyfiles.CashSweep, in cashSweepInput, ccy
 		equivalents := 0.0
 		for _, h := range holdings {
 			if h.Instrument != policyfiles.SweepETF {
-				days := cashSweepDaysLeft(today, h.Maturity)
+				days := bondline.DaysLeft(today, h.Maturity)
 				if days > policyfiles.SweepMaturityCeilingDays {
 					continue
 				}
@@ -635,7 +636,7 @@ func cashSweepPlanInvest(cp *cashSweepCurrencyPlan, sizing *rpc.CashSweepSizing,
 // A redemption restores the reserve or keep_cash, so it is never held to the
 // smallest order: it sells what the gap needs, on the bill's size grid.
 func cashSweepPlanRedeem(cp *cashSweepCurrencyPlan, sizing *rpc.CashSweepSizing, cfg policyfiles.SweepCurrency, holdings []cashSweepHolding, now time.Time) {
-	today := cashSweepDay(now)
+	today := bondline.Day(now)
 	st := &cp.status
 	ccy := st.Currency
 	keepWord := "keep_cash"
@@ -659,7 +660,7 @@ func cashSweepPlanRedeem(cp *cashSweepCurrencyPlan, sizing *rpc.CashSweepSizing,
 	})
 	var pick *cashSweepHolding
 	for i := range candidates {
-		if !candidates[i].Maturity.IsZero() && cashSweepDaysLeft(today, candidates[i].Maturity) > policyfiles.SweepMaturityCeilingDays {
+		if !candidates[i].Maturity.IsZero() && bondline.DaysLeft(today, candidates[i].Maturity) > policyfiles.SweepMaturityCeilingDays {
 			continue // not a cash equivalent
 		}
 		if candidates[i].Row.Quantity >= 1 && candidates[i].MarketValue > 0 {
@@ -778,21 +779,10 @@ func cashSweepAbs(v int) int {
 	return max(v, -v)
 }
 
-// cashSweepDay is now's calendar day in UTC.
-func cashSweepDay(now time.Time) time.Time {
-	now = now.UTC()
-	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-}
-
-// cashSweepDaysLeft counts calendar days from today to a maturity date.
-func cashSweepDaysLeft(today, maturity time.Time) int {
-	return int(math.Ceil(cashSweepDay(maturity).Sub(today).Hours() / 24))
-}
-
 // cashSweepSettlementWindowStart bounds the legacy T+1 estimate. It has no
 // settlement-calendar or T+2 authority and never certifies settled cash.
 func cashSweepSettlementWindowStart(now time.Time) time.Time {
-	day := cashSweepDay(now).AddDate(0, 0, -1)
+	day := bondline.Day(now).AddDate(0, 0, -1)
 	for day.Weekday() == time.Saturday || day.Weekday() == time.Sunday {
 		day = day.AddDate(0, 0, -1)
 	}
@@ -885,7 +875,7 @@ func cashSweepRow(policy policyfiles.Protection, status rpc.ProtectionPolicyStat
 			break
 		}
 		blockers = append(blockers, cp.blockers...)
-		conv := cashSweepInstrumentConventions[b.Instrument]
+		conv := bondline.ConventionOf(b.Instrument)
 		block.Bill = rpc.CloneCashSweepBill(b)
 		block.Instrument = b.Instrument
 		block.QuantityUnit = conv.QuantityUnit
@@ -1044,7 +1034,7 @@ func cashSweepInvestContract(cfg policyfiles.SweepCurrency, ccy, instrument stri
 	if instrument == policyfiles.SweepETF {
 		return rpc.ContractParams{Symbol: cfg.ETFSymbol, SecType: "STK", Exchange: "SMART", PrimaryExch: cfg.ETFExchange, Currency: ccy}
 	}
-	return rpc.ContractParams{Symbol: strings.ToUpper(instrument), SecType: cashSweepInstrumentSecTypes(instrument)[0], Exchange: "SMART", Currency: ccy}
+	return rpc.ContractParams{Symbol: strings.ToUpper(instrument), SecType: bondline.InstrumentSecTypes(instrument)[0], Exchange: "SMART", Currency: ccy}
 }
 
 // cashSweepHoldingContract is the held equivalent a redemption sells, by
@@ -1212,7 +1202,7 @@ func cashSweepClassify(bucket *policyfiles.CashSweep, pos *rpc.PositionsResult) 
 				bills[ccy]++
 				continue
 			}
-			instrument := cashSweepHeldBillInstrument(b, ccy)
+			instrument := bondline.HeldBillInstrument(b, ccy)
 			if instrument == "" {
 				continue // a bond, or another issuer's bill: not a cash equivalent
 			}
@@ -1227,7 +1217,7 @@ func cashSweepClassify(bucket *policyfiles.CashSweep, pos *rpc.PositionsResult) 
 				holdings = map[string][]cashSweepHolding{}
 			}
 			holdings[ccy] = append(holdings[ccy], cashSweepHolding{Row: row, Bond: b, Instrument: instrument, Maturity: maturity,
-				FaceValue: row.Quantity * cashSweepInstrumentConventions[instrument].FacePerUnit, MarketValue: row.MarketValue})
+				FaceValue: row.Quantity * bondline.ConventionOf(instrument).FacePerUnit, MarketValue: row.MarketValue})
 		case "STK", "STOCK", "ETF":
 			cfg := bucket.ForCurrency(ccy)
 			if cfg.DeclaresETF() && cfg.ETFSymbol != "" && strings.EqualFold(strings.TrimSpace(row.Symbol), cfg.ETFSymbol) {
@@ -1358,7 +1348,7 @@ func cashSweepMultiplier(secType string, multiplier int, ccy string) (float64, b
 	case "STK", "STOCK", "ETF":
 		return 1, true
 	case "BOND", "BILL":
-		conv, ok := cashSweepBondConvention(secType, ccy)
+		conv, ok := bondline.LineConvention(secType, ccy)
 		if !ok || conv.FacePerUnit <= 0 {
 			return 0, false
 		}

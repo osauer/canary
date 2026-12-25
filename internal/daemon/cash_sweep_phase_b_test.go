@@ -10,11 +10,11 @@ import (
 	"math"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -33,60 +33,6 @@ const (
 	synthFRBill   = "FR0128ZZZZ13"
 	synthGBBill   = "GB00ZZZZZZ11"
 )
-
-// bondFetchOf adapts a test source that returns no lookup trace.
-func bondFetchOf(f func(context.Context, ibkrlib.BondContractRequest) ([]ibkrlib.BondContractDetails, error)) func(context.Context, ibkrlib.BondContractRequest) ([]ibkrlib.BondContractDetails, *ibkrlib.BondLookupTrace, error) {
-	return func(ctx context.Context, r ibkrlib.BondContractRequest) ([]ibkrlib.BondContractDetails, *ibkrlib.BondLookupTrace, error) {
-		lines, err := f(ctx, r)
-		return lines, nil, err
-	}
-}
-
-// synthBondLine is a zero-coupon line issued 91 days before it matures. Its
-// size rules follow the units: one bond of 1,000 face for USD and EUR (a
-// Bubill's line reads min_size 1, as proven), 1,000 of face in steps of
-// 1,000 elsewhere. A USD line is a Treasury bill, which IBKR lists as BILL; a
-// EUR line is a Bubill or BTF resolved as BOND.
-func synthBondLine(conID int, id, ccy string, maturity time.Time) ibkrlib.BondContractDetails {
-	line := ibkrlib.BondContractDetails{ConID: conID, Symbol: "SYNTHB", SecType: "BOND", CUSIPField: id, Currency: ccy,
-		Maturity: maturity.Format("20060102"), IssueDate: maturity.AddDate(0, 0, -91).Format("20060102"), Exchange: "SMART",
-		MinTick: 0.0001, MinSize: 1000, SizeIncrement: 1000, Complete: true, SecIDs: map[string]string{}}
-	switch ccy {
-	case "USD":
-		line.MinSize, line.SizeIncrement, line.SecType = 1, 1, "BILL"
-	case "EUR":
-		line.MinSize, line.SizeIncrement = 1, 1
-	}
-	if ibkrlib.ValidISIN(id) {
-		line.SecIDs["ISIN"] = id
-	} else {
-		line.SecIDs["CUSIP"] = id
-	}
-	// Broker-owned synthetic hours: weekday windows, including the preview
-	// rig's May clock and the sweep planner's September clock.
-	line.TimeZoneID = "UTC"
-	var windows []string
-	for _, start := range []time.Time{time.Date(2026, 5, 25, 0, 0, 0, 0, time.UTC), cashSweepDay(cashSweepTestNow())} {
-		for i := range 8 {
-			day := start.AddDate(0, 0, i)
-			if day.Weekday() == time.Saturday || day.Weekday() == time.Sunday {
-				continue
-			}
-			open, close := "0700", "1530"
-			if ccy == "USD" {
-				open, close = "1200", "2100"
-			}
-			windows = append(windows, day.Format("20060102")+":"+open+"-"+close)
-		}
-	}
-	line.LiquidHours = strings.Join(windows, ";")
-	return line
-}
-
-func synthLiveQuote(ask float64) rpc.BondQuote {
-	bid := ask - 0.02
-	return rpc.BondQuote{Bid: &bid, Ask: &ask, BidYield: new(4.1), DataType: "live", Fresh: true, PriceConvention: rpc.BondPriceConventionPer100}
-}
 
 // fakeBillSource answers from maps keyed by identifier and contract id.
 type fakeBillSource struct {
@@ -110,7 +56,7 @@ func (f *fakeBillSource) held(_ context.Context, conID int, _ string, secTypes [
 	f.heldTypes = append(f.heldTypes, secTypes)
 	lines, ok := f.heldLines[conID]
 	if !ok {
-		return nil, errBondLookupPending
+		return nil, bondline.ErrLookupPending
 	}
 	return lines, nil
 }
@@ -145,7 +91,7 @@ func (f *fakeBillSource) quote(_ context.Context, line ibkrlib.BondContractDetai
 // usBillSource lists four issued bills (20, 35, 60 and 90 days) and one
 // announced but not yet issued, each resolvable and quoted live.
 func usBillSource(now time.Time) *fakeBillSource {
-	day := cashSweepDay(now)
+	day := bondline.Day(now)
 	bill := func(cusip string, days, issuedDaysAgo int) treasuryBill {
 		return treasuryBill{CUSIP: cusip, IssueDate: day.AddDate(0, 0, -issuedDaysAgo).Format(time.DateOnly), MaturityDate: day.AddDate(0, 0, days).Format(time.DateOnly)}
 	}
@@ -154,8 +100,8 @@ func usBillSource(now time.Time) *fakeBillSource {
 	for i, b := range src.bills {
 		maturity, _ := time.Parse(time.DateOnly, b.MaturityDate)
 		conID := 7100 + i
-		src.byID[b.CUSIP] = []ibkrlib.BondContractDetails{synthBondLine(conID, b.CUSIP, "USD", maturity)}
-		src.quotes[conID] = synthLiveQuote(99.5 + float64(i)/10)
+		src.byID[b.CUSIP] = []ibkrlib.BondContractDetails{bondline.LineForTest(conID, b.CUSIP, "USD", maturity)}
+		src.quotes[conID] = bondline.QuoteForTest(99.5 + float64(i)/10)
 	}
 	return src
 }
@@ -249,7 +195,7 @@ func TestCashSweepStatusCashLike(t *testing.T) {
 // country's bill is not; an unresolved row makes its currency unclassified.
 func TestCashSweepClassifiesHeldBills(t *testing.T) {
 	now := cashSweepTestNow()
-	day := cashSweepDay(now)
+	day := bondline.Day(now)
 	bucket := &policyfiles.CashSweep{Enabled: true}
 	pos := &rpc.PositionsResult{
 		Stocks: []rpc.PositionView{
@@ -269,7 +215,7 @@ func TestCashSweepClassifiesHeldBills(t *testing.T) {
 	}
 	holdings, unclassified := cashSweepClassify(bucket, pos)
 	if len(holdings["USD"]) != 1 || holdings["USD"][0].Instrument != policyfiles.SweepUSTBill || holdings["USD"][0].FaceValue != 5000 ||
-		cashSweepDaysLeft(day, holdings["USD"][0].Maturity) != 35 {
+		bondline.DaysLeft(day, holdings["USD"][0].Maturity) != 35 {
 		t.Fatalf("USD holdings = %+v", holdings["USD"])
 	}
 	if len(holdings["EUR"]) != 1 || holdings["EUR"][0].Instrument != policyfiles.SweepDEBubill || holdings["EUR"][0].FaceValue != 20000 {
@@ -297,12 +243,12 @@ func TestCashSweepHeldBillMissingMaturityBlocksCurrency(t *testing.T) {
 	now := cashSweepTestNow()
 	for _, raw := range []string{"2026-11", "2026-02-30"} {
 		t.Run(nonEmptyString(raw, "omitted"), func(t *testing.T) {
-			line := synthBondLine(8401, synthCUSIP35, "USD", cashSweepDay(now).AddDate(0, 0, 35))
+			line := bondline.LineForTest(8401, synthCUSIP35, "USD", bondline.Day(now).AddDate(0, 0, 35))
 			line.Maturity = raw
 			s := &Server{}
-			s.accounts.cashSweepB.dir = &bondDirectory{fetch: bondFetchOf(func(context.Context, ibkrlib.BondContractRequest) ([]ibkrlib.BondContractDetails, error) {
+			s.accounts.cashSweepB.dir = bondline.NewDirectory(bondline.FetchForTest(func(context.Context, ibkrlib.BondContractRequest) ([]ibkrlib.BondContractDetails, error) {
 				return []ibkrlib.BondContractDetails{line}, nil
-			})}
+			}), nil, nil)
 			// A fresh public date must not overwrite malformed broker evidence.
 			s.accounts.cashSweepB.universe = &billUniverse{record: treasuryBillUniverseRecord{FetchedAt: now.Add(-time.Hour), Bills: usBillSource(now).bills}}
 			rows := []rpc.PositionView{{Symbol: "SYNTH", SecType: "BILL", ConID: 8401, Currency: "USD", Quantity: 5, MarketValue: 4975}}
@@ -430,24 +376,24 @@ func TestCashSweepUSMaturityFallbackRefusesUnverifiedEvidence(t *testing.T) {
 		change func(*fakeBillSource)
 	}{
 		{"contradictory maturity", func(s *fakeBillSource) {
-			s.byID[synthCUSIP35][0].Maturity = cashSweepDay(now).AddDate(0, 0, 36).Format("20060102")
+			s.byID[synthCUSIP35][0].Maturity = bondline.Day(now).AddDate(0, 0, 36).Format("20060102")
 		}},
 		{"malformed maturity", func(s *fakeBillSource) { s.byID[synthCUSIP35][0].Maturity = "2026-11" }},
 		{"malformed broker issue", func(s *fakeBillSource) { s.byID[synthCUSIP35][0].IssueDate = "2026-11" }},
 		{"future broker issue", func(s *fakeBillSource) {
-			s.byID[synthCUSIP35][0].IssueDate = cashSweepDay(now).AddDate(0, 0, 1).Format("20060102")
+			s.byID[synthCUSIP35][0].IssueDate = bondline.Day(now).AddDate(0, 0, 1).Format("20060102")
 		}},
 		{"broker issue on maturity", func(s *fakeBillSource) {
-			s.byID[synthCUSIP35][0].IssueDate = cashSweepDay(now).AddDate(0, 0, 35).Format("20060102")
+			s.byID[synthCUSIP35][0].IssueDate = bondline.Day(now).AddDate(0, 0, 35).Format("20060102")
 		}},
 		{"broker issue after maturity", func(s *fakeBillSource) {
-			s.byID[synthCUSIP35][0].IssueDate = cashSweepDay(now).AddDate(0, 0, 36).Format("20060102")
+			s.byID[synthCUSIP35][0].IssueDate = bondline.Day(now).AddDate(0, 0, 36).Format("20060102")
 		}},
 		{"conflicting raw CUSIP", func(s *fakeBillSource) { s.byID[synthCUSIP35][0].CUSIPField = synthCUSIP60 }},
 		{"conflicting US ISIN", func(s *fakeBillSource) { s.byID[synthCUSIP35][0].SecIDs["ISIN"] = "US912797ZY61" }},
 		{"contradictory same contract line", func(s *fakeBillSource) {
 			line := s.byID[synthCUSIP35][0]
-			line.Maturity = cashSweepDay(now).AddDate(0, 0, 36).Format("20060102")
+			line.Maturity = bondline.Day(now).AddDate(0, 0, 36).Format("20060102")
 			s.byID[synthCUSIP35] = append(s.byID[synthCUSIP35], line)
 		}},
 		{"contradictory same contract currency", func(s *fakeBillSource) {
@@ -472,13 +418,13 @@ func TestCashSweepUSMaturityFallbackRefusesUnverifiedEvidence(t *testing.T) {
 		{"undated public source", func(s *fakeBillSource) { s.at = time.Time{} }},
 		{"future public receipt", func(s *fakeBillSource) { s.at = now.Add(time.Second) }},
 		{"unissued bill", func(s *fakeBillSource) {
-			s.bills[0].IssueDate = cashSweepDay(now).AddDate(0, 0, 1).Format(time.DateOnly)
+			s.bills[0].IssueDate = bondline.Day(now).AddDate(0, 0, 1).Format(time.DateOnly)
 		}},
 		{"before maturity window", func(s *fakeBillSource) {
-			s.bills[0].MaturityDate = cashSweepDay(now).AddDate(0, 0, 27).Format(time.DateOnly)
+			s.bills[0].MaturityDate = bondline.Day(now).AddDate(0, 0, 27).Format(time.DateOnly)
 		}},
 		{"after maturity window", func(s *fakeBillSource) {
-			s.bills[0].MaturityDate = cashSweepDay(now).AddDate(0, 0, 92).Format(time.DateOnly)
+			s.bills[0].MaturityDate = bondline.Day(now).AddDate(0, 0, 92).Format(time.DateOnly)
 		}},
 		{"invalid public CUSIP", func(s *fakeBillSource) { s.bills[0].CUSIP = "912797ZZ0" }},
 	} {
@@ -505,18 +451,18 @@ func TestCashSweepUSMaturityAllowsIssuedReopeningAndMatchingChannels(t *testing.
 	line.Maturity = ""
 	// A reopening date differs from the public list's earliest issue, but
 	// is already issued and before maturity. Neither date is rewritten.
-	line.IssueDate = cashSweepDay(now).Format("20060102")
+	line.IssueDate = bondline.Day(now).Format("20060102")
 	line.SecIDs["ISIN"] = "US912797ZZ37"
 	line.CUSIPField = "US912797ZZ37"
 	line.Symbol = "non-identifier display text"
 	matching := *line
-	matching.Maturity = cashSweepDay(now).AddDate(0, 0, 35).Format("20060102")
+	matching.Maturity = bondline.Day(now).AddDate(0, 0, 35).Format("20060102")
 	src.byID[synthCUSIP35] = append(src.byID[synthCUSIP35], matching)
 	_, got := planAndResolve(t, cashSweepTestPolicy(rpc.CashSweepModeActive, 1e9), cashSweepTestInput(map[string]float64{"USD": 60000}), src)
 	if b := got["USD"].bill; b == nil || b.MaturitySource != rpc.CashSweepMaturitySourceBrokerTreasuryDirect {
 		t.Fatalf("matching reopening refused or broker match hidden: %+v", got["USD"].status)
 	}
-	if src.byID[synthCUSIP35][0].Maturity != "" || src.byID[synthCUSIP35][0].IssueDate != cashSweepDay(now).Format("20060102") {
+	if src.byID[synthCUSIP35][0].Maturity != "" || src.byID[synthCUSIP35][0].IssueDate != bondline.Day(now).Format("20060102") {
 		t.Fatal("public verification changed the raw broker dates")
 	}
 }
@@ -588,14 +534,14 @@ func TestCashSweepBillResolutionFailsClosed(t *testing.T) {
 	in := func() cashSweepInput { return cashSweepTestInput(map[string]float64{"USD": 60000}) }
 
 	src := usBillSource(now)
-	src.byID[synthCUSIP35][0].Maturity = cashSweepDay(now).AddDate(0, 0, 36).Format("20060102")
+	src.byID[synthCUSIP35][0].Maturity = bondline.Day(now).AddDate(0, 0, 36).Format("20060102")
 	_, got := planAndResolve(t, policy, in(), src)
 	if b := got["USD"].bill; b == nil || b.CUSIP != synthCUSIP60 {
 		t.Fatalf("maturity mismatch did not move to the next bill: %+v", got["USD"].status)
 	}
 
 	src = usBillSource(now)
-	stale := synthLiveQuote(99.6)
+	stale := bondline.QuoteForTest(99.6)
 	stale.Fresh, stale.DataType, stale.StaleReason = false, "frozen", "the bid or ask is frozen, not live"
 	src.quotes[7101] = stale
 	_, got = planAndResolve(t, policy, in(), src)
@@ -639,7 +585,7 @@ func TestCashSweepBillResolutionFailsClosed(t *testing.T) {
 // nearest confirmed bill of a declared instrument is named.
 func TestCashSweepResolvesListedEURBills(t *testing.T) {
 	now := cashSweepTestNow()
-	day := cashSweepDay(now)
+	day := bondline.Day(now)
 	policy := cashSweepTestPolicy(rpc.CashSweepModeShadow, 1e9)
 	in := func() cashSweepInput { return cashSweepTestInput(map[string]float64{"EUR": 60000}) }
 
@@ -652,10 +598,10 @@ func TestCashSweepResolvesListedEURBills(t *testing.T) {
 		c.ISINs = []string{synthDEBill2, synthFRBill, synthDEBill}
 	})
 	src := &fakeBillSource{byID: map[string][]ibkrlib.BondContractDetails{
-		synthDEBill2: {synthBondLine(7201, synthDEBill2, "EUR", day.AddDate(0, 0, 300))},
-		synthFRBill:  {synthBondLine(7202, synthFRBill, "EUR", day.AddDate(0, 0, 60))},
-		synthDEBill:  {synthBondLine(7203, synthDEBill, "EUR", day.AddDate(0, 0, 100))},
-	}, quotes: map[int]rpc.BondQuote{7202: synthLiveQuote(99.7), 7203: synthLiveQuote(99.4)}}
+		synthDEBill2: {bondline.LineForTest(7201, synthDEBill2, "EUR", day.AddDate(0, 0, 300))},
+		synthFRBill:  {bondline.LineForTest(7202, synthFRBill, "EUR", day.AddDate(0, 0, 60))},
+		synthDEBill:  {bondline.LineForTest(7203, synthDEBill, "EUR", day.AddDate(0, 0, 100))},
+	}, quotes: map[int]rpc.BondQuote{7202: bondline.QuoteForTest(99.7), 7203: bondline.QuoteForTest(99.4)}}
 	_, got = planAndResolve(t, policy, in(), src)
 	eur := got["EUR"]
 	// Rung 1 targets 28 days: the French 60-day bill is nearest; the 300-day
@@ -674,8 +620,8 @@ func TestCashSweepResolvesListedEURBills(t *testing.T) {
 	}
 
 	// Every listed bill outside the window or unresolvable: evidence per ISIN.
-	src.byID[synthFRBill] = []ibkrlib.BondContractDetails{synthBondLine(7202, synthFRBill, "EUR", day.AddDate(0, 0, 10))}
-	src.lineErr = map[string]error{synthDEBill: errBondLookupPending}
+	src.byID[synthFRBill] = []ibkrlib.BondContractDetails{bondline.LineForTest(7202, synthFRBill, "EUR", day.AddDate(0, 0, 10))}
+	src.lineErr = map[string]error{synthDEBill: bondline.ErrLookupPending}
 	_, got = planAndResolve(t, policy, in(), src)
 	eur = got["EUR"]
 	if eur.status.State != rpc.CashSweepStateInstrumentUnresolved || len(eur.status.Evidence) != 3 ||
@@ -752,86 +698,26 @@ func TestTreasuryBillUniverseAging(t *testing.T) {
 	}
 }
 
-// The directory asks the gateway once per request per day, retries a
-// failure after ten minutes, and lets a slow lookup finish detached.
-func TestBondDirectoryCachesAndDetaches(t *testing.T) {
-	now := cashSweepTestNow()
-	var calls atomic.Int32
-	release := make(chan struct{})
-	dir := &bondDirectory{now: func() time.Time { return now }}
-	dir.fetch = bondFetchOf(func(_ context.Context, r ibkrlib.BondContractRequest) ([]ibkrlib.BondContractDetails, error) {
-		calls.Add(1)
-		if r.ID == synthCUSIP60 {
-			<-release
-		}
-		if r.ID == synthCUSIP90 {
-			return nil, ibkrlib.ErrContractNoDefinition
-		}
-		return []ibkrlib.BondContractDetails{synthBondLine(7300, r.ID, r.Currency, now.AddDate(0, 0, 35))}, nil
-	})
-	req := ibkrlib.BondContractRequest{IDType: "CUSIP", ID: synthCUSIP35, Currency: "USD"}
-	for range 3 {
-		if lines, err := dir.lookup(context.Background(), req, time.Second); err != nil || len(lines) != 1 {
-			t.Fatalf("lookup = %v %v", lines, err)
-		}
-	}
-	if calls.Load() != 1 {
-		t.Fatalf("calls = %d", calls.Load())
-	}
-	failing := ibkrlib.BondContractRequest{IDType: "CUSIP", ID: synthCUSIP90, Currency: "USD"}
-	_, _ = dir.lookup(context.Background(), failing, time.Second)
-	_, _ = dir.lookup(context.Background(), failing, time.Second)
-	if calls.Load() != 2 {
-		t.Fatalf("a failure was retried at once: %d", calls.Load())
-	}
-	now = now.Add(11 * time.Minute)
-	if _, err := dir.lookup(context.Background(), failing, time.Second); !errors.Is(err, ibkrlib.ErrContractNoDefinition) || calls.Load() != 3 {
-		t.Fatalf("retry after ten minutes: %v calls %d", err, calls.Load())
-	}
-	// A transient failure (no gateway) is retried after thirty seconds.
-	if bondLinesTTL(ibkrlib.ErrIBKRUnavailable) != bondDetailsTransientRetry || bondLinesTTL(context.DeadlineExceeded) != bondDetailsTransientRetry {
-		t.Fatal("a transient failure is cached like a missing line")
-	}
-	slow := ibkrlib.BondContractRequest{IDType: "CUSIP", ID: synthCUSIP60, Currency: "USD"}
-	if _, err := dir.lookup(context.Background(), slow, 10*time.Millisecond); !errors.Is(err, errBondLookupPending) {
-		t.Fatalf("slow lookup = %v", err)
-	}
-	close(release)
-	deadline := time.Now().Add(time.Second)
-	for {
-		if lines, err := dir.lookup(context.Background(), slow, 10*time.Millisecond); err == nil && len(lines) == 1 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the detached lookup never landed")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	if calls.Load() != 4 {
-		t.Fatalf("calls = %d", calls.Load())
-	}
-}
-
 // Held BOND rows are classified bill or bond by their contract details;
 // a row the gateway cannot describe is unresolved and says why.
 func TestClassifyBondPositions(t *testing.T) {
 	now := cashSweepTestNow()
-	day := cashSweepDay(now)
-	coupon := synthBondLine(7402, "91282CZZ7", "USD", day.AddDate(0, 0, 200))
+	day := bondline.Day(now)
+	coupon := bondline.LineForTest(7402, "91282CZZ7", "USD", day.AddDate(0, 0, 200))
 	coupon.Coupon = 4.25
 	coupon.IssueDate = day.AddDate(-2, 0, 0).Format("20060102")
 	lines := map[int]ibkrlib.BondContractDetails{
-		7401: synthBondLine(7401, synthCUSIP35, "USD", day.AddDate(0, 0, 35)),
+		7401: bondline.LineForTest(7401, synthCUSIP35, "USD", day.AddDate(0, 0, 35)),
 		7402: coupon,
-		7403: synthBondLine(7403, synthDEBill, "EUR", day.AddDate(0, 0, 100)),
+		7403: bondline.LineForTest(7403, synthDEBill, "EUR", day.AddDate(0, 0, 100)),
 	}
 	s := &Server{}
-	s.accounts.cashSweepB.dir = &bondDirectory{fetch: bondFetchOf(func(_ context.Context, r ibkrlib.BondContractRequest) ([]ibkrlib.BondContractDetails, error) {
+	s.accounts.cashSweepB.dir = bondline.NewDirectory(bondline.FetchForTest(func(_ context.Context, r ibkrlib.BondContractRequest) ([]ibkrlib.BondContractDetails, error) {
 		if line, ok := lines[r.ConID]; ok {
 			return []ibkrlib.BondContractDetails{line}, nil
 		}
 		return nil, ibkrlib.ErrBondContractNotFound
-	})}
+	}), nil, nil)
 	rows := []rpc.PositionView{
 		{Symbol: "SYNTH", SecType: "STK", ConID: 1, Currency: "USD", Quantity: 10},
 		{Symbol: "SYNTHB", SecType: "BOND", ConID: 7401, Currency: "USD", Quantity: 5, Mark: 99.5, MarketValue: 4975},
@@ -865,215 +751,6 @@ func TestClassifyBondPositions(t *testing.T) {
 	}
 	if s.classifyBondPositions(context.Background(), rows[:1], now) != nil {
 		t.Fatal("a book without bonds grew a bonds section")
-	}
-}
-
-// canary market --type BOND: identifier and currency, then one line and
-// one quote; every gap is data, not an error.
-func TestMarketBondCheck(t *testing.T) {
-	for _, tc := range []struct{ in, ccy, idType, wantCcy, err string }{
-		{synthCUSIP35, "", "CUSIP", "USD", ""},
-		{strings.ToLower(synthDEBill), "", "ISIN", "EUR", ""},
-		{synthGBBill, "", "ISIN", "GBP", ""},
-		{"XS0000000009", "", "", "", "give --currency"},
-		{"XS0000000009", "eur", "ISIN", "EUR", ""},
-		{"DE000BU0ZZ18", "", "", "", "neither an ISIN"},
-	} {
-		idType, _, ccy, err := bondIdentifierFor(tc.in, tc.ccy)
-		if (tc.err == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), tc.err)) || idType != tc.idType || ccy != tc.wantCcy {
-			t.Fatalf("%s/%s = %s %s %v", tc.in, tc.ccy, idType, ccy, err)
-		}
-	}
-	now := cashSweepTestNow()
-	day := cashSweepDay(now)
-	dir := &bondDirectory{
-		fetch: bondFetchOf(func(_ context.Context, r ibkrlib.BondContractRequest) ([]ibkrlib.BondContractDetails, error) {
-			switch r.ID {
-			case synthDEBill:
-				return []ibkrlib.BondContractDetails{synthBondLine(7501, synthDEBill, "EUR", day.AddDate(0, 0, 100))}, nil
-			case synthFRBill:
-				return []ibkrlib.BondContractDetails{synthBondLine(7502, synthFRBill, "EUR", day.AddDate(0, 0, 50)), synthBondLine(7503, synthFRBill, "EUR", day.AddDate(0, 0, 50))}, nil
-			}
-			return nil, &ibkrlib.BondLookupError{Request: "BOND ISIN " + r.ID + " on SMART in EUR", Attempts: []ibkrlib.BondLookupAttempt{
-				{Form: "by symbol", Code: 200, Message: "No security definition has been found for the request"},
-				{Form: "by secIdType ISIN", Code: 200, Message: "No security definition has been found for the request"}}}
-		}),
-		quote: func(context.Context, ibkrlib.BondContractDetails) (rpc.BondQuote, error) {
-			return synthLiveQuote(99.4), nil
-		},
-	}
-	bond := []string{"BOND"}
-	res := marketBondCheck(context.Background(), dir, "ISIN", synthDEBill, "EUR", bond, time.Second, now)
-	if !res.Resolved || !res.Quoted || res.Contract.ConID != 7501 || res.Contract.Class != rpc.BondClassBill || res.Contract.QuantityUnit != rpc.BondQuantityUnitFace1000 ||
-		*res.Contract.DaysToMaturity != 100 || *res.Quote.Ask != 99.4 || res.Reason != "" {
-		t.Fatalf("resolved = %+v / %+v", res, res.Contract)
-	}
-	if res := marketBondCheck(context.Background(), dir, "ISIN", synthFRBill, "EUR", bond, time.Second, now); res.Resolved || res.Lines != 2 || !strings.Contains(res.Reason, "ambiguous") {
-		t.Fatalf("ambiguous = %+v", res)
-	}
-	// A line IBKR does not list names the request and each form's answer
-	// with IBKR's own code and text.
-	res = marketBondCheck(context.Background(), dir, "ISIN", synthDEBill2, "EUR", bond, time.Second, now)
-	if want := `contract details: IBKR lists no such bond line (BOND ISIN ` + synthDEBill2 + ` on SMART in EUR; by symbol: IBKR 200 "No security definition has been found for the request"; by secIdType ISIN: IBKR 200 "No security definition has been found for the request")`; res.Resolved || res.Reason != want {
-		t.Fatalf("unknown = %q", res.Reason)
-	}
-	refused := &ibkrlib.BondLookupError{Request: "BOND contract id 7509 in EUR", Attempts: []ibkrlib.BondLookupAttempt{{Form: "by contract id", Code: 321, Message: "Error validating request"}}}
-	if got := bondLookupReason(refused); got != `IBKR refused the request (BOND contract id 7509 in EUR; by contract id: IBKR 321 "Error validating request")` {
-		t.Fatalf("refusal = %q", got)
-	}
-}
-
-// Commissioning can inspect the readiness session without a sweep row, a
-// usable quote, or any order preview. Broker CLOSED and unknown are distinct.
-func TestMarketBondCheckSessionEvidence(t *testing.T) {
-	now := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
-	for _, tc := range []struct {
-		name, zone, liquid, trading, source string
-		windows                             int
-		coupon                              float64
-	}{
-		{name: "liquid", zone: "America/New_York", liquid: "20261001:0800-1700", source: rpc.BondSessionSourceLiquidHours, windows: 1},
-		{name: "trading", zone: "America/New_York", trading: "20261001:0700-1900", source: rpc.BondSessionSourceTradingHours, windows: 1},
-		{name: "closed", zone: "America/New_York", liquid: "20261001:CLOSED", source: rpc.BondSessionSourceLiquidHours},
-		{name: "unknown missing hours"},
-		{name: "unknown malformed hours", zone: "America/New_York", liquid: "unusable"},
-		{name: "unknown non-bill", coupon: 3},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			line := synthBondLine(7501, synthCUSIP35, "USD", now.AddDate(0, 0, 35))
-			line.TimeZoneID, line.LiquidHours, line.TradingHours, line.Coupon = tc.zone, tc.liquid, tc.trading, tc.coupon
-			dir := &bondDirectory{
-				fetch: bondFetchOf(func(context.Context, ibkrlib.BondContractRequest) ([]ibkrlib.BondContractDetails, error) {
-					return []ibkrlib.BondContractDetails{line}, nil
-				}),
-				quote: func(context.Context, ibkrlib.BondContractDetails) (rpc.BondQuote, error) {
-					return rpc.BondQuote{}, errors.New("quote unavailable")
-				},
-			}
-			res := marketBondCheck(t.Context(), dir, "CUSIP", synthCUSIP35, "USD", []string{"BILL"}, time.Second, now)
-			if !res.Resolved || res.Quoted || !strings.Contains(res.Reason, "quote unavailable") {
-				t.Fatalf("contract/quote evidence = %+v", res)
-			}
-			if tc.source == "" {
-				if res.Session != nil {
-					t.Fatalf("unknown line received assumed hours: %+v", res.Session)
-				}
-				return
-			}
-			if res.Session == nil || res.Session.Source != tc.source || len(res.Session.Windows) != tc.windows {
-				t.Fatalf("session evidence = %+v", res.Session)
-			}
-			if tc.name == "liquid" && (res.Session.TimeZone != tc.zone || !res.Session.Windows[0].Open.Equal(now) || !res.Session.Windows[0].Close.Equal(now.Add(9*time.Hour))) {
-				t.Fatalf("contract time zone/UTC windows changed: %+v", res.Session)
-			}
-		})
-	}
-}
-
-// The vocabulary carries each instrument's IBKR security types (A10): a US
-// bill is asked as BILL, the other bills as BILL then BOND; a held line is
-// asked as its position's type first; the market check asks the requested
-// type first and a vocabulary bill's own types after it, saying so.
-func TestCashSweepBillSecTypes(t *testing.T) {
-	for instrument, want := range map[string][]string{
-		policyfiles.SweepUSTBill: {"BILL"}, policyfiles.SweepDEBubill: {"BILL", "BOND"}, policyfiles.SweepFRBTF: {"BILL", "BOND"},
-		policyfiles.SweepUKTBill: {"BILL", "BOND"}, policyfiles.SweepCATBill: {"BILL", "BOND"}, policyfiles.SweepETF: {"BOND"}, "": {"BOND"},
-	} {
-		if got := cashSweepInstrumentSecTypes(instrument); !slices.Equal(got, want) {
-			t.Errorf("%q asks %v, want %v", instrument, got, want)
-		}
-	}
-	cashSweepInstrumentSecTypes(policyfiles.SweepUSTBill)[0] = "BOND"
-	if got := cashSweepInstrumentSecTypes(policyfiles.SweepUSTBill); !slices.Equal(got, []string{"BILL"}) {
-		t.Fatalf("the vocabulary was changed through a returned slice: %v", got)
-	}
-	for _, tc := range []struct {
-		position, instrument string
-		want                 []string
-	}{
-		{"BILL", policyfiles.SweepDEBubill, []string{"BILL", "BOND"}},
-		{"bond", policyfiles.SweepUSTBill, []string{"BOND", "BILL"}},
-		{"BOND", "", []string{"BOND"}},
-		{"BILL", "", []string{"BILL", "BOND"}},
-	} {
-		if got := cashSweepHeldSecTypes(tc.position, tc.instrument); !slices.Equal(got, tc.want) {
-			t.Errorf("held %s/%s asks %v, want %v", tc.position, tc.instrument, got, tc.want)
-		}
-	}
-	for _, tc := range []struct{ idType, id, want string }{
-		{"CUSIP", synthCUSIP35, policyfiles.SweepUSTBill},
-		{"CUSIP", "912828ZZ6", ""},
-		{"ISIN", "US912797ZZ37", policyfiles.SweepUSTBill},
-		{"ISIN", synthDEBill, policyfiles.SweepDEBubill},
-		{"ISIN", synthGBBill, policyfiles.SweepUKTBill},
-		{"ISIN", "XS0000000009", ""},
-	} {
-		if got := cashSweepIdentifierInstrument(tc.idType, tc.id); got != tc.want {
-			t.Errorf("%s %s reads as %q, want %q", tc.idType, tc.id, got, tc.want)
-		}
-	}
-	for _, tc := range []struct {
-		requested, idType, id string
-		want                  []string
-		note                  string
-	}{
-		{"BOND", "CUSIP", "912797SK4", []string{"BOND", "BILL"}, "asked as BOND, then as BILL: CUSIP 912797SK4 reads as a us_tbill bill, which Canary asks as BILL"},
-		{"", "CUSIP", "912797SK4", []string{"BOND", "BILL"}, "asked as BOND, then as BILL"},
-		{"bill", "CUSIP", "912797SK4", []string{"BILL"}, ""},
-		{"BILL", "ISIN", synthDEBill, []string{"BILL", "BOND"}, "then as BOND: ISIN " + synthDEBill + " reads as a de_bubill bill, which Canary asks as BILL then BOND"},
-		{"BOND", "ISIN", synthDEBill, []string{"BOND", "BILL"}, "asked as BOND, then as BILL"},
-		{"BOND", "CUSIP", "912828ZZ6", []string{"BOND"}, ""},
-	} {
-		got, note, err := marketBondSecTypes(tc.requested, tc.idType, tc.id)
-		if err != nil || !slices.Equal(got, tc.want) || (tc.note == "") != (note == "") || !strings.Contains(note, tc.note) {
-			t.Errorf("%q %s %s = %v %q %v", tc.requested, tc.idType, tc.id, got, note, err)
-		}
-	}
-	if _, _, err := marketBondSecTypes("STK", "CUSIP", "912797SK4"); err == nil {
-		t.Fatal("a STK market bond check was accepted")
-	}
-}
-
-// A US bill IBKR lists only as BILL resolves when the check asks BOND then
-// BILL; the result names the types asked and the type the line resolved as,
-// and the lookup is keyed by the types it asked.
-func TestMarketBondCheckFindsABillAskedAsBond(t *testing.T) {
-	now := cashSweepTestNow()
-	var asked [][]string
-	dir := &bondDirectory{
-		fetch: bondFetchOf(func(_ context.Context, r ibkrlib.BondContractRequest) ([]ibkrlib.BondContractDetails, error) {
-			asked = append(asked, r.SecTypes)
-			if slices.Contains(r.SecTypes, "BILL") {
-				return []ibkrlib.BondContractDetails{synthBondLine(7101, "912797SK4", "USD", cashSweepDay(now).AddDate(0, 0, 60))}, nil
-			}
-			return nil, &ibkrlib.BondLookupError{Request: "BOND CUSIP 912797SK4 on SMART in USD", Attempts: []ibkrlib.BondLookupAttempt{
-				{Form: "BOND by symbol", Message: "the search ended without a line"},
-				{Form: "BOND by secIdType CUSIP", Code: 200, Message: "No security definition has been found for the request"}}}
-		}),
-		quote: func(_ context.Context, line ibkrlib.BondContractDetails) (rpc.BondQuote, error) {
-			return synthLiveQuote(99.4), nil
-		},
-	}
-	secTypes, note, err := marketBondSecTypes("BOND", "CUSIP", "912797SK4")
-	if err != nil {
-		t.Fatal(err)
-	}
-	res := marketBondCheck(context.Background(), dir, "CUSIP", "912797SK4", "USD", secTypes, time.Second, now)
-	if !res.Resolved || res.Contract == nil || res.Contract.SecType != "BILL" || res.Contract.Class != rpc.BondClassBill || !slices.Equal(res.SecTypes, []string{"BOND", "BILL"}) || note == "" {
-		t.Fatalf("result = %+v / %+v (%q)", res, res.Contract, note)
-	}
-	if len(asked) != 1 || !slices.Equal(asked[0], []string{"BOND", "BILL"}) {
-		t.Fatalf("asked = %v", asked)
-	}
-	// BOND alone is its own lookup: it does not reuse the BILL answer, and
-	// its gap names each attempt with IBKR's code and text.
-	res = marketBondCheck(context.Background(), dir, "CUSIP", "912797SK4", "USD", []string{"BOND"}, time.Second, now)
-	if want := `contract details: IBKR lists no such bond line (BOND CUSIP 912797SK4 on SMART in USD; BOND by symbol: the search ended without a line; BOND by secIdType CUSIP: IBKR 200 "No security definition has been found for the request")`; res.Resolved || res.Reason != want || len(asked) != 2 {
-		t.Fatalf("BOND only = %q (asked %v)", res.Reason, asked)
-	}
-	if a, b := bondRequestKey(ibkrlib.BondContractRequest{IDType: "CUSIP", ID: "912797SK4", Currency: "USD"}),
-		bondRequestKey(ibkrlib.BondContractRequest{IDType: "CUSIP", ID: "912797SK4", Currency: "USD", SecTypes: []string{"BILL"}}); a == b {
-		t.Fatalf("BOND and BILL lookups share the key %q", a)
 	}
 }
 
@@ -1121,65 +798,6 @@ func TestCashSweepBillSourceSelection(t *testing.T) {
 	src := serverBillSource{s: &Server{}}
 	if _, _, reason := src.usBills(cashSweepTestNow()); !strings.Contains(reason, "not been read") {
 		t.Fatalf("unread list = %q", reason)
-	}
-}
-
-// The market check carries the lookup's attempts: every form asked, the
-// request as sent (an empty exchange stays empty on the wire view), IBKR's
-// answer, and the frames that named each request, so a live run explains
-// itself without the daemon log. A lookup whose source carries no trace
-// still lists the attempts its error names.
-func TestMarketBondCheckCarriesAttempts(t *testing.T) {
-	now := cashSweepTestNow()
-	line := synthBondLine(7101, synthCUSIP35, "USD", cashSweepDay(now).AddDate(0, 0, 60))
-	trace := &ibkrlib.BondLookupTrace{Request: "BILL CUSIP " + synthCUSIP35 + " on SMART in USD", ServerVersion: 203, Attempts: []ibkrlib.BondLookupAttempt{
-		{Form: "BILL by symbol", ReqID: 41, SecType: "BILL", Symbol: synthCUSIP35, Exchange: "SMART", Currency: "USD", Outcome: ibkrlib.BondAttemptNoLine,
-			Message: "the search ended without a line: IBKR sent 1 contract frame that did not decode (bondContractData: the frame carries no positive contract id)",
-			Frames: []ibkrlib.BondLookupFrame{{MessageID: 18, Kind: ibkrlib.BondFrameBondContractData, Fields: 44, Layout: "server 203", SecType: "BILL", Exchange: "SMART",
-				Note: "the frame carries no positive contract id"}, {MessageID: 52, Kind: ibkrlib.BondFrameContractDataEnd, Fields: 4}}},
-		{Form: "BILL by secIdType CUSIP", ReqID: 42, SecType: "BILL", SecIDType: "CUSIP", SecID: synthCUSIP35, Exchange: "SMART", Currency: "USD",
-			Outcome: ibkrlib.BondAttemptRejected, Code: 200, Message: "No security definition has been found for the request",
-			Frames: []ibkrlib.BondLookupFrame{{MessageID: 204, Kind: ibkrlib.BondFrameError, Fields: 2, Code: 200}}},
-		{Form: "BILL by symbol, no exchange", ReqID: 43, SecType: "BILL", Symbol: synthCUSIP35, Currency: "USD", Outcome: ibkrlib.BondAttemptLine, Lines: 1,
-			Frames: []ibkrlib.BondLookupFrame{{MessageID: 10, Kind: ibkrlib.BondFrameContractData, Fields: 47, ConID: "7101", Line: true, Complete: true}}},
-	}}
-	dir := &bondDirectory{
-		now: func() time.Time { return now },
-		fetch: func(_ context.Context, r ibkrlib.BondContractRequest) ([]ibkrlib.BondContractDetails, *ibkrlib.BondLookupTrace, error) {
-			if r.ID == synthCUSIP35 {
-				return []ibkrlib.BondContractDetails{line}, trace, nil
-			}
-			return nil, nil, &ibkrlib.BondLookupError{Request: "BILL CUSIP " + r.ID + " on SMART in USD", Attempts: []ibkrlib.BondLookupAttempt{
-				{Form: "BILL by symbol", Code: 200, Message: "No security definition has been found for the request"}}}
-		},
-		quote: func(context.Context, ibkrlib.BondContractDetails) (rpc.BondQuote, error) {
-			return synthLiveQuote(99.4), nil
-		},
-	}
-	res := marketBondCheck(context.Background(), dir, "CUSIP", synthCUSIP35, "USD", []string{"BILL"}, time.Second, now)
-	if !res.Resolved || res.ServerVersion != 203 || !res.LookupAsOf.Equal(now) || len(res.Attempts) != 3 {
-		t.Fatalf("result = %+v", res)
-	}
-	if a := res.Attempts[2]; a.Form != "BILL by symbol, no exchange" || a.Exchange != "" || a.Outcome != rpc.BondAttemptLine || a.Lines != 1 || a.ReqID != 43 ||
-		len(a.Frames) != 1 || a.Frames[0].Kind != "contractData" || a.Frames[0].ConID != "7101" || !a.Frames[0].Complete {
-		t.Fatalf("attempt 2 = %+v", a)
-	}
-	raw, err := json.Marshal(res)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{`"attempts":[{"form":"BILL by symbol","req_id":41,"sec_type":"BILL","symbol":"` + synthCUSIP35 + `","exchange":"SMART","currency":"USD","outcome":"no_line"`,
-		`"frames":[{"msg_id":18,"kind":"bondContractData","fields":44,"layout":"server 203","sec_type":"BILL","exchange":"SMART","line":false,"note":"the frame carries no positive contract id"}`,
-		`{"form":"BILL by secIdType CUSIP","req_id":42,"sec_type":"BILL","sec_id_type":"CUSIP","sec_id":"` + synthCUSIP35 + `","exchange":"SMART","currency":"USD","outcome":"rejected","code":200`,
-		`{"form":"BILL by symbol, no exchange","req_id":43,"sec_type":"BILL","symbol":"` + synthCUSIP35 + `","exchange":"","currency":"USD","outcome":"line"`,
-		`"server_version":203`} {
-		if !strings.Contains(string(raw), want) {
-			t.Fatalf("missing %s in %s", want, raw)
-		}
-	}
-	res = marketBondCheck(context.Background(), dir, "CUSIP", synthCUSIP60, "USD", []string{"BILL"}, time.Second, now)
-	if res.Resolved || len(res.Attempts) != 1 || res.Attempts[0].Outcome != rpc.BondAttemptRejected || res.Attempts[0].Code != 200 || res.Attempts[0].Frames == nil || res.ServerVersion != 0 {
-		t.Fatalf("untraced miss = %+v", res)
 	}
 }
 
@@ -1243,7 +861,7 @@ func TestCashSweepExplainsEveryBillPassedOver(t *testing.T) {
 	}
 	unquoted := resolve(func(src *fakeBillSource, _ *cashSweepCurrencyPlan) {
 		for conID := range src.quotes {
-			src.quoteErr[conID] = errBondLookupPending
+			src.quoteErr[conID] = bondline.ErrLookupPending
 		}
 	})
 	if unquoted.status.State != rpc.CashSweepStateInstrumentUnresolved || unquoted.side != "" || unquoted.bill != nil || len(unquoted.status.Evidence) == 0 {
@@ -1259,7 +877,7 @@ func TestCashSweepExplainsEveryBillPassedOver(t *testing.T) {
 		t.Fatalf("order below one bill: %+v", tooSmall.status)
 	}
 	bought := resolve(func(src *fakeBillSource, _ *cashSweepCurrencyPlan) {
-		src.quoteErr[7101] = errBondLookupPending
+		src.quoteErr[7101] = bondline.ErrLookupPending
 	})
 	if bought.status.State != rpc.CashSweepStateInvest || bought.bill == nil || bought.units <= 0 || bought.status.Evidence != nil {
 		t.Fatalf("a later rung that confirms is bought, without evidence: %+v", bought.status)

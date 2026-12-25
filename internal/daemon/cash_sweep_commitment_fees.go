@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -47,7 +48,7 @@ func cashSweepWorkingAttempt(o ibkrlib.OrderLifecycleEvent, scope stateio.Broker
 		if ev.Type != orderbook.OrderJournalEventSendAttempted && ev.Type != orderbook.OrderJournalEventModifyRequested {
 			continue
 		}
-		if ev.At.IsZero() || ev.At.After(e.Now) || !cashSweepDay(ev.At).Equal(cashSweepDay(e.Now)) || ev.TIF != rpc.OrderTIFDay || o.TIF != rpc.OrderTIFDay ||
+		if ev.At.IsZero() || ev.At.After(e.Now) || !bondline.Day(ev.At).Equal(bondline.Day(e.Now)) || ev.TIF != rpc.OrderTIFDay || o.TIF != rpc.OrderTIFDay ||
 			ev.ConID != o.ConID || ev.SecType != o.SecType || normCcy(ev.Currency) != normCcy(o.Currency) || ev.Multiplier != o.Multiplier || ev.Exchange != o.Exchange ||
 			!orderbook.OrderAlgorithmMatches(ev.AdaptivePriority, o.AdaptivePriority, o.AlgoStrategy, o.AlgoKnown) || ev.Action != o.Action || ev.OrderType != o.OrderType || ev.Quantity != o.TotalQuantity || ev.LimitPrice != o.LimitPrice || ev.TriggerMethod != o.TriggerMethod || ev.OutsideRTH != o.OutsideRth || ev.Trail != nil || ev.StrategyGroup != nil {
 			return orderbook.OrderJournalEvent{}, false
@@ -92,8 +93,8 @@ func cashSweepWorkingBondCommitment(o ibkrlib.OrderLifecycleEvent, scope stateio
 			return 0, false
 		}
 	} else {
-		conv, known := cashSweepInstrumentConventions[b.Instrument]
-		if !known || conv.PriceConvention != rpc.BondPriceConventionPer100 || conv.FacePerUnit != b.FacePerUnit || conv.QuantityUnit != b.QuantityUnit ||
+		conv := bondline.ConventionOf(b.Instrument)
+		if conv.PriceConvention != rpc.BondPriceConventionPer100 || conv.FacePerUnit != b.FacePerUnit || conv.QuantityUnit != b.QuantityUnit ||
 			(b.Coupon != nil && *b.Coupon != 0) {
 			return 0, false
 		}

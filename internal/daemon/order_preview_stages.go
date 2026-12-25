@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -189,10 +190,10 @@ func (s *Server) previewResolveContract(ctx context.Context, pv *orderPreviewRun
 		var session *rpc.BondSession
 		if pv.bondRequest != nil {
 			var quantity int
-			pv.contract, terms, pv.bondRules, session, quantity, err = s.resolvePreviewBondRequest(ctx, pv.previewAuthority, pv.action, *pv.bondRequest, min(pv.timeout, bondDetailsWait))
+			pv.contract, terms, pv.bondRules, session, quantity, err = s.resolvePreviewBondRequest(ctx, pv.previewAuthority, pv.action, *pv.bondRequest, min(pv.timeout, bondline.DetailsWait))
 			pv.p.Quantity = quantity
 		} else {
-			pv.contract, terms, pv.bondRules, session, err = s.resolvePreviewBondContract(ctx, pv.previewAuthority, pv.contract, *pv.p.Bond, min(pv.timeout, bondDetailsWait))
+			pv.contract, terms, pv.bondRules, session, err = s.resolvePreviewBondContract(ctx, pv.previewAuthority, pv.contract, *pv.p.Bond, min(pv.timeout, bondline.DetailsWait))
 		}
 		if err != nil {
 			return previewStageRefusal(previewContractUnresolvedCode, err)

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -43,7 +44,7 @@ func cashSweepGermanCandidate(ctx context.Context, src germanBillSource, lines [
 	if serverSrc, ok := src.(serverBillSource); ok {
 		now = serverSrc.s.nowUTC()
 	}
-	today := cashSweepDay(now)
+	today := bondline.Day(now)
 	if issuer.ISIN != isin || issuer.FetchedAt.IsZero() || issuer.FetchedAt.After(now) || now.Sub(issuer.FetchedAt) > treasuryBillUniverseMaxAge || issuer.IssueDate.IsZero() || issuer.IssueDate.After(today) || !issuer.IssueDate.Before(issuer.MaturityDate) || !issuer.MaturityDate.After(today) {
 		return fail("German issuer evidence is not current, issued, and exact")
 	}
@@ -74,7 +75,7 @@ func cashSweepGermanCandidate(ctx context.Context, src germanBillSource, lines [
 		}
 	}
 	return cashSweepBillCandidate{idType: ibkrlib.BondIdentifierISIN, id: isin, instrument: policyfiles.SweepDEBubill,
-		source: rpc.CashSweepBillSourcePolicyISINs, maturity: issuer.MaturityDate, days: cashSweepDaysLeft(today, issuer.MaturityDate),
+		source: rpc.CashSweepBillSourcePolicyISINs, maturity: issuer.MaturityDate, days: bondline.DaysLeft(today, issuer.MaturityDate),
 		maturitySource: rpc.CashSweepMaturitySourceGermanIssuer, publicFetchedAt: issuer.FetchedAt.UTC(), resolutionSource: cashSweepResolutionRequestBound, line: &line}, nil
 }
 
@@ -105,7 +106,7 @@ func cashSweepHeldGermanBinding(ctx context.Context, src cashSweepBillSource, is
 		if err != nil {
 			return cashSweepBillCandidate{}, fmt.Errorf("an allowlisted German bill identity could not be confirmed")
 		}
-		line, _, err := bondLineFor(lines, "EUR", 0)
+		line, _, err := bondline.Pick(lines, "EUR", 0)
 		if err != nil {
 			return cashSweepBillCandidate{}, err
 		}
@@ -128,7 +129,7 @@ func cashSweepHeldGermanBinding(ctx context.Context, src cashSweepBillSource, is
 	if err != nil {
 		return cashSweepBillCandidate{}, err
 	}
-	line, _, err := bondLineFor(lines, "EUR", conID)
+	line, _, err := bondline.Pick(lines, "EUR", conID)
 	if err != nil {
 		return cashSweepBillCandidate{}, err
 	}

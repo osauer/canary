@@ -11,44 +11,20 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf16"
 
+	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
-
-// syntheticISIN completes prefix (11 characters) with its check digit.
-func syntheticISIN(t *testing.T, prefix string) string {
-	t.Helper()
-	for d := range 10 {
-		if id := prefix + strconv.Itoa(d); ibkrlib.ValidISIN(id) {
-			return id
-		}
-	}
-	t.Fatalf("no check digit completes %s", prefix)
-	return ""
-}
-
-// syntheticCUSIP completes prefix (8 characters) with its check digit.
-func syntheticCUSIP(t *testing.T, prefix string) string {
-	t.Helper()
-	for d := range 10 {
-		if id := prefix + strconv.Itoa(d); ibkrlib.ValidCUSIP(id) {
-			return id
-		}
-	}
-	t.Fatalf("no check digit completes %s", prefix)
-	return ""
-}
 
 var evidenceNow = time.Date(2026, 10, 6, 12, 0, 0, 0, time.UTC)
 
 func TestTreasuryBondEvidenceAdmitsOnlyNominalTreasuries(t *testing.T) {
-	cusip := syntheticCUSIP(t, "91282CZZ")
+	cusip := bondline.IdentifierForTest("91282CZZ")
 	note := treasuryDirectSecurity{CUSIP: cusip, SecurityType: "Note", Type: "Note", MaturityDate: "2033-09-30T00:00:00", InterestRate: "5.000000", TIPS: "No", FloatingRate: "No"}
 	ev, err := treasuryBondEvidence(cusip, []treasuryDirectSecurity{note, note}, evidenceNow)
 	if err != nil || ev.Class != bondEvidenceGovernment || ev.Source != bondEvidenceTreasuryDirect || ev.Currency != "USD" || ev.Coupon != 5 ||
@@ -113,10 +89,10 @@ func ecbRow(isin, typ, ccy, maturity, coupon, issuer, group, couponDef string) [
 }
 
 func TestECBEvidenceReadsTheListAndAdmitsPlainBonds(t *testing.T) {
-	gov := syntheticISIN(t, "DE000SYN000")
-	corp := syntheticISIN(t, "XS000SYN000")
-	abs := syntheticISIN(t, "XS000SYN001")
-	frn := syntheticISIN(t, "XS000SYN002")
+	gov := bondline.IdentifierForTest("DE000SYN000")
+	corp := bondline.IdentifierForTest("XS000SYN000")
+	abs := bondline.IdentifierForTest("XS000SYN001")
+	frn := bondline.IdentifierForTest("XS000SYN002")
 	assets, err := parseECBEligibleAssets(ecbFile(t,
 		ecbRow(gov, "AT01", "EUR", "15/02/2036", "2.5", "Central government: Synthetic Republic", "IG2", "CD4"),
 		ecbRow(corp, "AT02", "EUR", "01/06/2031", "3.125", "SYNTHETIC CORP", "IG3", "CD4"),
@@ -157,7 +133,7 @@ func TestECBEvidenceReadsTheListAndAdmitsPlainBonds(t *testing.T) {
 
 // The newest file is read past days the ECB published none (404).
 func TestFetchECBEligibleAssetsLooksBackPastMissingDays(t *testing.T) {
-	isin := syntheticISIN(t, "DE000SYN000")
+	isin := bondline.IdentifierForTest("DE000SYN000")
 	file := ecbFile(t, ecbRow(isin, "AT01", "EUR", "15/02/2036", "2.5", "Central government: Synthetic Republic", "IG2", "CD4"))
 	var asked []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -210,8 +186,8 @@ func TestParseBondTicker(t *testing.T) {
 }
 
 func TestOpenFIGIEvidenceNeedsAgreementWithIBKR(t *testing.T) {
-	gilt := syntheticISIN(t, "GB00SYNTH00")
-	canada := syntheticISIN(t, "CA135SYN000")
+	gilt := bondline.IdentifierForTest("GB00SYNTH00")
+	canada := bondline.IdentifierForTest("CA135SYN000")
 	giltLine := ibkrlib.BondContractDetails{ConID: 1, DescAppend: "UKT 0 3/8 10/22/26"}
 	giltFIGI := openFIGIRecord{Name: "UNITED KINGDOM GILT", Ticker: "UKT 0.375 10/22/26", SecurityType: "UK GILT STOCK", SecurityType2: "Govt", MarketSector: "Govt"}
 
@@ -251,10 +227,10 @@ func TestOpenFIGIEvidenceNeedsAgreementWithIBKR(t *testing.T) {
 // decided by the list; a UK ISIN the list lacks asks OpenFIGI, even when the
 // list cannot be read; any other ISIN off the list is refused.
 func TestBondBuyEvidenceRoutesEachIdentifierToItsSource(t *testing.T) {
-	cusip := syntheticCUSIP(t, "91282CZZ")
-	listed := syntheticISIN(t, "XS000SYN000")
-	gilt := syntheticISIN(t, "GB00SYNTH00")
-	other := syntheticISIN(t, "US000SYN000")
+	cusip := bondline.IdentifierForTest("91282CZZ")
+	listed := bondline.IdentifierForTest("XS000SYN000")
+	gilt := bondline.IdentifierForTest("GB00SYNTH00")
+	other := bondline.IdentifierForTest("US000SYN000")
 	var tdCalls, figiCalls atomic.Int32
 	src := &bondEvidenceSources{
 		fetchTreasury: func(_ context.Context, c string) ([]treasuryDirectSecurity, error) {

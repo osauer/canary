@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -76,7 +77,7 @@ func cashSweepTestBill(conID int, ccy, instrument string, units float64, days in
 	mv := units * 1000 * 0.99
 	return cashSweepHolding{
 		Row:        rpc.PositionView{Symbol: "BBB", SecType: "BOND", ConID: conID, Currency: ccy, Quantity: units, MarketValue: mv},
-		Instrument: instrument, Maturity: cashSweepDay(cashSweepTestNow()).AddDate(0, 0, days), FaceValue: units * 1000, MarketValue: mv,
+		Instrument: instrument, Maturity: bondline.Day(cashSweepTestNow()).AddDate(0, 0, days), FaceValue: units * 1000, MarketValue: mv,
 	}
 }
 
@@ -454,8 +455,8 @@ func TestCashSweepResolvedRowsAreOrdinaryProposals(t *testing.T) {
 		}
 		setSweepCcy(policy.Cash.Sweep, "EUR", func(c *policyfiles.SweepCurrency) { c.ISINs = []string{synthDEBill} })
 		src := usBillSource(now)
-		src.byID[synthDEBill] = []ibkrlib.BondContractDetails{synthBondLine(7301, synthDEBill, "EUR", cashSweepDay(now).AddDate(0, 0, 40))}
-		src.quotes[7301] = synthLiveQuote(99.8)
+		src.byID[synthDEBill] = []ibkrlib.BondContractDetails{bondline.LineForTest(7301, synthDEBill, "EUR", bondline.Day(now).AddDate(0, 0, 40))}
+		src.quotes[7301] = bondline.QuoteForTest(99.8)
 		plan, _ := planAndResolve(t, policy, cashSweepTestInput(map[string]float64{"USD": 60000, "EUR": 60000, "CHF": 60000}), src)
 		var rows []rpc.TradeProposal
 		for _, cp := range plan.currencies {
@@ -707,7 +708,7 @@ func TestCashSweepInvariantsOverRandomBooks(t *testing.T) {
 					continue
 				}
 				row := cashSweepRow(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, now, plan, resolved)
-				conv := cashSweepInstrumentConventions[resolved.bill.Instrument]
+				conv := bondline.ConventionOf(resolved.bill.Instrument)
 				face := float64(row.Quantity) * conv.FacePerUnit
 				cost := face * *resolved.bill.Price / 100
 				if row.Contract.Currency != ccy || !policyfiles.SweepInstrumentAllowed(cp.instrument, ccy) || cp.instrument == "none" || row.Quantity < 1 ||

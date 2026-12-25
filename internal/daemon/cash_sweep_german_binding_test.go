@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -26,14 +27,14 @@ func (f *fakeGermanBillSource) germanBill(context.Context, string, time.Time) (g
 }
 
 func syntheticGermanBoundSource(now time.Time) (*fakeGermanBillSource, ibkrlib.BondContractDetails) {
-	date := cashSweepDay(now).AddDate(0, 0, 100)
-	line := synthBondLine(8451, synthDEBill, "EUR", date)
+	date := bondline.Day(now).AddDate(0, 0, 100)
+	line := bondline.LineForTest(8451, synthDEBill, "EUR", date)
 	line.Maturity = ""
 	line.IssueDate = ""
 	line.CUSIPField = "IBCID8451"
 	line.SecIDs = nil
 	line.SecType = "BILL"
-	src := &fakeGermanBillSource{fakeBillSource: &fakeBillSource{byID: map[string][]ibkrlib.BondContractDetails{synthDEBill: {line}}, quotes: map[int]rpc.BondQuote{8451: synthLiveQuote(99.5)}}, issuer: germanBill{ISIN: synthDEBill, IssueDate: cashSweepDay(now).AddDate(0, 0, -200), MaturityDate: date, FetchedAt: now.Add(-time.Minute)}}
+	src := &fakeGermanBillSource{fakeBillSource: &fakeBillSource{byID: map[string][]ibkrlib.BondContractDetails{synthDEBill: {line}}, quotes: map[int]rpc.BondQuote{8451: bondline.QuoteForTest(99.5)}}, issuer: germanBill{ISIN: synthDEBill, IssueDate: bondline.Day(now).AddDate(0, 0, -200), MaturityDate: date, FetchedAt: now.Add(-time.Minute)}}
 	return src, line
 }
 
@@ -93,10 +94,10 @@ func TestCashSweepGermanBindingRejectsAmbiguityAndContradictions(t *testing.T) {
 			s.issuer.FetchedAt = now.Add(time.Second)
 		},
 		"not issued": func(s *fakeGermanBillSource, _ *[]ibkrlib.BondContractDetails) {
-			s.issuer.IssueDate = cashSweepDay(now).AddDate(0, 0, 1)
+			s.issuer.IssueDate = bondline.Day(now).AddDate(0, 0, 1)
 		},
 		"matured": func(s *fakeGermanBillSource, _ *[]ibkrlib.BondContractDetails) {
-			s.issuer.MaturityDate = cashSweepDay(now)
+			s.issuer.MaturityDate = bondline.Day(now)
 		},
 		"maturity contradiction": func(_ *fakeGermanBillSource, l *[]ibkrlib.BondContractDetails) { (*l)[0].Maturity = "20260230" },
 		"ISIN contradiction": func(_ *fakeGermanBillSource, l *[]ibkrlib.BondContractDetails) {

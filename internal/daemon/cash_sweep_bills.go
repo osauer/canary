@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -71,15 +72,15 @@ func (src serverBillSource) usBills(now time.Time) ([]treasuryBill, time.Time, s
 }
 
 func (src serverBillSource) lines(ctx context.Context, idType, id, ccy string, secTypes []string) ([]ibkrlib.BondContractDetails, error) {
-	return src.s.bondDirectory().lookup(ctx, ibkrlib.BondContractRequest{IDType: idType, ID: id, Currency: ccy, SecTypes: secTypes}, bondDetailsWait)
+	return src.s.bondDirectory().Lookup(ctx, ibkrlib.BondContractRequest{IDType: idType, ID: id, Currency: ccy, SecTypes: secTypes}, bondline.DetailsWait)
 }
 
 func (src serverBillSource) quote(ctx context.Context, line ibkrlib.BondContractDetails) (rpc.BondQuote, error) {
-	return src.s.bondDirectory().quoteFor(ctx, line)
+	return src.s.bondDirectory().QuoteFor(ctx, line)
 }
 
 func (src serverBillSource) held(ctx context.Context, conID int, ccy string, secTypes []string) ([]ibkrlib.BondContractDetails, error) {
-	return src.s.bondDirectory().lookup(ctx, ibkrlib.BondContractRequest{ConID: conID, Currency: ccy, SecTypes: secTypes}, bondDetailsWait)
+	return src.s.bondDirectory().Lookup(ctx, ibkrlib.BondContractRequest{ConID: conID, Currency: ccy, SecTypes: secTypes}, bondline.DetailsWait)
 }
 
 // cashSweepBillSourceFor is the bill source the engine reads: the test
@@ -149,8 +150,8 @@ func cashSweepResolveRedemption(ctx context.Context, src cashSweepBillSource, cp
 	cp.units = cp.quantity
 	var line *ibkrlib.BondContractDetails
 	if src != nil {
-		if lines, err := src.held(ctx, h.Row.ConID, ccy, cashSweepHeldSecTypes(h.Row.SecType, h.Instrument)); err == nil {
-			if l, _, err := bondLineFor(lines, ccy, h.Row.ConID); err == nil {
+		if lines, err := src.held(ctx, h.Row.ConID, ccy, bondline.HeldSecTypes(h.Row.SecType, h.Instrument)); err == nil {
+			if l, _, err := bondline.Pick(lines, ccy, h.Row.ConID); err == nil {
 				terms := rpc.OrderBondTerms{Maturity: h.Maturity.Format(time.DateOnly), CUSIP: h.Bond.CUSIP, ISIN: h.Bond.ISIN}
 				if h.Bond.ResolutionSource == cashSweepResolutionRequestBound {
 					terms.Instrument, terms.MaturitySource = h.Instrument, h.Bond.MaturitySource
@@ -165,7 +166,7 @@ func cashSweepResolveRedemption(ctx context.Context, src cashSweepBillSource, cp
 			}
 		}
 	}
-	cp.session = cashSweepBondSession(line, h.Instrument, now)
+	cp.session = bondline.SessionOf(line, h.Instrument, now)
 	if line == nil {
 		cp.blockers = append(cp.blockers, rpc.TradingBlocker{Code: rpc.CashSweepBlockerBillRules,
 			Message: "the held bill's contract details cannot be read now, so the sale cannot be put on its size and price grid",
@@ -251,7 +252,7 @@ func cashSweepResolveCurrency(ctx context.Context, src cashSweepBillSource, cfg 
 			window, cashSweepBillName(best.bill), best.bill.Maturity, best.gain, cp.sizing.BaseCurrency, cashSweepFeeWords(best.feeKnown))
 		return
 	}
-	bill, conv := best.bill, cashSweepInstrumentConventions[best.bill.Instrument]
+	bill, conv := best.bill, bondline.ConventionOf(best.bill.Instrument)
 	st.Evidence = nil
 	st.Bill = rpc.CloneCashSweepBill(&bill)
 	st.Reason += fmt.Sprintf("; the bill is %s maturing %s (%d days), quoted %s per 100 of face", cashSweepBillName(bill), bill.Maturity, bill.DaysToMaturity, formatBillPrice(bill.Price))
@@ -266,7 +267,7 @@ func cashSweepResolveCurrency(ctx context.Context, src cashSweepBillSource, cfg 
 // that mature within the window. Without a current list, or a bill on it, it
 // returns the state and the reason instead.
 func cashSweepTreasuryCandidates(src cashSweepBillSource, cfg policyfiles.SweepCurrency, window string, now time.Time) (candidates []cashSweepBillCandidate, state, why string) {
-	today := cashSweepDay(now)
+	today := bondline.Day(now)
 	bills, fetchedAt, reason := src.usBills(now)
 	if reason != "" {
 		return nil, rpc.CashSweepStateUniverseUnavailable, reason + "; USD bills are chosen from that list"
@@ -277,10 +278,10 @@ func cashSweepTreasuryCandidates(src cashSweepBillSource, cfg policyfiles.SweepC
 	for _, bill := range bills {
 		issue, okIssue := treasuryDirectDate(bill.IssueDate)
 		maturity, okMaturity := treasuryDirectDate(bill.MaturityDate)
-		if !okIssue || !okMaturity || issue.After(today) || !ibkrlib.ValidCUSIP(bill.CUSIP) || !usTreasuryBillCUSIP(bill.CUSIP) {
+		if !okIssue || !okMaturity || issue.After(today) || !ibkrlib.ValidCUSIP(bill.CUSIP) || !bondline.IsUSTreasuryBillCUSIP(bill.CUSIP) {
 			continue
 		}
-		if days := cashSweepDaysLeft(today, maturity); days >= cfg.MinMaturityDays && days <= cfg.MaxMaturityDays {
+		if days := bondline.DaysLeft(today, maturity); days >= cfg.MinMaturityDays && days <= cfg.MaxMaturityDays {
 			candidates = append(candidates, cashSweepBillCandidate{idType: ibkrlib.BondIdentifierCUSIP, id: bill.CUSIP,
 				instrument: policyfiles.SweepUSTBill, source: rpc.CashSweepBillSourceTreasuryDirect, maturity: maturity, days: days, publicFetchedAt: fetchedAt})
 		}
@@ -297,7 +298,7 @@ func cashSweepTreasuryCandidates(src cashSweepBillSource, cfg policyfiles.SweepC
 // the window. Each listed bill passed over is explained in the evidence; with
 // none left it returns the state and the reason.
 func cashSweepListedCandidates(ctx context.Context, src cashSweepBillSource, cfg policyfiles.SweepCurrency, ccy, window string, now time.Time) (candidates []cashSweepBillCandidate, evidence []string, state, why string) {
-	today := cashSweepDay(now)
+	today := bondline.Day(now)
 	if len(cfg.ISINs) == 0 {
 		return nil, nil, rpc.CashSweepStateUniverseUnavailable, fmt.Sprintf("no isins are listed in [cash.sweep.currency.%s]; list the %s bills the sweep may buy", ccy, ccy)
 	}
@@ -308,12 +309,12 @@ func cashSweepListedCandidates(ctx context.Context, src cashSweepBillSource, cfg
 			evidence = append(evidence, fmt.Sprintf("%s: not an instrument declared for %s", isin, ccy))
 			continue
 		}
-		lines, err := src.lines(ctx, ibkrlib.BondIdentifierISIN, isin, ccy, cashSweepInstrumentSecTypes(instrument))
+		lines, err := src.lines(ctx, ibkrlib.BondIdentifierISIN, isin, ccy, bondline.InstrumentSecTypes(instrument))
 		if err != nil {
-			evidence = append(evidence, fmt.Sprintf("%s: contract details %s", isin, bondLookupReason(err)))
+			evidence = append(evidence, fmt.Sprintf("%s: contract details %s", isin, bondline.LookupReason(err)))
 			continue
 		}
-		line, _, err := bondLineFor(lines, ccy, 0)
+		line, _, err := bondline.Pick(lines, ccy, 0)
 		if err != nil {
 			evidence = append(evidence, fmt.Sprintf("%s: %v", isin, err))
 			continue
@@ -336,7 +337,7 @@ func cashSweepListedCandidates(ctx context.Context, src cashSweepBillSource, cfg
 			evidence = append(evidence, fmt.Sprintf("%s: the contract carries no maturity", isin))
 			continue
 		}
-		days := cashSweepDaysLeft(today, maturity)
+		days := bondline.DaysLeft(today, maturity)
 		if days < cfg.MinMaturityDays || days > cfg.MaxMaturityDays {
 			evidence = append(evidence, fmt.Sprintf("%s: matures %s (%d days), outside %s", isin, maturity.Format(time.DateOnly), days, window))
 			continue
@@ -370,13 +371,13 @@ func cashSweepConfirmBill(ctx context.Context, src cashSweepBillSource, cand cas
 	}
 	q, err := src.quote(ctx, *line)
 	if err != nil {
-		return cashSweepPick{}, fmt.Sprintf("%s: quote %s", cand.id, bondLookupReason(err))
+		return cashSweepPick{}, fmt.Sprintf("%s: quote %s", cand.id, bondline.LookupReason(err))
 	}
 	if !q.HasPrice() {
 		return cashSweepPick{}, fmt.Sprintf("%s: the quote carried no price (%s)", cand.id, q.StaleReason)
 	}
 	bill := cashSweepBillFrom(cand, *line, q, now)
-	conv := cashSweepInstrumentConventions[bill.Instrument]
+	conv := bondline.ConventionOf(bill.Instrument)
 	units, reason := cashSweepInvestUnits(cp.orderAmount, conv, rules, *bill.Price, ccy)
 	if units == 0 {
 		return cashSweepPick{}, fmt.Sprintf("%s: %s", cand.id, reason)
@@ -390,11 +391,11 @@ func cashSweepConfirmBill(ctx context.Context, src cashSweepBillSource, cand cas
 // its maturity against TreasuryDirect's, returning where the maturity was
 // confirmed.
 func cashSweepResolveUSBill(ctx context.Context, src cashSweepBillSource, cand cashSweepBillCandidate, ccy string, now time.Time) (line ibkrlib.BondContractDetails, maturitySource, why string) {
-	lines, err := src.lines(ctx, cand.idType, cand.id, ccy, cashSweepInstrumentSecTypes(cand.instrument))
+	lines, err := src.lines(ctx, cand.idType, cand.id, ccy, bondline.InstrumentSecTypes(cand.instrument))
 	if err != nil {
-		return ibkrlib.BondContractDetails{}, "", fmt.Sprintf("%s: contract details %s", cand.id, bondLookupReason(err))
+		return ibkrlib.BondContractDetails{}, "", fmt.Sprintf("%s: contract details %s", cand.id, bondline.LookupReason(err))
 	}
-	resolved, _, err := bondLineFor(lines, ccy, 0)
+	resolved, _, err := bondline.Pick(lines, ccy, 0)
 	if err != nil {
 		return ibkrlib.BondContractDetails{}, "", fmt.Sprintf("%s: %v", cand.id, err)
 	}
@@ -449,7 +450,7 @@ type cashSweepPick struct {
 // replaces, in base, at its ask, with the fee the last accepted WhatIf of the
 // instrument implies (none known: no fee, which the preview's floor then
 // catches). gainKnown is false without a usable cash rate or maturity.
-func cashSweepPlanGain(cp *cashSweepCurrencyPlan, bill rpc.TradeProposalCashSweepBill, units int, conv cashSweepInstrumentConvention, feeRates map[string]float64) (float64, bool, bool) {
+func cashSweepPlanGain(cp *cashSweepCurrencyPlan, bill rpc.TradeProposalCashSweepBill, units int, conv bondline.Convention, feeRates map[string]float64) (float64, bool, bool) {
 	ccy := cp.status.Currency
 	rate, _ := policyfiles.UsableCashRate(cashInterestCreditSide(cp.interest, ccy), ccy)
 	if rate == nil || bill.Price == nil || !positiveFinite(*bill.Price) || bill.DaysToMaturity <= 0 || !positiveFinite(cp.rate) || cp.sizing == nil {
@@ -473,7 +474,7 @@ func cashSweepFeeWords(known bool) string {
 // never becomes a broker observation; contradictory broker fields still refuse.
 func cashSweepUSBillMaturity(cand cashSweepBillCandidate, line ibkrlib.BondContractDetails, now time.Time) (string, error) {
 	if cand.source != rpc.CashSweepBillSourceTreasuryDirect || cand.instrument != policyfiles.SweepUSTBill ||
-		!ibkrlib.ValidCUSIP(cand.id) || !usTreasuryBillCUSIP(cand.id) || line.CUSIP() != cand.id ||
+		!ibkrlib.ValidCUSIP(cand.id) || !bondline.IsUSTreasuryBillCUSIP(cand.id) || line.CUSIP() != cand.id ||
 		!strings.EqualFold(strings.TrimSpace(line.SecType), ibkrlib.SecTypeBill) || normCcy(line.Currency) != "USD" || line.Coupon != 0 {
 		return "", fmt.Errorf("the broker did not confirm the exact USD Treasury BILL CUSIP without a contradictory coupon")
 	}
@@ -490,7 +491,7 @@ func cashSweepUSBillMaturity(cand cashSweepBillCandidate, line ibkrlib.BondContr
 		issue, ok := line.IssueDateValue()
 		// Reopenings may have a different issue date from the earliest public
 		// auction. It must still be issued by today and precede this maturity.
-		if !ok || issue.After(cashSweepDay(now)) || !issue.Before(cand.maturity) {
+		if !ok || issue.After(bondline.Day(now)) || !issue.Before(cand.maturity) {
 			return "", fmt.Errorf("the broker's issue date %q contradicts an issued bill maturing %s", line.IssueDate, cand.maturity.Format(time.DateOnly))
 		}
 	}
@@ -508,7 +509,7 @@ func cashSweepUSBillMaturity(cand cashSweepBillCandidate, line ibkrlib.BondContr
 
 // cashSweepBillFrom is the resolved bill a row names.
 func cashSweepBillFrom(cand cashSweepBillCandidate, line ibkrlib.BondContractDetails, q rpc.BondQuote, now time.Time) rpc.TradeProposalCashSweepBill {
-	conv := cashSweepInstrumentConventions[cand.instrument]
+	conv := bondline.ConventionOf(cand.instrument)
 	bill := rpc.TradeProposalCashSweepBill{ResolutionSource: cand.resolutionSource, Instrument: cand.instrument, Source: cand.source, ConID: line.ConID, SecType: ibkrlib.BillOrBondSecType(line.SecType), Symbol: line.Symbol,
 		ISIN: line.ISIN(), CUSIP: line.CUSIP(), Maturity: cand.maturity.Format(time.DateOnly), DaysToMaturity: cand.days,
 		MaturitySource: nonEmptyString(cand.maturitySource, rpc.CashSweepMaturitySourceBroker), MaturitySourceAsOf: cand.publicFetchedAt.UTC(),
@@ -523,7 +524,7 @@ func cashSweepBillFrom(cand cashSweepBillCandidate, line ibkrlib.BondContractDet
 		bill.MinSize, bill.SizeIncrement = ptrIfPos(line.MinSize), ptrIfPos(line.SizeIncrement)
 	}
 	bill.MinTick = ptrIfPos(line.MinTick)
-	bill.Session = cashSweepBondSession(&line, cand.instrument, now)
+	bill.Session = bondline.SessionOf(&line, cand.instrument, now)
 	for _, p := range []struct {
 		name string
 		v    *float64

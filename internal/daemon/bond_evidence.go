@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/publichttp"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -72,7 +73,7 @@ var (
 
 const (
 	// A source's answer for one identifier serves a day; a failed read is
-	// asked again after bondDetailsTransientRetry.
+	// asked again after bondline.DetailsTransientRetry.
 	bondEvidenceTTL = 24 * time.Hour
 	// The ECB publishes its list each business day. A list read within
 	// ecbListRefresh serves without a new read; one published more than
@@ -116,7 +117,7 @@ func (c bondEvidenceCached[T]) fresh(now time.Time) bool {
 		return false
 	}
 	if c.err != nil {
-		return now.Sub(c.at) < bondDetailsTransientRetry
+		return now.Sub(c.at) < bondline.DetailsTransientRetry
 	}
 	return now.Sub(c.at) < bondEvidenceTTL
 }

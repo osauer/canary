@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -22,16 +23,16 @@ import (
 func bondFactsTestServer(t *testing.T, now time.Time, lines map[int]ibkrlib.BondContractDetails, quotes map[int]rpc.BondQuote) *Server {
 	t.Helper()
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper, MaxNotional: new(1e6)})
-	dir := &bondDirectory{now: func() time.Time { return now }, quotes: map[int]bondQuoteEntry{},
-		fetch: bondFetchOf(func(_ context.Context, r ibkrlib.BondContractRequest) ([]ibkrlib.BondContractDetails, error) {
+	dir := bondline.NewDirectory(
+		bondline.FetchForTest(func(_ context.Context, r ibkrlib.BondContractRequest) ([]ibkrlib.BondContractDetails, error) {
 			if line, ok := lines[r.ConID]; ok {
 				return []ibkrlib.BondContractDetails{line}, nil
 			}
 			return nil, ibkrlib.ErrBondContractNotFound
-		})}
+		}), nil, func() time.Time { return now })
 	for conID, q := range quotes {
 		q.AsOf = now
-		dir.quotes[conID] = bondQuoteEntry{quote: q, at: now}
+		dir.KeepQuoteForTest(conID, q)
 	}
 	srv.accounts.cashSweepB.dir = dir
 	return srv
@@ -56,9 +57,9 @@ func bondFactsQuote(bid, close float64) rpc.BondQuote {
 // no spread.
 func TestBondFactsUSBillFromJournal(t *testing.T) {
 	now := time.Date(2026, 10, 11, 12, 0, 0, 0, time.UTC) // a Sunday
-	maturity := cashSweepDay(now).AddDate(0, 0, 54)
-	cusip := syntheticCUSIP(t, "912797ZZ")
-	line := synthBondLine(7701, cusip, "USD", maturity)
+	maturity := bondline.Day(now).AddDate(0, 0, 54)
+	cusip := bondline.IdentifierForTest("912797ZZ")
+	line := bondline.LineForTest(7701, cusip, "USD", maturity)
 	line.SecType, line.MinSize, line.SizeIncrement = ibkrlib.SecTypeBill, 1, 1
 	srv := bondFactsTestServer(t, now, map[int]ibkrlib.BondContractDetails{7701: line}, map[int]rpc.BondQuote{7701: bondFactsQuote(99.40, 99.38)})
 	bought := time.Date(2026, 10, 2, 14, 3, 5, 0, time.UTC)
@@ -119,10 +120,10 @@ func TestBondFactsUSBillFromJournal(t *testing.T) {
 // The records persist in daemon.db.
 func TestBondFactsBTFSpreadFromBenchmarkRecord(t *testing.T) {
 	now := time.Date(2026, 10, 12, 10, 0, 0, 0, time.UTC) // a Monday
-	today := cashSweepDay(now)
-	btf := synthBondLine(7601, synthFRBill, "EUR", today.AddDate(0, 0, 94))
-	bubill := synthBondLine(7602, synthDEBill, "EUR", today.AddDate(0, 0, 100))
-	farBubill := synthBondLine(7603, synthDEBill2, "EUR", today.AddDate(0, 0, 200))
+	today := bondline.Day(now)
+	btf := bondline.LineForTest(7601, synthFRBill, "EUR", today.AddDate(0, 0, 94))
+	bubill := bondline.LineForTest(7602, synthDEBill, "EUR", today.AddDate(0, 0, 100))
+	farBubill := bondline.LineForTest(7603, synthDEBill2, "EUR", today.AddDate(0, 0, 200))
 	srv := bondFactsTestServer(t, now, map[int]ibkrlib.BondContractDetails{7601: btf, 7602: bubill, 7603: farBubill},
 		map[int]rpc.BondQuote{7601: bondFactsQuote(99.40, 99.41), 7602: bondFactsQuote(99.45, 99.45), 7603: bondFactsQuote(98.90, 98.90)})
 	bought := time.Date(2026, 9, 22, 9, 30, 0, 0, time.UTC)
@@ -189,9 +190,9 @@ func TestBondFactsBTFSpreadFromBenchmarkRecord(t *testing.T) {
 // Without a cached quote the mark prices the facts and a quote is requested.
 func TestBondFactsBrokerCostWithoutJournal(t *testing.T) {
 	now := time.Date(2026, 10, 13, 12, 0, 0, 0, time.UTC)
-	maturity := cashSweepDay(now).AddDate(0, 0, 54)
-	cusip := syntheticCUSIP(t, "912797ZY")
-	srv := bondFactsTestServer(t, now, map[int]ibkrlib.BondContractDetails{7702: synthBondLine(7702, cusip, "USD", maturity)}, nil)
+	maturity := bondline.Day(now).AddDate(0, 0, 54)
+	cusip := bondline.IdentifierForTest("912797ZY")
+	srv := bondFactsTestServer(t, now, map[int]ibkrlib.BondContractDetails{7702: bondline.LineForTest(7702, cusip, "USD", maturity)}, nil)
 	bonds := []rpc.PositionBond{{ConID: 7702, Symbol: "SYNTH", Currency: "USD", Class: rpc.BondClassBill, CUSIP: cusip, Maturity: maturity.Format(time.DateOnly), Quantity: 50, Mark: 99.40, MarketValue: 49700}}
 	rows := []rpc.PositionView{{ConID: 7702, SecType: "BILL", Currency: "USD", Quantity: 50, Mark: 99.40, MarketValue: 49700, UnrealizedPnL: 110}}
 	srv.fillBondFacts(context.Background(), bonds, rows, now)
@@ -216,9 +217,9 @@ func TestBondFactsBrokerCostWithoutJournal(t *testing.T) {
 // rates without a benchmark.
 func TestBondFactsCouponBond(t *testing.T) {
 	now := time.Date(2026, 10, 13, 12, 0, 0, 0, time.UTC)
-	maturity := cashSweepDay(now).AddDate(7, 0, 0)
-	cusip := syntheticCUSIP(t, "91282CZY")
-	line := synthBondLine(7801, cusip, "USD", maturity)
+	maturity := bondline.Day(now).AddDate(7, 0, 0)
+	cusip := bondline.IdentifierForTest("91282CZY")
+	line := bondline.LineForTest(7801, cusip, "USD", maturity)
 	line.Coupon = 4
 	srv := bondFactsTestServer(t, now, map[int]ibkrlib.BondContractDetails{7801: line}, map[int]rpc.BondQuote{7801: bondFactsQuote(98.00, 98.10)})
 	bought := time.Date(2026, 4, 13, 15, 0, 0, 0, time.UTC)

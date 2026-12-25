@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -19,7 +20,7 @@ import (
 func TestMeasureBondPositions(t *testing.T) {
 	now := time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC)
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper, MaxNotional: new(1e6)})
-	cusip := syntheticCUSIP(t, "91282CZZ")
+	cusip := bondline.IdentifierForTest("91282CZZ")
 	src := srv.bondEvidenceSupport()
 	src.fetchTreasury = func(_ context.Context, c string) ([]treasuryDirectSecurity, error) {
 		if c != cusip {
@@ -28,10 +29,10 @@ func TestMeasureBondPositions(t *testing.T) {
 		return []treasuryDirectSecurity{{CUSIP: c, SecurityType: "Note", MaturityDate: "2033-09-30T00:00:00", InterestRate: "5"}}, nil
 	}
 	src.fetchECB = func(context.Context, time.Time) (*ecbEligibleList, error) {
-		return &ecbEligibleList{Published: cashSweepDay(now), Assets: map[string]ecbEligibleAsset{}}, nil
+		return &ecbEligibleList{Published: bondline.Day(now), Assets: map[string]ecbEligibleAsset{}}, nil
 	}
-	billISIN := syntheticISIN(t, "DE000SYN000")
-	linked := syntheticISIN(t, "DE000SYN001")
+	billISIN := bondline.IdentifierForTest("DE000SYN000")
+	linked := bondline.IdentifierForTest("DE000SYN001")
 	src.noteFactorPriced(nil)
 	src.mu.Lock()
 	src.factorPriced = map[int]bool{4004: true}
@@ -79,9 +80,9 @@ func TestMeasureBondPositions(t *testing.T) {
 // A bond buy's preview states its yield, duration and one-point loss.
 func TestBondBuyPreviewStatesRateRisk(t *testing.T) {
 	rig := newBondRequestRig(t)
-	cusip := syntheticCUSIP(t, "91282CZZ")
+	cusip := bondline.IdentifierForTest("91282CZZ")
 	rig.line(cusip, "USD", 8101)
-	rig.treasury[cusip] = []treasuryDirectSecurity{{CUSIP: cusip, SecurityType: "Note", MaturityDate: cashSweepDay(rig.now).AddDate(7, 0, 0).Format(time.DateOnly) + "T00:00:00", InterestRate: "5"}}
+	rig.treasury[cusip] = []treasuryDirectSecurity{{CUSIP: cusip, SecurityType: "Note", MaturityDate: bondline.Day(rig.now).AddDate(7, 0, 0).Format(time.DateOnly) + "T00:00:00", InterestRate: "5"}}
 	res, err := rig.preview(rpc.OrderActionBuy, cusip, "BOND", "USD", 10000)
 	if err != nil {
 		t.Fatalf("preview: %v", err)

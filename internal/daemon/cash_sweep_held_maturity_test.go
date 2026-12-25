@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -17,13 +18,13 @@ import (
 func TestCashSweepHeldPublicMaturityFlowsThroughLadderAndRedemption(t *testing.T) {
 	now := cashSweepTestNow()
 	src := usBillSource(now)
-	line := synthBondLine(8401, synthCUSIP35, "USD", cashSweepDay(now).AddDate(0, 0, 35))
+	line := bondline.LineForTest(8401, synthCUSIP35, "USD", bondline.Day(now).AddDate(0, 0, 35))
 	line.Maturity = ""
 	src.heldLines = map[int][]ibkrlib.BondContractDetails{8401: {line}}
 	s := &Server{}
-	s.accounts.cashSweepB.dir = &bondDirectory{fetch: bondFetchOf(func(context.Context, ibkrlib.BondContractRequest) ([]ibkrlib.BondContractDetails, error) {
+	s.accounts.cashSweepB.dir = bondline.NewDirectory(bondline.FetchForTest(func(context.Context, ibkrlib.BondContractRequest) ([]ibkrlib.BondContractDetails, error) {
 		return []ibkrlib.BondContractDetails{line}, nil
-	})}
+	}), nil, nil)
 	s.accounts.cashSweepB.universe = &billUniverse{record: treasuryBillUniverseRecord{FetchedAt: src.at, Bills: src.bills}}
 	rows := []rpc.PositionView{{Symbol: "SYNTH", SecType: "BILL", ConID: 8401, Currency: "USD", Quantity: 5, MarketValue: 4975}}
 	pos := &rpc.PositionsResult{Stocks: rows, Bonds: s.classifyBondPositions(context.Background(), rows, now)}
@@ -87,11 +88,11 @@ func TestCashSweepHeldMaturityRefusesUnboundEvidence(t *testing.T) {
 		},
 		"future": func(s *fakeBillSource, _ *[]ibkrlib.BondContractDetails) { s.at = now.Add(time.Second) },
 		"not issued": func(s *fakeBillSource, _ *[]ibkrlib.BondContractDetails) {
-			s.bills[1].IssueDate = cashSweepDay(now).AddDate(0, 0, 1).Format(time.DateOnly)
+			s.bills[1].IssueDate = bondline.Day(now).AddDate(0, 0, 1).Format(time.DateOnly)
 		},
 		"conflicting public date": func(s *fakeBillSource, _ *[]ibkrlib.BondContractDetails) {
 			b := s.bills[1]
-			b.MaturityDate = cashSweepDay(now).AddDate(0, 0, 36).Format(time.DateOnly)
+			b.MaturityDate = bondline.Day(now).AddDate(0, 0, 36).Format(time.DateOnly)
 			s.bills = append(s.bills, b)
 		},
 		"malformed broker": func(_ *fakeBillSource, l *[]ibkrlib.BondContractDetails) { (*l)[0].Maturity = "2026-02-30" },
@@ -112,7 +113,7 @@ func TestCashSweepHeldMaturityRefusesUnboundEvidence(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			src := usBillSource(now)
-			line := synthBondLine(8401, synthCUSIP35, "USD", cashSweepDay(now).AddDate(0, 0, 35))
+			line := bondline.LineForTest(8401, synthCUSIP35, "USD", bondline.Day(now).AddDate(0, 0, 35))
 			line.Maturity = ""
 			lines := []ibkrlib.BondContractDetails{line}
 			change(src, &lines)
@@ -125,7 +126,7 @@ func TestCashSweepHeldMaturityRefusesUnboundEvidence(t *testing.T) {
 
 func TestCashSweepNativeHeldMaturityRejectsIdentifierPrecedence(t *testing.T) {
 	now := cashSweepTestNow()
-	line := synthBondLine(8401, synthCUSIP35, "USD", cashSweepDay(now).AddDate(0, 0, 35))
+	line := bondline.LineForTest(8401, synthCUSIP35, "USD", bondline.Day(now).AddDate(0, 0, 35))
 	line.SecIDs[ibkrlib.BondIdentifierCUSIP] = synthCUSIP60
 	if _, _, _, err := cashSweepHeldMaturity(nil, []ibkrlib.BondContractDetails{line}, line, now); err == nil {
 		t.Fatal("native maturity hid conflicting issuer identity")
