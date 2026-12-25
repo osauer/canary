@@ -1,0 +1,110 @@
+# The shape of the daemon and repository checks
+
+`internal/daemon` is the one package that holds the broker connection, the
+runtime state and the order path. These rules keep everything else out of it,
+so that a part can be read, changed and tested without the rest.
+
+Two fast deterministic tools enforce the rules in `make check-fast` and `make check`:
+
+- **`tools/canaryvet`** runs inside `go vet -vettool` (`make vet-check`), so Go
+  caches per-package results in `GOCACHE` and re-checks only edited packages in
+  under a second across the entire repository.
+- **`tools/daemonshape`** (`make daemon-shape-check`) measures the whole-daemon
+  graph across both builds in parallel. What the code still owes stands in
+  `internal/daemon/testdata/shape-debt.txt`, and that list only shrinks.
+
+The root is `internal/daemon` itself. A part is a package below it.
+
+## Daemon shape rules (`tools/daemonshape`)
+
+| Rule | In the list |
+|---|---|
+| **One job per package.** A part says its job in its package comment and stands in the [architecture page](../../docs/docs/internals/architecture.md)'s table. | `doc` |
+| **Dependencies point one way.** A part never imports the root, even from its tests. It imports another part, or a broker client, only where the list's `[edge]` section says so. That section is the design and changes by hand. | `edge` |
+| **Parts stay narrow.** A part imports at most 5 sibling parts; wider coupling is held in `[fanout]` and may only shrink. | `fanout` |
+| **A part exports only what someone uses.** A function, constant, variable or type that no other package names—tests and transitive exported signatures included—is not exported, and an exported signature names no hidden type. | `surface` |
+| **The root connects things.** Code that needs nothing of the running daemon lives in a part. A file of the root may keep up to 150 lines of small helpers beside their caller. | `misplaced` |
+| **Shared state declares its lock.** Fields guarded by a mutex carry `// +checklocks:<mu>`, and helper methods that expect the caller to hold `<mu>` carry `// +checklocks:<mu>` (or `// +checklocksread:<mu>`). `tools/canaryvet` proves on every control-flow path that `<mu>` is held (`Lock` for writes, `Lock` or `RLock` for reads). | `canaryvet` (`checklocks`) |
+| **No package variable changes** after it is declared. | `global` |
+| **Parts take a clock, never the wall clock.** Direct `time.Now`, `time.Since` and `time.Until` reads are forbidden in clean parts (`canaryvet`) and ratcheted down by file in `[clock]`. | `clock` + `canaryvet` (`wallclock`) |
+| **Locks are taken in one order.** Which lock may be taken while another is held—walked over each function's control-flow graph—stands in the list. A new pair is read before it is accepted, and a circle always fails. | `lock` |
+| **Background work has an owner** that can stop it and that waits for it at shutdown. Start it with the owner's `sync.WaitGroup.Go`, never with a bare `go` statement. | `goroutine` |
+| **Only the root sends orders.** A part calls no method that places, cancels, stages or previews one. | `write` |
+| **No pass-through code.** A move leaves no alias, constant or function behind that only repeats what a part exports. | `forward` |
+
+## Repository-wide anti-entropy rules (`tools/canaryvet`)
+
+`make vet-check` runs five `go/analysis` passes over every tracked package in
+both the default and `-tags trading` builds:
+
+| Pass | Enforces |
+|---|---|
+| `archlayer` | The ownership table in [architecture.md](../../docs/docs/internals/architecture.md): pure cores (`internal/risk`, `internal/rpc`, `internal/regime`, `internal/stress`, `internal/mandate`, `internal/core`, …) import no OS, network, database, broker or daemon package; adapters (`internal/cli`, `internal/mcp`, `internal/app`, `pkg/canary`) never evaluate verdicts locally, open SQL databases, or bypass typed `rpc.Call` declarations; `internal/broker` and `pkg/futu` stay read-only. |
+| `wallclock` | Pure cores and clean daemon parts never read `time.Now`, `time.Since` or `time.Until` directly; pass an observed timestamp or an injected `func() time.Time`. |
+| `checklocks` | Control-flow-graph verification of `// +checklocks:<mu>` and `// +checklocksread:<mu>` on struct fields and methods, distinguishing `RLock` reads from exclusive `Lock` mutations. |
+| `junkdrawer` | No generic dumping-ground packages or filenames (`util`, `utils`, `helper`, `helpers`, `common`, `misc`). |
+| `domainsafety` | Every `sql.DB` `Begin`/`BeginTx` transaction has a `Rollback` cleanup path; production code never uses `context.TODO()` or drops an in-scope `context.Context` for `context.Background()` synchronously; floating-point arithmetic (`+`, `-`, `*`, `/`) is never compared with `==` or `!=`. |
+
+A move is a commit of its own, its tests move with it and keep their
+assertions, and a defect found on the way is fixed in a separate commit. A move
+on the order path also passes `make test-sim`.
+
+Two totals keep the count honest: the lines in the root that need nothing of
+`Server`, in files of any size, and the functions that hold or take `Server`
+(including types that carry `Server` transitively inside nested structs,
+containers or callbacks). Neither may grow.
+
+A breach that is right as it is moves to the list's `[accepted]` section with
+its reason: a validator beside the broker write it guards, a test seam, a path
+set once at start, a bounded fan-out its own function waits for. The check is a
+first reader, not a judge. A rule may fail a build only when at least four of
+five of its findings are right, judged by readers who do not know what it says;
+a rule that misses that bar is taken out and left to review. An empty list is
+worth nothing if the code got worse on the way. So do not add a `Server`
+parameter, split a file or hide a lock to satisfy the check.
+
+## What stays in the root
+
+- The connection to the broker, its reconnect and the daemon's start and stop.
+- Every step that sends, changes, cancels, stages or previews an order: the
+  preview and submit path, the executors, the grants and the signature, and
+  the checks that run beside the write.
+- The request handlers, and the code that hands each part what it needs.
+
+The order side gives up its vocabulary and its arithmetic: what was ordered and
+what became of it, how a proposal is sized, what cash a sweep may use. It keeps
+its authority.
+
+## What a change must prove
+
+A move of code changes no behaviour, and the two trees compare equal
+declaration by declaration, names apart (`go -C tools run ./movecheck`). A
+change of ownership (who holds a lock, who runs a loop) is a commit of its own
+and needs more:
+
+- the race detector over the touched package and the root tests that use it, in
+  both builds;
+- the same locks taken in the same order, with the read, the check and the
+  write still under one lock (annotate guarded fields with `// +checklocks:mu`);
+- on the order path, `scripts/test-sim-orders.sh`: the simulator scenarios
+  send the same orders and cancels before and after;
+- for background work, a test that shutdown completes while the work is
+  blocked, and that nothing starts after it.
+
+The rules set no size for a package or a function. A long function on the
+order path is rewritten when it is hard to follow, not to meet a number.
+
+## Moving code into a part
+
+1. Give the part one job you can say in one sentence. If the sentence needs an
+   "and", it is two parts.
+2. Pass in what it needs: values, a clock, a small interface declared in the
+   part. Never pass `Server`, and pass a store or a connector only when reading
+   it is the part's job.
+3. Move the declarations with their tests. Export only what a caller uses, and
+   mark mutex-guarded fields with `// +checklocks:<mu>`.
+4. Fix what names files by path: `scripts/regression-spine/`,
+   `scripts/test-sim-scope.sh`, `scripts/deadcode-allow.txt`,
+   `internal/daemon/testdata/direct-ibkr-reads.txt`, the architecture page.
+5. Add the part's imports to `[edge]`, then shrink the list:
+   `go -C tools run ./daemonshape -write`.

@@ -43,7 +43,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
+	"golang.org/x/sync/errgroup"
 	"golang.org/x/tools/go/callgraph"
 	"golang.org/x/tools/go/callgraph/cha"
 	"golang.org/x/tools/go/callgraph/vta"
@@ -99,11 +101,28 @@ type found struct {
 
 func run(root string, write, verbose bool) error {
 	all := found{routes: map[string][]string{}, sites: map[string]bool{}}
+	var (
+		mu      sync.Mutex
+		eg      errgroup.Group
+		results = map[string]*found{}
+	)
 	for _, tags := range []string{"", "trading"} {
-		b, err := analyse(root, tags)
-		if err != nil {
-			return fmt.Errorf("build %q: %w", tags, err)
-		}
+		eg.Go(func() error {
+			b, err := analyse(root, tags)
+			if err != nil {
+				return fmt.Errorf("build %q: %w", tags, err)
+			}
+			mu.Lock()
+			results[tags] = b
+			mu.Unlock()
+			return nil
+		})
+	}
+	if err := eg.Wait(); err != nil {
+		return err
+	}
+	for _, tags := range []string{"", "trading"} {
+		b := results[tags]
 		maps.Copy(all.sites, b.sites)
 		all.calls = max(all.calls, b.calls)
 		for route, fns := range b.routes {

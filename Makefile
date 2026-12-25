@@ -115,7 +115,7 @@ MCP_REGISTRY_AUTO_LOGIN ?= 1
 MCP_REGISTRY_LOGIN_METHOD ?= github
 STORE_COMPAT_PREVIOUS ?=
 
-.PHONY: help help-all test-sim test-sim-scoped test-sim-scope-check store-compat-check ci-gate-scope-check broker-reach-check opend-sim futu-proto-check futu-proto-regen regression-spine-check regression-spine-contract-check build install _install-built restart-daemon uninstall test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live trading-package-scope-check clean install-plugin install-plugin-refresh install-skill uninstall-skill all check check-fast commit-check go-dependencies-check consumer-listing-check consumer-build-check listing-image-check gofmt-check vet-check staticcheck-check deadcode-check govulncheck-check fmt app-check app-syntax-check app-render-check remote-relay-check npm-mcp-check release-packaging-check app-refresh app-refresh-smoke app-smoke app-smoke-read-only release _release-run _release-publish release-resume _release-resume-run release-binaries release-mcpb release-checksums release-payload-inventory-check release-registry-server registry-login homebrew-tap-update release-auth-preflight release-origin-check release-ci-wait _release-ci-wait-historical release-main-candidate-check release-controller-source-check release-source-mode-check release-tag-candidate-check release-plugin-tag-candidate-check release-github-candidate-check release-github-assets registry-publish registry-publish-verify-first release-site-check smoke smoke-build smoke-only smoke-fast version plugin-check plugin-listing-check parity-check modernize modernize-check docs-regen docs-check refresh-spx-members refresh-fund-sectors hook-version-check registry-version-check changelog-check changelog-lint changelog-lint-historical docs-html-check tracked-media-check pages-build pages-coverage earnings-list earnings-list-carry earnings-list-replace earnings-backtest account-data-check hook-behavior-check agent-config-check
+.PHONY: help help-all test-sim test-sim-scoped test-sim-scope-check store-compat-check ci-gate-scope-check broker-reach-check daemon-shape-check opend-sim futu-proto-check futu-proto-regen regression-spine-check regression-spine-contract-check build install _install-built restart-daemon uninstall test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live trading-package-scope-check clean install-plugin install-plugin-refresh install-skill uninstall-skill all check check-fast commit-check go-dependencies-check consumer-listing-check consumer-build-check listing-image-check gofmt-check vet-check staticcheck-check deadcode-check govulncheck-check fmt app-check app-syntax-check app-render-check remote-relay-check npm-mcp-check release-packaging-check app-refresh app-refresh-smoke app-smoke app-smoke-read-only release _release-run _release-publish release-resume _release-resume-run release-binaries release-mcpb release-checksums release-payload-inventory-check release-registry-server registry-login homebrew-tap-update release-auth-preflight release-origin-check release-ci-wait _release-ci-wait-historical release-main-candidate-check release-controller-source-check release-source-mode-check release-tag-candidate-check release-plugin-tag-candidate-check release-github-candidate-check release-github-assets registry-publish registry-publish-verify-first release-site-check smoke smoke-build smoke-only smoke-fast version plugin-check plugin-listing-check parity-check modernize modernize-check docs-regen docs-check refresh-spx-members refresh-fund-sectors hook-version-check registry-version-check changelog-check changelog-lint changelog-lint-historical docs-html-check tracked-media-check pages-build pages-coverage earnings-list earnings-list-carry earnings-list-replace earnings-backtest account-data-check hook-behavior-check agent-config-check
 
 HELP_PRIMARY := build install restart-daemon uninstall clean fmt version \
 	check-fast check test test-sim store-compat-check smoke smoke-fast \
@@ -369,7 +369,7 @@ CHECK_TEST_LEGS = test-daemon-trading test-daemon-default test-internal test-pkg
 CI_ONLY_TARGETS = app-render-check regression-spine-check futu-proto-regen listing-image-check consumer-build-check
 CHECK_DEPS ?= plugin-check parity-check $(CHECK_TEST_LEGS)
 CHECK_JOBS ?= 8
-CHECK_TARGETS = $(CHECK_DEPS) ci-gate-scope-check hook-version-check registry-version-check agent-config-check regression-spine-contract-check go-dependencies-check broker-reach-check deadcode-check futu-proto-check modernize-check docs-check docs-html-check changelog-check account-data-check release-packaging-check app-check remote-relay-check npm-mcp-check gofmt-check vet-check staticcheck-check govulncheck-check
+CHECK_TARGETS = $(CHECK_DEPS) ci-gate-scope-check hook-version-check registry-version-check agent-config-check regression-spine-contract-check go-dependencies-check broker-reach-check daemon-shape-check deadcode-check futu-proto-check modernize-check docs-check docs-html-check changelog-check account-data-check release-packaging-check app-check remote-relay-check npm-mcp-check gofmt-check vet-check staticcheck-check govulncheck-check
 CHECK_TARGETS += plugin-listing-check test-sim-scope-check gate-lock-check consumer-listing-check tracked-media-check
 CHECK_MAKEFLAGS = $(if $(filter 0,$(MAKELEVEL)),-j$(CHECK_JOBS),)
 check: ## agent config/hooks + Go docs/format/vet/staticcheck/vulns + modernize/plugin/parity/docs/changelog/account/app checks + CI's Go test legs, then the simulator tier when the order path changed (binding pre-commit gate)
@@ -380,8 +380,8 @@ check: ## agent config/hooks + Go docs/format/vet/staticcheck/vulns + modernize/
 	./scripts/with-gate-lock.sh check sh -c '$(LEG) check $(MAKE) $(CHECK_MAKEFLAGS) $(CHECK_TARGETS)$(if $(filter 0,$(CHECK_SIM)),, && $(MAKE) test-sim-scoped)'
 	$(call gate-stamp,check)
 
-check-fast: ## Fast inner-loop Go gate: gofmt + vet + staticcheck + cached non-daemon tests (use make check before commit)
-	./scripts/with-gate-lock.sh check-fast $(LEG) check-fast $(MAKE) $(CHECK_MAKEFLAGS) gofmt-check vet-check staticcheck-check test-internal test-pkg test-support
+check-fast: ## Fast inner-loop Go gate: gofmt + vet (incl. canaryvet) + daemon-shape + staticcheck + cached non-daemon tests (use make check before commit)
+	./scripts/with-gate-lock.sh check-fast $(LEG) check-fast $(MAKE) $(CHECK_MAKEFLAGS) gofmt-check vet-check daemon-shape-check staticcheck-check test-internal test-pkg test-support
 
 # The vendored OpenD definitions and the Go generated from them. The check binds
 # files to pkg/futu/internal/pb/MANIFEST without protoc; only the regeneration
@@ -415,8 +415,22 @@ go-dependencies-check: ## Enforce the minimal product module and tidy isolated b
 broker-reach-check: ## Hold the routes that read IBKR outside the broker seam to a list that only shrinks
 	@# -count=1: the test loads its fixture through go list, which Go's test
 	@# cache does not watch, so a cached pass could outlive a changed fixture.
-	@GOWORK=off go -C tools test -count=1 ./brokerreach
-	@GOWORK=off go -C tools run ./brokerreach
+	@set -e; \
+		bin="$$(git rev-parse --absolute-git-dir)/tools-bin/brokerreach"; \
+		mkdir -p "$$(dirname "$$bin")"; \
+		GOWORK=off go -C tools test -count=1 ./brokerreach >/dev/null; \
+		GOWORK=off go -C tools build -o "$$bin" ./brokerreach; \
+		"$$bin" -C "$(CURDIR)"
+
+# The shape rules of internal-docs/guides/daemon-shape.md, measured in both
+# builds. internal/daemon/testdata/shape-debt.txt holds what is still open.
+daemon-shape-check: ## Hold internal/daemon and its parts to the shape rules, with a list of open cases that only shrinks
+	@set -e; \
+		bin="$$(git rev-parse --absolute-git-dir)/tools-bin/daemonshape"; \
+		mkdir -p "$$(dirname "$$bin")"; \
+		GOWORK=off go -C tools test -count=1 ./daemonshape ./movecheck >/dev/null; \
+		GOWORK=off go -C tools build -o "$$bin" ./daemonshape; \
+		"$$bin" -C "$(CURDIR)"
 
 consumer-listing-check: ## Prove the default binary answers MCP initialize and tools/list over stdio
 	@./scripts/listing-binary_test.sh
@@ -452,13 +466,19 @@ gofmt-check: ## Verify tracked / non-gitignored Go files are gofmt'd
 # The Go analysers below take their package list from go-tracked-packages.sh:
 # what `go list` matches, minus gitignored directories such as tmp/ probes,
 # which `./...` would otherwise include (same scope as gofmt-check).
-vet-check: ## Run go vet (both default and trading-tag builds)
+vet-check: ## Run go vet and Canary's architectural vettool (both default and trading-tag builds)
 	@set -e; \
+		vetbin="$$(git rev-parse --absolute-git-dir)/tools-bin/canaryvet"; \
+		mkdir -p "$$(dirname "$$vetbin")"; \
+		GOWORK=off go -C tools test ./canaryvet >/dev/null; \
+		GOWORK=off go -C tools build -o "$$vetbin" ./canaryvet; \
 		pkgs_default=$$(./scripts/go-tracked-packages.sh ./...); \
 		pkgs_trading=$$(./scripts/go-tracked-packages.sh -tags trading ./...); \
 		go vet $$pkgs_default & pid1=$$!; \
 		go vet -tags trading $$pkgs_trading & pid2=$$!; \
-		st=0; wait $$pid1 || st=1; wait $$pid2 || st=1; exit $$st
+		go vet -vettool="$$vetbin" $$pkgs_default & pid3=$$!; \
+		go vet -tags trading -vettool="$$vetbin" $$pkgs_trading & pid4=$$!; \
+		st=0; wait $$pid1 || st=1; wait $$pid2 || st=1; wait $$pid3 || st=1; wait $$pid4 || st=1; exit $$st
 
 deadcode-check: ## Fail on functions outside test files that no shipped command reaches
 	@./scripts/check-deadcode.sh
@@ -1541,7 +1561,7 @@ _release-local-gates:
 	@# protobuf, changelog, and HTML link regressions in ~30s locally instead of
 	@# waiting 10+ minutes on hosted CI. docs-html-check writes into a temp dir so
 	@# dist/ stays untouched for build-release-artifacts.sh.
-	$(MAKE) -j$(CHECK_JOBS) gofmt-check vet-check staticcheck-check modernize-check docs-check go-dependencies-check broker-reach-check futu-proto-check ci-gate-scope-check changelog-check test-sim-scope-check
+	$(MAKE) -j$(CHECK_JOBS) gofmt-check vet-check staticcheck-check modernize-check docs-check go-dependencies-check broker-reach-check daemon-shape-check futu-proto-check ci-gate-scope-check changelog-check test-sim-scope-check
 	@tmp_pages=$$(mktemp -d "$${TMPDIR:-/tmp}/canary-release-pages.XXXXXX") || exit 1; \
 	trap 'rm -rf "$$tmp_pages"' EXIT HUP INT TERM; \
 	$(MAKE) docs-html-check PAGES_DIST_DIR="$$tmp_pages"

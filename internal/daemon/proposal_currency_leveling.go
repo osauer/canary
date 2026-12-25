@@ -255,11 +255,11 @@ func (p *currencyLevelingPlanner) run() []currencyLevelingBundle {
 	// Dearest loan first: each unit of cash saves most where the loan rate is
 	// highest. At equal rates the larger loan, then the name.
 	slices.SortFunc(ready, func(a, b string) int {
-		switch {
-		case rates[a] != rates[b]:
-			return cmpFloatDesc(rates[a], rates[b])
-		case p.cash[a]*p.rate[a] != p.cash[b]*p.rate[b]:
-			return cmpFloatDesc(-p.cash[a]*p.rate[a], -p.cash[b]*p.rate[b])
+		if c := cmpFloatDesc(rates[a], rates[b]); c != 0 {
+			return c
+		}
+		if c := cmpFloatDesc(-p.cash[a]*p.rate[a], -p.cash[b]*p.rate[b]); c != 0 {
+			return c
 		}
 		return strings.Compare(a, b)
 	})
