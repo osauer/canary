@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/closeseries"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -278,8 +278,8 @@ func TestEdgeReplayNamesHistoryMissingWithTheGatewayOffline(t *testing.T) {
 
 // replayMandateSeries is a daily SYNX close series as the mandate keeps it,
 // under key and for contract.
-func replayMandateSeries(now time.Time, key string, contract rpc.ContractParams) *mandatebook.CloseSeries {
-	series := &mandatebook.CloseSeries{Version: mandatebook.SeriesVersion, Key: key, Contract: contract, FetchedAt: now, Source: "synthetic"}
+func replayMandateSeries(now time.Time, key string, contract rpc.ContractParams) *closeseries.Series {
+	series := &closeseries.Series{Version: closeseries.Version, Key: key, Contract: contract, FetchedAt: now, Source: "synthetic"}
 	for day := now.AddDate(0, -5, 0); day.Before(now.AddDate(0, 0, -1)); day = day.AddDate(0, 0, 1) {
 		if day.Weekday() == time.Saturday || day.Weekday() == time.Sunday {
 			continue
@@ -292,13 +292,13 @@ func replayMandateSeries(now time.Time, key string, contract rpc.ContractParams)
 // The mandate's decision-grade closes are retained and never evicted: with
 // no chart series and the gateway offline the replay reads them, ranges
 // from closes only, and keeps the bars it used. The mandate keeps a series
-// under its identity-bound key (mandatebook.BindNeed), here as its
+// under its identity-bound key (closeseries.BindNeed), here as its
 // background read leaves it for an underlying held only through options,
 // and written by an earlier process so the replay reads it from the store.
 func TestEdgeReplayReadsTheMandatesRetainedClosesFirst(t *testing.T) {
 	now := time.Date(2026, time.September, 30, 12, 0, 0, 0, time.UTC)
 	srv, store := replayTestServer(t, now)
-	need := mandatebook.BindNeed(mandatebook.SeriesNeed{Key: "u:SYNX", Contract: mandateOptionUnderlyingContract("SYNX", "USD")})
+	need := closeseries.BindNeed(closeseries.Need{Key: "u:SYNX", Contract: mandateOptionUnderlyingContract("SYNX", "USD")})
 	series := replayMandateSeries(now, need.Key, need.Contract)
 	earlier := &Server{coreStore: store, now: srv.now}
 	if err := earlier.saveMandateSeries(t.Context(), series); err != nil {
@@ -347,7 +347,7 @@ func TestEdgeReplayReadsTheMandatesHeldStockAndLegacyCloses(t *testing.T) {
 	t.Run("held stock", func(t *testing.T) {
 		srv, _ := replayTestServer(t, now)
 		held := rpc.ContractParams{ConID: 4242, Symbol: "SYNX", SecType: "STK", Exchange: "SMART", PrimaryExch: "NASDAQ", Currency: "USD"}
-		need := mandatebook.BindNeed(mandatebook.SeriesNeed{Key: "u:SYNX", Contract: held})
+		need := closeseries.BindNeed(closeseries.Need{Key: "u:SYNX", Contract: held})
 		if err := srv.saveMandateSeries(t.Context(), replayMandateSeries(now, need.Key, need.Contract)); err != nil {
 			t.Fatal(err)
 		}
@@ -359,7 +359,7 @@ func TestEdgeReplayReadsTheMandatesHeldStockAndLegacyCloses(t *testing.T) {
 		other := held
 		other.ConID = 4343
 		for _, contract := range []rpc.ContractParams{held, other} {
-			need := mandatebook.BindNeed(mandatebook.SeriesNeed{Key: "u:SYNX", Contract: contract})
+			need := closeseries.BindNeed(closeseries.Need{Key: "u:SYNX", Contract: contract})
 			if err := srv.saveMandateSeries(t.Context(), replayMandateSeries(now, need.Key, need.Contract)); err != nil {
 				t.Fatal(err)
 			}

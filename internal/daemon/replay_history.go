@@ -18,8 +18,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
+	"github.com/osauer/canary/v5/internal/daemon/closeseries"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/markettape"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -204,7 +204,7 @@ func (s *Server) replayHistoryHeld(ctx context.Context, underlying edgecore.Exit
 
 // replayMandateCloses is the mandate's retained daily series for the
 // contract the replay reads, through the mandate's own identity rules
-// (mandatebook.SeriesNeed): the document under the identity-bound key
+// (closeseries.Need): the document under the identity-bound key
 // of that contract, which is where the mandate keeps an underlying held only
 // through options (mandateOptionUnderlyingContract asks the same contract),
 // else a legacy symbol-only document whose contract matches, as the mandate
@@ -212,8 +212,8 @@ func (s *Server) replayHistoryHeld(ctx context.Context, underlying edgecore.Exit
 // and listing, which the replay does not know: the series the mandate has
 // loaded for the symbol serve when they match the contract and all name one
 // contract ID, and two distinct contracts serve none.
-func (s *Server) replayMandateCloses(ctx context.Context, contract rpc.ContractParams) *mandatebook.CloseSeries {
-	need := mandatebook.BindNeed(mandatebook.SeriesNeed{Key: "u:" + contract.Symbol, Contract: contract})
+func (s *Server) replayMandateCloses(ctx context.Context, contract rpc.ContractParams) *closeseries.Series {
+	need := closeseries.BindNeed(closeseries.Need{Key: "u:" + contract.Symbol, Contract: contract})
 	if series := s.mandateHistoryForNeed(ctx, need); series != nil {
 		return series
 	}

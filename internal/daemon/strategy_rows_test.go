@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/core"
+	"github.com/osauer/canary/v5/internal/daemon/closeseries"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
@@ -524,7 +525,7 @@ func signalTrendServer(t *testing.T, ownSessions int, withRate bool) *Server {
 	own.Dates, own.Closes = own.Dates[len(own.Dates)-ownSessions:], own.Closes[len(own.Closes)-ownSessions:]
 	sig := coreTestSeriesOn(t, signalListing(), marketcal.MarketUKLSE, dates, 0.25)
 	sig.Key = strategySignalSeriesKey(trendFundID, signalConID)
-	for _, series := range []*mandatebook.CloseSeries{own, sig} {
+	for _, series := range []*closeseries.Series{own, sig} {
 		if err := srv.saveMandateSeries(t.Context(), series); err != nil {
 			t.Fatal(err)
 		}
@@ -532,7 +533,7 @@ func signalTrendServer(t *testing.T, ownSessions int, withRate bool) *Server {
 	if withRate {
 		// The rate trades every weekday, a London holiday included.
 		need := strategyFXNeed(trendFundID, "GBP", "USD")
-		fx := &mandatebook.CloseSeries{Version: mandatebook.SeriesVersion, Key: need.Key, FetchedAt: mandateTestNow.Add(-time.Hour), Source: "test", Contract: need.Contract}
+		fx := &closeseries.Series{Version: closeseries.Version, Key: need.Key, FetchedAt: mandateTestNow.Add(-time.Hour), Source: "test", Contract: need.Contract}
 		first, _ := time.Parse(time.DateOnly, dates[0])
 		for day := first.AddDate(0, 0, -7); day.Format(time.DateOnly) <= dates[len(dates)-1]; day = day.AddDate(0, 0, 1) {
 			if day.Weekday() != time.Saturday && day.Weekday() != time.Sunday {
@@ -600,7 +601,7 @@ func TestStrategyMeasuresOnItsSignalSeriesUntilItsOwnFillsTheWindow(t *testing.T
 		t.Fatalf("without a rate: %s %v", res.Status, res.Reasons)
 	}
 	// The traded class's own closes fill the window: they take over.
-	full := liveTrendTarget(t, signalTrendServer(t, mandatebook.SeriesKeep, true))
+	full := liveTrendTarget(t, signalTrendServer(t, closeseries.Keep, true))
 	if full.Status != rpc.CoreStatusReady || full.Decision.SignalFrom != "" || full.Decision.TradedClose != 0 || full.Evidence.Signal == nil || full.Evidence.Signal.InUse {
 		t.Fatalf("own closes filling the window: %s %v %+v %+v", full.Status, full.Reasons, full.Decision, full.Evidence.Signal)
 	}

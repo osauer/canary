@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package mandatebook
+package closeseries
 
 import (
 	"time"
@@ -39,28 +39,28 @@ func settledSessions(at time.Time, market marketcal.Market) (last, previous stri
 	return LastSessions(at.Add(-DecisionAfter), market)
 }
 
-// SeriesMarket is the calendar a series' freshness is judged on:
+// MarketOf is the calendar a series' freshness is judged on:
 // the one its read named (the core sleeve's own series, core_target.go, on
 // its listing exchange's), else the US one every series the book reads is
 // judged on.
-func SeriesMarket(series *CloseSeries) marketcal.Market {
+func MarketOf(series *Series) marketcal.Market {
 	if series != nil && series.Market != "" {
 		return series.Market
 	}
 	return marketcal.MarketUSEquity
 }
 
-// SeriesStale reports whether a series lags more than one completed
+// Stale reports whether a series lags more than one completed
 // session, so the evening after a close is current until the refresh
 // lands and the next morning is not. For the book the US calendar stands
 // in for every venue (a European daily bar dates its own session, one
 // holiday apart at most); the core's series is judged on its listing
 // exchange's.
-func SeriesStale(series *CloseSeries, now time.Time) bool {
+func Stale(series *Series, now time.Time) bool {
 	if series == nil || len(series.Dates) == 0 {
 		return true
 	}
-	last, previous, ok := LastSessions(now, SeriesMarket(series))
+	last, previous, ok := LastSessions(now, MarketOf(series))
 	if !ok {
 		return true
 	}
@@ -68,12 +68,12 @@ func SeriesStale(series *CloseSeries, now time.Time) bool {
 	return newest < previous && newest != last
 }
 
-// SeriesDue reports whether the series lacks the last session whose close has settled
+// Due reports whether the series lacks the last session whose close has settled
 // (settledSessions), so a refresh is worth a broker read.
-func SeriesDue(series *CloseSeries, now time.Time) bool {
+func Due(series *Series, now time.Time) bool {
 	if series == nil || len(series.Dates) == 0 {
 		return true
 	}
-	last, _, ok := settledSessions(now, SeriesMarket(series))
+	last, _, ok := settledSessions(now, MarketOf(series))
 	return ok && series.Dates[len(series.Dates)-1] < last
 }

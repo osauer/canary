@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/core"
+	"github.com/osauer/canary/v5/internal/daemon/closeseries"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	"github.com/osauer/canary/v5/internal/mandate"
@@ -127,7 +127,7 @@ func (s *Server) recordStrategyShadow(ctx context.Context, res *rpc.StrategyTarg
 		base.PolicyFingerprint = res.PolicyFingerprint.Key
 	}
 	contract, _, _, _ := s.instrumentPinState(s.requestedInstrument(r))
-	var series *mandatebook.CloseSeries
+	var series *closeseries.Series
 	if contract != nil {
 		series = s.mandateHistorySeries(ctx, seriesKeyFor(r, contract.ConID))
 	}
@@ -292,14 +292,14 @@ func (s *Server) withStrategySeries(in *mandate.Input, r register.Resolved, k *s
 	if book.Series == nil {
 		book.Series = map[string]mandate.Series{}
 	}
-	book.Series[k.Symbol] = mandatebook.SeriesInput(own, s.nowUTC())
+	book.Series[k.Symbol] = closeseries.Input(own, s.nowUTC())
 	return &book
 }
 
 // coreShadowFill simulates an intent's fill by the lab's R2 convention: the
 // whole quantity at its session's close. Due once the series reaches the
 // session; a series past it without its bar records the fill unobserved.
-func coreShadowFill(intent rpc.ShadowRecord, series *mandatebook.CloseSeries, held int) (*rpc.ShadowFill, bool) {
+func coreShadowFill(intent rpc.ShadowRecord, series *closeseries.Series, held int) (*rpc.ShadowFill, bool) {
 	session := intent.Intent.ForSession
 	if session == "" || len(series.Dates) == 0 || series.Dates[len(series.Dates)-1] < session {
 		return nil, false

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
+	"github.com/osauer/canary/v5/internal/daemon/closeseries"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
@@ -348,8 +349,8 @@ func (s *Server) evaluateMandate(ctx context.Context, refreshAccount bool) *rpc.
 			row := rpc.MandateSeriesEvidence{Key: need.Key, Missing: series == nil}
 			if series != nil {
 				row.Closes, row.LastClose, row.FetchedAt, row.Source = len(series.Closes), series.Dates[len(series.Dates)-1], series.FetchedAt, series.Source
-				row.Stale = mandatebook.SeriesStale(series, now)
-				conv := mandatebook.SeriesInput(series, now)
+				row.Stale = closeseries.Stale(series, now)
+				conv := closeseries.Input(series, now)
 				if ccy, ok := strings.CutPrefix(need.Key, "fx:"); ok {
 					in.FX[ccy] = conv
 				} else {
@@ -710,7 +711,7 @@ func (s *Server) mandateVolatilityGate(draft rpc.OrderDraft, position rpc.OrderP
 	book, missing := s.mandateOrderBook(draft, input, now)
 	if len(missing) > 0 {
 		var why []string
-		var needs []mandatebook.SeriesNeed
+		var needs []closeseries.Need
 		for _, m := range missing {
 			why = append(why, m.reason)
 			if m.need.Key != "" {
@@ -960,7 +961,7 @@ func (s *Server) mandateBudgetGateError(draft rpc.OrderDraft, position rpc.Order
 // mandateMissing is one series an order needs that the store cannot give
 // fresh, and why; need is empty when nothing can be fetched for it.
 type mandateMissing struct {
-	need   mandatebook.SeriesNeed
+	need   closeseries.Need
 	reason string
 }
 
@@ -994,18 +995,18 @@ func (s *Server) mandateOrderBook(draft rpc.OrderDraft, in *mandate.Input, now t
 	if ccy == "" {
 		return book, []mandateMissing{{reason: "the order names no currency for " + sym}}
 	}
-	fresh := func(need mandatebook.SeriesNeed) (*mandatebook.CloseSeries, bool) {
+	fresh := func(need closeseries.Need) (*closeseries.Series, bool) {
 		series := s.mandateHistoryForNeed(context.Background(), need)
-		return series, series != nil && !mandatebook.SeriesStale(series, now) && len(series.Closes) >= mandate.Closes
+		return series, series != nil && !closeseries.Stale(series, now) && len(series.Closes) >= mandate.Closes
 	}
 	var missing []mandateMissing
 	if returns := mandate.ReturnsSeriesFor(sym, ccy, in.LineISINs[mandatebook.ContractLegID(draft.Contract.ConID)]); returns != sym {
 		// A line moved by its proxy's returns (mandate.ReturnsProxies): the
 		// proxy is the index, which every verdict reads; its price is the
 		// held line's or the order's limit, never the proxy's close.
-		proxy := mandatebook.IndexSeriesNeed()
+		proxy := closeseries.IndexNeed()
 		if series, ok := fresh(proxy); ok && returns == proxy.Contract.Symbol {
-			book.Series[returns] = mandatebook.SeriesInput(series, now)
+			book.Series[returns] = closeseries.Input(series, now)
 		} else {
 			missing = append(missing, mandateMissing{reason: "no daily history for " + returns + ", whose returns " + sym + " is measured by"})
 		}
@@ -1045,20 +1046,20 @@ func (s *Server) mandateOrderBook(draft rpc.OrderDraft, in *mandate.Input, now t
 				return book, []mandateMissing{{reason: "daily history for " + sym + " is ambiguous across distinct contracts"}}
 			}
 		}
-		if series, ok := fresh(mandatebook.SeriesNeed{Key: "u:" + sym, Contract: contract}); ok {
-			book.Series[sym] = mandatebook.SeriesInput(series, now)
+		if series, ok := fresh(closeseries.Need{Key: "u:" + sym, Contract: contract}); ok {
+			book.Series[sym] = closeseries.Input(series, now)
 		} else if series := s.strategyLineSeries(draft.Contract.ConID, now); series != nil {
 			// A registered strategy's line the book does not hold yet is
 			// measured on the strategy's own closes, as its verdict's
 			// headroom was, so its first row is never refused unmeasured.
-			book.Series[sym] = mandatebook.SeriesInput(series, now)
+			book.Series[sym] = closeseries.Input(series, now)
 		} else {
-			missing = append(missing, mandateMissing{need: mandatebook.SeriesNeed{Key: "u:" + sym, Contract: contract}, reason: "no daily history for " + sym + " yet; the desk is fetching it"})
+			missing = append(missing, mandateMissing{need: closeseries.Need{Key: "u:" + sym, Contract: contract}, reason: "no daily history for " + sym + " yet; the desk is fetching it"})
 		}
 	}
 	if base := normCcy(in.BaseCurrency); ccy != base {
 		if series, ok := fresh(mandateFXNeed(base, ccy)); ok {
-			book.FX[ccy] = mandatebook.SeriesInput(series, now)
+			book.FX[ccy] = closeseries.Input(series, now)
 		} else {
 			missing = append(missing, mandateMissing{need: mandateFXNeed(base, ccy),
 				reason: "no daily history for the " + base + "/" + ccy + " exchange rate yet; the desk is fetching it"})

@@ -14,7 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
-	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
+	"github.com/osauer/canary/v5/internal/daemon/mandatecut"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/mandate"
@@ -68,7 +68,7 @@ func mandateMoneyOrderLimit(row rpc.PositionView, base string, maxOrderNotional,
 // cycle that set it (a kept order under a cap that no longer
 // binds read "the batch asks for 150; " with nothing after, and one kept at
 // 110 under a cap now at 111 named the 111).
-func mandateCycleQuantity(c *mandatebook.Cut, in mandateReductionInput, base string) (int, string) {
+func mandateCycleQuantity(c *mandatecut.Cut, in mandateReductionInput, base string) (int, string) {
 	qty := c.Units
 	limit := mandateMoneyOrderLimit(c.Row, base, in.MaxOrderNotional, in.OrderCapBase)
 	if limit > 0 {
@@ -102,7 +102,7 @@ func mandateCycleQuantity(c *mandatebook.Cut, in mandateReductionInput, base str
 // mandateReductionRow builds one row of the batch: a reduce-only order of
 // qty on the leg this cycle, with the arithmetic and the verdict it was
 // sized on. Every row is NeverSkipVeto.
-func (e *proposalEngine) mandateReductionRow(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, in mandateReductionInput, st *rpc.TradeProposalMandateStatus, batch mandatebook.Batch, c *mandatebook.Cut, qty int, waits, ccy string) rpc.TradeProposal {
+func (e *proposalEngine) mandateReductionRow(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, in mandateReductionInput, st *rpc.TradeProposalMandateStatus, batch mandatecut.Batch, c *mandatecut.Cut, qty int, waits, ccy string) rpc.TradeProposal {
 	row := c.Row
 	action := mandateAction(row)
 	effect := rpc.OrderPositionEffectReduce
@@ -156,7 +156,7 @@ func (e *proposalEngine) mandateReductionRow(policy policyfiles.Protection, stat
 		reason += fmt.Sprintf(", short of the %s target", riskcapital.FormatMoney(batch.Target, ccy))
 	}
 	details := []string{
-		fmt.Sprintf("loss measure %s · loss room %s · target %s (%.0f%% of the room, the full plan's sizing objective)", riskcapital.FormatMoney(batch.LossBefore, ccy), riskcapital.FormatMoney(batch.Budget, ccy), riskcapital.FormatMoney(batch.Target, ccy), mandatebook.ReductionTargetFactor*100),
+		fmt.Sprintf("loss measure %s · loss room %s · target %s (%.0f%% of the room, the full plan's sizing objective)", riskcapital.FormatMoney(batch.LossBefore, ccy), riskcapital.FormatMoney(batch.Budget, ccy), riskcapital.FormatMoney(batch.Target, ccy), mandatecut.TargetFactor*100),
 		fmt.Sprintf("planned cut %d of %d, acted on in this order; if all %d planned %s fill, this cut takes %s off the loss measure and %s a year off the volatility", c.Rank, len(batch.Cuts), c.Units, unit, riskcapital.FormatMoney(c.LossCut, ccy), riskcapital.FormatMoney(c.RiskCut, ccy)),
 		fmt.Sprintf("volatility %s a year against the sizing budget %s, the 1-day swing beside the loss measure", riskcapital.FormatMoney(batch.RiskBefore, ccy), riskcapital.FormatMoney(v.Capital.BudgetAnnualSD, ccy)),
 	}

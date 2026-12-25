@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/core"
-	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
+	"github.com/osauer/canary/v5/internal/daemon/closeseries"
 	"github.com/osauer/canary/v5/internal/marketcal"
 )
 
@@ -147,7 +147,7 @@ func LastSession(date string, market marketcal.Market, now time.Time) string {
 
 // DecisionDays returns the latest decided month-end (the last session
 // of a month on the core's exchange calendar whose close is in: an earlier
-// day, or the same day from mandatebook.DecisionAfter past its scheduled close) and
+// day, or the same day from closeseries.DecisionAfter past its scheduled close) and
 // the next one. Empty with a reason when the calendar does not cover them.
 func DecisionDays(now time.Time, market marketcal.Market) (latest, next string, why string) {
 	cal := marketcal.NewWithClock(func() time.Time { return now })
@@ -182,7 +182,7 @@ func DecisionDays(now time.Time, market marketcal.Market) (latest, next string, 
 	if !ok {
 		return "", "", "the " + label + " calendar does not cover " + local.Format("January 2006")
 	}
-	if !now.Before(this.close.Add(mandatebook.DecisionAfter)) {
+	if !now.Before(this.close.Add(closeseries.DecisionAfter)) {
 		nextMonth := time.Date(local.Year(), local.Month()+1, 1, 12, 0, 0, 0, loc)
 		after, _ := monthEnd(nextMonth.Year(), nextMonth.Month())
 		return this.date, after.date, ""

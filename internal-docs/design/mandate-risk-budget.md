@@ -369,7 +369,7 @@ acts through the same batch:
 
 ## Decision-grade history
 
-The mandate keeps its own daily closes (`mandatebook/closes.go`), apart from the
+The mandate keeps its own daily closes (`internal/daemon/closeseries`), apart from the
 chart store. It holds 320 closes and needs 253, fresh within one completed US
 session. A failed refresh keeps the last good series. No bar is invented.
 

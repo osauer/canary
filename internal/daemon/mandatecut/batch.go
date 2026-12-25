@@ -1,19 +1,20 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package mandatebook
+package mandatecut
 
 import (
 	"cmp"
 	"slices"
 
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-// ReductionTargetFactor sizes the batch to this share of the loss room, so the next
+// TargetFactor sizes the batch to this share of the loss room, so the next
 // verdict reads within rather than over by a hair.
-const ReductionTargetFactor = 0.95
+const TargetFactor = 0.95
 
 // reductionExpirySessions is how close to expiry an in-the-money long option is judged
 // by its exercise.
@@ -100,7 +101,7 @@ func WithoutShortHedges(book mandate.Input) mandate.Input {
 func HedgeExcess(book mandate.Input, leg mandate.Leg, held int) (int, float64) {
 	eval := func(bought int) *mandate.Stresses {
 		leg.Quantity = float64(bought)
-		return mandate.Evaluate(WithLegs(book, []mandate.Leg{leg})).Stresses
+		return mandate.Evaluate(mandatebook.WithLegs(book, []mandate.Leg{leg})).Stresses
 	}
 	now, none := eval(0), eval(held)
 	if now == nil || none == nil {
@@ -113,7 +114,7 @@ func HedgeExcess(book mandate.Input, leg mandate.Leg, held int) (int, float64) {
 		if next == nil {
 			return 0, 0
 		}
-		if next.IndexLossBase > Epsilon && at.IndexRiseLossBase <= riseRoom+Epsilon {
+		if next.IndexLossBase > mandatebook.Epsilon && at.IndexRiseLossBase <= riseRoom+mandatebook.Epsilon {
 			break
 		}
 		excess, at = excess+1, next
