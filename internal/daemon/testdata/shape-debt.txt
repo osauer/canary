@@ -131,6 +131,7 @@ policyfiles -> bookdelta 1
 policyfiles -> pkg/ibkr 1
 policyfiles -> riskcapital 1
 policyfiles -> stateio 1
+proposallog -> corestore 1
 proposallog -> orderbook 1
 proposallog -> policyfiles 1
 proposallog -> stateio 1
@@ -204,7 +205,7 @@ proposal_automatic.go 369
 proposal_automatic_submit.go 229
 proposal_budget.go 999
 proposal_generate.go 1126
-proposal_opportunity_store.go 441
+proposal_opportunity_store.go 361
 proposal_queue.go 557
 proposal_queue_executor.go 159
 proposal_safety_clone.go 451
@@ -349,7 +350,7 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 34443
+lines that need nothing of Server 34363
 methods of Server and functions that take it 1729
 
 [lock]

@@ -46,7 +46,7 @@ func ProposalsDigest(snap rpc.TradeProposalSnapshot) ([sha256.Size]byte, bool) {
 	return contentDigest(snap)
 }
 
-func ProposalsClean(snap rpc.TradeProposalSnapshot) bool {
+func proposalsClean(snap rpc.TradeProposalSnapshot) bool {
 	return snap.Kind == rpc.TradeProposalSnapshotKind &&
 		snap.SchemaVersion == rpc.TradeProposalSnapshotSchemaVersion &&
 		!snap.LoadedFromState && !snap.AsOf.IsZero() && snap.Revision == "empty" &&
@@ -54,7 +54,7 @@ func ProposalsClean(snap rpc.TradeProposalSnapshot) bool {
 		len(snap.Proposals) == 0
 }
 
-func OpportunitiesClean(snap rpc.OpportunitySnapshot) bool {
+func opportunitiesClean(snap rpc.OpportunitySnapshot) bool {
 	return snap.Kind == rpc.OpportunitySnapshotKind &&
 		snap.SchemaVersion == rpc.OpportunitySnapshotSchemaVersion &&
 		!snap.LoadedFromState && !snap.AsOf.IsZero() && snap.Revision == "empty" &&
@@ -66,7 +66,7 @@ func ProposalsValid(snap rpc.TradeProposalSnapshot) bool {
 	if snap.LoadedFromState {
 		return false
 	}
-	if ProposalsClean(snap) {
+	if proposalsClean(snap) {
 		return true
 	}
 	if snap.Kind != rpc.TradeProposalSnapshotKind ||
@@ -92,7 +92,7 @@ func OpportunitiesValid(snap rpc.OpportunitySnapshot) bool {
 	if snap.LoadedFromState {
 		return false
 	}
-	if OpportunitiesClean(snap) {
+	if opportunitiesClean(snap) {
 		return true
 	}
 	if snap.Kind != rpc.OpportunitySnapshotKind ||

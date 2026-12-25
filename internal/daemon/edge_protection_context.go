@@ -122,7 +122,7 @@ func (c *edgeProtectionJournal) read(ctx context.Context, store *corestore.Store
 		// record to prove a match is unique.
 		submitted, proposalSeq := slices.Clip(c.submitted), c.proposalSeq
 		for {
-			page, err := store.LoadEvents(ctx, corestore.EventQuery{ScopeKey: stateio.DaemonStateScope, Type: proposalCoreEventType, AfterEventSeq: proposalSeq, Limit: edgeProtectionPage})
+			page, err := store.LoadEvents(ctx, corestore.EventQuery{ScopeKey: stateio.DaemonStateScope, Type: proposallog.ProposalEventType, AfterEventSeq: proposalSeq, Limit: edgeProtectionPage})
 			if err != nil {
 				return nil, nil, false
 			}
