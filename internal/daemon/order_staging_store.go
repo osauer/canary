@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -404,7 +405,7 @@ func (s *Server) waitingStagedOrders(scope stateio.BrokerScope, exclude string, 
 func stagedOrderListedRefs(orders []ibkrlib.OrderLifecycleEvent, views []rpc.OrderView) map[string]bool {
 	listed := map[string]bool{}
 	for _, o := range orders {
-		if brokerOrderWorking(o) {
+		if orderbook.BrokerOrderWorking(o) {
 			listed[strings.TrimSpace(o.OrderRef)] = true
 		}
 	}

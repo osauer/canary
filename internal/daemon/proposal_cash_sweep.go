@@ -1403,7 +1403,7 @@ func cashSweepCommitmentsFrom(orders []ibkrlib.OrderLifecycleEvent, queued []que
 		cashSweepUnacknowledgedBuyGuard(&out, orders, scope, evidence[0])
 	}
 	for _, o := range orders {
-		if !brokerOrderWorking(o) {
+		if !orderbook.BrokerOrderWorking(o) {
 			continue
 		}
 		if account := strings.TrimSpace(o.Account); account != "" && !strings.EqualFold(account, strings.TrimSpace(scope.Account)) {

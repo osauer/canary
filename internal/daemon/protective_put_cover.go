@@ -173,7 +173,7 @@ func (s *Server) pendingPutCover(draft rpc.OrderDraft) (sold, bought float64, er
 				return 0, 0, fmt.Errorf("a modified protection commitment is not reconciled")
 			}
 		}
-		if err := add(view, brokerOrderRemaining(row.Order), legsOf(row.Journal)); err != nil {
+		if err := add(view, orderbook.BrokerOrderRemaining(row.Order), legsOf(row.Journal)); err != nil {
 			return 0, 0, err
 		}
 		for i := range journal.views {

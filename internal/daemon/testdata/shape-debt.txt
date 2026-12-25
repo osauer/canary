@@ -183,7 +183,7 @@ proposal_stop_risk.go 241
 proposal_strategy_legs.go 169
 protection_coverage.go 335
 protection_policy_manager.go 197
-protective_exit.go 321
+protective_exit.go 312
 protective_oca.go 163
 protective_stop_guard.go 192
 reduce.go 447
@@ -198,7 +198,7 @@ risk_policy_manager.go 185
 rulebook_policy_manager.go 155
 rulebook_regime_stage.go 209
 setup_coverage.go 293
-setup_markouts.go 247
+setup_markouts.go 225
 setup_markouts_store.go 230
 setup_profiles.go 231
 stock_add.go 339
@@ -327,7 +327,7 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 48099
+lines that need nothing of Server 48038
 methods of Server and functions that take it 1420
 
 [lock]

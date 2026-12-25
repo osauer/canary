@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -228,7 +229,7 @@ func mandateStopForPosition(candidate brokerWorkingOrder, row rpc.PositionView) 
 	if order.ConID != row.ConID || !mandateStopEffective(candidate) || !strings.EqualFold(order.Action, mandateAction(row)) || !mandateConditionalOrder(order.OrderType) {
 		return mandateArmedStop{}, false
 	}
-	stop := mandateArmedStop{StopPrice: mandateStopPrice(order), Quantity: brokerOrderRemaining(order)}
+	stop := mandateArmedStop{StopPrice: mandateStopPrice(order), Quantity: orderbook.BrokerOrderRemaining(order)}
 	return stop, positiveFinite(stop.StopPrice) && positiveFinite(stop.Quantity)
 }
 

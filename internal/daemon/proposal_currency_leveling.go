@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -854,7 +855,7 @@ func (e *proposalEngine) currencyLevelingPair(ctx context.Context, pair rpc.Cont
 func currencyLevelingWorkingFrom(orders []ibkrlib.OrderLifecycleEvent, scope stateio.BrokerScope) map[string]bool {
 	out := map[string]bool{}
 	for _, o := range orders {
-		if !brokerOrderWorking(o) || !strings.EqualFold(strings.TrimSpace(o.SecType), "CASH") {
+		if !orderbook.BrokerOrderWorking(o) || !strings.EqualFold(strings.TrimSpace(o.SecType), "CASH") {
 			continue
 		}
 		if account := strings.TrimSpace(o.Account); account != "" && !strings.EqualFold(account, strings.TrimSpace(scope.Account)) {
@@ -899,7 +900,7 @@ func currencyLevelingCommitted(orders []ibkrlib.OrderLifecycleEvent, queued []qu
 	}
 	for _, o := range orders {
 		secType := strings.ToUpper(strings.TrimSpace(o.SecType))
-		if !brokerOrderWorking(o) || secType == "CASH" || !strings.EqualFold(strings.TrimSpace(o.Action), rpc.OrderActionBuy) {
+		if !orderbook.BrokerOrderWorking(o) || secType == "CASH" || !strings.EqualFold(strings.TrimSpace(o.Action), rpc.OrderActionBuy) {
 			continue
 		}
 		if account := strings.TrimSpace(o.Account); account != "" && !strings.EqualFold(account, strings.TrimSpace(scope.Account)) {

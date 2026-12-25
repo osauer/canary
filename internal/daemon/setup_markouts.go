@@ -209,36 +209,10 @@ func setupMarkoutSide(ev orderbook.OrderJournalEvent) string {
 // the source says so.
 func setupMarkoutFillTime(ev orderbook.OrderJournalEvent) (time.Time, string) {
 	receipt := ev.At.UTC()
-	if at, ok := parseIBKRExecTime(ev.ExecTime); ok && (receipt.IsZero() || !at.After(receipt.Add(setupMarkoutExecTimeSkew))) {
+	if at, ok := orderbook.ParseExecTime(ev.ExecTime); ok && (receipt.IsZero() || !at.After(receipt.Add(setupMarkoutExecTimeSkew))) {
 		return at.UTC(), "broker_exec_time"
 	}
 	return receipt, "journal_receipt"
-}
-
-// parseIBKRExecTime accepts "YYYYMMDD HH:MM:SS Zone" and the UTC form
-// "YYYYMMDD-HH:MM:SS". A bare local time without a zone is ambiguous and is
-// rejected.
-func parseIBKRExecTime(raw string) (time.Time, bool) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return time.Time{}, false
-	}
-	if at, err := time.Parse("20060102-15:04:05", raw); err == nil {
-		return at.UTC(), true
-	}
-	fields := strings.Fields(raw)
-	if len(fields) != 3 {
-		return time.Time{}, false
-	}
-	loc, err := time.LoadLocation(fields[2])
-	if err != nil {
-		return time.Time{}, false
-	}
-	at, err := time.ParseInLocation("20060102 15:04:05", fields[0]+" "+fields[1], loc)
-	if err != nil {
-		return time.Time{}, false
-	}
-	return at.UTC(), true
 }
 
 func setupMarkoutTradingWindows(s marketcal.Session) []marketcal.Window {

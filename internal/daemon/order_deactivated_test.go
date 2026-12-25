@@ -54,7 +54,7 @@ func TestDeactivatedOrdersStayVisibleWithoutProtectionOrWriteEligibility(t *test
 	if projected.LifecycleStatus != rpc.OrderLifecycleDeactivated {
 		t.Fatal("snapshot flag without status did not deactivate protection")
 	}
-	if !brokerOrderWorking(broker) {
+	if !orderbook.BrokerOrderWorking(broker) {
 		t.Fatal("retained order no longer blocks competing orders")
 	}
 	// A later explicit active openOrder resumes the same identity.

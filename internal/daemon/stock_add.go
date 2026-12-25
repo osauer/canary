@@ -539,7 +539,7 @@ func (s *Server) transmittedStagedBuys(orders []ibkrlib.OrderLifecycleEvent, eve
 		i := slices.IndexFunc(records, func(r rpc.StagedOrder) bool {
 			return stagedWorkingOrderMatchesRecord(r, o, ref, scope, now)
 		})
-		if i < 0 || !brokerOrderWorking(o) {
+		if i < 0 || !orderbook.BrokerOrderWorking(o) {
 			others = append(others, o)
 			continue
 		}
@@ -601,7 +601,7 @@ func transmittedStagedCommitments(c *cashSweepCommitments, buys []stagedWorkingB
 		o := b.order
 		ccy := normCcy(o.Currency)
 		mult, ok := cashSweepMultiplier(strings.ToUpper(strings.TrimSpace(o.SecType)), o.Multiplier, ccy)
-		amount := brokerOrderRemaining(o) * o.LimitPrice * mult
+		amount := orderbook.BrokerOrderRemaining(o) * o.LimitPrice * mult
 		if ccy == "" || !ok || o.OrderType != rpc.OrderTypeLMT || !positiveFinite(amount) || !finiteProtectionOptionPolicyValue(b.fee) || b.fee < 0 {
 			c.Unknown[ccy] = fmt.Sprintf("a transmitted staged buy in %s has no bounded cash commitment", ccy)
 			continue
@@ -640,7 +640,7 @@ func stockAddPending(in *risk.StockAddInput, orders []ibkrlib.OrderLifecycleEven
 		}
 	}
 	for _, o := range orders {
-		if !brokerOrderWorking(o) {
+		if !orderbook.BrokerOrderWorking(o) {
 			continue
 		}
 		if o.Account == "" || !strings.EqualFold(o.Account, scope.Account) {
@@ -651,13 +651,13 @@ func stockAddPending(in *risk.StockAddInput, orders []ibkrlib.OrderLifecycleEven
 		}
 		if o.Action == "SELL" {
 			protective := slices.Contains([]string{"STP", "STP LMT", "TRAIL", "TRAIL LIMIT"}, o.OrderType)
-			reservedSells[o.ConID] += brokerOrderRemaining(o)
-			covered := brokerOrderRemaining(o) > 0 && positiveFinite(reservedSells[o.ConID]) && held[o.ConID] >= reservedSells[o.ConID]
+			reservedSells[o.ConID] += orderbook.BrokerOrderRemaining(o)
+			covered := orderbook.BrokerOrderRemaining(o) > 0 && positiveFinite(reservedSells[o.ConID]) && held[o.ConID] >= reservedSells[o.ConID]
 			if !protective || !covered {
 				return fmt.Errorf("a pending sale must resolve before adding stock")
 			}
 			if o.ConID == contract.ConID {
-				in.StopQuantity += brokerOrderRemaining(o)
+				in.StopQuantity += orderbook.BrokerOrderRemaining(o)
 			}
 			continue
 		}

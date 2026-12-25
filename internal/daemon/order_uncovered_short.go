@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -251,11 +252,11 @@ func withPendingSoldCalls(pos *rpc.PositionsResult, symbol string, scope stateio
 		add = append(add, rpc.PositionView{Symbol: u, SecType: rpc.SecTypeOption, ConID: conID, Right: "C", Expiry: expiry, Multiplier: multiplier, Quantity: -quantity})
 	}
 	for _, o := range orders {
-		if !brokerOrderWorking(o) || !strings.EqualFold(o.Account, scope.Account) ||
+		if !orderbook.BrokerOrderWorking(o) || !strings.EqualFold(o.Account, scope.Account) ||
 			!strings.EqualFold(o.SecType, "OPT") || !strings.EqualFold(o.Action, rpc.OrderActionSell) {
 			continue
 		}
-		pending(o.Symbol, o.ConID, o.Right, o.Expiry, o.Multiplier, brokerOrderRemaining(o))
+		pending(o.Symbol, o.ConID, o.Right, o.Expiry, o.Multiplier, orderbook.BrokerOrderRemaining(o))
 	}
 	for _, o := range staged {
 		if o.IsOption() && strings.EqualFold(o.Action, rpc.OrderActionSell) {

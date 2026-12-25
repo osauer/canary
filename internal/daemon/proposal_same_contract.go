@@ -576,14 +576,14 @@ func (e *proposalEngine) queuedLiveKeys(proposals []rpc.TradeProposal) map[strin
 
 // sameContractWorkingOrder finds an order a complete broker inventory shows
 // working for p's exact contract and side: from any client and of any type,
-// in the inventory's account (brokerOrderWorking: what-if, terminal and
+// in the inventory's account (orderbook.BrokerOrderWorking: what-if, terminal and
 // filled orders are not working). The contract id is compared before the
 // security type, so an order listed without one still counts. unknown
 // reports a working order without a contract id that could be p's contract.
 func sameContractWorkingOrder(snapshot ibkrlib.OpenOrderSnapshot, scope stateio.BrokerScope, p rpc.TradeProposal) (match ibkrlib.OrderLifecycleEvent, found, unknown bool) {
 	family := sameContractSecFamily(nonEmptyString(p.Contract.SecType, p.SecType))
 	for _, order := range snapshot.Orders {
-		if !brokerOrderWorking(order) || !strings.EqualFold(order.Action, p.Action) {
+		if !orderbook.BrokerOrderWorking(order) || !strings.EqualFold(order.Action, p.Action) {
 			continue
 		}
 		if account := strings.TrimSpace(order.Account); account != "" && strings.TrimSpace(scope.Account) != "" && !strings.EqualFold(account, strings.TrimSpace(scope.Account)) {

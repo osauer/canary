@@ -6,8 +6,6 @@ package daemon
 import (
 	"context"
 	"fmt"
-	"math"
-	"strings"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
@@ -336,42 +334,11 @@ func openOrderSnapshotContains(snap ibkrlib.OpenOrderSnapshot, view rpc.OrderVie
 
 func openOrderSnapshotMatch(snap ibkrlib.OpenOrderSnapshot, view rpc.OrderView) (int, ibkrlib.OrderLifecycleEvent, bool) {
 	for i, order := range snap.Orders {
-		if openOrderSnapshotEventMatches(order, view) {
+		if orderbook.BrokerOrderMatchesView(order, view) {
 			return i, order, true
 		}
 	}
 	return -1, ibkrlib.OrderLifecycleEvent{}, false
-}
-
-// openOrderSnapshotEventMatches pairs a snapshot row with its journal row:
-// by PermID when both carry one, else by the session order id and client id
-// for an identical intent only (openOrderSameIntent), so a row the broker
-// already stamped pairs with a journal row that has not seen that status
-// event yet while a reused session id never pairs a different order.
-func openOrderSnapshotEventMatches(order ibkrlib.OrderLifecycleEvent, view rpc.OrderView) bool {
-	if view.PermID != 0 && order.PermID != 0 {
-		return order.PermID == view.PermID
-	}
-	if view.ReservedOrderID <= 0 || order.OrderID != view.ReservedOrderID || !order.ClientIDPresent || order.ClientID != view.ClientID {
-		return false
-	}
-	return openOrderSameIntent(order, view)
-}
-
-// openOrderSameIntent reports whether a snapshot row and a journal row name
-// the same order: the same contract (ConID, or symbol and security type when
-// either side has none), the same action and the same quantity.
-func openOrderSameIntent(order ibkrlib.OrderLifecycleEvent, view rpc.OrderView) bool {
-	if order.ConID > 0 && view.ConID > 0 {
-		if order.ConID != view.ConID {
-			return false
-		}
-	} else if !strings.EqualFold(strings.TrimSpace(order.Symbol), strings.TrimSpace(view.Symbol)) ||
-		!strings.EqualFold(strings.TrimSpace(order.SecType), strings.TrimSpace(view.SecType)) {
-		return false
-	}
-	return strings.EqualFold(strings.TrimSpace(order.Action), strings.TrimSpace(view.Action)) &&
-		math.Abs(order.TotalQuantity-view.Quantity) < 1e-9
 }
 
 // runOrderReconcileLoop is the standing sweep, launched once per daemon

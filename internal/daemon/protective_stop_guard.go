@@ -173,7 +173,7 @@ func protectiveStopGuardCommitted(working []brokerWorkingOrder, stop brokerWorki
 		if linked := protectiveStopGuardGroup(row); linked != "" && linked == group {
 			continue
 		}
-		total += brokerOrderRemaining(order)
+		total += orderbook.BrokerOrderRemaining(order)
 	}
 	return total
 }
@@ -205,7 +205,7 @@ func planProtectiveStopGuard(working []brokerWorkingOrder, positions []*ibkrlib.
 			}
 			continue
 		}
-		remaining := brokerOrderRemaining(order)
+		remaining := orderbook.BrokerOrderRemaining(order)
 		if remaining <= 0 {
 			continue
 		}

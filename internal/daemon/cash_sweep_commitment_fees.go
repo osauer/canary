@@ -99,7 +99,7 @@ func cashSweepWorkingBondCommitment(o ibkrlib.OrderLifecycleEvent, scope stateio
 			return 0, false
 		}
 	}
-	amount := brokerOrderRemaining(o)*o.LimitPrice*b.FacePerUnit/100 + b.AccruedBound
+	amount := orderbook.BrokerOrderRemaining(o)*o.LimitPrice*b.FacePerUnit/100 + b.AccruedBound
 	return amount, positiveFinite(amount)
 }
 
@@ -116,7 +116,7 @@ func cashSweepUnacknowledgedBuyGuard(out *cashSweepCommitments, orders []ibkrlib
 		}
 		seen := false
 		for _, order := range orders {
-			if brokerOrderWorking(order) && openOrderSnapshotEventMatches(order, view) {
+			if orderbook.BrokerOrderWorking(order) && orderbook.BrokerOrderMatchesView(order, view) {
 				seen = true
 				break
 			}

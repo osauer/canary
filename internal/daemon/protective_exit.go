@@ -149,17 +149,6 @@ func protectiveStockExitExempt(draft rpc.OrderDraft, position rpc.OrderPositionI
 	return inv.OtherWorkingSameSide+float64(draft.Quantity) <= position.Before+1e-9
 }
 
-// brokerOrderRemaining is the quantity a working broker order can still fill.
-func brokerOrderRemaining(order ibkrlib.OrderLifecycleEvent) float64 {
-	if order.Remaining > 0 {
-		return order.Remaining
-	}
-	if order.TotalQuantity > order.Filled {
-		return order.TotalQuantity - order.Filled
-	}
-	return 0
-}
-
 // workingOrderIdentity is what the competing-order count needs of a working
 // order, from a broker snapshot row or from Canary's own journal row.
 type workingOrderIdentity struct {
@@ -202,7 +191,7 @@ func (j journalInventory) legsOf(view *rpc.OrderView) map[int]rpc.StrategyOrderL
 const journalInventoryMargin = orderReconcileSnapshotWait
 
 func brokerOrderIdentity(order ibkrlib.OrderLifecycleEvent) workingOrderIdentity {
-	return workingOrderIdentity{SecType: order.SecType, Symbol: order.Symbol, Action: order.Action, ConID: order.ConID, Remaining: brokerOrderRemaining(order)}
+	return workingOrderIdentity{SecType: order.SecType, Symbol: order.Symbol, Action: order.Action, ConID: order.ConID, Remaining: orderbook.BrokerOrderRemaining(order)}
 }
 
 // journalOrderIdentity reads a journal row; one the broker has not yet
@@ -364,7 +353,7 @@ func protectiveExitInventoryFromSnapshot(snapshot ibkrlib.OpenOrderSnapshot, jou
 		for _, row := range working {
 			order := row.Order
 			if brokerOrderIsTarget(order, target) && strings.EqualFold(strings.TrimSpace(order.Action), rpc.OrderActionSell) && isProtectiveStopOrderType(order.OrderType) {
-				if remaining := brokerOrderRemaining(order); remaining > 0 && float64(draft.Quantity) < remaining-1e-9 {
+				if remaining := orderbook.BrokerOrderRemaining(order); remaining > 0 && float64(draft.Quantity) < remaining-1e-9 {
 					inv.ReducesWorkingStop = true
 				}
 			}

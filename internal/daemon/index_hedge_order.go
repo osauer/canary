@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -326,7 +327,7 @@ func (h *hedgeCommitmentRead) addWorkingOrders() error {
 				return fmt.Errorf("a modified future commitment is not reconciled")
 			}
 		}
-		remaining := brokerOrderRemaining(row.Order)
+		remaining := orderbook.BrokerOrderRemaining(row.Order)
 		if view.Filled > 0 && view.Quantity > 0 {
 			remaining = min(remaining, max(0, view.Quantity-view.Filled))
 		}
@@ -346,14 +347,14 @@ func (h *hedgeCommitmentRead) addWorkingOrders() error {
 // retains: such a fill may not be in positions yet.
 func (h *hedgeCommitmentRead) addTerminalFills() error {
 	for _, row := range h.snapshot.Orders {
-		if row.Filled <= 0 && !strings.EqualFold(row.Status, "Filled") || row.WhatIf || brokerOrderWorking(row) || (row.Account != "" && !strings.EqualFold(row.Account, h.scope.Account)) {
+		if row.Filled <= 0 && !strings.EqualFold(row.Status, "Filled") || row.WhatIf || orderbook.BrokerOrderWorking(row) || (row.Account != "" && !strings.EqualFold(row.Account, h.scope.Account)) {
 			continue
 		}
 		view := untrackedOrderView(row, h.scope, h.snapshot.AsOf)
 		view.Open = false
 		var matched *rpc.OrderView
 		for i := range h.journal.views {
-			if orderViewMatchesBrokerScope(h.journal.views[i], h.scope) && openOrderSnapshotEventMatches(row, h.journal.views[i]) {
+			if orderViewMatchesBrokerScope(h.journal.views[i], h.scope) && orderbook.BrokerOrderMatchesView(row, h.journal.views[i]) {
 				matched = &h.journal.views[i]
 				break
 			}
