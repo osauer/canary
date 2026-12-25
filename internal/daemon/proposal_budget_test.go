@@ -473,14 +473,14 @@ func TestBudgetReductionWithoutTheOwnersNumbersSwitchesItselfOff(t *testing.T) {
 	if err := policyfiles.ValidateProtection(p); err != nil {
 		t.Fatalf("an enabled governor without its caps failed the whole file: %v", err)
 	}
-	plan := budgetReductionPlan(p, budgetLatchedInput(), budgetTestBook(), optionExitTestTime())
+	plan := budgetReductionPlan(p, budgetLatchedInput(), budgetTestBook(), optionExitTestTime(), budgetOrderGate)
 	st := plan.status
 	if st.State != rpc.BudgetStateNeedsYourNumber || !strings.Contains(st.Reason, "premium_at_risk_pct_of_risk_capital") ||
 		!strings.Contains(st.Reason, "per_line_pct_of_risk_capital") || !strings.Contains(st.Reason, "max_order_notional") || len(plan.lines) != 0 {
 		t.Fatalf("governor without caps = %+v", st)
 	}
 	p.Buckets.BudgetReduction = &policyfiles.BudgetReduction{Enabled: true, Basis: rpc.BudgetBasisRulebook}
-	if plan := budgetReductionPlan(p, budgetLatchedInput(), budgetTestBook(), optionExitTestTime()); plan.status.State != rpc.BudgetStateNeedsYourNumber ||
+	if plan := budgetReductionPlan(p, budgetLatchedInput(), budgetTestBook(), optionExitTestTime(), budgetOrderGate); plan.status.State != rpc.BudgetStateNeedsYourNumber ||
 		!strings.Contains(plan.status.Reason, "max_order_notional") || strings.Contains(plan.status.Reason, "premium_at_risk") {
 		t.Fatalf("rulebook basis without an order size = %+v", plan.status)
 	}

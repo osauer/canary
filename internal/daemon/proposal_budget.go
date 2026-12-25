@@ -209,6 +209,19 @@ type budgetPlan struct {
 	reviewNote string
 }
 
+// budgetOrderSize is the most contracts one order of row may sell toward want
+// under the bucket's own max_order_notional, and the words for what holds it
+// there. An order it sized counts against the ones sized after it.
+type budgetOrderSize func(row rpc.PositionView, want int, maxOrderNotional float64) (limit int, heldBy string)
+
+// budgetGateFor starts the sizing of one plan's orders against a book.
+type budgetGateFor func(input budgetGovernorInput, pos *rpc.PositionsResult) budgetOrderSize
+
+// budgetOrderGate sizes the plan's orders with the order gate's own test.
+func budgetOrderGate(input budgetGovernorInput, pos *rpc.PositionsResult) budgetOrderSize {
+	return newBudgetGate(input, pos).size
+}
+
 // budgetGate sizes one governor order as the order gate will judge it, as the
 // forced reduction does. Sized by max_order_notional alone, a card could ask
 // for more contracts than [order_limits] max_option_contracts admits, and the
@@ -266,8 +279,8 @@ const budgetCandidateLimit = 3
 // Rulebook policy in force is advisory (there is no review gate, because the
 // owner approves every order anyway), so the status names it in
 // rulebook_review and every row carries it as a detail line.
-func budgetReductionPlan(policy policyfiles.Protection, input budgetGovernorInput, pos *rpc.PositionsResult, now time.Time) budgetPlan {
-	plan := budgetMeasurePlan(policy, input, pos, now)
+func budgetReductionPlan(policy policyfiles.Protection, input budgetGovernorInput, pos *rpc.PositionsResult, now time.Time, gate budgetGateFor) budgetPlan {
+	plan := budgetMeasurePlan(policy, input, pos, now, gate)
 	if policy.Buckets.BudgetReduction.EffectiveBasis() == rpc.BudgetBasisRulebook {
 		plan.status.RulebookReview, plan.reviewNote = budgetRulebookReview(input.RulebookStatus)
 	}
@@ -300,7 +313,7 @@ func budgetRulebookReview(st rpc.RulebookPolicyStatus) (review, note string) {
 // approved), its block enforcement class (advisory or stronger), the brake
 // (latched or breached), and the base currency (the constitution's must be
 // the account's).
-func budgetMeasurePlan(policy policyfiles.Protection, input budgetGovernorInput, pos *rpc.PositionsResult, now time.Time) budgetPlan {
+func budgetMeasurePlan(policy policyfiles.Protection, input budgetGovernorInput, pos *rpc.PositionsResult, now time.Time, gate budgetGateFor) budgetPlan {
 	bucket := policy.Buckets.BudgetReduction
 	if input.Rulebook.ID == "" {
 		// An input built without a Rulebook policy (a test seam) must not
@@ -318,7 +331,7 @@ func budgetMeasurePlan(policy policyfiles.Protection, input budgetGovernorInput,
 		}}
 	}
 	if bucket.EffectiveBasis() == rpc.BudgetBasisRulebook {
-		return budgetRulebookPlan(policy, input, pos, now)
+		return budgetRulebookPlan(policy, input, pos, now, gate)
 	}
 	mode := bucket.EffectiveMode()
 	plan := budgetPlan{status: rpc.TradeProposalBudgetStatus{
@@ -383,7 +396,7 @@ func budgetMeasurePlan(policy policyfiles.Protection, input budgetGovernorInput,
 		remaining -= float64(line.perLineCut) * line.unitBase
 	}
 	budgetTotalPass(plan.lines, plan.ranked, remaining-plan.totalCap, budgetLineUnitValue)
-	budgetPlanOrders(&plan, bucket.MaxOrderNotional, newBudgetGate(input, pos))
+	budgetPlanOrders(&plan, bucket.MaxOrderNotional, gate(input, pos))
 	if totalExcess := plan.total - plan.totalCap; totalExcess > budgetMoneyEpsilon {
 		st.TotalExcessBase = new(totalExcess)
 	}
@@ -703,7 +716,7 @@ func budgetRulebookMeasureLines(policy policyfiles.Protection, rulebook risk.Rul
 // non-sellable, and debit spreads are netted via risk.PremiumAtRiskLegs.
 // It needs the account's NLV, not the risk constitution or available funds,
 // and waits for no brake.
-func budgetRulebookPlan(policy policyfiles.Protection, input budgetGovernorInput, pos *rpc.PositionsResult, now time.Time) budgetPlan {
+func budgetRulebookPlan(policy policyfiles.Protection, input budgetGovernorInput, pos *rpc.PositionsResult, now time.Time, gate budgetGateFor) budgetPlan {
 	mode := policy.Buckets.BudgetReduction.EffectiveMode()
 	rb := input.Rulebook
 	watchPct, actPct, set := rb.PremiumBudgetInForce(input.RegimeStage, input.RegimeStageCarried)
@@ -759,7 +772,7 @@ func budgetRulebookPlan(policy policyfiles.Protection, input budgetGovernorInput
 		st.PremiumExcessBase = new(plan.excess)
 		budgetTotalPass(plan.lines, plan.ranked, plan.excess-cut, budgetLineUnitAtRisk)
 	}
-	budgetPlanOrders(&plan, policy.Buckets.BudgetReduction.MaxOrderNotional, newBudgetGate(input, pos))
+	budgetPlanOrders(&plan, policy.Buckets.BudgetReduction.MaxOrderNotional, gate(input, pos))
 	if overLine || plan.excess > budgetMoneyEpsilon {
 		st.State = rpc.BudgetStateOverBudget
 	} else {
@@ -856,18 +869,27 @@ func (e *proposalEngine) budgetReductionProposals(policy policyfiles.Protection,
 		resolved := locks.Resolve(pos)
 		input.Locked = func(conID int) bool { return locksErr != nil || resolved.Locked(conID) }
 	}
-	plan := budgetReductionPlan(policy, input, pos, now)
-	st := plan.status
+	out, st := budgetRows(proposalrow.Inputs{Policy: policy, Status: status, Acct: acct, Pos: pos, Sources: sources, MarketEvents: marketEvents, Scope: scope, Now: now}, input, budgetOrderGate)
 	if locksErr != nil {
 		st.Reason = strings.TrimSpace(st.Reason + " The locked holdings list cannot be confirmed; budget reductions are held.")
 	}
+	out = slices.DeleteFunc(out, func(p rpc.TradeProposal) bool { return e != nil && e.isIgnored(scope, p.Key) })
+	st.Rows = len(out)
+	return out, &st
+}
+
+// budgetRows measures the book against the budget, plans what to sell and
+// writes a row for every line the plan cuts, with the budget's status.
+func budgetRows(in proposalrow.Inputs, input budgetGovernorInput, gate budgetGateFor) ([]rpc.TradeProposal, rpc.TradeProposalBudgetStatus) {
+	policy, now := in.Policy, in.Now
+	plan := budgetReductionPlan(policy, input, in.Pos, now, gate)
 	var out []rpc.TradeProposal
 	for _, line := range plan.lines {
 		cut := line.perLineCut + line.totalCut
 		if cut <= 0 {
 			continue
 		}
-		p := budgetReductionRow(policy, status, sources, now, plan, line, cut)
+		p := budgetReductionRow(policy, in.Status, in.Sources, now, plan, line, cut)
 		// 23/5 mixed-mark policy: outside the US options session, option
 		// marks are frozen at the prior close and cannot serve as a fresh
 		// quote for automated sizing.
@@ -877,23 +899,19 @@ func (e *proposalEngine) budgetReductionProposals(policy policyfiles.Protection,
 			proposalrow.BlockBy(&p, rpc.TradingBlocker{Code: "fresh_option_quote_required", Message: "the US options session is closed, so the option mark is not a fresh quote for order sizing", Action: "Refresh during the options session (09:30-16:15 ET) so the mark is current before acting."})
 		}
 		if line.unit {
-			proposalrow.BlockBy(&p, strategyLegBlocker(pos, line.row.ConID))
+			proposalrow.BlockBy(&p, strategyLegBlocker(in.Pos, line.row.ConID))
 		}
-		proposalrow.AddPositionContext(&p, line.row, acct)
-		proposalrow.ApplyMarketEvents(&p, marketEvents)
-		if st.Shadow {
+		proposalrow.AddPositionContext(&p, line.row, in.Acct)
+		proposalrow.ApplyMarketEvents(&p, in.MarketEvents)
+		if plan.status.Shadow {
 			// In front of every other blocker: the mode is the first thing a
 			// reader must know about the row.
 			p.Blockers = append([]rpc.TradingBlocker{budgetShadowBlocker()}, p.Blockers...)
 			p.State = rpc.TradeProposalStateBlocked
 		}
-		if e != nil && e.isIgnored(scope, p.Key) {
-			continue
-		}
 		out = append(out, p)
 	}
-	st.Rows = len(out)
-	return out, &st
+	return out, plan.status
 }
 
 // budgetReductionRow builds one governor proposal. The quantity is the sum of
@@ -1096,9 +1114,9 @@ func budgetOrderLimit(row rpc.PositionView, maxOrderNotional float64) int {
 // lines' cuts in rank order, each split into orders of at most what
 // max_order_notional allows. A line's first order is this cycle's row; the
 // rest follow one cycle at a time, each re-measured from the position as it
-// then is. The status carries the plan and the first three candidates. gate
+// then is. The status carries the plan and the first three candidates. size
 // holds each line's order to what the order gate admits.
-func budgetPlanOrders(plan *budgetPlan, maxOrderNotional float64, gate *budgetGate) {
+func budgetPlanOrders(plan *budgetPlan, maxOrderNotional float64, size budgetOrderSize) {
 	st := &plan.status
 	for n, i := range plan.ranked {
 		line := plan.lines[i]
@@ -1113,7 +1131,7 @@ func budgetPlanOrders(plan *budgetPlan, maxOrderNotional float64, gate *budgetGa
 			}
 			st.Candidates = append(st.Candidates, c)
 		}
-		limit, heldBy := gate.size(line.row, min(line.perLineCut+line.totalCut, line.contracts), maxOrderNotional)
+		limit, heldBy := size(line.row, min(line.perLineCut+line.totalCut, line.contracts), maxOrderNotional)
 		plan.lines[i].limit, plan.lines[i].heldBy = limit, heldBy
 		for left, cycle := min(line.perLineCut+line.totalCut, line.contracts), 1; left > 0; cycle++ {
 			contracts := left
