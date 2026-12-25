@@ -142,7 +142,7 @@ policy_files.go 1362
 policy_help_generated.go 186
 policy_migration.go 224
 policy_toml_doc.go 284
-portfolio_plan.go 220
+portfolio_plan.go 226
 portfolio_snapshot.go 159
 proposal_automatic.go 369
 proposal_automatic_submit.go 229
@@ -175,13 +175,13 @@ regime.go 343
 regime_decisions.go 201
 regime_fetch_macro.go 432
 regime_fetch_market.go 470
-regime_projection_recovery.go 300
+regime_projection_recovery.go 303
 reporting.go 295
 risk_policy_manager.go 186
 rulebook.go 1134
 rulebook_policy.go 280
 rulebook_policy_file.go 316
-rulebook_regime_stage.go 209
+rulebook_regime_stage.go 208
 scorecard_authority.go 367
 server_state.go 674
 server_test_seams.go 161
@@ -315,8 +315,8 @@ VerifyBackup in corestore/backup.go 1
 WriteSyncedPrivateStateAtomic in stateio/stateio.go 1
 
 [total]
-lines that need nothing of Server 80852
-methods of Server and functions that take it 1779
+lines that need nothing of Server 80860
+methods of Server and functions that take it 1778
 
 [lock]
 Server.mu -> gatewayAppWatch.mu 1
@@ -605,8 +605,6 @@ riskcapital.Store.mu -> corestore.Store.writeMu 1
 rulesRuntime.rulesEvaluationMu -> regimeRuntime.regimeConsumerWakeMu 1
 rulesRuntime.rulesEvaluationMu -> rulesRuntime.rulesMu 1
 rulesRuntime.rulesEvaluationMu -> rulesRuntime.rulesRegimeStageMu 1
-rulesRuntime.rulesRegimeStageMu -> corestore.Store.healthMu 1
-rulesRuntime.rulesRegimeStageMu -> corestore.Store.writeMu 1
 setupCoverageRecorder.io -> setupCoverageRecorder.mu 1
 setupMarkoutStore.mu -> corestore.Store.healthMu 1
 setupMarkoutStore.mu -> corestore.Store.writeMu 1

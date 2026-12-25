@@ -780,7 +780,11 @@ func (c *ruleContext) regimeEval(eval func(set string, rt RegimeThresholds) Rule
 		if statusWeight(calm.Status) > statusWeight(carried.Status) {
 			row = calm
 		}
-		row.Notes = append(row.Notes, fmt.Sprintf("regime stage %s carried from %s — worse of carried/calm thresholds applied", stage, c.in.RegimeStageAsOf.Format("Jan 2 15:04 MST")))
+		from := "carried from " + c.in.RegimeStageAsOf.Format("Jan 2 15:04 MST")
+		if c.in.RegimeStageAsOf.IsZero() {
+			from = "applied without a current regime read"
+		}
+		row.Notes = append(row.Notes, fmt.Sprintf("regime stage %s %s — worse of carried/calm thresholds applied", stage, from))
 		return row
 	}
 }

@@ -204,7 +204,12 @@ New York sessions at the minimum depth. Values live in `regimeGates`
   days.
 - When an outage hides a red that had confirmed, and counting it would read
   confirmed stress, the stage is `data_quality` (governor `stage_blanked`,
-  reason `outage_hides_confirmation`), so the rulebook keeps its last bucket.
+  reason `outage_hides_confirmation`), and the rulebook keeps its last bucket.
+  If the stage this replaced belongs to a stricter bucket, the rulebook moves
+  to that one. No stage was read, so it counts as carried, never as current:
+  each rule applies the worse of that bucket's limits and the calm ones, and
+  stock additions and plan entries wait. On a closed date the rulebook keeps
+  its last bucket.
 - USD/JPY is fresh on a live tick while IDEALPRO trades (Sunday 17:15 to
   Friday 17:00 New York, less the daily 17:00 to 17:15 pause) and `not_due`
   otherwise. Dealer gamma is fresh from a compute on the current New York
