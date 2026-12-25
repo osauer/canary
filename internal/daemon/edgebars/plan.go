@@ -38,7 +38,7 @@ func refreshPlan(now time.Time, globalFullDue bool, series Series) (lookback int
 	return DailyLookbackDays, true
 }
 
-// edgeOptionCloseReadAt is when a US session's last hourly bar is taken to be
+// The hour and minute at which a US session's last hourly bar is taken to be
 // readable, in New York time: twenty minutes after the 16:00 close.
 // Engineering allowance.
 const optionCloseReadHour, optionCloseReadMinute = 16, 20

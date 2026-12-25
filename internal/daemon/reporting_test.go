@@ -90,7 +90,7 @@ func TestReportingCandidateAndActiveFetchSerialize(t *testing.T) {
 	}()
 	select {
 	case <-activeEntered:
-		t.Fatal("active fetch entered while candidate owned flexBrokerMu")
+		t.Fatal("active fetch entered while candidate owned the lane")
 	case <-time.After(50 * time.Millisecond):
 	}
 	close(releaseCandidate)
@@ -100,7 +100,7 @@ func TestReportingCandidateAndActiveFetchSerialize(t *testing.T) {
 	select {
 	case <-activeEntered:
 	case <-time.After(time.Second):
-		t.Fatal("active fetch did not enter after candidate released flexBrokerMu")
+		t.Fatal("active fetch did not enter after candidate released the lane")
 	}
 	if err := <-activeDone; err != nil {
 		t.Fatal(err)

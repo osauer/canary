@@ -176,7 +176,7 @@ func (s *Server) fetchFlexDateRange(ctx context.Context, from, to time.Time) (fl
 }
 
 // historical scopes the generation guard to the requested date range; see
-// retainFlexStatementWithGenerationPolicy.
+// flexfetch.Retain.
 func (s *Server) fetchFlexDateRangeWithPollAttempts(ctx context.Context, from, to time.Time, pollAttempts int, historical bool) (flexfetch.Outcome, error) {
 	from, to = flexfetch.DateUTC(from), flexfetch.DateUTC(to)
 	if from.IsZero() || to.IsZero() || from.After(to) || int(to.Sub(from)/(24*time.Hour))+1 > 365 || pollAttempts < 1 {
