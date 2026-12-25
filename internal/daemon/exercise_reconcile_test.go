@@ -36,7 +36,7 @@ func exerciseReconcileFixtureGenerated(t *testing.T, generatedOffset time.Durati
 		t.Fatal(err)
 	}
 	digest := sha256.Sum256([]byte("authenticated-synthetic-active-query-file"))
-	file := corestore.StatementFileRecord{FileKey: "synthetic.xml", SHA256: digest, Status: statementProjectionStatus}
+	file := corestore.StatementFileRecord{FileKey: "synthetic.xml", SHA256: digest, Status: "parsed"}
 	option := flexstmt.OptionEvent{AccountID: e.Account, ConID: 101, UnderlyingConID: 102, AssetClass: "OPT", TransactionType: "EXERCISE", Quantity: new(1.0), TradeID: "trade-one"}
 	trade := flexstmt.Trade{AccountID: e.Account, ConID: 101, UnderlyingConID: 102, AssetClass: "OPT", Side: "SELL", OpenClose: "C", Quantity: new(-1.0), TradeID: "trade-one", ExecutionID: "execution-one", ExecutedAt: at.Add(time.Minute)}
 	optionRaw, _ := json.Marshal(option)

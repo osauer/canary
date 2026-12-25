@@ -15,15 +15,14 @@ import (
 // at the same time before parsing the first.
 func TestStatementFilesAreLoadedWhenTheyAreParsed(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	s := &Server{}
 	const reports = 12
 	for i := range reports {
 		writeYearToDateReport(t, fmt.Sprintf("flex-%02d.xml", i), i, 2, "10")
 	}
-	cache := &s.flex.retainedFlex
+	cache := &retainedFlexCache{}
 	read := func() []statementProjectionFile {
 		t.Helper()
-		files, err := readStatementProjectionFiles(t.Context(), s.flexEvidenceSelection())
+		files, err := readStatementProjectionFiles(t.Context(), flexEvidenceSelection{})
 		if err != nil || len(files) != reports {
 			t.Fatalf("%d files, %v", len(files), err)
 		}
@@ -48,7 +47,7 @@ func TestStatementFilesAreLoadedWhenTheyAreParsed(t *testing.T) {
 
 	// A file replaced after it was fingerprinted is refused, not taken for the
 	// one that was accepted.
-	s.flex.retainedFlex = retainedFlexCache{}
+	cache = &retainedFlexCache{}
 	files = read()
 	writeYearToDateReport(t, "flex-05.xml", 5, 2, "99")
 	if _, err := cache.parse(t.Context(), files); err == nil || !strings.Contains(err.Error(), `"flex-05.xml" changed while reading`) {
@@ -66,7 +65,7 @@ func TestStatementFilesAreLoadedWhenTheyAreParsed(t *testing.T) {
 		}
 	}
 	for range 20 {
-		s.flex.retainedFlex = retainedFlexCache{}
+		cache = &retainedFlexCache{}
 		files = read()
 		_, err := cache.parse(t.Context(), files)
 		if err == nil || !strings.Contains(err.Error(), "flex service envelope") {

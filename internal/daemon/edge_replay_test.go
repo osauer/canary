@@ -5,7 +5,6 @@ package daemon
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -17,7 +16,6 @@ import (
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
-	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -65,23 +63,12 @@ func TestEdgeReplayReadsTheProjectionHistoryAndPolicyInForce(t *testing.T) {
 		{day: "2026-09-04", quantity: 2, mark: 0.70},
 		{day: "2026-09-07", trades: replayFlexTrade(account, "sell", "2026-09-07", "SELL", -2, 0.50, 99, -302, "C")},
 	}))
-	statements, err := flexstmt.Parse(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	queryFingerprint := flexQueryFingerprint("424242")
-	files, days, records, versions, err := buildStatementProjection([]statementProjectionFile{{name: "replay.xml", size: int64(len(raw)), digest: sha256.Sum256(raw), data: raw, statements: statements}}, now, queryFingerprint)
-	if err != nil {
-		t.Fatal(err)
-	}
 	store, err := corestore.Open(t.Context(), corestore.Options{Path: filepath.Join(privateTestDir(t), "daemon.db")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	if err := store.ReplaceStatementProjection(t.Context(), statementProjectionScopeForSelection(flexEvidenceSelection{ActiveQueryFingerprint: queryFingerprint}), files, days, records, versions); err != nil {
-		t.Fatal(err)
-	}
+	seedStatements(t, store, "424242", now, raw)
 	port := 4001
 	srv := &Server{
 		cfg:       &config.Resolved{Gateway: config.Gateway{Account: account, Port: &port}, Flex: config.Flex{Enabled: true, QueryID: "424242"}},
@@ -182,23 +169,12 @@ func replayTestServer(t *testing.T, now time.Time) (*Server, *corestore.Store) {
 		{day: "2026-09-04", quantity: 2, mark: 0.70},
 		{day: "2026-09-07", trades: replayFlexTrade(account, "sell", "2026-09-07", "SELL", -2, 0.50, 99, -302, "C")},
 	}))
-	statements, err := flexstmt.Parse(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	queryFingerprint := flexQueryFingerprint("424242")
-	files, days, records, versions, err := buildStatementProjection([]statementProjectionFile{{name: "replay.xml", size: int64(len(raw)), digest: sha256.Sum256(raw), data: raw, statements: statements}}, now, queryFingerprint)
-	if err != nil {
-		t.Fatal(err)
-	}
 	store, err := corestore.Open(t.Context(), corestore.Options{Path: filepath.Join(privateTestDir(t), "daemon.db")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	if err := store.ReplaceStatementProjection(t.Context(), statementProjectionScopeForSelection(flexEvidenceSelection{ActiveQueryFingerprint: queryFingerprint}), files, days, records, versions); err != nil {
-		t.Fatal(err)
-	}
+	seedStatements(t, store, "424242", now, raw)
 	port := 4001
 	return &Server{
 		cfg:       &config.Resolved{Gateway: config.Gateway{Account: account, Port: &port}, Flex: config.Flex{Enabled: true, QueryID: "424242"}},
@@ -449,23 +425,12 @@ func replayServerWith(t *testing.T, now time.Time, days []replayFlexDay) (*Serve
 		days[i].trades = strings.ReplaceAll(days[i].trades, "ACCOUNT", account)
 	}
 	raw := []byte(replayFlexXML(account, days))
-	statements, err := flexstmt.Parse(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	queryFingerprint := flexQueryFingerprint("424242")
-	files, projectionDays, records, versions, err := buildStatementProjection([]statementProjectionFile{{name: "replay.xml", size: int64(len(raw)), digest: sha256.Sum256(raw), data: raw, statements: statements}}, now, queryFingerprint)
-	if err != nil {
-		t.Fatal(err)
-	}
 	store, err := corestore.Open(t.Context(), corestore.Options{Path: filepath.Join(privateTestDir(t), "daemon.db")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	if err := store.ReplaceStatementProjection(t.Context(), statementProjectionScopeForSelection(flexEvidenceSelection{ActiveQueryFingerprint: queryFingerprint}), files, projectionDays, records, versions); err != nil {
-		t.Fatal(err)
-	}
+	seedStatements(t, store, "424242", now, raw)
 	port := 4001
 	return &Server{
 		cfg:       &config.Resolved{Gateway: config.Gateway{Account: account, Port: &port}, Flex: config.Flex{Enabled: true, QueryID: "424242"}},

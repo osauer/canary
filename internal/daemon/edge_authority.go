@@ -900,15 +900,22 @@ func (s *Server) edgeNow() time.Time {
 	return time.Now().UTC()
 }
 
+// edgeProjectionEvidence is one account's accepted statements and the
+// fingerprint of the rows they were rebuilt from.
 type edgeProjectionEvidence struct {
 	Statements  []flexstmt.Statement
 	Fingerprint string
 }
 
 func (s *Server) loadEdgeProjectionEvidence(ctx context.Context, scope stateio.BrokerScope, scopeFingerprint string) (edgeProjectionEvidence, error) {
+	return loadStatementEvidence(ctx, s.coreStore, s.activeStatementProjectionScope(), scope, scopeFingerprint)
+}
+
+// loadStatementEvidence rebuilds one account's statements from the store's
+// view of them (projectionScope, see statementProjectionScopeForSelection).
+func loadStatementEvidence(ctx context.Context, core *corestore.Store, projectionScope string, scope stateio.BrokerScope, scopeFingerprint string) (edgeProjectionEvidence, error) {
 	var out edgeProjectionEvidence
-	projectionScope := s.activeStatementProjectionScope()
-	snapshot, err := s.coreStore.LoadStatementProjectionSnapshot(ctx, projectionScope, statementProjectionMaxRows*25, statementProjectionMaxRows)
+	snapshot, err := core.LoadStatementProjectionSnapshot(ctx, projectionScope, statementProjectionMaxRows*25, statementProjectionMaxRows)
 	if err != nil {
 		return out, err
 	}

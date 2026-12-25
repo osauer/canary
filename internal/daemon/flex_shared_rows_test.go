@@ -36,7 +36,7 @@ func yearToDateBody(days int, price string) string {
 func writeYearToDateReport(t *testing.T, name string, day, days int, price string) {
 	t.Helper()
 	generated := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC).AddDate(0, 0, day)
-	writeFlexFixture(t, name, generated.Format("20060102;150405"), "20260101", generated.AddDate(0, 0, -1).Format("20060102"), yearToDateBody(days, price))
+	writeReport(t, name, "U1234567", generated.Format("20060102;150405"), "20260101", generated.AddDate(0, 0, -1).Format("20060102"), yearToDateBody(days, price))
 }
 
 func retainedHeap() uint64 {
@@ -51,10 +51,10 @@ func retainedHeap() uint64 {
 // number of retained files times the length of the year.
 func TestRetainedFlexKeepsRepeatedRowsOnce(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	s := &Server{}
+	cache := &retainedFlexCache{}
 	load := func(want int) {
 		t.Helper()
-		got, problems, err := s.loadActiveRetainedFlexStatementsContext(t.Context(), nil)
+		got, problems, err := cache.load(t.Context(), nil, flexEvidenceSelection{})
 		if err != nil || len(problems) != 0 || len(got) != want {
 			t.Fatalf("statements=%d problems=%v err=%v", len(got), problems, err)
 		}
@@ -72,31 +72,31 @@ func TestRetainedFlexKeepsRepeatedRowsOnce(t *testing.T) {
 	if all > 4*one {
 		t.Fatalf("%d reports with the same rows keep %d KB, one keeps %d KB", files, all>>10, one>>10)
 	}
-	runtime.KeepAlive(s)
+	runtime.KeepAlive(cache)
 }
 
 // Sharing rows changes no evidence: the cached statements equal a plain parse
 // of the same files, and a row a later report corrects keeps both versions.
 func TestRetainedFlexSharingKeepsEveryFilesOwnEvidence(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	s := &Server{}
+	cache := &retainedFlexCache{}
 	writeYearToDateReport(t, "flex-a.xml", 0, 3, "10")
 	writeYearToDateReport(t, "flex-b.xml", 1, 4, "10")
 	writeYearToDateReport(t, "flex-c.xml", 2, 4, "11")
 	check := func(want int) {
 		t.Helper()
-		got, problems, err := s.loadActiveRetainedFlexStatementsContext(t.Context(), nil)
+		got, problems, err := cache.load(t.Context(), nil, flexEvidenceSelection{})
 		if err != nil || len(problems) != 0 || len(got) != want {
 			t.Fatalf("statements=%d problems=%v err=%v", len(got), problems, err)
 		}
-		plain, _, err := loadRetainedFlexStatementsContextSelected(t.Context(), nil, s.flexEvidenceSelection())
+		plain, _, err := parseEveryFile(t.Context(), flexEvidenceSelection{})
 		if err != nil || !reflect.DeepEqual(got, plain) {
 			t.Fatalf("cached evidence differs from the files: err=%v", err)
 		}
 	}
 	check(3)
-	shared := s.flex.retainedFlex.shared
-	if versions := shared.trades[s.flex.retainedFlex.rows["flex-a.xml"].statements[0].Trades[0].RecordID]; len(versions) != 2 {
+	shared := cache.shared
+	if versions := shared.trades[cache.rows["flex-a.xml"].statements[0].Trades[0].RecordID]; len(versions) != 2 {
 		t.Fatalf("a corrected trade keeps %d versions, want the original and the correction", len(versions))
 	}
 
@@ -111,7 +111,7 @@ func TestRetainedFlexSharingKeepsEveryFilesOwnEvidence(t *testing.T) {
 	check(2)
 	writeYearToDateReport(t, "flex-d.xml", 3, 4, "10")
 	check(3)
-	for id, versions := range s.flex.retainedFlex.shared.trades {
+	for id, versions := range cache.shared.trades {
 		if len(versions) != 1 {
 			t.Fatalf("trade %s still keeps %d versions after its corrected file left", id, len(versions))
 		}
@@ -122,10 +122,10 @@ func TestRetainedFlexSharingKeepsEveryFilesOwnEvidence(t *testing.T) {
 // file and parses another (run with -race).
 func TestRetainedFlexSharingLeavesServedStatementsAlone(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	s := &Server{}
+	cache := &retainedFlexCache{}
 	writeYearToDateReport(t, "flex-a.xml", 0, 4, "10")
 	writeYearToDateReport(t, "flex-b.xml", 1, 4, "10")
-	served, _, err := s.loadActiveRetainedFlexStatementsContext(t.Context(), nil)
+	served, _, err := cache.load(t.Context(), nil, flexEvidenceSelection{})
 	if err != nil || len(served) != 2 {
 		t.Fatalf("statements=%d err=%v", len(served), err)
 	}
@@ -147,7 +147,7 @@ func TestRetainedFlexSharingLeavesServedStatementsAlone(t *testing.T) {
 		}
 		done <- total
 	}()
-	if _, _, err := s.loadActiveRetainedFlexStatementsContext(t.Context(), nil); err != nil {
+	if _, _, err := cache.load(t.Context(), nil, flexEvidenceSelection{}); err != nil {
 		t.Fatal(err)
 	}
 	if total := <-done; total != 2*4*5*10 {

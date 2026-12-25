@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -188,7 +187,10 @@ func TestStatementProjectionKeepsUnchangedRowsOnTheirFirstFile(t *testing.T) {
 
 	// A daily refresh that repeats every row leaves every current row except
 	// the new report's metadata exactly as stored, so reconciling writes none.
-	store := openTestCoreStore(t, filepath.Join(privateTestDir(t), "daemon.db"))
+	store, err := corestore.Open(t.Context(), corestore.Options{Path: privateStorePath(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { _ = store.Close() })
 	scope := statementProjectionScopeForSelection(flexEvidenceSelection{})
 	refresh := func(files ...statementProjectionFile) corestore.StatementProjectionSnapshot {

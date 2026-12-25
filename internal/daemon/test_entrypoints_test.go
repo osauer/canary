@@ -112,13 +112,7 @@ func loadRetainedFlexStatements() ([]flexstmt.Statement, []string, error) {
 }
 
 func loadRetainedFlexStatementsContextSelected(ctx context.Context, checkpoint func(string) error, selection flexEvidenceSelection) ([]flexstmt.Statement, []string, error) {
-	return loadRetainedFlexStatementsWith(ctx, checkpoint, selection, nil, func(ctx context.Context, path string) ([]flexstmt.Statement, error) {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return nil, err
-		}
-		return flexstmt.ParseContext(ctx, data)
-	})
+	return (&retainedFlexCache{}).load(ctx, checkpoint, selection)
 }
 
 // retainFlexStatement accepts every complete, typed broker report, even when
@@ -144,17 +138,6 @@ func retainFlexStatementWithGenerationPolicy(ctx context.Context, raw []byte, se
 	return retainFlexStatementAgainst(ctx, raw, selection, historical, func(ctx context.Context) ([]flexstmt.Statement, []string, error) {
 		return loadRetainedFlexStatementsContextSelected(ctx, nil, selection)
 	})
-}
-
-// parse shares the same pure parser with readers that have already hashed the
-// files and checked them against the accepted SQLite inventory. Those callers
-// still recheck inventory, query and account authority before serving evidence.
-func (c *retainedFlexCache) parse(ctx context.Context, files []statementProjectionFile) ([]flexstmt.Statement, error) {
-	if err := c.lock(ctx); err != nil {
-		return nil, err
-	}
-	defer func() { <-c.gate }()
-	return c.parseLocked(ctx, files)
 }
 
 // polling reports whether the process-list poller is running.

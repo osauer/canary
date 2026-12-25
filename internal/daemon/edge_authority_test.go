@@ -401,7 +401,7 @@ func TestEdgeFlexAcquisitionMigratesV1AndRestartsWhenSameQuerySchemaChanged(t *t
 	}
 	queryFingerprint := flexQueryFingerprint(srv.cfg.Flex.QueryID)
 	digest := sha256.Sum256([]byte("same-query-current-schema"))
-	file := corestore.StatementFileRecord{FileKey: "current.xml", SHA256: digest, Status: statementProjectionStatus}
+	file := corestore.StatementFileRecord{FileKey: "current.xml", SHA256: digest, Status: "parsed"}
 	payload, err := json.Marshal(statementMetadataProjectionPayload{
 		Version: statementProjectionVersion, QueryFingerprint: queryFingerprint,
 		FromDate: now.AddDate(0, 0, -34), ToDate: now.AddDate(0, 0, -1), ManifestVersion: flexstmt.ManifestVersion,
@@ -485,7 +485,7 @@ func TestEdgeFlexAcquisitionAdoptsRecentCompleteReceiptWhenSchemaBasisChanges(t 
 	if err != nil {
 		t.Fatal(err)
 	}
-	files = append(files, corestore.StatementFileRecord{FileKey: "daily.xml", SHA256: dailyDigest, Status: statementProjectionStatus})
+	files = append(files, corestore.StatementFileRecord{FileKey: "daily.xml", SHA256: dailyDigest, Status: "parsed"})
 	records = append(records, corestore.StatementRecord{
 		Kind: corestore.StatementRecordMetadata, RecordKey: "statement:daily", AccountKey: "UEDGE1",
 		EffectiveAt: anchor, StatementFileKey: "daily.xml", StatementFileSHA256: dailyDigest,
@@ -497,7 +497,7 @@ func TestEdgeFlexAcquisitionAdoptsRecentCompleteReceiptWhenSchemaBasisChanges(t 
 		newest = generated
 		digest := sha256.Sum256([]byte(fmt.Sprintf("receipt-%d", i)))
 		fileKey := fmt.Sprintf("receipt-%d.xml", i)
-		files = append(files, corestore.StatementFileRecord{FileKey: fileKey, SHA256: digest, Status: statementProjectionStatus})
+		files = append(files, corestore.StatementFileRecord{FileKey: fileKey, SHA256: digest, Status: "parsed"})
 		raw, marshalErr := json.Marshal(statementMetadataProjectionPayload{
 			Version: statementProjectionVersion, QueryFingerprint: queryFingerprint,
 			FromDate: item.From, ToDate: item.To, ManifestVersion: flexstmt.ManifestVersion,
@@ -812,65 +812,11 @@ func TestEdgeSnapshotCarriesExactMissingQueryRequirements(t *testing.T) {
 	}
 }
 
-func TestEdgeProjectedEvidenceUsesTheSQLiteRestatementWinner(t *testing.T) {
-	store, err := corestore.Open(t.Context(), corestore.Options{Path: filepath.Join(privateTestDir(t), "daemon.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	generated := time.Date(2026, time.August, 24, 12, 0, 0, 0, time.UTC)
-	from, to := generated.AddDate(0, 0, -30), generated.AddDate(0, 0, -1)
-	statement := func(price float64) flexstmt.Statement {
-		return flexstmt.Statement{
-			AccountID: "UEDGE1", FromDate: from, ToDate: to, WhenGenerated: generated, ManifestVersion: flexstmt.ManifestVersion,
-			Trades: []*flexstmt.Trade{{RecordID: "same-record", AccountID: "UEDGE1", ConID: 123, ExecutedAt: from.Add(time.Hour), Price: new(price)}},
-		}
-	}
-	lowDigest, highDigest := [sha256.Size]byte{1}, [sha256.Size]byte{2}
-	files := []statementProjectionFile{
-		{name: "lexically-larger-payload.xml", size: 1, digest: lowDigest, statements: []flexstmt.Statement{statement(999)}},
-		{name: "authoritative-digest-winner.xml", size: 1, digest: highDigest, statements: []flexstmt.Statement{statement(1)}},
-	}
-	fileRows, days, records, versions, err := buildStatementProjection(files, generated, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.ReplaceStatementProjection(t.Context(), statementProjectionScope, fileRows, days, records, versions); err != nil {
-		t.Fatal(err)
-	}
-	srv := &Server{coreStore: store}
-	scope := stateio.BrokerScope{Account: "UEDGE1", Mode: rpc.AccountModeLive}
-	evidence, err := srv.loadEdgeProjectionEvidence(t.Context(), scope, edgeScopeFingerprint(scope))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(evidence.Statements) != 1 || len(evidence.Statements[0].Trades) != 1 || evidence.Statements[0].Trades[0].Price == nil || *evidence.Statements[0].Trades[0].Price != 1 {
-		t.Fatalf("Edge did not consume the current SQLite winner: %+v", evidence.Statements)
-	}
-	if !strings.HasPrefix(evidence.Fingerprint, "evidence_") {
-		t.Fatalf("projection fingerprint=%q", evidence.Fingerprint)
-	}
-}
-
 func TestEdgeStatementsForScopeExcludesSiblingAccounts(t *testing.T) {
 	statements := []flexstmt.Statement{{AccountID: "UEDGE1"}, {AccountID: "uedge2"}, {AccountID: " UEDGE1 "}}
 	got := edgeStatementsForScope(statements, stateio.BrokerScope{Account: "uedge1", Mode: rpc.AccountModeLive})
 	if len(got) != 2 {
 		t.Fatalf("scoped statements=%+v", got)
-	}
-}
-
-func TestInferEdgeBaseCurrencyUsesBrokerConversionEvidence(t *testing.T) {
-	one := 1.0
-	pointNine := .9
-	if got := inferEdgeBaseCurrency([]flexstmt.Statement{{FXRates: []*flexstmt.FXRate{{ToCurrency: "EUR", Rate: &pointNine}}}}); got != "EUR" {
-		t.Fatalf("conversion target base=%q", got)
-	}
-	if got := inferEdgeBaseCurrency([]flexstmt.Statement{{Trades: []*flexstmt.Trade{{Currency: "USD", FXRateToBase: &one}}}}); got != "USD" {
-		t.Fatalf("identity-rate base=%q", got)
-	}
-	if got := inferEdgeBaseCurrency([]flexstmt.Statement{{Trades: []*flexstmt.Trade{{Currency: "USD", FXRateToBase: &one}, {Currency: "CAD", FXRateToBase: &one}}}}); got != "" {
-		t.Fatalf("ambiguous identity-rate base=%q", got)
 	}
 }
 

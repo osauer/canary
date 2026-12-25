@@ -7,6 +7,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -71,5 +74,30 @@ func requireFlexLaneHeld(t *testing.T, s *Server, message string) {
 	case <-entered:
 		t.Fatal(message)
 	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+// seedStatements retains raw reports as query's evidence, in the order given
+// from oldest to newest name, and projects them into store. The statement
+// directory is the test's own.
+func seedStatements(t *testing.T, store *corestore.Store, query string, now time.Time, reports ...[]byte) {
+	t.Helper()
+	t.Setenv("XDG_STATE_HOME", privateTestDir(t))
+	dir, err := flexStatementsDirPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	selection := flexEvidenceSelection{ActiveQueryFingerprint: flexQueryFingerprint(query)}
+	for i, raw := range reports {
+		name := fmt.Sprintf("flex-%s-%d.xml", selection.ActiveQueryFingerprint, i)
+		if err := os.WriteFile(filepath.Join(dir, name), raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := (&retainedFlexCache{}).refresh(t.Context(), store, selection, func() time.Time { return now }); err != nil {
+		t.Fatal(err)
 	}
 }

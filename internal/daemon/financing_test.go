@@ -4,11 +4,11 @@
 package daemon
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,12 +16,10 @@ import (
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
-	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 func TestFinancingAcceptanceProjectionRPCAndEquityInvariant(t *testing.T) {
-	t.Parallel()
 	raw, err := os.ReadFile("../flexstmt/testdata/lending-synthetic.xml")
 	if err != nil {
 		t.Fatal(err)
@@ -36,21 +34,7 @@ func TestFinancingAcceptanceProjectionRPCAndEquityInvariant(t *testing.T) {
 	srv := &Server{cfg: &config.Resolved{Gateway: config.Gateway{Account: "DUSYNTHFIN", Port: &port}, Flex: config.Flex{Enabled: true, QueryID: "424242"}}, coreStore: store, now: func() time.Time { return now }}
 	project := func(inputs ...[]byte) corestore.StatementProjectionSnapshot {
 		t.Helper()
-		inputFiles := []statementProjectionFile{}
-		for i, data := range inputs {
-			statements, parseErr := flexstmt.Parse(data)
-			if parseErr != nil {
-				t.Fatal(parseErr)
-			}
-			inputFiles = append(inputFiles, statementProjectionFile{name: string(rune('a'+i)) + ".xml", size: int64(len(data)), digest: sha256.Sum256(data), statements: statements})
-		}
-		files, days, records, versions, buildErr := buildStatementProjection(inputFiles, now, flexQueryFingerprint(srv.cfg.Flex.QueryID))
-		if buildErr != nil {
-			t.Fatal(buildErr)
-		}
-		if err := store.ReplaceStatementProjection(t.Context(), srv.activeStatementProjectionScope(), files, days, records, versions); err != nil {
-			t.Fatal(err)
-		}
+		seedStatements(t, store, srv.cfg.Flex.QueryID, now, inputs...)
 		snapshot, err := store.LoadStatementProjectionSnapshot(t.Context(), srv.activeStatementProjectionScope(), statementProjectionMaxRows*25, statementProjectionMaxRows)
 		if err != nil {
 			t.Fatal(err)
@@ -58,24 +42,24 @@ func TestFinancingAcceptanceProjectionRPCAndEquityInvariant(t *testing.T) {
 		return snapshot
 	}
 	snapshot := project(raw, raw) // Repeated import cannot increase earned fees.
-	metadata := filterStatementRecords(snapshot.Records, corestore.StatementRecordMetadata)
+	metadata := slices.DeleteFunc(snapshot.Records, func(r corestore.StatementRecord) bool { return r.Kind != corestore.StatementRecordMetadata })
 	var payload statementMetadataProjectionPayload
 	if len(metadata) != 1 || json.Unmarshal(metadata[0].RawJSON, &payload) != nil || payload.Financing == nil || len(payload.Financing.Fees) != 2 {
 		t.Fatal("typed fee snapshots were not retained")
 	}
 	scope := srv.currentBrokerStateScope()
-	statements, err := edgeStatementsFromProjection(snapshot, scope)
+	evidence, err := srv.loadEdgeProjectionEvidence(t.Context(), scope, edgeScopeFingerprint(scope))
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := edgecore.Analyze(edgecore.Input{AsOf: now, WindowDays: 365, BaseCurrency: "EUR", Statements: statements})
+	core, err := edgecore.Analyze(edgecore.Input{AsOf: now, WindowDays: 365, BaseCurrency: "EUR", Statements: evidence.Statements})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if core.Account == nil || core.Account.ProfitLossBase != 1500 || core.Account.ExternalFlowsBase != 0 {
 		t.Fatalf("collateral/fee affected equity: %+v", core.Account)
 	}
-	if err := srv.saveEdgePublication(t.Context(), edgePublication{ScopeFingerprint: edgeScopeFingerprint(scope), EvidenceFingerprint: edgeProjectionFingerprintSnapshot(snapshot, scope, edgeScopeFingerprint(scope)), State: rpc.EdgeStateCurrent, Windows: map[string]edgecore.Result{"365d": core}, UpdatedAt: now}); err != nil {
+	if err := srv.saveEdgePublication(t.Context(), edgePublication{ScopeFingerprint: edgeScopeFingerprint(scope), EvidenceFingerprint: evidence.Fingerprint, State: rpc.EdgeStateCurrent, Windows: map[string]edgecore.Result{"365d": core}, UpdatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
 	edge, err := srv.handleEdgeSnapshot(t.Context(), &rpc.Request{Params: []byte(`{}`)})
