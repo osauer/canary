@@ -91,7 +91,7 @@ func (s *Server) bindAuthoritativeDaemonState(ctx context.Context, core *coresto
 		return err
 	}
 	s.setups.setupMarkouts = newSetupMarkoutRuntime(markouts)
-	fillQuotes, err := bindFillQuoteRuntime(ctx, core)
+	fillQuotes, err := bindFillQuoteRuntime[*orderPreviewBrokerAuthority](ctx, core)
 	if err != nil {
 		return err
 	}

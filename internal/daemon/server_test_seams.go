@@ -151,6 +151,10 @@ type serverTestSeams struct {
 	// reduceHedgeFutureForTest replaces the hedge plan's read of the front
 	// Micro S&P future and its quote (reduceHedgeFuture).
 	reduceHedgeFutureForTest func(context.Context) (rpc.ContractParams, *rpc.Quote, error)
+	// fillQuoteForTest and fillQuoteFXForTest replace the quote and the rate
+	// read for a captured fill.
+	fillQuoteForTest   func(context.Context, rpc.ContractParams, time.Duration) (fillQuoteRead, error)
+	fillQuoteFXForTest func(context.Context, string) (base string, rate *float64, source, reason string)
 	// reduceLegQuoteForTest replaces the exact-contract quote a reduce plan
 	// reads for a leg whose position row has no two-sided quote
 	// (reduceLegQuote).

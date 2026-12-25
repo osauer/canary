@@ -31,7 +31,7 @@ func TestFillQuoteCapturedDuringUnavailableStoreRetriesOriginalPayload(t *testin
 		t.Fatal(err)
 	}
 	defer store.Close()
-	rt, err := bindFillQuoteRuntime(t.Context(), store)
+	rt, err := bindFillQuoteRuntime[*orderPreviewBrokerAuthority](t.Context(), store)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,11 +43,11 @@ func TestFillQuoteCapturedDuringUnavailableStoreRetriesOriginalPayload(t *testin
 		},
 	}
 	quotes, fxReads := 0, 0
-	rt.quote = func(context.Context, rpc.ContractParams, time.Duration) (fillQuoteRead, error) {
+	srv.testSeams.fillQuoteForTest = func(context.Context, rpc.ContractParams, time.Duration) (fillQuoteRead, error) {
 		quotes++
 		return fillQuoteRead{Bid: new(1.2), Ask: new(1.3), DataType: rpc.MarketDataLive, QuoteAt: fillQuoteTestAt}, nil
 	}
-	rt.fx = func(context.Context, string) (string, *float64, string, string) {
+	srv.testSeams.fillQuoteFXForTest = func(context.Context, string) (string, *float64, string, string) {
 		fxReads++
 		return "USD", new(0.88), "original synthetic fx", ""
 	}

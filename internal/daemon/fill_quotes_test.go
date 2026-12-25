@@ -35,7 +35,7 @@ func newFillQuoteTestServer(t *testing.T, dbPath string) (*Server, *corestore.St
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = core.Close() })
-	rt, err := bindFillQuoteRuntime(t.Context(), core)
+	rt, err := bindFillQuoteRuntime[*orderPreviewBrokerAuthority](t.Context(), core)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,14 +97,14 @@ func TestFillQuoteCaptureRetainsTheQuoteOnceAndSurvivesRestart(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "daemon.db")
 	s, core := newFillQuoteTestServer(t, dbPath)
 	reads := 0
-	s.accounts.fillQuotes.quote = func(_ context.Context, contract rpc.ContractParams, _ time.Duration) (fillQuoteRead, error) {
+	s.testSeams.fillQuoteForTest = func(_ context.Context, contract rpc.ContractParams, _ time.Duration) (fillQuoteRead, error) {
 		reads++
 		if contract.ConID != 900001 || contract.Exchange != "SMART" || contract.Multiplier != 100 {
 			t.Fatalf("quote read for %+v, want the exact option routed through SMART", contract)
 		}
 		return fillQuoteRead{Bid: new(1.20), Ask: new(1.30), Last: new(1.22), BidSize: new(40), AskSize: new(25), DataType: rpc.MarketDataLive, QuoteAt: fillQuoteTestAt.Add(1200 * time.Millisecond)}, nil
 	}
-	s.accounts.fillQuotes.fx = func(context.Context, string) (string, *float64, string, string) { return "EUR", new(0.9), "cache", "" }
+	s.testSeams.fillQuoteFXForTest = func(context.Context, string) (string, *float64, string, string) { return "EUR", new(0.9), "cache", "" }
 
 	fill := fillQuoteTestJournalFill("0000e0d5.01")
 	s.offerFillQuoteCapture(fill)
@@ -114,7 +114,7 @@ func TestFillQuoteCaptureRetainsTheQuoteOnceAndSurvivesRestart(t *testing.T) {
 	if reads != 1 {
 		t.Fatalf("quote reads = %d, want exactly one per execution", reads)
 	}
-	rec, ok := s.FillQuoteByExecID("0000e0d5.01")
+	rec, ok := s.accounts.fillQuotes.byExecID("0000e0d5.01")
 	if !ok {
 		t.Fatal("captured fill missing from the lookup")
 	}
@@ -130,16 +130,16 @@ func TestFillQuoteCaptureRetainsTheQuoteOnceAndSurvivesRestart(t *testing.T) {
 	if rec.BaseCurrency != "EUR" || rec.FXRate == nil || *rec.FXRate != 0.9 || rec.FXSource != "cache" {
 		t.Fatalf("fx = %s %v %s", rec.BaseCurrency, rec.FXRate, rec.FXSource)
 	}
-	if _, ok := s.FillQuoteNear(900001, fillQuoteTestAt, 10*time.Second, nil); !ok {
+	if _, ok := s.accounts.fillQuotes.near(900001, fillQuoteTestAt, 10*time.Second, nil); !ok {
 		t.Fatal("lookup by contract and time missed the fill")
 	}
-	if _, ok := s.FillQuoteNear(900001, fillQuoteTestAt.Add(time.Hour), 10*time.Second, nil); ok {
+	if _, ok := s.accounts.fillQuotes.near(900001, fillQuoteTestAt.Add(time.Hour), 10*time.Second, nil); ok {
 		t.Fatal("lookup by contract and time matched outside the tolerance")
 	}
 
 	// A restart reloads the store; the poll then re-finding the same exec id
 	// is a duplicate, and a new one is captured.
-	reloaded, err := bindFillQuoteRuntime(t.Context(), core)
+	reloaded, err := bindFillQuoteRuntime[*orderPreviewBrokerAuthority](t.Context(), core)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,17 +163,17 @@ func TestFillQuoteCaptureRetainsTheQuoteOnceAndSurvivesRestart(t *testing.T) {
 func TestFillQuoteCaptureRecordsAnUnreadableQuoteWithItsReason(t *testing.T) {
 	t.Parallel()
 	s, _ := newFillQuoteTestServer(t, filepath.Join(t.TempDir(), "daemon.db"))
-	s.accounts.fillQuotes.quote = func(context.Context, rpc.ContractParams, time.Duration) (fillQuoteRead, error) {
+	s.testSeams.fillQuoteForTest = func(context.Context, rpc.ContractParams, time.Duration) (fillQuoteRead, error) {
 		return fillQuoteRead{}, context.DeadlineExceeded
 	}
-	s.accounts.fillQuotes.fx = func(context.Context, string) (string, *float64, string, string) {
+	s.testSeams.fillQuoteFXForTest = func(context.Context, string) (string, *float64, string, string) {
 		return "", nil, "", "base_currency_unknown"
 	}
 	fill := fillQuoteTestJournalFill("0000e0d5.09")
 	fill.OrderRef, fill.PreviewTokenID = "", ""
 	s.offerFillQuoteCapture(fill)
 	s.captureQueuedFillQuotes(t.Context())
-	rec, ok := s.FillQuoteByExecID("0000e0d5.09")
+	rec, ok := s.accounts.fillQuotes.byExecID("0000e0d5.09")
 	if !ok {
 		t.Fatal("unreadable quote must still retain the fill")
 	}
@@ -219,7 +219,7 @@ func fillQuoteTestRecords() []rpc.FillQuoteRecord {
 func TestBuildReportingCostsMeasuresHalfSpreadAndTotals(t *testing.T) {
 	t.Parallel()
 	records := fillQuoteTestRecords()
-	poll := fillQuotePoll{at: fillQuoteTestAt, complete: true, executions: 3}
+	poll := fillQuotePoll[*orderPreviewBrokerAuthority]{at: fillQuoteTestAt, complete: true, executions: 3}
 	result := buildReportingCosts(records, "", "paper", 15, poll, true, fillQuoteTestAt)
 	if err := rpc.ValidateReportingCostsResult(result); err != nil {
 		t.Fatal(err)
@@ -260,7 +260,7 @@ func TestBuildReportingCostsMeasuresHalfSpreadAndTotals(t *testing.T) {
 		t.Fatalf("observation = %+v", result.Observation)
 	}
 
-	filtered := buildReportingCosts(records, "2026-10", "paper", 15, fillQuotePoll{otherClientsSeen: true}, true, fillQuoteTestAt)
+	filtered := buildReportingCosts(records, "2026-10", "paper", 15, fillQuotePoll[*orderPreviewBrokerAuthority]{otherClientsSeen: true}, true, fillQuoteTestAt)
 	if err := rpc.ValidateReportingCostsResult(filtered); err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +271,7 @@ func TestBuildReportingCostsMeasuresHalfSpreadAndTotals(t *testing.T) {
 		t.Fatalf("observation after another client's fill = %+v", filtered.Observation)
 	}
 
-	empty := buildReportingCosts(nil, "", "paper", 15, fillQuotePoll{}, false, fillQuoteTestAt)
+	empty := buildReportingCosts(nil, "", "paper", 15, fillQuotePoll[*orderPreviewBrokerAuthority]{}, false, fillQuoteTestAt)
 	if err := rpc.ValidateReportingCostsResult(empty); err != nil {
 		t.Fatal(err)
 	}
@@ -305,7 +305,7 @@ func TestFillQuoteStoredRecordsAreListedByAccountAndMode(t *testing.T) {
 // scope; another account, mode or client id starts unproven again.
 func TestExecutionVisibilityIsProvenOnceAndKeepsItsTime(t *testing.T) {
 	t.Parallel()
-	rt := &fillQuoteRuntime{records: map[string]fillQuoteStored{}, claimed: map[string]bool{}}
+	rt := &fillQuoteRuntime[*orderPreviewBrokerAuthority]{records: map[string]fillQuoteStored{}, claimed: map[string]bool{}}
 	scope := stateio.BrokerScope{Account: "DU0000000", Mode: rpc.AccountModePaper}
 	status := rpc.TradingStatus{Account: scope.Account, Mode: scope.Mode, ClientID: 15}
 	first := time.Date(2026, 10, 18, 11, 35, 0, 0, time.UTC)
@@ -318,8 +318,8 @@ func TestExecutionVisibilityIsProvenOnceAndKeepsItsTime(t *testing.T) {
 		t.Fatalf("unproven action must name the setting and the client id: %q", unproven.Action)
 	}
 
-	rt.recordPoll(fillQuotePoll{scope: scope, clientID: 15, at: first, complete: true, otherClientsSeen: true, otherClientsSeenAt: first})
-	rt.recordPoll(fillQuotePoll{scope: scope, clientID: 15, at: first.Add(time.Minute), complete: true})
+	rt.recordPoll(fillQuotePoll[*orderPreviewBrokerAuthority]{scope: scope, clientID: 15, at: first, complete: true, otherClientsSeen: true, otherClientsSeenAt: first})
+	rt.recordPoll(fillQuotePoll[*orderPreviewBrokerAuthority]{scope: scope, clientID: 15, at: first.Add(time.Minute), complete: true})
 	proven := executionVisibility(15, rt.pollFor(status))
 	if proven.Visibility != rpc.ExecutionVisibilityAllClients || !proven.ProvenAt.Equal(first) || proven.Action != "" {
 		t.Fatalf("proven verdict: %+v", proven)
@@ -330,7 +330,7 @@ func TestExecutionVisibilityIsProvenOnceAndKeepsItsTime(t *testing.T) {
 	if got := executionVisibility(7, rt.pollFor(other)); got.Visibility != rpc.ExecutionVisibilityUnproven || !got.ProvenAt.IsZero() {
 		t.Fatalf("another client id must start unproven: %+v", got)
 	}
-	rt.recordPoll(fillQuotePoll{scope: stateio.BrokerScope{Account: "DU1234567", Mode: rpc.AccountModePaper}, clientID: 15, at: first.Add(2 * time.Minute), complete: true})
+	rt.recordPoll(fillQuotePoll[*orderPreviewBrokerAuthority]{scope: stateio.BrokerScope{Account: "DU1234567", Mode: rpc.AccountModePaper}, clientID: 15, at: first.Add(2 * time.Minute), complete: true})
 	if got := executionVisibility(15, rt.pollFor(status)); got.Visibility != rpc.ExecutionVisibilityUnproven {
 		t.Fatalf("another account must not inherit the proof: %+v", got)
 	}

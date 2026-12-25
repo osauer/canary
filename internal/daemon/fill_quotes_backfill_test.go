@@ -31,11 +31,11 @@ func TestExecutionsBackfillRunsOncePerBrokerSessionAndRetainsWithoutAQuote(t *te
 	s, _ := newFillQuoteTestServer(t, filepath.Join(t.TempDir(), "daemon.db"))
 	rt := s.accounts.fillQuotes
 	quoteReads := 0
-	rt.quote = func(context.Context, rpc.ContractParams, time.Duration) (fillQuoteRead, error) {
+	s.testSeams.fillQuoteForTest = func(context.Context, rpc.ContractParams, time.Duration) (fillQuoteRead, error) {
 		quoteReads++
 		return fillQuoteRead{Bid: new(99.9), Ask: new(100.1), QuoteAt: fillQuoteTestAt}, nil
 	}
-	rt.fx = func(context.Context, string) (string, *float64, string, string) { return "USD", new(1.0), "cached", "" }
+	s.testSeams.fillQuoteFXForTest = func(context.Context, string) (string, *float64, string, string) { return "USD", new(1.0), "cached", "" }
 
 	status := rpc.TradingStatus{Account: "DU1234567", Mode: rpc.AccountModePaper, ClientID: 15, GatewayPort: 4002}
 	scope := stateio.BrokerScope{Account: status.Account, Mode: status.Mode}
@@ -57,7 +57,7 @@ func TestExecutionsBackfillRunsOncePerBrokerSessionAndRetainsWithoutAQuote(t *te
 	poll := func(epoch uint64) {
 		t.Helper()
 		filters = nil
-		s.pollExecutionsFrom(t.Context(), status, epoch, fetch, fillQuotePoll{at: fillQuoteTestAt, scope: scope, clientID: status.ClientID})
+		s.pollExecutionsFrom(t.Context(), status, epoch, fetch, fillQuotePoll[*orderPreviewBrokerAuthority]{at: fillQuoteTestAt, scope: scope, clientID: status.ClientID})
 		s.captureQueuedFillQuotes(t.Context())
 	}
 
@@ -125,7 +125,7 @@ func TestExecutionsBackfillWaitsForACurrentDayAnswer(t *testing.T) {
 		filters = append(filters, filter)
 		return fetch(ctx, account, filter, timeout)
 	}
-	s.pollExecutionsFrom(t.Context(), status, 1, wrapped, fillQuotePoll{at: fillQuoteTestAt, scope: scope, clientID: status.ClientID})
+	s.pollExecutionsFrom(t.Context(), status, 1, wrapped, fillQuotePoll[*orderPreviewBrokerAuthority]{at: fillQuoteTestAt, scope: scope, clientID: status.ClientID})
 	if len(filters) != 1 || s.accounts.fillQuotes.pollFor(status).err != "timeout" {
 		t.Fatalf("a failed current-day request sends no backfill: filters %+v, poll %+v", filters, s.accounts.fillQuotes.pollFor(status))
 	}

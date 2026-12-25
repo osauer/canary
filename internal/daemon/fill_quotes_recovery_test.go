@@ -31,7 +31,7 @@ func TestFillQuoteRecoversAfterTransientWatermarkFailure(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer core.Close()
-	rt, e := bindFillQuoteRuntime(t.Context(), core)
+	rt, e := bindFillQuoteRuntime[*orderPreviewBrokerAuthority](t.Context(), core)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -43,11 +43,11 @@ func TestFillQuoteRecoversAfterTransientWatermarkFailure(t *testing.T) {
 		},
 	}
 	reads := 0
-	rt.quote = func(context.Context, rpc.ContractParams, time.Duration) (fillQuoteRead, error) {
+	srv.testSeams.fillQuoteForTest = func(context.Context, rpc.ContractParams, time.Duration) (fillQuoteRead, error) {
 		reads++
 		return fillQuoteRead{Bid: new(1.20), Ask: new(1.30), DataType: rpc.MarketDataLive, QuoteAt: fillQuoteTestAt}, nil
 	}
-	rt.fx = func(context.Context, string) (string, *float64, string, string) {
+	srv.testSeams.fillQuoteFXForTest = func(context.Context, string) (string, *float64, string, string) {
 		return "USD", new(1.0), "same_currency", ""
 	}
 	fill := fillQuoteFillFromJournal(fillQuoteTestJournalFill("synthetic-recovery-1"), rpc.FillQuoteSourceCanary)

@@ -41,7 +41,7 @@ func (s *Server) scorecardFillCosts(ledger []scorecard.Decision) map[string]scor
 	for _, d := range ledger {
 		var records []rpc.FillQuoteRecord
 		for _, execID := range d.Lineage.ExecutionIDs {
-			if rec, ok := s.FillQuoteByExecID(execID); ok {
+			if rec, ok := s.accounts.fillQuotes.byExecID(execID); ok {
 				records = append(records, rec)
 				claimed[rec.ExecID] = true
 			}
@@ -53,7 +53,7 @@ func (s *Server) scorecardFillCosts(ledger []scorecard.Decision) map[string]scor
 		out[d.ID] = scorecardFillCostFromRecords(records, "exec_id", max(len(d.Lineage.ExecutionIDs), len(records)))
 	}
 	for _, d := range unmatched {
-		rec, ok := s.FillQuoteNear(int(d.ConID), d.ExecutedAt, scorecardFillQuoteTolerance, claimed)
+		rec, ok := s.accounts.fillQuotes.near(int(d.ConID), d.ExecutedAt, scorecardFillQuoteTolerance, claimed)
 		if !ok {
 			continue
 		}

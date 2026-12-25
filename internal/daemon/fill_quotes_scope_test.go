@@ -16,7 +16,7 @@ import (
 func TestReportingCostsRequiresConfirmedAccount(t *testing.T) {
 	recs := fillQuoteTestRecords()[1:3]
 	recs[0].Mode, recs[1].Mode = "disabled", "disabled"
-	rt := &fillQuoteRuntime{records: map[string]fillQuoteStored{
+	rt := &fillQuoteRuntime[*orderPreviewBrokerAuthority]{records: map[string]fillQuoteStored{
 		"one": {Account: "SYNTHETIC_ACCOUNT_A", Record: recs[0]},
 		"two": {Account: "SYNTHETIC_ACCOUNT_B", Record: recs[1]},
 	}}
@@ -39,7 +39,7 @@ func TestCostTotalsKeepHistoricalCurrenciesSeparate(t *testing.T) {
 		if reverse {
 			records[0], records[1] = records[1], records[0]
 		}
-		got := buildReportingCosts(records, "", "paper", 15, fillQuotePoll{}, false, fillQuoteTestAt)
+		got := buildReportingCosts(records, "", "paper", 15, fillQuotePoll[*orderPreviewBrokerAuthority]{}, false, fillQuoteTestAt)
 		if err := rpc.ValidateReportingCostsResult(got); err != nil {
 			t.Fatal(err)
 		}
@@ -79,7 +79,7 @@ func TestCostsSurviveTradingAuthorityChangesAndReload(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	rt, err := bindFillQuoteRuntime(t.Context(), core)
+	rt, err := bindFillQuoteRuntime[*orderPreviewBrokerAuthority](t.Context(), core)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,20 +109,20 @@ func TestCostsSurviveTradingAuthorityChangesAndReload(t *testing.T) {
 }
 
 func TestCostsPollEvidenceCannotCrossAccountOrClient(t *testing.T) {
-	rt := &fillQuoteRuntime{}
+	rt := &fillQuoteRuntime[*orderPreviewBrokerAuthority]{}
 	a := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	b := stateio.BrokerScope{Account: "DU7654321", Mode: "paper"}
-	rt.recordPoll(fillQuotePoll{scope: a, clientID: 15, otherClientsSeen: true})
-	rt.recordPoll(fillQuotePoll{scope: a, clientID: 15, complete: true})
+	rt.recordPoll(fillQuotePoll[*orderPreviewBrokerAuthority]{scope: a, clientID: 15, otherClientsSeen: true})
+	rt.recordPoll(fillQuotePoll[*orderPreviewBrokerAuthority]{scope: a, clientID: 15, complete: true})
 	if !rt.pollStatus().otherClientsSeen {
 		t.Fatal("forgot same-account evidence")
 	}
-	rt.recordPoll(fillQuotePoll{scope: b, clientID: 15, complete: true})
+	rt.recordPoll(fillQuotePoll[*orderPreviewBrokerAuthority]{scope: b, clientID: 15, complete: true})
 	if rt.pollStatus().otherClientsSeen {
 		t.Fatal("inherited another account's visibility")
 	}
-	rt.recordPoll(fillQuotePoll{scope: b, clientID: 15, otherClientsSeen: true})
-	rt.recordPoll(fillQuotePoll{scope: b, clientID: 16, complete: true})
+	rt.recordPoll(fillQuotePoll[*orderPreviewBrokerAuthority]{scope: b, clientID: 15, otherClientsSeen: true})
+	rt.recordPoll(fillQuotePoll[*orderPreviewBrokerAuthority]{scope: b, clientID: 16, complete: true})
 	if rt.pollStatus().otherClientsSeen {
 		t.Fatal("inherited another API client's visibility")
 	}

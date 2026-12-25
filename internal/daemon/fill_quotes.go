@@ -112,7 +112,7 @@ type fillQuoteFetch func(ctx context.Context, account string, filter ibkrlib.Exe
 // fillQuotePoll is the last reqExecutions outcome; otherClientsSeen is sticky
 // for the same account, broker mode and API client once another client
 // appears, and otherClientsSeenAt is the poll that first saw one.
-type fillQuotePoll struct {
+type fillQuotePoll[A comparable] struct {
 	scope              stateio.BrokerScope
 	clientID           int
 	at                 time.Time
@@ -125,7 +125,9 @@ type fillQuotePoll struct {
 	// merely execDetailsEnd. These belong to this answer and broker session.
 	coverageFrom time.Time
 	allClients   bool
-	authority    *orderPreviewBrokerAuthority
+	// authority is the broker session the answer came from, as its reader
+	// identifies it; the zero value is none.
+	authority A
 	// execIDs are the account's executions this answer listed, sorted; the
 	// next answer must list them again to extend the coverage chain.
 	execIDs []string
@@ -141,7 +143,7 @@ type fillQuoteRead struct {
 
 // fillQuoteRuntime keeps the retained fill quotes (daemon.db observations,
 // mirrored in memory for lookups), the capture queue and the poll state.
-type fillQuoteRuntime struct {
+type fillQuoteRuntime[A comparable] struct {
 	core *corestore.Store
 
 	mu      sync.Mutex
@@ -150,25 +152,21 @@ type fillQuoteRuntime struct {
 	// pending retains the originally captured payload until its durable commit is confirmed.
 	pending map[string]fillQuoteStored
 	queue   []fillQuoteFill
-	poll    fillQuotePoll
+	poll    fillQuotePoll[A]
 	// backfill names the broker session (account, mode, client id and
 	// session epoch) whose earlier-days request has completed; a new process
 	// starts blank, so a daemon restart backfills again.
 	backfill fillQuoteBackfillMark
-
-	// quote and fx replace the broker reads in tests.
-	quote func(context.Context, rpc.ContractParams, time.Duration) (fillQuoteRead, error)
-	fx    func(context.Context, string) (base string, rate *float64, source, reason string)
 }
 
 // bindFillQuoteRuntime loads every retained fill quote from daemon.db. Rows
 // are paged by execution time; a page boundary re-reads its last millisecond
 // and the exec-id map absorbs the overlap.
-func bindFillQuoteRuntime(ctx context.Context, core *corestore.Store) (*fillQuoteRuntime, error) {
+func bindFillQuoteRuntime[A comparable](ctx context.Context, core *corestore.Store) (*fillQuoteRuntime[A], error) {
 	if core == nil {
 		return nil, fmt.Errorf("fill quote SQLite authority is unavailable")
 	}
-	rt := &fillQuoteRuntime{core: core, records: map[string]fillQuoteStored{}, claimed: map[string]bool{}}
+	rt := &fillQuoteRuntime[A]{core: core, records: map[string]fillQuoteStored{}, claimed: map[string]bool{}}
 	var from int64
 	for {
 		rows, err := core.ListObservations(ctx, corestore.ObservationQuery{ScopeKey: fillQuoteScopeKey, Kind: fillQuoteKind, FromObservedAtMS: from, Limit: fillQuoteStorePage})
@@ -198,7 +196,7 @@ func bindFillQuoteRuntime(ctx context.Context, core *corestore.Store) (*fillQuot
 // enqueue claims an execution for capture. A duplicate exec id (the poll
 // re-finding a callback fill, or a repeated callback) is ignored. A full
 // queue releases the claim so the next poll finds the fill again.
-func (rt *fillQuoteRuntime) enqueue(f fillQuoteFill) bool {
+func (rt *fillQuoteRuntime[A]) enqueue(f fillQuoteFill) bool {
 	if rt == nil || strings.TrimSpace(f.record.ExecID) == "" {
 		return false
 	}
@@ -215,7 +213,7 @@ func (rt *fillQuoteRuntime) enqueue(f fillQuoteFill) bool {
 	return true
 }
 
-func (rt *fillQuoteRuntime) pop() (fillQuoteFill, bool) {
+func (rt *fillQuoteRuntime[A]) pop() (fillQuoteFill, bool) {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	if len(rt.queue) == 0 {
@@ -226,10 +224,10 @@ func (rt *fillQuoteRuntime) pop() (fillQuoteFill, bool) {
 	return f, true
 }
 
-func (rt *fillQuoteRuntime) recordPoll(p fillQuotePoll) {
+func (rt *fillQuoteRuntime[A]) recordPoll(p fillQuotePoll[A]) {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
-	if sameBrokerScope(p.scope, rt.poll.scope) && p.clientID == rt.poll.clientID && rt.poll.otherClientsSeen {
+	if p.scope.Same(rt.poll.scope) && p.clientID == rt.poll.clientID && rt.poll.otherClientsSeen {
 		p.otherClientsSeen, p.otherClientsSeenAt = true, rt.poll.otherClientsSeenAt
 	}
 	rt.poll = p
@@ -237,15 +235,15 @@ func (rt *fillQuoteRuntime) recordPoll(p fillQuotePoll) {
 
 // pollFor is the retained poll state when it belongs to this account, broker
 // mode and client scope, and a blank poll otherwise.
-func (rt *fillQuoteRuntime) pollFor(status rpc.TradingStatus) fillQuotePoll {
+func (rt *fillQuoteRuntime[A]) pollFor(status rpc.TradingStatus) fillQuotePoll[A] {
 	poll := rt.pollStatus()
-	if !sameBrokerScope(poll.scope, stateio.RecordScope(status.Broker, status.Account, status.Mode)) || poll.clientID != status.ClientID {
-		return fillQuotePoll{}
+	if !poll.scope.Same(stateio.RecordScope(status.Broker, status.Account, status.Mode)) || poll.clientID != status.ClientID {
+		return fillQuotePoll[A]{}
 	}
 	return poll
 }
 
-func (rt *fillQuoteRuntime) pollStatus() fillQuotePoll {
+func (rt *fillQuoteRuntime[A]) pollStatus() fillQuotePoll[A] {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	return rt.poll
@@ -254,7 +252,7 @@ func (rt *fillQuoteRuntime) pollStatus() fillQuotePoll {
 // append writes one record durably, then publishes it to the in-memory
 // mirror. The write uses its own short context so a daemon shutdown during
 // a capture still lands the record.
-func (rt *fillQuoteRuntime) append(account string, rec rpc.FillQuoteRecord) error {
+func (rt *fillQuoteRuntime[A]) append(account string, rec rpc.FillQuoteRecord) error {
 	if rt == nil || rt.core == nil {
 		return fmt.Errorf("fill quote store is unavailable")
 	}
@@ -275,7 +273,7 @@ func (rt *fillQuoteRuntime) append(account string, rec rpc.FillQuoteRecord) erro
 // persistCaptured reconciles an ambiguous commit before retrying the original
 // observation. A watermark failure can follow a successful SQLite commit.
 // Never recapture a later quote or publish an unconfirmed observation.
-func (rt *fillQuoteRuntime) persistCaptured(stored fillQuoteStored) error {
+func (rt *fillQuoteRuntime[A]) persistCaptured(stored fillQuoteStored) error {
 	if !rt.core.Health().Ready {
 		return fmt.Errorf("fill quote store is not ready")
 	}
@@ -325,7 +323,7 @@ func (rt *fillQuoteRuntime) persistCaptured(stored fillQuoteStored) error {
 	return nil
 }
 
-func (rt *fillQuoteRuntime) retryCaptured() {
+func (rt *fillQuoteRuntime[A]) retryCaptured() {
 	rt.mu.Lock()
 	pending := make([]fillQuoteStored, 0, len(rt.pending))
 	for _, stored := range rt.pending {
@@ -341,7 +339,7 @@ func (rt *fillQuoteRuntime) retryCaptured() {
 
 // list returns the retained records of one account and mode, ascending by
 // execution time.
-func (rt *fillQuoteRuntime) list(account, mode string) []rpc.FillQuoteRecord {
+func (rt *fillQuoteRuntime[A]) list(account, mode string) []rpc.FillQuoteRecord {
 	if rt == nil || !stateio.BrokerScopeAccountConcrete(account) {
 		return nil
 	}
@@ -379,7 +377,7 @@ func (rt *fillQuoteRuntime) list(account, mode string) []rpc.FillQuoteRecord {
 // no execution it found still waits for its capture. The caller pins the
 // poll's broker authority so a replacement answer cannot inherit its proof.
 // The mandate's flow check reads it (mandateTradesExplain).
-func (rt *fillQuoteRuntime) fillsBetween(scope stateio.BrokerScope, from, to time.Time, authority *orderPreviewBrokerAuthority) ([]rpc.FillQuoteRecord, bool) {
+func (rt *fillQuoteRuntime[A]) fillsBetween(scope stateio.BrokerScope, from, to time.Time, authority A) ([]rpc.FillQuoteRecord, bool) {
 	if rt == nil || !stateio.BrokerScopeAccountConcrete(scope.Account) {
 		return nil, false
 	}
@@ -388,7 +386,7 @@ func (rt *fillQuoteRuntime) fillsBetween(scope stateio.BrokerScope, from, to tim
 	defer rt.mu.Unlock()
 	p := rt.poll
 	if p.authority != authority || !p.allClients || p.coverageFrom.IsZero() || from.Before(p.coverageFrom) ||
-		!to.After(from) || !sameBrokerScope(p.scope, scope) || !p.complete || p.err != "" || !p.at.After(to) || len(rt.queue) > 0 || len(rt.pending) > 0 {
+		!to.After(from) || !p.scope.Same(scope) || !p.complete || p.err != "" || !p.at.After(to) || len(rt.queue) > 0 || len(rt.pending) > 0 {
 		return nil, false
 	}
 	var out []rpc.FillQuoteRecord
@@ -473,9 +471,10 @@ const fillQuoteChainGap = 2*fillQuotePollEvery + fillQuotePollBudget
 // restart (a blank poll) and a reconnect (a new authority) start a chain at
 // the first answer. The earliest execution the answer itself dates still
 // proves as far back as it reaches (executionCoverageFrom).
-func executionCoverage(prev, outcome fillQuotePoll, first time.Time) time.Time {
+func executionCoverage[A comparable](prev, outcome fillQuotePoll[A], first time.Time) time.Time {
 	start := outcome.at
-	chained := prev.authority != nil && prev.authority == outcome.authority && sameBrokerScope(prev.scope, outcome.scope) && prev.clientID == outcome.clientID &&
+	var none A
+	chained := prev.authority != none && prev.authority == outcome.authority && prev.scope.Same(outcome.scope) && prev.clientID == outcome.clientID &&
 		prev.complete && prev.err == "" && prev.allClients && !prev.coverageFrom.IsZero() &&
 		!outcome.at.Before(prev.at) && outcome.at.Sub(prev.at) <= fillQuoteChainGap
 	if chained {
@@ -497,7 +496,7 @@ func executionCoverage(prev, outcome fillQuotePoll, first time.Time) time.Time {
 
 // withExecutionCoverage sets a complete answer's coverage, chained to the
 // previous answer: none for an ambiguous or not account-wide one.
-func withExecutionCoverage(prev, outcome fillQuotePoll, events []ibkrlib.OrderLifecycleEvent, account string) fillQuotePoll {
+func withExecutionCoverage[A comparable](prev, outcome fillQuotePoll[A], events []ibkrlib.OrderLifecycleEvent, account string) fillQuotePoll[A] {
 	first, ok := executionCoverageFrom(events, account, outcome.at)
 	if !ok || !outcome.allClients {
 		return outcome
@@ -528,30 +527,30 @@ func (s *Server) fillQuoteAllClients(authority *orderPreviewBrokerAuthority, cli
 		diagnostic.Settings.MasterClientID != nil && *diagnostic.Settings.MasterClientID == clientID
 }
 
-// FillQuoteByExecID returns the retained quote for one execution. It is the
+// byExecID returns the retained quote for one execution. It is the
 // lookup the scorecard can use in place of its no_fill_quote reason.
-func (s *Server) FillQuoteByExecID(execID string) (rpc.FillQuoteRecord, bool) {
-	if s == nil || s.accounts.fillQuotes == nil {
+func (rt *fillQuoteRuntime[A]) byExecID(execID string) (rpc.FillQuoteRecord, bool) {
+	if rt == nil {
 		return rpc.FillQuoteRecord{}, false
 	}
-	s.accounts.fillQuotes.mu.Lock()
-	defer s.accounts.fillQuotes.mu.Unlock()
-	stored, ok := s.accounts.fillQuotes.records[strings.TrimSpace(execID)]
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	stored, ok := rt.records[strings.TrimSpace(execID)]
 	return stored.Record, ok
 }
 
-// FillQuoteNear returns the retained quote of the fill on conID whose
+// near returns the retained quote of the fill on conID whose
 // execution time is closest to at, within tolerance, skipping the execution
 // ids in exclude (records another match already claimed).
-func (s *Server) FillQuoteNear(conID int, at time.Time, tolerance time.Duration, exclude map[string]bool) (rpc.FillQuoteRecord, bool) {
-	if s == nil || s.accounts.fillQuotes == nil || conID <= 0 || at.IsZero() || tolerance < 0 {
+func (rt *fillQuoteRuntime[A]) near(conID int, at time.Time, tolerance time.Duration, exclude map[string]bool) (rpc.FillQuoteRecord, bool) {
+	if rt == nil || conID <= 0 || at.IsZero() || tolerance < 0 {
 		return rpc.FillQuoteRecord{}, false
 	}
-	s.accounts.fillQuotes.mu.Lock()
-	defer s.accounts.fillQuotes.mu.Unlock()
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
 	var best rpc.FillQuoteRecord
 	found := false
-	for _, stored := range s.accounts.fillQuotes.records {
+	for _, stored := range rt.records {
 		rec := stored.Record
 		if rec.Contract.ConID != conID || rec.ExecTime.IsZero() || exclude[rec.ExecID] {
 			continue
@@ -781,7 +780,7 @@ func (s *Server) pollAccountExecutions(ctx context.Context) {
 	ep := s.endpoint
 	s.mu.Unlock()
 	status := s.fillQuoteAccountStatus(ep)
-	outcome := fillQuotePoll{at: now, scope: stateio.RecordScope(status.Broker, status.Account, status.Mode), clientID: status.ClientID}
+	outcome := fillQuotePoll[*orderPreviewBrokerAuthority]{at: now, scope: stateio.RecordScope(status.Broker, status.Account, status.Mode), clientID: status.ClientID}
 	if !stateio.BrokerScopeAccountConcrete(status.Account) {
 		outcome.err = "account_unknown"
 		rt.recordPoll(outcome)
@@ -807,14 +806,14 @@ type fillQuoteBackfillMark struct {
 
 // backfillDue reports whether this broker session still owes its
 // earlier-days request.
-func (rt *fillQuoteRuntime) backfillDue(scope stateio.BrokerScope, clientID int, epoch uint64) bool {
+func (rt *fillQuoteRuntime[A]) backfillDue(scope stateio.BrokerScope, clientID int, epoch uint64) bool {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	m := rt.backfill
-	return !(m.done && sameBrokerScope(m.scope, scope) && m.clientID == clientID && m.epoch == epoch)
+	return !(m.done && m.scope.Same(scope) && m.clientID == clientID && m.epoch == epoch)
 }
 
-func (rt *fillQuoteRuntime) markBackfilled(scope stateio.BrokerScope, clientID int, epoch uint64) {
+func (rt *fillQuoteRuntime[A]) markBackfilled(scope stateio.BrokerScope, clientID int, epoch uint64) {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	rt.backfill = fillQuoteBackfillMark{scope: scope, clientID: clientID, epoch: epoch, done: true}
@@ -826,7 +825,7 @@ func (rt *fillQuoteRuntime) markBackfilled(scope stateio.BrokerScope, clientID i
 // the poll's; the backfill only adds fills and other-client evidence. A
 // backfill that did not complete is owed again next poll; an empty complete
 // answer (a server that returns nothing for the field) settles it.
-func (s *Server) pollExecutionsFrom(ctx context.Context, status rpc.TradingStatus, epoch uint64, fetch fillQuoteFetch, outcome fillQuotePoll) {
+func (s *Server) pollExecutionsFrom(ctx context.Context, status rpc.TradingStatus, epoch uint64, fetch fillQuoteFetch, outcome fillQuotePoll[*orderPreviewBrokerAuthority]) {
 	rt := s.accounts.fillQuotes
 	now := outcome.at
 	authority := outcome.authority
@@ -912,8 +911,8 @@ func (s *Server) captureFillQuote(ctx context.Context, f fillQuoteFill) {
 }
 
 func (s *Server) readFillQuote(ctx context.Context, contract rpc.ContractParams) (fillQuoteRead, error) {
-	if rt := s.accounts.fillQuotes; rt != nil && rt.quote != nil {
-		return rt.quote(ctx, contract, fillQuoteReadBudget)
+	if s.testSeams.fillQuoteForTest != nil {
+		return s.testSeams.fillQuoteForTest(ctx, contract, fillQuoteReadBudget)
 	}
 	if contract.ConID <= 0 {
 		return fillQuoteRead{}, errFillQuoteContractUnknown
@@ -980,8 +979,8 @@ func fillQuoteFromRead(read fillQuoteRead, err error, eventAt, started, finished
 // rate at this moment: a fresh cached rate, else a live read, else the last
 // known rate within the cache lifetime.
 func (s *Server) fillQuoteFX(ctx context.Context, currency string) (base string, rate *float64, source, reason string) {
-	if rt := s.accounts.fillQuotes; rt != nil && rt.fx != nil {
-		return rt.fx(ctx, currency)
+	if s.testSeams.fillQuoteFXForTest != nil {
+		return s.testSeams.fillQuoteFXForTest(ctx, currency)
 	}
 	ccy := normCcy(currency)
 	if ccy == "" {
@@ -1045,7 +1044,7 @@ func (s *Server) handleReportingCosts(_ context.Context, req *rpc.Request) (*rpc
 		return nil, errBadRequest("execution costs unavailable: select one concrete broker account")
 	}
 	var records []rpc.FillQuoteRecord
-	var poll fillQuotePoll
+	var poll fillQuotePoll[*orderPreviewBrokerAuthority]
 	polling := false
 	if s.accounts.fillQuotes != nil {
 		records = s.accounts.fillQuotes.list(status.Account, status.Mode)
@@ -1062,7 +1061,7 @@ func (s *Server) handleReportingCosts(_ context.Context, req *rpc.Request) (*rpc
 // buildReportingCosts folds retained records into the report: per fill the
 // half-spread against the quote's mid, totals by month, source and class,
 // and the coverage of usable quotes.
-func buildReportingCosts(records []rpc.FillQuoteRecord, month, mode string, clientID int, poll fillQuotePoll, polling bool, now time.Time) rpc.ReportingCostsResult {
+func buildReportingCosts[A comparable](records []rpc.FillQuoteRecord, month, mode string, clientID int, poll fillQuotePoll[A], polling bool, now time.Time) rpc.ReportingCostsResult {
 	result := rpc.ReportingCostsResult{
 		SchemaVersion: rpc.ReportingCostsSchemaVersion, AsOf: now.UTC(), Month: month, Mode: strings.ToLower(strings.TrimSpace(mode)),
 		ByMonth: []rpc.CostTotal{}, BySource: []rpc.CostTotal{}, ByClass: []rpc.CostTotal{}, Fills: []rpc.CostFill{},
@@ -1156,7 +1155,7 @@ func buildReportingCosts(records []rpc.FillQuoteRecord, month, mode string, clie
 
 // executionVisibility is the verdict the costs report and `canary status`
 // share: proven by an execution from another client id, never assumed.
-func executionVisibility(clientID int, poll fillQuotePoll) rpc.ExecutionVisibilityHealth {
+func executionVisibility[A comparable](clientID int, poll fillQuotePoll[A]) rpc.ExecutionVisibilityHealth {
 	v := rpc.ExecutionVisibilityHealth{Visibility: rpc.ExecutionVisibilityUnproven, ClientID: clientID, Setting: rpc.ExecutionVisibilitySetting}
 	if poll.otherClientsSeen {
 		v.Visibility = rpc.ExecutionVisibilityAllClients

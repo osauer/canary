@@ -160,14 +160,14 @@ func TestMandateFlowCheckReadsTradesTheExecutionsCarryAsTrades(t *testing.T) {
 func TestFillsBetweenIsWholeOnlyAfterACompletePollAndCapture(t *testing.T) {
 	scope := stateio.BrokerScope{Account: "U1234567", Mode: rpc.AccountModeLive}
 	at := time.Date(2026, 11, 2, 15, 44, 50, 0, time.UTC)
-	rt := &fillQuoteRuntime{records: map[string]fillQuoteStored{
+	rt := &fillQuoteRuntime[*orderPreviewBrokerAuthority]{records: map[string]fillQuoteStored{
 		"in":    {Account: "U1234567", Record: rpc.FillQuoteRecord{ExecID: "in", ExecTime: at.Add(-7 * time.Minute)}},
 		"early": {Account: "U1234567", Record: rpc.FillQuoteRecord{ExecID: "early", ExecTime: at.Add(-2 * time.Hour)}},
 		"other": {Account: "U7654321", Record: rpc.FillQuoteRecord{ExecID: "other", ExecTime: at.Add(-7 * time.Minute)}},
 	}, claimed: map[string]bool{}}
 	from := at.Add(-80 * time.Minute)
 	authority := &orderPreviewBrokerAuthority{}
-	poll := fillQuotePoll{scope: scope, at: at.Add(-time.Second), complete: true, coverageFrom: from.Add(-time.Minute), allClients: true, authority: authority}
+	poll := fillQuotePoll[*orderPreviewBrokerAuthority]{scope: scope, at: at.Add(-time.Second), complete: true, coverageFrom: from.Add(-time.Minute), allClients: true, authority: authority}
 	rt.recordPoll(poll)
 	if _, ok := rt.fillsBetween(scope, from, at, authority); ok {
 		t.Fatal("a poll before the reading read as whole")
@@ -232,8 +232,8 @@ func TestMandateTradeRecoveryRejectsUnprovenExecutionCoverage(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fill := rpc.FillQuoteRecord{ExecID: "current-day-buy", Contract: rpc.ContractParams{ConID: 101, SecType: "STK", Multiplier: 1},
 				Side: rpc.OrderActionBuy, Quantity: 10, Price: 100, FXRate: new(1.0), ExecTime: at.Add(-time.Minute)}
-			rt := &fillQuoteRuntime{records: map[string]fillQuoteStored{fill.ExecID: {Account: scope.Account, Record: fill}}}
-			rt.recordPoll(fillQuotePoll{scope: scope, at: at.Add(time.Minute), complete: true, otherClientsSeen: true, coverageFrom: at.Add(-2 * time.Hour), allClients: tc.allClients})
+			rt := &fillQuoteRuntime[*orderPreviewBrokerAuthority]{records: map[string]fillQuoteStored{fill.ExecID: {Account: scope.Account, Record: fill}}}
+			rt.recordPoll(fillQuotePoll[*orderPreviewBrokerAuthority]{scope: scope, at: at.Add(time.Minute), complete: true, otherClientsSeen: true, coverageFrom: at.Add(-2 * time.Hour), allClients: tc.allClients})
 			base := riskcapital.MandateFlowBase{At: tc.from, CashBase: new(100000.0), PositionsKey: riskcapital.MandateQuantitiesKey(map[int]float64{101: 100})}
 			pnl := riskcapital.MandatePnLReading{CashBase: new(99000.0), Quantities: map[int]float64{101: 110},
 				PositionsKey: riskcapital.MandateQuantitiesKey(map[int]float64{101: 110}),

@@ -16,7 +16,7 @@ import (
 
 // recordExecutionAnswer is what pollExecutionsFrom does with a complete,
 // account-wide answer on a current broker authority.
-func recordExecutionAnswer(rt *fillQuoteRuntime, outcome fillQuotePoll, events []ibkrlib.OrderLifecycleEvent, account string) {
+func recordExecutionAnswer(rt *fillQuoteRuntime[*orderPreviewBrokerAuthority], outcome fillQuotePoll[*orderPreviewBrokerAuthority], events []ibkrlib.OrderLifecycleEvent, account string) {
 	rt.recordPoll(withExecutionCoverage(rt.pollStatus(), outcome, events, account))
 }
 
@@ -56,7 +56,7 @@ func TestOpeningFillsClearTheFlowHoldTheyRaised(t *testing.T) {
 		}
 		return out
 	}
-	retain := func(rt *fillQuoteRuntime, execs []exec) {
+	retain := func(rt *fillQuoteRuntime[*orderPreviewBrokerAuthority], execs []exec) {
 		for _, e := range execs {
 			secType := "OPT"
 			if e.multiplier == 1 {
@@ -72,14 +72,14 @@ func TestOpeningFillsClearTheFlowHoldTheyRaised(t *testing.T) {
 	// base at 0.9, a commission of 10 beside.
 	const cashBefore, cashAfter = 100000.0, 100000.0 - 17820 - 10
 
-	run := func(t *testing.T, polls func(rt *fillQuoteRuntime, authority *orderPreviewBrokerAuthority)) (held, cleared bool) {
+	run := func(t *testing.T, polls func(rt *fillQuoteRuntime[*orderPreviewBrokerAuthority], authority *orderPreviewBrokerAuthority)) (held, cleared bool) {
 		t.Helper()
 		st := newTestRiskCapitalStore(t)
 		clock := utc(14, 29, 0)
 		st.SetNow(func() time.Time { return clock })
 		c := testMandateConstitution()
 		reconcileNow(t, st)
-		rt := &fillQuoteRuntime{records: map[string]fillQuoteStored{}, claimed: map[string]bool{}}
+		rt := &fillQuoteRuntime[*orderPreviewBrokerAuthority]{records: map[string]fillQuoteStored{}, claimed: map[string]bool{}}
 		authority := &orderPreviewBrokerAuthority{}
 		read := func(at, asOf time.Time, equity, cash, pnl float64, book map[int]float64) {
 			clock = at
@@ -105,16 +105,16 @@ func TestOpeningFillsClearTheFlowHoldTheyRaised(t *testing.T) {
 		// The poll at 14:31:10 lists the fills; the equity clock still reads
 		// 14:30:50.
 		retain(rt, opening)
-		recordExecutionAnswer(rt, fillQuotePoll{scope: scope, at: utc(14, 31, 10), complete: true, allClients: true, authority: authority}, answer(opening), account)
+		recordExecutionAnswer(rt, fillQuotePoll[*orderPreviewBrokerAuthority]{scope: scope, at: utc(14, 31, 10), complete: true, allClients: true, authority: authority}, answer(opening), account)
 		read(utc(14, 31, 20), utc(14, 30, 50), 190904, cashAfter, -3164, after)
 		return held, !suspected()
 	}
-	empty := func(rt *fillQuoteRuntime, authority *orderPreviewBrokerAuthority, at time.Time) {
-		recordExecutionAnswer(rt, fillQuotePoll{scope: scope, at: at, complete: true, allClients: true, authority: authority}, nil, account)
+	empty := func(rt *fillQuoteRuntime[*orderPreviewBrokerAuthority], authority *orderPreviewBrokerAuthority, at time.Time) {
+		recordExecutionAnswer(rt, fillQuotePoll[*orderPreviewBrokerAuthority]{scope: scope, at: at, complete: true, allClients: true, authority: authority}, nil, account)
 	}
 
 	t.Run("an unbroken morning of empty answers covers the opening fills", func(t *testing.T) {
-		held, cleared := run(t, func(rt *fillQuoteRuntime, authority *orderPreviewBrokerAuthority) {
+		held, cleared := run(t, func(rt *fillQuoteRuntime[*orderPreviewBrokerAuthority], authority *orderPreviewBrokerAuthority) {
 			for m := 20; m <= 30; m++ {
 				empty(rt, authority, utc(14, m, 10))
 			}
@@ -127,7 +127,7 @@ func TestOpeningFillsClearTheFlowHoldTheyRaised(t *testing.T) {
 		}
 	})
 	t.Run("a reconnect after the base reading covers nothing before it", func(t *testing.T) {
-		_, cleared := run(t, func(rt *fillQuoteRuntime, authority *orderPreviewBrokerAuthority) {
+		_, cleared := run(t, func(rt *fillQuoteRuntime[*orderPreviewBrokerAuthority], authority *orderPreviewBrokerAuthority) {
 			for m := 20; m <= 29; m++ {
 				empty(rt, &orderPreviewBrokerAuthority{}, utc(14, m, 10)) // the departed session
 			}
@@ -138,7 +138,7 @@ func TestOpeningFillsClearTheFlowHoldTheyRaised(t *testing.T) {
 		}
 	})
 	t.Run("a pause past the chain gap covers nothing before it", func(t *testing.T) {
-		_, cleared := run(t, func(rt *fillQuoteRuntime, authority *orderPreviewBrokerAuthority) {
+		_, cleared := run(t, func(rt *fillQuoteRuntime[*orderPreviewBrokerAuthority], authority *orderPreviewBrokerAuthority) {
 			empty(rt, authority, utc(14, 20, 10))
 			empty(rt, authority, utc(14, 30, 10))
 		})
@@ -147,8 +147,8 @@ func TestOpeningFillsClearTheFlowHoldTheyRaised(t *testing.T) {
 		}
 	})
 	t.Run("an answer that drops an earlier execution starts a new day", func(t *testing.T) {
-		_, cleared := run(t, func(rt *fillQuoteRuntime, authority *orderPreviewBrokerAuthority) {
-			recordExecutionAnswer(rt, fillQuotePoll{scope: scope, at: utc(14, 29, 10), complete: true, allClients: true, authority: authority},
+		_, cleared := run(t, func(rt *fillQuoteRuntime[*orderPreviewBrokerAuthority], authority *orderPreviewBrokerAuthority) {
+			recordExecutionAnswer(rt, fillQuotePoll[*orderPreviewBrokerAuthority]{scope: scope, at: utc(14, 29, 10), complete: true, allClients: true, authority: authority},
 				answer([]exec{{id: "yesterday", at: utc(14, 0, 0)}}), account)
 			empty(rt, authority, utc(14, 30, 10))
 		})
@@ -157,9 +157,9 @@ func TestOpeningFillsClearTheFlowHoldTheyRaised(t *testing.T) {
 		}
 	})
 	t.Run("an answer not proven account-wide breaks the chain", func(t *testing.T) {
-		_, cleared := run(t, func(rt *fillQuoteRuntime, authority *orderPreviewBrokerAuthority) {
+		_, cleared := run(t, func(rt *fillQuoteRuntime[*orderPreviewBrokerAuthority], authority *orderPreviewBrokerAuthority) {
 			empty(rt, authority, utc(14, 28, 10))
-			rt.recordPoll(withExecutionCoverage(rt.pollStatus(), fillQuotePoll{scope: scope, at: utc(14, 29, 10), complete: true, authority: authority}, nil, account))
+			rt.recordPoll(withExecutionCoverage(rt.pollStatus(), fillQuotePoll[*orderPreviewBrokerAuthority]{scope: scope, at: utc(14, 29, 10), complete: true, authority: authority}, nil, account))
 			empty(rt, authority, utc(14, 30, 10))
 		})
 		if cleared {

@@ -585,7 +585,7 @@ type accountRuntime struct {
 	dailyPnLObservations accountday.Feed
 	// fillQuotes retains the quote at every fill Canary places or observes and
 	// polls the account's executions; nil until daemon.db is bound.
-	fillQuotes *fillQuoteRuntime
+	fillQuotes *fillQuoteRuntime[*orderPreviewBrokerAuthority]
 	// dailyPnLCloseCaptures pins each scope's account Daily P&L at the
 	// official close, the only figure that may serve as the last completed
 	// session's result.

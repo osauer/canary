@@ -208,7 +208,7 @@ leveling 6
 [misplaced]
 add_market.go 413
 cash_policy_device.go 212
-fill_quotes.go 697
+fill_quotes.go 728
 index_hedge_order.go 345
 option_exit_evidence.go 269
 order_lifecycle.go 302
@@ -314,8 +314,8 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 25627
-methods of Server and functions that take it 1709
+lines that need nothing of Server 25662
+methods of Server and functions that take it 1707
 
 [lock]
 Server.mu -> gatewayAppWatch.mu 1
