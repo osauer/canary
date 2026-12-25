@@ -12,6 +12,7 @@ import (
 	"github.com/osauer/canary/v5/internal/breadth/spx"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/fxrates"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -57,7 +58,7 @@ func (s *Server) attachCoreMarketAuthority(store *corestore.Store) error {
 		return fmt.Errorf("attach contract-cache authority: %w", err)
 	}
 	if s.marketCaches.fxRates == nil {
-		s.marketCaches.fxRates = newFXRateCache(time.Now)
+		s.marketCaches.fxRates = fxrates.New(time.Now)
 	}
 	if err := s.marketCaches.fxRates.UseCoreStore(store); err != nil {
 		return fmt.Errorf("attach FX-rate authority: %w", err)

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/fxrates"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -16,9 +17,9 @@ func TestDisplayPnLCurrencyConversion(t *testing.T) {
 	at := time.Date(2026, 1, 2, 15, 4, 5, 0, time.UTC)
 	// rates is the daemon's rate cache and the clock it ages on.
 	type rates struct {
-		cache *fxRateCache
+		cache *fxrates.Cache
 		now   time.Time
-		empty func() *fxRateCache
+		empty func() *fxrates.Cache
 	}
 	for _, tc := range []struct {
 		name   string
@@ -51,14 +52,14 @@ func TestDisplayPnLCurrencyConversion(t *testing.T) {
 		{name: "unproven base", change: func(s *ibkr.DisplaySnapshot, _ *rates) { s.Account.BaseCurrencyProvenance = "" }},
 		{name: "missing native currency", change: func(s *ibkr.DisplaySnapshot, _ *rates) { s.Positions[0].Contract.Currency = "" }},
 		{name: "missing FX", change: func(_ *ibkr.DisplaySnapshot, f *rates) { f.cache = f.empty() }},
-		{name: "wrong currency pair", change: func(_ *ibkr.DisplaySnapshot, f *rates) { f.cache = f.empty(); f.cache.put("USD", "EUR", .9) }},
+		{name: "wrong currency pair", change: func(_ *ibkr.DisplaySnapshot, f *rates) { f.cache = f.empty(); f.cache.Put("USD", "EUR", .9) }},
 		{name: "stale FX", change: func(_ *ibkr.DisplaySnapshot, f *rates) {
-			f.now = at.Add(fxCacheFreshWindow + time.Second)
+			f.now = at.Add(fxrates.FreshWindow + time.Second)
 		}},
 		{name: "future FX", change: func(_ *ibkr.DisplaySnapshot, f *rates) {
 			f.now = at.Add(-time.Second)
 		}},
-		{name: "invalid FX", change: func(_ *ibkr.DisplaySnapshot, f *rates) { f.cache.put("EUR", "USD", math.NaN()) }},
+		{name: "invalid FX", change: func(_ *ibkr.DisplaySnapshot, f *rates) { f.cache.Put("EUR", "USD", math.NaN()) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			contract := ibkr.Contract{ConID: 101, Symbol: "SYNTH", SecType: "STK", Currency: "USD"}
@@ -69,9 +70,9 @@ func TestDisplayPnLCurrencyConversion(t *testing.T) {
 				PositionPnL: map[int]ibkr.PositionDailyPnL{101: {DailyPnL: new(90.0), AsOf: at}},
 			}
 			fx := &rates{now: at}
-			fx.empty = func() *fxRateCache { return newFXRateCache(func() time.Time { return fx.now }) }
+			fx.empty = func() *fxrates.Cache { return fxrates.New(func() time.Time { return fx.now }) }
 			fx.cache = fx.empty()
-			fx.cache.put("EUR", "USD", .9)
+			fx.cache.Put("EUR", "USD", .9)
 			if tc.change != nil {
 				tc.change(&snapshot, fx)
 			}

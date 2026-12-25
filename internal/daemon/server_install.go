@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/fxrates"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/xdgcache"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -22,7 +23,7 @@ func (s *Server) installFXRateCache() {
 		s.logger.Warnf("fx rate cache: resolve dir: %v (persistence disabled)", err)
 		return
 	}
-	s.marketCaches.fxRates = newFXRateCacheWithStoreCold(newFXRateStore(dir), time.Now, s.logger.Infof, s.logger.Warnf)
+	s.marketCaches.fxRates = fxrates.NewWithStoreCold(fxrates.NewStore(dir), time.Now, s.logger.Infof, s.logger.Warnf)
 }
 
 // installEarningsCache installs the legacy codec path cold for the same

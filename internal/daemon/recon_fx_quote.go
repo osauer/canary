@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/fxrates"
 	"github.com/osauer/canary/v5/internal/daemon/reconcile"
 )
 
@@ -71,7 +72,7 @@ func (c *reconFXQuoteCache) quotes(ctx context.Context, raw *broker.AccountSumma
 		if currency == base || (row.ExchangeRateObserved && row.ExchangeRate != 1) {
 			continue
 		}
-		key := fxPairKey(base, currency)
+		key := fxrates.PairKey(base, currency)
 		c.mu.Lock()
 		due := now.Sub(c.attempted[key]) >= reconFXQuoteRetry
 		if due {
@@ -101,7 +102,7 @@ func (c *reconFXQuoteCache) quotes(ctx context.Context, raw *broker.AccountSumma
 // the budget the display repair has on the same account read.
 func (s *Server) fetchReconFXQuote(ctx context.Context, currency, base string) (reconcile.FXQuote, error) {
 	quote, err := s.readReconFXQuote(ctx, currency, base)
-	if pair := fxPairKey(base, currency); s.marketCaches.reconFX.availabilityChanged(pair, err == nil) {
+	if pair := fxrates.PairKey(base, currency); s.marketCaches.reconFX.availabilityChanged(pair, err == nil) {
 		if err != nil {
 			s.infof("reconciliation fx quote %s: unavailable, today's reading waits for one: %v", pair, err)
 		} else {

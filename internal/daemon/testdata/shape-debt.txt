@@ -27,6 +27,8 @@ flexstore -> stateio 1
 fxcontrib -> corestore 1
 fxcontrib -> flexfetch 1
 fxcontrib -> flexstore 1
+fxrates -> corestore 1
+fxrates -> stateio 1
 gammastore -> corestore 1
 gammastore -> pkg/ibkr 1
 gammastore -> stateio 1
@@ -97,7 +99,6 @@ earnings_wsh.go 441
 edge_levels.go 305
 edge_protection_context.go 171
 fill_quotes.go 697
-fx_cache.go 274
 handlers.go 196
 handlers_account.go 223
 handlers_positions_agg.go 672

@@ -16,6 +16,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/daemon/fxcontrib"
+	"github.com/osauer/canary/v5/internal/daemon/fxrates"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -489,7 +490,7 @@ type marketCacheRuntime struct {
 	// failed FX snapshot quote cannot strip base-currency decoration from
 	// a single positions/account response (see
 	// repairCurrencyLedgerFXRatesCached in fx_cache.go).
-	fxRates *fxRateCache
+	fxRates *fxrates.Cache
 	// reconFX holds live quotes for the reconciliation sample; see recon_fx_quote.go.
 	reconFX reconFXQuoteCache
 	// addContracts keeps option discovery's contract and chain lookups for
