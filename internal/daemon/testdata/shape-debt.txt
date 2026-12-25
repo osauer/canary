@@ -168,6 +168,11 @@ quotes -> pkg/ibkr 1
 reconcile -> pkg/ibkr 1
 reconcile -> riskcapital 1
 reconcile -> stateio 1
+reduction -> bookdelta 1
+reduction -> holdings 1
+reduction -> optionexit 1
+reduction -> orderbook 1
+reduction -> stateio 1
 regimecore -> corestore 1
 regimecore -> dailybars 1
 regimecore -> earnings 1
@@ -224,9 +229,6 @@ proposal_safety_clone.go 312
 protective_exit.go 312
 protective_oca.go 163
 protective_stop_guard.go 192
-reduce.go 447
-reduce_portfolio.go 306
-reduce_scope.go 187
 setup_coverage.go 293
 setup_profiles.go 231
 stock_add.go 339
@@ -312,7 +314,7 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 26359
+lines that need nothing of Server 25627
 methods of Server and functions that take it 1709
 
 [lock]
@@ -673,6 +675,7 @@ misplaced: mandate_options_gate.go 265 # refuses an option buy past the premium 
 misplaced: mandate_verdict.go 170 # refuses an order the mandate has no room for; the pricing is in mandatebook
 misplaced: proposal_cash_sweep.go 230 # turns the cash plan into a proposal and hands the plan its inputs
 misplaced: proposal_currency_leveling_bundle.go 180 # the exact terms one approval signs, and what became of each conversion
+misplaced: reduce.go 215 # the checks a reviewed reduction passes again right before it is sent and what each refusal says; sizing and terms are in reduction
 misplaced: rulebook_regime_stage.go 215 # the stage the rules are judged under: its stored form, the outage floor and the publication that waits for a running evaluation, read as one
 misplaced: server_state.go 700 # the fields of Server in named groups; they are Server
 misplaced: server_test_seams.go 180 # the one place that holds every test hook of Server

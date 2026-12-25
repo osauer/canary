@@ -99,7 +99,7 @@ say what belongs in a part and what stays in the daemon itself.
 | `ibkrpoll` | Budgeted reads of the connector's market data, and what the gateway's refusals and data-farm notices mean. |
 | `lendingmarket` | One stock's row of market context for the lending screens, and the exact contract it is about. |
 | `leveling` | The repayment plan for a borrowed currency: which currencies pay, how much each converts and what that saves. |
-| `mandatebook` | How much the held book may lose: the book as the mandate measures it. |
+| `mandatebook` | How much the held book may lose: the book as the mandate measures it, now and with planned trades. |
 | `mandatecut` | How much to sell when the book may lose too much. |
 | `marketevents` | Borrow availability and fees, the threshold list and trading halts. |
 | `marketlines` | The broker's market-data lines, one per instrument however many read it: their ticks, their release and their end with the session. |
@@ -116,6 +116,7 @@ say what belongs in a part and what stays in the daemon itself.
 | `proposalrow` | What a proposal row is: how it is made from a held row, its identity, what blocks it and which of several rows for one contract stands. |
 | `quotes` | What a contract trades at, how far to trust it, and the broker's answers kept while they stay usable. |
 | `reconcile` | The comparison of the statements with the declared ledger and the runtime book. |
+| `reduction` | What the owner's reduction of held positions sells: which lines it may touch, how much of each and the terms that are reviewed. |
 | `regimecore` | The market regime: its rows as the broker and the public sources give them, their scoring, the caches behind both and what each published snapshot leaves in the store. |
 | `regimequality` | What is stale or missing in a regime reading, in the words status uses. |
 | `riskcapital` | Capital facts, the drawdown latch and the counts the governance reminders rest on. |

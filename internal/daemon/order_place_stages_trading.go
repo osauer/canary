@@ -62,7 +62,7 @@ func (s *Server) placeBindRiskAndSourceContracts(ctx context.Context, pl *orderP
 	if err := s.bindPreviewOrderRiskAuthority(ctx, &pl.binding, pl.status, pl.payload, pl.payload.Draft); err != nil {
 		return err
 	}
-	if pl.payload.Draft.Source == reduceOrderSource {
+	if pl.payload.Draft.Source == orderbook.SourceReduction {
 		fillBinding, err := s.ensureReduceFillCoherence(ctx, []reduceHeldPosition{{pl.payload.Draft.Contract, pl.binding.riskPosition.Before}}, pl.p.TimeoutMs)
 		if err != nil {
 			return err

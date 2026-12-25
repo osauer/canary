@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/reduction"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -304,13 +305,13 @@ func TestReduceTokenAdaptivePerSecurityType(t *testing.T) {
 	r := newReduceTokenRig(t, reduceTestStockRow(100), reduceTestOptionRow(5))
 	stock := r.preview(reduceTestStockConID, 25)
 	option := r.preview(reduceTestOptionConID, 50)
-	if stock.Terms.Algo != "Adaptive" || stock.Terms.AdaptivePriority != "Normal" || option.Terms.Algo != "" || option.Terms.AlgoNote != reduceAdaptiveNote {
+	if stock.Terms.Algo != "Adaptive" || stock.Terms.AdaptivePriority != "Normal" || option.Terms.Algo != "" || option.Terms.AlgoNote != reduction.AdaptiveNote {
 		t.Fatalf("terms stock %+v option %+v, want Adaptive Normal on the stock and the note on the option", stock.Terms, option.Terms)
 	}
 	if res := r.submit(stock.PreviewToken, "req-stock"); !res.Accepted {
 		t.Fatalf("stock submit = %+v", res)
 	}
-	if res := r.submit(option.PreviewToken, "req-option"); !res.Accepted || res.Terms.AlgoNote != reduceAdaptiveNote {
+	if res := r.submit(option.PreviewToken, "req-option"); !res.Accepted || res.Terms.AlgoNote != reduction.AdaptiveNote {
 		t.Fatalf("option submit = %+v", res)
 	}
 	sent := r.sends()

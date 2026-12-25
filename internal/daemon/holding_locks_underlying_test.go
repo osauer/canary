@@ -10,6 +10,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
+	"github.com/osauer/canary/v5/internal/daemon/reduction"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -38,13 +39,13 @@ func TestHoldingLockCoversEveryContractOfTheName(t *testing.T) {
 	}}
 	for _, callConID := range []int{802, 812} { // 812: the calls after a roll
 		pos := lockNameBook(callConID)
-		book, kept := reduceUnlockedBook(pos, locks)
-		cands, _ := reduceScopedCandidates(book, rpc.TradeProposalReducePortfolioParams{Mode: rpc.ReduceModeAll, Percent: 50}, reduceScopeFacts{})
+		book, kept := reduction.UnlockedBook(pos, locks)
+		cands, _ := reduction.ScopedSweep(book, rpc.TradeProposalReducePortfolioParams{Mode: rpc.ReduceModeAll, Percent: 50}, reduction.ScopeFacts{}, coveredIn(book))
 		for _, id := range []int{801, callConID} {
 			if _, ok := reduceFindCandidate(cands, id); ok {
 				t.Fatalf("calls %d: the plan sells locked contract %d", callConID, id)
 			}
-			if reduceKeptReason(kept, id) != reduceKeptLocked {
+			if reduceKeptReason(kept, id) != reduction.KeptLocked {
 				t.Fatalf("calls %d: contract %d is not disclosed as locked: %+v", callConID, id, kept)
 			}
 		}

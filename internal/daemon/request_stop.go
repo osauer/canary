@@ -12,6 +12,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
+	"github.com/osauer/canary/v5/internal/daemon/reduction"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
 )
@@ -48,7 +49,7 @@ func (e *proposalEngine) RequestStop(ctx context.Context, p rpc.TradeProposalReq
 		out.Blockers = []rpc.TradingBlocker{{Code: "positions_unavailable", Message: err.Error(), Action: "Retry once the daemon has refreshed positions."}}
 		return out, nil
 	}
-	row, blockers := findReducePosition(posResult, p.ConID, p.Symbol)
+	row, blockers := reduction.Find(posResult, p.ConID, p.Symbol)
 	if len(blockers) > 0 {
 		out.Blockers = blockers
 		return out, nil

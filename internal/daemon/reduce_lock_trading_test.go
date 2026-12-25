@@ -8,6 +8,7 @@ package daemon
 import (
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/reduction"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -37,7 +38,7 @@ func TestReduceBasketRefusesALineLockedAfterReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(again.Legs) != 0 || len(again.Kept) != 1 || again.Kept[0].Reason != reduceKeptLocked {
+	if len(again.Legs) != 0 || len(again.Kept) != 1 || again.Kept[0].Reason != reduction.KeptLocked {
 		t.Fatalf("preview after locking = %+v, want no legs and the line kept as locked", again)
 	}
 }

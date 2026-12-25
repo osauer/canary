@@ -74,7 +74,7 @@ func TestMandatePartialStopsSellTheUncoveredSharesFirst(t *testing.T) {
 				t.Fatalf("held loss %g, want 1,000", got)
 			}
 			for _, cut := range []struct{ sold, want float64 }{{50, 1000}, {70, 600}, {100, 0}} {
-				planned := mandateInputWithTrades(in, map[int]float64{9001: -sign * cut.sold})
+				planned := mandatebook.WithTrades(in, map[int]float64{9001: -sign * cut.sold})
 				if got := loss(planned); got != cut.want {
 					t.Fatalf("selling %g: plan counts %g, want %g", cut.sold, got, cut.want)
 				}
@@ -88,7 +88,7 @@ func TestMandatePartialStopsSellTheUncoveredSharesFirst(t *testing.T) {
 					t.Fatalf("a closing line of %g counts %g, want %g", cut.sold, got, cut.want)
 				}
 			}
-			if v := mandate.Evaluate(mandateInputWithTrades(in, map[int]float64{9001: -sign * 50})); len(v.Loss.Unstopped) != 0 {
+			if v := mandate.Evaluate(mandatebook.WithTrades(in, map[int]float64{9001: -sign * 50})); len(v.Loss.Unstopped) != 0 {
 				t.Fatalf("the stopped remainder reads unstopped: %v", v.Loss.Unstopped)
 			}
 			added := mandatebook.WithLegs(in, []mandate.Leg{{ID: in.Legs[0].ID, Symbol: "SYNA", Underlying: "SYNA", Kind: mandate.KindStock, Quantity: sign * 50, Multiplier: 1, Currency: in.Legs[0].Currency, Spot: 100}})

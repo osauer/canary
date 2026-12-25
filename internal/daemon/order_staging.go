@@ -714,7 +714,7 @@ func errStagedSameUnderlying(waiting rpc.StagedOrder) error {
 // Add path, which stock-entry admission judges against waiting orders.
 func stagedRefusalApplies(handPlaced bool, scope, source string) bool {
 	return scope != rpc.OrderTokenScopeStage &&
-		(handPlaced || scope == rpc.OrderTokenScopeStrategy || strings.TrimSpace(source) == reduceOrderSource)
+		(handPlaced || scope == rpc.OrderTokenScopeStrategy || strings.TrimSpace(source) == orderbook.SourceReduction)
 }
 
 // stagedOrderWaitingCode marks a hand-placed review refused because a staged

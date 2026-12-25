@@ -32,3 +32,7 @@ func NeedsReconciling(order rpc.OrderView) bool {
 	return strings.EqualFold(order.ReconciliationState, "position_mismatch") ||
 		order.LifecycleStatus == rpc.OrderLifecycleUnknownReconcileRequired
 }
+
+// SourceReduction tags the order journal so a discretionary percentage trim
+// is distinguishable from a daemon-generated protection proposal in audit.
+const SourceReduction = "manual_reduce"

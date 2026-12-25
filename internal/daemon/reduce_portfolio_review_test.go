@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/reduction"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -82,7 +83,7 @@ func TestReducePortfolioReview(t *testing.T) {
 				t.Fatalf("wrong disclosure: %+v", got)
 			}
 			want := tc.rows[1]
-			if got.Contract != reduceReviewContract(want) || got.PositionQuantity != want.Quantity {
+			if got.Contract != reduction.ReviewContract(want) || got.PositionQuantity != want.Quantity {
 				t.Fatalf("lost exact held contract or quantity: %+v", got)
 			}
 		})
@@ -119,7 +120,7 @@ func TestReducePortfolioReviewNamesALockedLineOnce(t *testing.T) {
 	if res.NetDollarDeltaAfter == nil || len(res.UntouchedPositions) != 1 {
 		t.Fatalf("review = %+v", res)
 	}
-	if got := res.UntouchedPositions[0]; got.Contract.ConID != put.ConID || got.Code != reduceKeptLocked {
+	if got := res.UntouchedPositions[0]; got.Contract.ConID != put.ConID || got.Code != reduction.KeptLocked {
 		t.Fatalf("locked put = %+v, want it untouched as locked", got)
 	}
 	scoped, err := srv.reducePortfolioPreview(t.Context(), rpc.TradeProposalReducePortfolioParams{Mode: rpc.ReduceModeLongs, Percent: 50})

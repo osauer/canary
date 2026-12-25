@@ -186,7 +186,7 @@ func sharesCoveringShortOptions(pos *rpc.PositionsResult, row rpc.PositionView) 
 // replaced the broker behind previews without a positions seam keeps the
 // rule out of its way, as previewSession does.
 func (s *Server) uncoveredShortRefusal(ctx context.Context, status rpc.TradingStatus, draft rpc.OrderDraft, position rpc.OrderPositionImpact, handPlaced bool, target orderPreviewReplaceTarget) error {
-	if s == nil || (!handPlaced && strings.TrimSpace(draft.Source) != reduceOrderSource) || draft.StrategyGroup != nil || draft.Contract.ConID <= 0 {
+	if s == nil || (!handPlaced && strings.TrimSpace(draft.Source) != orderbook.SourceReduction) || draft.StrategyGroup != nil || draft.Contract.ConID <= 0 {
 		return nil
 	}
 	sells := strings.EqualFold(strings.TrimSpace(draft.Action), rpc.OrderActionSell)

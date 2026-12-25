@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package reduction
 
 import (
 	"testing"
@@ -22,7 +22,7 @@ func TestRegressionSpineRejectsUnsupportedReduction(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			if reduceEligible(rpc.PositionView{SecType: secType, Quantity: 1}) {
+			if Eligible(rpc.PositionView{SecType: secType, Quantity: 1}) {
 				t.Fatalf("%q holding admitted to the stock/option reduction path", secType)
 			}
 		})
