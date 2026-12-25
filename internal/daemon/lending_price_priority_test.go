@@ -11,6 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/lendingmarket"
+	"github.com/osauer/canary/v5/internal/daemon/marketevents"
+	"github.com/osauer/canary/v5/internal/daemon/shortinterest"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -18,12 +21,12 @@ import (
 func TestLendingDisplayedPriorityBeyondFullBackgroundQueue(t *testing.T) {
 	now := time.Date(2026, 10, 4, 10, 0, 0, 0, time.UTC)
 	s := &Server{}
-	bulk := marketEventBorrowFeeEntry{AsOf: now.Add(-38 * time.Hour), FetchedAt: now, Symbols: map[string]marketEventBorrowFeeRecord{}}
+	bulk := marketevents.BorrowFeeEntry{AsOf: now.Add(-38 * time.Hour), FetchedAt: now, Symbols: map[string]marketevents.BorrowFeeRecord{}}
 	background := []string{}
 	for i := range 150 {
 		symbol := fmt.Sprintf("A%03d", i)
 		background = append(background, symbol)
-		bulk.Symbols[symbol] = marketEventBorrowFeeRecord{Symbol: symbol, ConID: fmt.Sprint(91000 + i), Currency: "USD"}
+		bulk.Symbols[symbol] = marketevents.BorrowFeeRecord{Symbol: symbol, ConID: fmt.Sprint(91000 + i), Currency: "USD"}
 	}
 	health := rpc.SourceHealth{Status: rpc.SourceStatusOK, RefreshState: rpc.SourceRefreshNotDue}
 	s.lendingMarketRowsForFamily(bulk, health, background, now, "short_interest")
@@ -75,7 +78,9 @@ type lendingFakeIdentity struct {
 func (f *lendingFakeIdentity) CaptureSession() (ibkrlib.ConnectorSessionBinding, bool) {
 	return ibkrlib.ConnectorSessionBinding{}, f.ready
 }
+
 func (f *lendingFakeIdentity) SessionCurrent(ibkrlib.ConnectorSessionBinding) bool { return f.current }
+
 func (f *lendingFakeIdentity) ResolveOrderContractForSession(_ context.Context, _ ibkrlib.ConnectorSessionBinding, c ibkrlib.Contract, _ time.Duration) (ibkrlib.ResolvedOrderContract, error) {
 	f.requested = c
 	return f.result, f.err
@@ -99,79 +104,24 @@ func TestLendingExactDisplayedIdentityResolution(t *testing.T) {
 	}
 }
 
-func TestLendingDatedWeekendPriceSurvivesYearHistoryFailure(t *testing.T) {
-	c, _, now := lendingMarketFixture(t)
-	closeAt := time.Date(2026, 10, 2, 20, 0, 0, 0, time.UTC)
-	empty := projectLendingMarket(c, nil, nil, now)
-	q := &rpc.Quote{Contract: c, RegularClose: new(20.0), RegularCloseAt: closeAt, RegularChangePct: new(2.0), PrevClose: new(19.0), Last: new(21.0)}
-	price := overlayLendingQuote(empty, c, q, now)
-	if price.Price == nil || *price.Price != 20 || !price.PriceAt.Equal(closeAt) || price.PriceKind != "close" || price.YTDChangePct != nil {
-		t.Fatalf("weekend dated close lost or wrong source: %+v", price)
-	}
-	failed := projectLendingMarket(c, nil, nil, now.Add(time.Minute))
-	retained := retainLendingCompletedPrice(price, failed, "2026-10-02")
-	if retained.Price == nil || *retained.Price != 20 {
-		t.Fatal("year-history failure erased phase-one close")
-	}
-	if retainLendingCompletedPrice(price, failed, "2026-10-05").Price != nil {
-		t.Fatal("old session close renewed after next session")
-	}
-	q.RegularCloseAt = time.Time{}
-	if overlayLendingQuote(empty, c, q, now).Price != nil {
-		t.Fatal("undated last/prev-close invented a price date")
-	}
-	q.RegularCloseAt = closeAt.AddDate(0, 0, -1)
-	if overlayLendingQuote(empty, c, q, now).Price != nil {
-		t.Fatal("older regular close promoted to latest session")
-	}
-}
-
-func TestLendingThinEnrichmentPreservesMatchingCompletedFields(t *testing.T) {
-	c, h, now := lendingMarketFixture(t)
-	old := projectLendingMarket(c, h, nil, now)
-	thin := old
-	thin.Volume = nil
-	thin.VolumeDate = ""
-	thin.DayChangePct = nil
-	thin.AvgDollarVolume20D = nil
-	thin.LiquidityAsOf = ""
-	thin.YTDChangePct = nil
-	thin.YTDAsOf = ""
-	thin.YTDBaseDate = ""
-	thin.Status = "partial"
-	got := retainLendingCompletedPrice(old, thin, "2026-10-02")
-	if got.Volume == nil || got.AvgDollarVolume20D == nil || got.DayChangePct == nil || got.YTDChangePct == nil {
-		t.Fatal("thin yearly history erased independently dated price-phase fields")
-	}
-	thin.Price = new(25.0)
-	got = retainLendingCompletedPrice(old, thin, "2026-10-02")
-	if got.DayChangePct != nil || got.AvgDollarVolume20D != nil || got.YTDChangePct != nil {
-		t.Fatal("corrected close inherited mismatched return/turnover metrics")
-	}
-	e := lendingMarketEntry{daily: thin, fullHistoryAt: now}
-	if lendingNeedsHistory(e, now.Add(5*time.Minute), "2026-10-02") {
-		t.Fatal("quote refresh forces yearly reacquisition")
-	}
-	if !lendingNeedsHistory(e, now.Add(time.Hour), "2026-10-02") {
-		t.Fatal("incomplete history never retries")
-	}
-}
-
 func TestShortInterestFinalMarketRankingOwnsDisplayedPriority(t *testing.T) {
 	now := time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
 	s := &Server{now: func() time.Time { return now }}
-	s.marketCaches.marketEvents = offlineMarketEventCache(&now)
-	s.marketCaches.marketEvents.borrowFees = marketEventBorrowFeeEntry{AsOf: now.Add(-38 * time.Hour), FetchedAt: now, Symbols: map[string]marketEventBorrowFeeRecord{}}
-	s.marketCaches.shortInterest.publication = shortInterestPublication{URL: "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20260915.csv", SettlementDate: "2026-09-15", FetchedAt: now}
+	m := &syntheticMarketEvents{now: &now}
+	s.marketCaches.marketEvents = m.cache()
+	friday := time.Date(2026, 10, 2, 19, 55, 0, 0, time.UTC)
+	file := marketevents.BorrowFeeEntry{AsOf: friday, SourceURL: "ftp://synthetic.invalid/usa.txt", Symbols: map[string]marketevents.BorrowFeeRecord{}}
+	s.marketCaches.shortInterest.publication = shortinterest.Publication{URL: "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20260915.csv", SettlementDate: "2026-09-15", FetchedAt: now}
 	s.marketCaches.lendingMarket.entries = map[string]lendingMarketEntry{}
 	for i, symbol := range []string{"AAA", "BBB"} {
 		c := rpc.ContractParams{Symbol: symbol, SecType: "STK", Currency: "USD", ConID: 91001 + i, Exchange: "SMART"}
-		s.marketCaches.marketEvents.borrowFees.Symbols[symbol] = marketEventBorrowFeeRecord{Symbol: symbol, ConID: fmt.Sprint(c.ConID), Currency: "USD", FeeRate: 60}
+		file.Symbols[symbol] = marketevents.BorrowFeeRecord{Symbol: symbol, ConID: fmt.Sprint(c.ConID), Currency: "USD", FeeRate: 60}
 		s.marketCaches.shortInterest.publication.Rows = append(s.marketCaches.shortInterest.publication.Rows, rpc.ShortInterestRow{Symbol: symbol, Name: "Synthetic " + symbol, Market: "NYSE", SettlementDate: "2026-09-15", ShortInterestShares: 100, AverageDailyVolume: 50})
 		price := float64(10 + i*90)
 		daily := rpc.LendingMarketRow{Symbol: symbol, Contract: c, Status: "partial", CheckedAt: now.Add(-time.Hour), ValidUntil: now.Add(-time.Minute), Price: &price, PriceKind: "close", PriceAt: time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC)}
 		s.marketCaches.lendingMarket.entries[symbol] = lendingMarketEntry{contract: c, family: "short_interest", daily: daily, row: daily, until: now.Add(time.Hour), attempted: now.Add(-time.Hour), pricePhaseDone: true}
 	}
+	m.deliver(t, s.marketCaches.marketEvents, friday, file)
 	// Raw source rows contain no prices, so the preliminary rank is AAA first.
 	// After cached context joins, BBB is the only visible match and must get focus.
 	p, _ := rpc.NormalizeShortInterestScreenParams(rpc.ShortInterestScreenParams{Limit: 1, MinPrice: 50, SortBy: "price", SortDir: "desc"})
@@ -192,9 +142,11 @@ func TestShortInterestFinalMarketRankingOwnsDisplayedPriority(t *testing.T) {
 func TestShortInterestFilteredKnownMatchRetainsProvisionalIdentity(t *testing.T) {
 	now := time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
 	s := &Server{now: func() time.Time { return now }}
-	s.marketCaches.marketEvents = offlineMarketEventCache(&now)
-	s.marketCaches.marketEvents.borrowFees = marketEventBorrowFeeEntry{AsOf: now.Add(-38 * time.Hour), FetchedAt: now, Symbols: map[string]marketEventBorrowFeeRecord{"BBB": {Symbol: "BBB", ConID: "91002", Currency: "USD", FeeRate: 60}}}
-	s.marketCaches.shortInterest.publication = shortInterestPublication{URL: "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20260915.csv", SettlementDate: "2026-09-15", FetchedAt: now, Rows: []rpc.ShortInterestRow{
+	m := &syntheticMarketEvents{now: &now}
+	s.marketCaches.marketEvents = m.cache()
+	friday := time.Date(2026, 10, 2, 19, 55, 0, 0, time.UTC)
+	m.deliver(t, s.marketCaches.marketEvents, friday, marketevents.BorrowFeeEntry{AsOf: friday, SourceURL: "ftp://synthetic.invalid/usa.txt", Symbols: map[string]marketevents.BorrowFeeRecord{"BBB": {Symbol: "BBB", ConID: "91002", Currency: "USD", FeeRate: 60}}})
+	s.marketCaches.shortInterest.publication = shortinterest.Publication{URL: "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20260915.csv", SettlementDate: "2026-09-15", FetchedAt: now, Rows: []rpc.ShortInterestRow{
 		{Symbol: "AAA", Name: "Synthetic Alpha", Market: "NYSE", ShortInterestShares: 200, AverageDailyVolume: 50, SettlementDate: "2026-09-15"},
 		{Symbol: "BBB", Name: "Synthetic Beta", Market: "NYSE", ShortInterestShares: 100, AverageDailyVolume: 50, SettlementDate: "2026-09-15"},
 	}}
@@ -225,5 +177,18 @@ func TestLendingForegroundRetriesCannotStarveUnattemptedRows(t *testing.T) {
 	symbol, _ := selectLendingMarket(&cache, now, "2026-10-02")
 	if symbol != "ZZZ" {
 		t.Fatal("due low-rank failure starved never-attempted displayed row")
+	}
+}
+
+func TestLendingIncompleteHistoryRetriesHourly(t *testing.T) {
+	c, h, now := lendingMarketFixture(t)
+	thin := lendingmarket.Project(c, h, nil, now)
+	thin.Status = "partial"
+	e := lendingMarketEntry{daily: thin, fullHistoryAt: now}
+	if lendingNeedsHistory(e, now.Add(5*time.Minute), "2026-10-02") {
+		t.Fatal("quote refresh forces yearly reacquisition")
+	}
+	if !lendingNeedsHistory(e, now.Add(time.Hour), "2026-10-02") {
+		t.Fatal("incomplete history never retries")
 	}
 }

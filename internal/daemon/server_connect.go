@@ -623,7 +623,7 @@ func (s *Server) postConnectSetup(a connectAttempter, ep discover.Endpoint) {
 	// backoff: a farm outage ends with a reconnect, so the first compute
 	// after one shouldn't sit out an escalated quiet period.
 	if s.marketCaches.marketEvents != nil {
-		s.marketCaches.marketEvents.clearShortableAbsence()
+		s.marketCaches.marketEvents.ClearShortableAbsence()
 	}
 	if s.gamma != nil {
 		s.gamma.ResetRetryBackoff()

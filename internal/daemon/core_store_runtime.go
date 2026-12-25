@@ -19,6 +19,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/coreupgrade"
 	"github.com/osauer/canary/v5/internal/daemon/gammastore"
+	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -296,7 +297,7 @@ var rebuildableStateKinds = map[string]bool{
 	regimecore.SeriesStateKind:     true,
 	gammastore.ZeroStateKind:       true,
 	gammastore.ExpiryGridStateKind: true,
-	marketEventHaltsStateKind:      true,
+	marketevents.HaltsStateKind:    true,
 }
 
 // salvageCoreStore repairs a damaged authority when it lost nothing but

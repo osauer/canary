@@ -147,7 +147,7 @@ func (s *Server) collectDataHealth(now time.Time) ([]rpc.DataSourceHealth, strin
 		if len(detail) > 512 {
 			detail = detail[:512]
 		}
-		row.Detail = strings.Join(compactNonEmptyStrings(detail, streak, source.Coverage), " · ")
+		row.Detail = strings.Join(rpc.CompactDetails(detail, streak, source.Coverage), " · ")
 		rows = append(rows, row)
 	}
 	rows = append(rows, s.calendarDataHealth(now)...)

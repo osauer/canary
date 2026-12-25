@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package marketevents
 
 import (
 	"context"
@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -21,19 +20,19 @@ func TestBorrowInventoryRejectsExpiredOrUndatedReceipt(t *testing.T) {
 	now := time.Now().UTC()
 	for _, at := range []time.Time{{}, now.Add(-3 * time.Minute), now.Add(time.Minute)} {
 		md := ibkr.MarketData{ShortableObserved: true, ShortableShares: 0, ShortableTickAt: at, DataType: "live"}
-		if _, ok := marketEventBorrowInventoryFlag("SYNTH", md, now); ok {
+		if _, ok := borrowInventoryFlag("SYNTH", md, now); ok {
 			t.Fatalf("invalid receipt became a current borrow flag: %s", at)
 		}
 	}
 	md := ibkr.MarketData{ShortableObserved: true, ShortableShares: 0, ShortableTickAt: now, DataType: "live"}
-	if _, ok := marketEventBorrowInventoryFlag("SYNTH", md, now); !ok {
+	if _, ok := borrowInventoryFlag("SYNTH", md, now); !ok {
 		t.Fatal("observed zero inventory was discarded")
 	}
 }
 
 func TestBorrowInventoryReceiptLifetimeAndRecovery(t *testing.T) {
 	now := time.Date(2026, 9, 24, 16, 0, 0, 0, time.UTC)
-	c := newMarketEventCache(func() time.Time { return now })
+	c := New(Options{Now: func() time.Time { return now }})
 	first := now.Add(-time.Minute)
 	ticks := map[string]*ibkr.MarketData{"SYNTH_A": {ShortableObserved: true, ShortableShares: 0, ShortableTickAt: first, DataType: "live"}}
 	var calls atomic.Int32
@@ -68,7 +67,7 @@ func TestBorrowInventoryReceiptLifetimeAndRecovery(t *testing.T) {
 	if health.Status != rpc.SourceStatusUnknown || !health.AsOf.IsZero() || len(res.Flags) != 0 || health.NextAttempt == nil {
 		t.Fatalf("retention renewed expired tick: %+v flags=%d", health, len(res.Flags))
 	}
-	c.clearShortableAbsence()
+	c.ClearShortableAbsence()
 	before := calls.Load()
 	_, _ = read()
 	if calls.Load() != before+2 {
@@ -80,7 +79,7 @@ func TestBorrowInventoryCancellationAndSessionLoss(t *testing.T) {
 	for _, sessionLoss := range []bool{false, true} {
 		t.Run(fmtBool(sessionLoss), func(t *testing.T) {
 			now := time.Now().UTC()
-			c := newMarketEventCache(func() time.Time { return now })
+			c := New(Options{Now: func() time.Time { return now }})
 			var current atomic.Bool
 			current.Store(true)
 			started, finish := make(chan struct{}), make(chan struct{})
@@ -113,7 +112,7 @@ func TestBorrowInventoryCancellationAndSessionLoss(t *testing.T) {
 			}
 			if sessionLoss {
 				current.Store(false)
-				c.clearShortableAbsence()
+				c.ClearShortableAbsence()
 			} else {
 				cancel()
 			}
@@ -135,26 +134,24 @@ func fmtBool(value bool) string {
 
 func TestBorrowFeeCanceledRefreshRetainsPriorFailure(t *testing.T) {
 	now := time.Date(2026, 9, 24, 16, 0, 0, 0, time.UTC)
-	c := newMarketEventCache(func() time.Time { return now })
+	c := New(Options{Now: func() time.Time { return now }})
 	prior := now.Add(-time.Hour)
-	next := prior.Add(marketEventsBorrowFeeRetryAfter)
-	c.borrowFeesLastAttempt = &marketEventBorrowFeeAttempt{Outcome: marketEventBorrowFeeOutcomeFailure, AttemptedAt: prior, CompletedAt: prior, NextAttempt: &next, Failure: &rpc.SourceFailure{Code: rpc.SourceFailureTimeout, Stage: rpc.SourceFailureStageFTPControlConnect, FailedAt: prior}}
-	orig := fetchIBKRBorrowFees
-	t.Cleanup(func() { fetchIBKRBorrowFees = orig })
+	next := prior.Add(borrowFeeRetryAfter)
+	c.borrowFeesLastAttempt = &borrowFeeAttempt{Outcome: borrowFeeOutcomeFailure, AttemptedAt: prior, CompletedAt: prior, NextAttempt: &next, Failure: &rpc.SourceFailure{Code: rpc.SourceFailureTimeout, Stage: rpc.SourceFailureStageFTPControlConnect, FailedAt: prior}}
 	started := make(chan struct{})
-	fetchIBKRBorrowFees = func(ctx context.Context, _ string) (marketEventBorrowFeeEntry, error) {
+	c.fetchBorrowFees = func(ctx context.Context, _ string) (BorrowFeeEntry, error) {
 		close(started)
 		<-ctx.Done()
-		return marketEventBorrowFeeEntry{}, ctx.Err()
+		return BorrowFeeEntry{}, ctx.Err()
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	first := make(chan rpc.SourceHealth, 1)
-	go func() { _, h, _ := c.loadBorrowFees(ctx); first <- h }()
+	go func() { _, h, _ := c.BorrowFees(ctx); first <- h }()
 	<-started
 	queuedCtx, queuedCancel := context.WithCancel(t.Context())
 	queued := make(chan rpc.SourceHealth, 1)
-	go func() { _, h, _ := c.loadBorrowFees(queuedCtx); queued <- h }()
+	go func() { _, h, _ := c.BorrowFees(queuedCtx); queued <- h }()
 	queuedCancel()
 	select {
 	case h := <-queued:
@@ -206,28 +203,28 @@ func TestBorrowFeeFTPCancellationClosesStalledGreeting(t *testing.T) {
 
 func TestBorrowInventoryRestartAndCacheBounds(t *testing.T) {
 	now := time.Now().UTC()
-	c := newMarketEventCache(func() time.Time { return now })
+	c := New(Options{Now: func() time.Time { return now }})
 	store := openMarketTestCoreStore(t)
 	if err := c.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
 	md := &ibkr.MarketData{ShortableObserved: true, ShortableShares: 0, ShortableTickAt: now, DataType: "live"}
 	var symbols []string
-	for i := range marketEventsInventoryCacheLimit + 20 {
+	for i := range inventoryCacheLimit + 20 {
 		symbols = append(symbols, fmt.Sprintf("SYNTH_%d", i))
 	}
 	probe := func(context.Context, string) (*ibkr.MarketData, error) { return nil, context.DeadlineExceeded }
 	_ = c.readBorrowInventory(t.Context(), symbols, nil, ibkr.ConnectorSessionBinding{}, &rpc.MarketEventsResult{}, func() bool { return true }, func(string) *ibkr.MarketData { return md }, probe)
-	if len(c.shortableReceipts) > marketEventsInventoryCacheLimit {
+	if len(c.shortableReceipts) > inventoryCacheLimit {
 		t.Fatal("unbounded receipt cache")
 	}
 	for _, sym := range symbols {
 		c.rememberShortableAbsent(sym, now, ibkr.ConnectorSessionBinding{})
 	}
-	if len(c.shortableAbsent) > marketEventsInventoryCacheLimit {
+	if len(c.shortableAbsent) > inventoryCacheLimit {
 		t.Fatal("unbounded negative cache")
 	}
-	restarted := newMarketEventCache(func() time.Time { return now })
+	restarted := New(Options{Now: func() time.Time { return now }})
 	if err := restarted.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
@@ -243,43 +240,16 @@ func TestBorrowInventoryRestartAndCacheBounds(t *testing.T) {
 
 func TestBorrowFeeCancellationDoesNotCreateProviderBackoff(t *testing.T) {
 	now := time.Date(2026, 9, 24, 16, 0, 0, 0, time.UTC)
-	c := newMarketEventCache(func() time.Time { return now })
-	orig := fetchIBKRBorrowFees
-	t.Cleanup(func() { fetchIBKRBorrowFees = orig })
+	c := New(Options{Now: func() time.Time { return now }})
 	calls := 0
-	fetchIBKRBorrowFees = func(ctx context.Context, _ string) (marketEventBorrowFeeEntry, error) {
+	c.fetchBorrowFees = func(ctx context.Context, _ string) (BorrowFeeEntry, error) {
 		calls++
-		return marketEventBorrowFeeEntry{}, ctx.Err()
+		return BorrowFeeEntry{}, ctx.Err()
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, _, err := c.loadBorrowFees(ctx)
+	_, _, err := c.BorrowFees(ctx)
 	if !errors.Is(err, context.Canceled) || calls != 0 || c.borrowFeesLastAttempt != nil {
 		t.Fatalf("canceled caller created provider failure: err=%v calls=%d attempt=%+v", err, calls, c.borrowFeesLastAttempt)
-	}
-}
-
-// A long-only book reaches the fee-rate fallback while the bulk file is in
-// backoff. The fallback finding no exact held short stock is no evidence about
-// the provider: its failure stays and no source clock is invented.
-func TestBorrowFeeIrrelevantScopePreservesProviderFailure(t *testing.T) {
-	now := time.Date(2026, 9, 23, 19, 50, 0, 0, time.UTC) // 15:50 ET, in backoff
-	c := offlineMarketEventCache(&now)
-	c.borrowFeesLastAttempt = retainedBorrowFeeDNSFailure()
-	c.readCachedPositions = syntheticPortfolioStream(syntheticLongOnlyBook(), now.Add(-time.Minute))
-	stubBorrowFeeFetch(t, failBorrowFeeFetch)
-	bulk, primary, _ := c.loadBorrowFees(t.Context())
-	if primary.RefreshState != rpc.SourceRefreshFetchFailedBackoff {
-		t.Fatalf("fixture did not reach the backoff fallback: %+v", primary)
-	}
-	rows, health := c.borrowFeeCoverage(t.Context(), syntheticBorrowSymbols, nil, func() stateio.BrokerScope { return borrowHealthScope }, now, bulk, primary)
-	if len(rows) != 0 {
-		t.Fatalf("long-only book produced fee-rate targets: %+v", rows)
-	}
-	if health.Status == rpc.SourceStatusOK || health.LastFailure == nil || !health.AsOf.IsZero() {
-		t.Fatalf("empty portfolio scope fabricated provider recovery: %+v", health)
-	}
-	if row := projectSourceHealth("events:borrow_fee", "borrow fee", "Canary market events", "market_events", health, now); !row.SourceAt.IsZero() || row.Availability != "unavailable" {
-		t.Fatalf("irrelevant scope row: source_at=%s availability=%q", row.SourceAt, row.Availability)
 	}
 }

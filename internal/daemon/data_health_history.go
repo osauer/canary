@@ -42,7 +42,7 @@ func (s *Server) loadDataHealthHistory() {
 	}
 	var borrowFeeReceipt time.Time
 	if s.marketCaches.marketEvents != nil {
-		borrowFeeReceipt = s.marketCaches.marketEvents.borrowFeeReceiptAt()
+		borrowFeeReceipt = s.marketCaches.marketEvents.BorrowFeeReceiptAt()
 	}
 	raw, ok, err := stateio.LoadMarketState(s.coreStore, "data-health-diagnostics", dataHealthHistoryKind)
 	var records []dataHealthDiagnostic

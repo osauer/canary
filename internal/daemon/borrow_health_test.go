@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
@@ -17,39 +18,78 @@ import (
 
 var borrowHealthScope = stateio.BrokerScope{Account: "DU123", Mode: rpc.AccountModePaper}
 
-// offlineMarketEventCache serves current Reg SHO and halt lists from memory so
-// a snapshot never reaches the network.
-func offlineMarketEventCache(now *time.Time) *marketEventCache {
-	c := newMarketEventCache(func() time.Time { return *now })
-	c.regSHOFreshFor, c.haltsFreshFor = 24*time.Hour, 24*time.Hour
-	c.regSHO = marketEventRegSHOEntry{FetchedAt: *now, AsOf: *now, SourceURL: "synthetic", Symbols: map[string]marketEventRegSHORecord{}}
-	c.halts = marketEventHaltsEntry{FetchedAt: *now, AsOf: *now, SourceURL: "synthetic"}
-	c.fetchHistoricalFeeRates = func(context.Context, ibkr.Contract, int, time.Duration) ([]ibkr.HistoricalBar, error) {
-		return nil, context.DeadlineExceeded
-	}
-	return c
+// syntheticMarketEvents are the outside sources of a cache that never reaches
+// the network: current, empty Reg SHO and halt lists, and the borrow-fee file,
+// portfolio stream and inventory a test sets.
+type syntheticMarketEvents struct {
+	now       *time.Time
+	fees      func(context.Context, string) (marketevents.BorrowFeeEntry, error)
+	book      func() ([]*ibkr.RawPosition, ibkr.PortfolioStreamHealth, error)
+	inventory func() (marketevents.InventoryTransport, bool)
 }
 
-// retainedBorrowFeeDNSFailure is the durable failure a restart re-projects:
-// the last attempt failed at DNS and no file was ever delivered.
-func retainedBorrowFeeDNSFailure() *marketEventBorrowFeeAttempt {
-	failedAt := time.Date(2026, 9, 23, 19, 48, 36, 0, time.UTC)
-	next := failedAt.Add(marketEventsBorrowFeeRetryAfter)
-	return &marketEventBorrowFeeAttempt{
-		Outcome: marketEventBorrowFeeOutcomeFailure, AttemptedAt: failedAt, CompletedAt: failedAt, NextAttempt: &next,
-		Failure: &rpc.SourceFailure{Code: rpc.SourceFailureDNSFailed, Stage: rpc.SourceFailureStageFTPControlConnect, FailedAt: failedAt, Retryable: true},
-	}
+func (m *syntheticMarketEvents) cache() *marketevents.Cache {
+	return marketevents.New(marketevents.Options{
+		Now:          func() time.Time { return *m.now },
+		StreamHealth: classifyPortfolioStreamHealth, PositionsInScope: cachedPositionsMatchBrokerScope,
+		Sources: marketevents.Sources{
+			RegSHO: func(context.Context, time.Time) (marketevents.RegSHOEntry, error) {
+				return marketevents.RegSHOEntry{AsOf: *m.now, SourceURL: "synthetic", Symbols: map[string]marketevents.RegSHORecord{}}, nil
+			},
+			Halts: func(context.Context) (marketevents.HaltsEntry, error) {
+				return marketevents.HaltsEntry{AsOf: *m.now, SourceURL: "synthetic"}, nil
+			},
+			BorrowFees: func(ctx context.Context, last string) (marketevents.BorrowFeeEntry, error) {
+				if m.fees == nil {
+					return failBorrowFeeFetch(ctx, last)
+				}
+				return m.fees(ctx, last)
+			},
+			HistoricalFeeRates: func(context.Context, ibkr.Contract, int, time.Duration) ([]ibkr.HistoricalBar, error) {
+				return nil, context.DeadlineExceeded
+			},
+			Positions: m.book, Inventory: m.inventory,
+		},
+	})
 }
 
-func stubBorrowFeeFetch(t *testing.T, fetch func(context.Context, string) (marketEventBorrowFeeEntry, error)) {
+// offlineMarketEventCache serves current Reg SHO and halt lists so a snapshot
+// never reaches the network.
+func offlineMarketEventCache(now *time.Time) *marketevents.Cache {
+	return (&syntheticMarketEvents{now: now}).cache()
+}
+
+// read makes c ask for the borrow-fee file at a past moment of a regular
+// session, answers with fees, and puts the clock back.
+func (m *syntheticMarketEvents) read(t *testing.T, c *marketevents.Cache, at time.Time, fees func(context.Context, string) (marketevents.BorrowFeeEntry, error)) {
 	t.Helper()
-	orig := fetchIBKRBorrowFees
-	t.Cleanup(func() { fetchIBKRBorrowFees = orig })
-	fetchIBKRBorrowFees = fetch
+	now, prior, asked := *m.now, m.fees, false
+	*m.now, m.fees = at, func(ctx context.Context, last string) (marketevents.BorrowFeeEntry, error) {
+		asked = true
+		return fees(ctx, last)
+	}
+	_, _, _ = c.BorrowFees(t.Context())
+	*m.now, m.fees = now, prior
+	if !asked {
+		t.Fatalf("no borrow-fee read was due at %s", at)
+	}
 }
 
-func failBorrowFeeFetch(context.Context, string) (marketEventBorrowFeeEntry, error) {
-	return marketEventBorrowFeeEntry{}, newBorrowFeeFetchError(rpc.SourceFailureDNSFailed, rpc.SourceFailureStageFTPControlConnect, true)
+// deliver retains entry as the file IBKR served at a past moment.
+func (m *syntheticMarketEvents) deliver(t *testing.T, c *marketevents.Cache, at time.Time, entry marketevents.BorrowFeeEntry) {
+	t.Helper()
+	m.read(t, c, at, func(context.Context, string) (marketevents.BorrowFeeEntry, error) { return entry, nil })
+}
+
+// retainDNSFailure leaves c with the durable failure a restart re-projects:
+// the last attempt failed at DNS, at 15:48 New York time.
+func (m *syntheticMarketEvents) retainDNSFailure(t *testing.T, c *marketevents.Cache) {
+	t.Helper()
+	m.read(t, c, time.Date(2026, 9, 23, 19, 48, 36, 0, time.UTC), failBorrowFeeFetch)
+}
+
+func failBorrowFeeFetch(context.Context, string) (marketevents.BorrowFeeEntry, error) {
+	return marketevents.BorrowFeeEntry{}, marketevents.NewBorrowFeeFetchError(rpc.SourceFailureDNSFailed, rpc.SourceFailureStageFTPControlConnect, true)
 }
 
 // syntheticPortfolioStream is a portfolio stream whose last receipt completed
@@ -89,8 +129,8 @@ func eventHealthRow(t *testing.T, s *Server, id string, now time.Time) rpc.DataS
 func TestBorrowHealthApplicabilityIndependentOfCadence(t *testing.T) {
 	notDue := time.Date(2026, 9, 24, 11, 0, 0, 0, time.UTC) // 07:00 ET
 	due := time.Date(2026, 9, 24, 15, 0, 0, 0, time.UTC)    // 11:00 ET
-	delivered := func(context.Context, string) (marketEventBorrowFeeEntry, error) {
-		return marketEventBorrowFeeEntry{AsOf: due.Add(-5 * time.Minute), SourceURL: "ftp://synthetic.invalid/usa.txt", Symbols: map[string]marketEventBorrowFeeRecord{
+	delivered := func(context.Context, string) (marketevents.BorrowFeeEntry, error) {
+		return marketevents.BorrowFeeEntry{AsOf: due.Add(-5 * time.Minute), SourceURL: "ftp://synthetic.invalid/usa.txt", Symbols: map[string]marketevents.BorrowFeeRecord{
 			"SYNC": {Symbol: "SYNC", FeeRate: 0.3, Available: 500000},
 			"SYNL": {Symbol: "SYNL", FeeRate: 0.25, Available: 900000},
 			"SYNS": {Symbol: "SYNS", FeeRate: 0.4, Available: 200000},
@@ -101,7 +141,7 @@ func TestBorrowHealthApplicabilityIndependentOfCadence(t *testing.T) {
 		now      time.Time
 		book     []*ibkr.RawPosition
 		streamAt time.Duration
-		fetch    func(context.Context, string) (marketEventBorrowFeeEntry, error)
+		fetch    func(context.Context, string) (marketevents.BorrowFeeEntry, error)
 		required bool
 		receipt  bool
 	}{
@@ -115,11 +155,10 @@ func TestBorrowHealthApplicabilityIndependentOfCadence(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			now := tc.now
-			c := offlineMarketEventCache(&now)
-			c.borrowFeesLastAttempt = retainedBorrowFeeDNSFailure()
-			c.readCachedPositions = syntheticPortfolioStream(tc.book, now.Add(tc.streamAt))
-			stubBorrowFeeFetch(t, tc.fetch)
-			result := c.snapshot(t.Context(), syntheticBorrowSymbols, nil, nil, func() stateio.BrokerScope { return borrowHealthScope })
+			m := &syntheticMarketEvents{now: &now, fees: tc.fetch, book: syntheticPortfolioStream(tc.book, now.Add(tc.streamAt))}
+			c := m.cache()
+			m.retainDNSFailure(t, c)
+			result := c.Snapshot(t.Context(), syntheticBorrowSymbols, nil, nil, func() stateio.BrokerScope { return borrowHealthScope })
 			s := &Server{now: func() time.Time { return now }}
 			s.observeEventHealth(result, nil, broker.SessionBinding{})
 			fee := eventHealthRow(t, s, "events:borrow_fee", now)
@@ -165,23 +204,22 @@ func TestBorrowHealthApplicabilityIndependentOfCadence(t *testing.T) {
 // read) must neither erase the bridge nor extend it past a short stock they see.
 func TestBorrowApplicabilityBridgesPortfolioStreamGaps(t *testing.T) {
 	t0 := time.Date(2026, 9, 24, 15, 0, 0, 0, time.UTC) // 11:00 ET
-	stubBorrowFeeFetch(t, failBorrowFeeFetch)
 	now := t0
 	scope := borrowHealthScope
 	book := syntheticLongOnlyBook()
 	var streamAt time.Time
-	c := offlineMarketEventCache(&now)
-	c.borrowFeesLastAttempt = retainedBorrowFeeDNSFailure()
-	c.readCachedPositions = func() ([]*ibkr.RawPosition, ibkr.PortfolioStreamHealth, error) {
+	m := &syntheticMarketEvents{now: &now, book: func() ([]*ibkr.RawPosition, ibkr.PortfolioStreamHealth, error) {
 		return syntheticPortfolioStream(book, streamAt)()
-	}
+	}}
+	c := m.cache()
+	m.retainDNSFailure(t, c)
 	s := &Server{now: func() time.Time { return now }}
 	// adHoc is a read that is not the daemon's canonical scope; like
 	// marketEventsForSymbols it records no source health.
 	adHoc := func(t *testing.T, at, received time.Time, symbols []string, want string) {
 		t.Helper()
 		now, streamAt = at, received
-		result := c.snapshot(t.Context(), symbols, nil, nil, func() stateio.BrokerScope { return scope })
+		result := c.Snapshot(t.Context(), symbols, nil, nil, func() stateio.BrokerScope { return scope })
 		for _, health := range result.SourceHealth {
 			if (health.Source == "borrow_fee" || health.Source == "borrow_inventory") && health.Applicability != want {
 				t.Fatalf("ad-hoc %v at +%s: %s applicability=%q, want %q", symbols, at.Sub(t0), health.Source, health.Applicability, want)
@@ -189,11 +227,11 @@ func TestBorrowApplicabilityBridgesPortfolioStreamGaps(t *testing.T) {
 		}
 	}
 	// step is a canonical read: the daemon loops re-derive the scope, then read.
-	step := func(t *testing.T, cache *marketEventCache, at, received time.Time, symbols []string, wantRequired bool) {
+	step := func(t *testing.T, cache *marketevents.Cache, at, received time.Time, symbols []string, wantRequired bool) {
 		t.Helper()
 		now, streamAt = at, received
-		cache.rememberCanonicalScope(symbols, nil, scope)
-		result := cache.snapshot(t.Context(), symbols, nil, nil, func() stateio.BrokerScope { return scope })
+		cache.RememberCanonicalScope(symbols, nil, scope)
+		result := cache.Snapshot(t.Context(), symbols, nil, nil, func() stateio.BrokerScope { return scope })
 		s.observeEventHealth(result, nil, broker.SessionBinding{})
 		for _, id := range []string{"events:borrow_fee", "events:borrow_inventory"} {
 			if row := eventHealthRow(t, s, id, now); row.Required != wantRequired {
@@ -224,9 +262,8 @@ func TestBorrowApplicabilityBridgesPortfolioStreamGaps(t *testing.T) {
 		step(t, c, t0.Add(30*time.Minute), time.Time{}, syntheticBorrowSymbols, true)
 	})
 	t.Run("restart", func(t *testing.T) {
-		restarted := offlineMarketEventCache(&now)
-		restarted.borrowFeesLastAttempt = retainedBorrowFeeDNSFailure()
-		restarted.readCachedPositions = c.readCachedPositions
+		restarted := m.cache()
+		m.retainDNSFailure(t, restarted)
 		step(t, restarted, t0.Add(31*time.Minute), time.Time{}, syntheticBorrowSymbols, true)
 	})
 	t.Run("ad_hoc_reads_before_gap", func(t *testing.T) {
@@ -276,19 +313,16 @@ func TestLegacyDiagnosticsLastSuccessNotRestoredWithoutReceipt(t *testing.T) {
 			now := time.Date(2026, 9, 24, 11, 14, 49, 0, time.UTC)
 			s.now = func() time.Time { return now }
 			// The borrow-fee authority as the previous daemon left it.
-			previous := newMarketEventCache(func() time.Time { return fileAsOf })
+			clock := fileAsOf
+			m := &syntheticMarketEvents{now: &clock}
+			previous := m.cache()
 			if err := previous.UseCoreStore(s.coreStore); err != nil {
 				t.Fatal(err)
 			}
 			if tc.lastGood {
-				entry := marketEventBorrowFeeEntry{FetchedAt: fileAsOf, AsOf: fileAsOf, SourceURL: "ftp://synthetic.invalid/usa.txt", Symbols: map[string]marketEventBorrowFeeRecord{"SYNA": {Symbol: "SYNA", FeeRate: 0.25, Available: 1000}}}
-				if err := previous.persistBorrowFeeSuccess(t.Context(), entry, fileAsOf, fileAsOf); err != nil {
-					t.Fatal(err)
-				}
+				m.deliver(t, previous, fileAsOf, marketevents.BorrowFeeEntry{AsOf: fileAsOf, SourceURL: "ftp://synthetic.invalid/usa.txt", Symbols: map[string]marketevents.BorrowFeeRecord{"SYNA": {Symbol: "SYNA", FeeRate: 0.25, Available: 1000}}})
 			}
-			if err := previous.persistBorrowFeeFailure(t.Context(), previous.borrowFees, *retainedBorrowFeeDNSFailure()); err != nil {
-				t.Fatal(err)
-			}
+			m.retainDNSFailure(t, previous)
 			// An unversioned document: the fabricated borrow-fee clock beside a
 			// genuine one, and a versioned borrow-fee record.
 			legacy := `[
@@ -307,7 +341,7 @@ func TestLegacyDiagnosticsLastSuccessNotRestoredWithoutReceipt(t *testing.T) {
 			}
 			s.loadDataHealthHistory()
 			// Outside the session the producer reports only its retained state.
-			_, health, _ := s.marketCaches.marketEvents.loadBorrowFees(t.Context())
+			_, health, _ := s.marketCaches.marketEvents.BorrowFees(t.Context())
 			s.observeEventHealth(rpc.MarketEventsResult{AsOf: now, SourceHealth: []rpc.SourceHealth{health}}, nil, broker.SessionBinding{})
 
 			if fee := eventHealthRow(t, s, "events:borrow_fee", now); !fee.LastSuccess.Equal(tc.wantBorrow) {
@@ -342,9 +376,9 @@ func TestLegacyDiagnosticsLastSuccessNotRestoredWithoutReceipt(t *testing.T) {
 // A source that never delivered has no source clock, whichever no-data path
 // answers: not due, failed while due, or a canceled refresh.
 func TestBorrowFeeNotDueWithoutDataHasNoSourceClock(t *testing.T) {
-	stubBorrowFeeFetch(t, func(context.Context, string) (marketEventBorrowFeeEntry, error) {
-		return marketEventBorrowFeeEntry{}, newBorrowFeeFetchError(rpc.SourceFailureTimeout, rpc.SourceFailureStageFTPControlConnect, true)
-	})
+	timeout := func(context.Context, string) (marketevents.BorrowFeeEntry, error) {
+		return marketevents.BorrowFeeEntry{}, marketevents.NewBorrowFeeFetchError(rpc.SourceFailureTimeout, rpc.SourceFailureStageFTPControlConnect, true)
+	}
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
 	for _, tc := range []struct {
@@ -358,9 +392,10 @@ func TestBorrowFeeNotDueWithoutDataHasNoSourceClock(t *testing.T) {
 		{"canceled_refresh", time.Date(2026, 9, 24, 15, 0, 0, 0, time.UTC), canceled},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c := newMarketEventCache(func() time.Time { return tc.now })
-			c.borrowFeesLastAttempt = retainedBorrowFeeDNSFailure()
-			_, health, _ := c.loadBorrowFees(tc.ctx)
+			m := &syntheticMarketEvents{now: &tc.now, fees: timeout}
+			c := m.cache()
+			m.retainDNSFailure(t, c)
+			_, health, _ := c.BorrowFees(tc.ctx)
 			if !health.AsOf.IsZero() || health.AgeSeconds != 0 {
 				t.Fatalf("no-data borrow fee claims a source clock: as_of=%s age=%d", health.AsOf, health.AgeSeconds)
 			}
@@ -369,5 +404,38 @@ func TestBorrowFeeNotDueWithoutDataHasNoSourceClock(t *testing.T) {
 				t.Fatalf("no-data row: source_at=%s received_at=%s failure=%+v", row.SourceAt, row.ReceivedAt, row.Failure)
 			}
 		})
+	}
+}
+
+// A long-only book reaches the fee-rate fallback while the bulk file is in
+// backoff. The fallback finding no exact held short stock is no evidence about
+// the provider: its failure stays and no source clock is invented.
+func TestBorrowFeeIrrelevantScopePreservesProviderFailure(t *testing.T) {
+	now := time.Date(2026, 9, 23, 19, 50, 0, 0, time.UTC) // 15:50 ET, in backoff
+	m := &syntheticMarketEvents{now: &now, book: syntheticPortfolioStream(syntheticLongOnlyBook(), now.Add(-time.Minute))}
+	c := m.cache()
+	m.retainDNSFailure(t, c)
+	_, primary, _ := c.BorrowFees(t.Context())
+	if primary.RefreshState != rpc.SourceRefreshFetchFailedBackoff {
+		t.Fatalf("fixture did not reach the backoff fallback: %+v", primary)
+	}
+	result := c.Snapshot(t.Context(), syntheticBorrowSymbols, nil, nil, func() stateio.BrokerScope { return borrowHealthScope })
+	rows, health := result.BorrowFeeCoverage, rpc.SourceHealth{}
+	for _, row := range result.SourceHealth {
+		if row.Source == "borrow_fee" {
+			health = row
+		}
+	}
+	if health.RefreshState != rpc.SourceRefreshFetchFailedBackoff {
+		t.Fatalf("snapshot read the file inside its backoff: %+v", health)
+	}
+	if len(rows) != 0 {
+		t.Fatalf("long-only book produced fee-rate targets: %+v", rows)
+	}
+	if health.Status == rpc.SourceStatusOK || health.LastFailure == nil || !health.AsOf.IsZero() {
+		t.Fatalf("empty portfolio scope fabricated provider recovery: %+v", health)
+	}
+	if row := projectSourceHealth("events:borrow_fee", "borrow fee", "Canary market events", "market_events", health, now); !row.SourceAt.IsZero() || row.Availability != "unavailable" {
+		t.Fatalf("irrelevant scope row: source_at=%s availability=%q", row.SourceAt, row.Availability)
 	}
 }

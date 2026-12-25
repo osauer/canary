@@ -8,15 +8,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/lendingmarket"
+	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 func TestLendingScreenFiltersAcrossWholeCandidateSetBeforeLimit(t *testing.T) {
 	now := time.Date(2026, 10, 4, 10, 0, 0, 0, time.UTC)
-	bulk := marketEventBorrowFeeEntry{AsOf: now.Add(-38 * time.Hour), FetchedAt: now, Symbols: map[string]marketEventBorrowFeeRecord{}}
+	bulk := marketevents.BorrowFeeEntry{AsOf: now.Add(-38 * time.Hour), FetchedAt: now, Symbols: map[string]marketevents.BorrowFeeRecord{}}
 	for i := range 80 {
 		symbol := fmt.Sprintf("X%03d", i)
-		bulk.Symbols[symbol] = marketEventBorrowFeeRecord{Symbol: symbol, ConID: fmt.Sprint(91000 + i), Currency: "USD", FeeRate: float64(150 - i)}
+		bulk.Symbols[symbol] = marketevents.BorrowFeeRecord{Symbol: symbol, ConID: fmt.Sprint(91000 + i), Currency: "USD", FeeRate: float64(150 - i)}
 	}
 	health := rpc.SourceHealth{Status: rpc.SourceStatusOK, RefreshState: rpc.SourceRefreshNotDue}
 	p := rpc.LendingScreenParams{MinRate: 50, Limit: 1, MinPrice: 5, MinAvgDollarVolume20D: 10000000, SortBy: "avg_dollar_volume_20d", SortDir: "desc"}
@@ -47,12 +49,12 @@ func TestLendingScreenFiltersAcrossWholeCandidateSetBeforeLimit(t *testing.T) {
 func TestLendingMarketAdmissionProgressAndFairness(t *testing.T) {
 	now := time.Date(2026, 10, 4, 10, 0, 0, 0, time.UTC)
 	s := &Server{}
-	bulk := marketEventBorrowFeeEntry{AsOf: now.Add(-38 * time.Hour), FetchedAt: now, Symbols: map[string]marketEventBorrowFeeRecord{}}
+	bulk := marketevents.BorrowFeeEntry{AsOf: now.Add(-38 * time.Hour), FetchedAt: now, Symbols: map[string]marketevents.BorrowFeeRecord{}}
 	symbols := []string{}
 	for i := range 400 {
 		symbol := fmt.Sprintf("X%03d", i)
 		symbols = append(symbols, symbol)
-		bulk.Symbols[symbol] = marketEventBorrowFeeRecord{Symbol: symbol, ConID: fmt.Sprint(91000 + i), Currency: "USD"}
+		bulk.Symbols[symbol] = marketevents.BorrowFeeRecord{Symbol: symbol, ConID: fmt.Sprint(91000 + i), Currency: "USD"}
 	}
 	health := rpc.SourceHealth{Status: rpc.SourceStatusOK, RefreshState: rpc.SourceRefreshNotDue}
 	first := s.lendingMarketRows(bulk, health, symbols, now)
@@ -86,7 +88,7 @@ func TestLendingMarketAdmissionProgressAndFairness(t *testing.T) {
 
 func TestLendingMarketCompletedCacheAndIntradayExpiry(t *testing.T) {
 	c, h, now := lendingMarketFixture(t)
-	daily := projectLendingMarket(c, h, nil, now)
+	daily := lendingmarket.Project(c, h, nil, now)
 	intraday := daily
 	intraday.Price = new(22.0)
 	intraday.PriceKind = "intraday"

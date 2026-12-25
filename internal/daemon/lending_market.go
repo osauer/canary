@@ -7,15 +7,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"math"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/markettape"
-	"github.com/osauer/canary/v5/internal/marketcal"
+	"github.com/osauer/canary/v5/internal/daemon/lendingmarket"
+	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -23,7 +22,6 @@ import (
 
 const lendingMarketCapacity = 30000
 const lendingMarketPendingPerFamily = 150
-const lendingMarketLifetime = 5 * time.Minute
 
 // lendingHistoryYield spaces the worker's history reads while a chart being
 // read waits. Both draw on the broker's sixty history reads per ten minutes,
@@ -75,14 +73,14 @@ func (s *Server) handleLendingMarket(ctx context.Context, req *rpc.Request) (*rp
 	if s.marketCaches.marketEvents == nil {
 		s.installMarketEventCache()
 	}
-	bulk, health, _ := s.marketCaches.marketEvents.loadBorrowFees(ctx)
+	bulk, health, _ := s.marketCaches.marketEvents.BorrowFees(ctx)
 	now := s.now().UTC()
 	rows := s.lendingMarketRowsForFamily(bulk, health, symbols, now, "named")
 	return &rpc.LendingMarketResult{Kind: "lending_market", Symbols: symbols, Rows: rows}, nil
 }
 
-func (s *Server) lendingMarketRowsForFamily(bulk marketEventBorrowFeeEntry, health rpc.SourceHealth, symbols []string, now time.Time, family string, displayed ...[]string) []rpc.LendingMarketRow {
-	usable := borrowFeeFTPPolicyUsable(health) && !bulk.AsOf.IsZero() && !bulk.FetchedAt.IsZero() && !bulk.FetchedAt.After(now) && !bulk.AsOf.After(bulk.FetchedAt) && now.Sub(bulk.AsOf) <= 96*time.Hour
+func (s *Server) lendingMarketRowsForFamily(bulk marketevents.BorrowFeeEntry, health rpc.SourceHealth, symbols []string, now time.Time, family string, displayed ...[]string) []rpc.LendingMarketRow {
+	usable := marketevents.BorrowFeePolicyUsable(health) && !bulk.AsOf.IsZero() && !bulk.FetchedAt.IsZero() && !bulk.FetchedAt.After(now) && !bulk.AsOf.After(bulk.FetchedAt) && now.Sub(bulk.AsOf) <= 96*time.Hour
 	out := make([]rpc.LendingMarketRow, 0, len(symbols))
 	cache := &s.marketCaches.lendingMarket
 	cache.mu.Lock()
@@ -119,7 +117,7 @@ func (s *Server) lendingMarketRowsForFamily(bulk marketEventBorrowFeeEntry, heal
 			pending++
 		}
 	}
-	lastDay := lendingCompletedSession(now)
+	lastDay := lendingmarket.CompletedSession(now)
 	for _, symbol := range symbols {
 		rec := bulk.Symbols[symbol]
 		id, _ := strconv.Atoi(rec.ConID)
@@ -189,17 +187,6 @@ func lendingDisplayedFocus(visible, source []string, limit int) []string {
 	return out
 }
 
-func lendingCompletedSession(now time.Time) string {
-	sessions, _ := markettape.ArchiveCalendar(now.AddDate(0, 0, -10), 12)
-	last := ""
-	for _, session := range sessions {
-		if !session.Close.Add(15 * time.Minute).After(now) {
-			last = session.Date
-		}
-	}
-	return last
-}
-
 func lendingMarketVisible(e lendingMarketEntry, now time.Time, lastDay string) rpc.LendingMarketRow {
 	if !e.row.CheckedAt.After(now) && now.Before(e.row.ValidUntil) && (e.row.Price == nil || e.row.PriceKind == "intraday" || e.row.PriceKind == "delayed" || e.daily.PriceAt.Format(time.DateOnly) == lastDay) {
 		return e.row
@@ -209,7 +196,7 @@ func lendingMarketVisible(e lendingMarketEntry, now time.Time, lastDay string) r
 	if e.daily.Price != nil && e.daily.PriceAt.Format(time.DateOnly) == lastDay && lastDay != "" {
 		r := e.daily
 		r.CheckedAt = now
-		r.ValidUntil = now.Add(lendingMarketLifetime)
+		r.ValidUntil = now.Add(lendingmarket.Lifetime)
 		return r
 	}
 	return rpc.LendingMarketRow{Symbol: e.contract.Symbol, Contract: e.contract, Status: "pending", Detail: "Refreshing completed-session market context."}
@@ -320,7 +307,7 @@ func (s *Server) refreshLendingMarketOnce(ctx context.Context, read lendingMarke
 	now := s.now().UTC()
 	cache := &s.marketCaches.lendingMarket
 	waiting := s.marketHistoryWaiting(now)
-	lastDay := lendingCompletedSession(now)
+	lastDay := lendingmarket.CompletedSession(now)
 	cache.mu.Lock()
 	cache.historyHeld = waiting && now.Sub(cache.historyAt) < lendingHistoryYield
 	symbol, selected := selectLendingMarket(cache, now, lastDay)
@@ -369,11 +356,11 @@ func (s *Server) refreshLendingMarketOnce(ctx context.Context, read lendingMarke
 		}
 		phaseOne := now.Before(selected.focusUntil) && !selected.pricePhaseDone
 		current.pricePhaseDone = current.pricePhaseDone || phaseOne
-		if !phaseOne && lendingNeedsHistory(selected, now, lendingCompletedSession(now)) {
+		if !phaseOne && lendingNeedsHistory(selected, now, lendingmarket.CompletedSession(now)) {
 			current.fullHistoryAt = s.now().UTC()
 		}
 		current.attempted = s.now().UTC()
-		current.retry = s.now().Add(lendingMarketLifetime)
+		current.retry = s.now().Add(lendingmarket.Lifetime)
 		if phaseOne && daily.Price != nil {
 			current.retry = s.now()
 		}
@@ -457,7 +444,7 @@ func (s *Server) readLendingMarketContext(ctx context.Context, e lendingMarketEn
 	phaseOne := now.Before(e.focusUntil) && !e.pricePhaseDone
 	daily := e.daily
 	var historyErr error
-	if lendingReadsHistory(e, now, lendingCompletedSession(now)) {
+	if lendingReadsHistory(e, now, lendingmarket.CompletedSession(now)) {
 		rangeName := "1Y"
 		readCtx := ctx
 		cancel := func() {}
@@ -468,17 +455,17 @@ func (s *Server) readLendingMarketContext(ctx context.Context, e lendingMarketEn
 		var h *rpc.MarketHistoryResult
 		h, historyErr = s.marketHistoryRequest(readCtx, rpc.MarketHistoryParams{Contract: c, Range: rangeName})
 		cancel()
-		fresh := projectLendingMarket(c, h, nil, s.now().UTC())
-		daily = retainLendingCompletedPrice(daily, fresh, lendingCompletedSession(s.now().UTC()))
+		fresh := lendingmarket.Project(c, h, nil, s.now().UTC())
+		daily = lendingmarket.RetainCompletedPrice(daily, fresh, lendingmarket.CompletedSession(s.now().UTC()))
 	}
 	daily.CheckedAt = s.now().UTC()
-	daily.ValidUntil = daily.CheckedAt.Add(lendingMarketLifetime)
+	daily.ValidUntil = daily.CheckedAt.Add(lendingmarket.Lifetime)
 	row := daily
 	// A contract the broker just disowned is not quoted either.
 	if ctx.Err() == nil && now.Before(e.quoteUntil) && !lendingContractVerdict(historyErr) {
 		raw, _ := json.Marshal(rpc.QuoteSnapshotParams{Contract: c, TimeoutMs: 1500})
 		q, _ := s.handleQuoteSnapshot(ctx, &rpc.Request{Params: raw})
-		row = overlayLendingQuote(daily, c, q, s.now().UTC())
+		row = lendingmarket.OverlayQuote(daily, c, q, s.now().UTC())
 		if daily.Price == nil && row.PriceKind == "close" {
 			daily = row
 		}
@@ -487,7 +474,7 @@ func (s *Server) readLendingMarketContext(ctx context.Context, e lendingMarketEn
 }
 
 func lendingIdentityUnavailable(c rpc.ContractParams, now time.Time) rpc.LendingMarketRow {
-	return rpc.LendingMarketRow{Symbol: c.Symbol, Contract: c, Status: "unavailable", CheckedAt: now, ValidUntil: now.Add(lendingMarketLifetime), Detail: "Exact USD stock identity could not be resolved."}
+	return rpc.LendingMarketRow{Symbol: c.Symbol, Contract: c, Status: "unavailable", CheckedAt: now, ValidUntil: now.Add(lendingmarket.Lifetime), Detail: "Exact USD stock identity could not be resolved."}
 }
 
 // lendingReadsHistory reports whether reading the entry now asks the broker's
@@ -498,150 +485,4 @@ func lendingReadsHistory(e lendingMarketEntry, now time.Time, lastDay string) bo
 
 func lendingNeedsHistory(e lendingMarketEntry, now time.Time, lastDay string) bool {
 	return e.daily.Price == nil || e.daily.PriceAt.Format(time.DateOnly) != lastDay || (e.daily.Status != "available" && (e.fullHistoryAt.IsZero() || now.Sub(e.fullHistoryAt) >= time.Hour))
-}
-
-func retainLendingCompletedPrice(old, fresh rpc.LendingMarketRow, lastDay string) rpc.LendingMarketRow {
-	if old.Price == nil || old.PriceKind != "close" || old.PriceAt.Format(time.DateOnly) != lastDay || old.Contract != fresh.Contract {
-		return fresh
-	}
-	if fresh.Price == nil {
-		return old
-	}
-	if fresh.PriceKind != "close" || fresh.PriceAt.Format(time.DateOnly) != lastDay {
-		return fresh
-	}
-	// Keep independently dated fields from the proven price phase when a thin
-	// yearly response lacks them. A changed close can invalidate relative metrics.
-	if fresh.Volume == nil && old.VolumeDate == lastDay {
-		fresh.Volume = old.Volume
-		fresh.VolumeDate = old.VolumeDate
-	}
-	if *old.Price == *fresh.Price {
-		if fresh.DayChangePct == nil {
-			fresh.DayChangePct = old.DayChangePct
-		}
-		if fresh.AvgDollarVolume20D == nil && old.LiquidityAsOf == lastDay {
-			fresh.AvgDollarVolume20D = old.AvgDollarVolume20D
-			fresh.LiquidityAsOf = old.LiquidityAsOf
-		}
-		if fresh.YTDChangePct == nil && old.YTDAsOf == lastDay {
-			fresh.YTDChangePct = old.YTDChangePct
-			fresh.YTDAsOf = old.YTDAsOf
-			fresh.YTDBaseDate = old.YTDBaseDate
-		}
-	}
-	if fresh.Price != nil && fresh.DayChangePct != nil && fresh.Volume != nil && fresh.AvgDollarVolume20D != nil && fresh.YTDChangePct != nil {
-		fresh.Status = "available"
-		fresh.Detail = "Completed-session price and market context available; YTD excludes dividends."
-	}
-	return fresh
-}
-
-func projectLendingMarket(c rpc.ContractParams, h *rpc.MarketHistoryResult, q *rpc.Quote, now time.Time) rpc.LendingMarketRow {
-	out := rpc.LendingMarketRow{Symbol: c.Symbol, Contract: c, Status: "unavailable", CheckedAt: now, ValidUntil: now.Add(lendingMarketLifetime), Detail: "Price or daily history unavailable."}
-	positive := func(v float64) bool { return v > 0 && !math.IsNaN(v) && !math.IsInf(v, 0) }
-	sessions, _ := markettape.ArchiveCalendar(now.AddDate(0, 0, -370), 372)
-	dates := []string{}
-	for _, s := range sessions {
-		if !s.Close.Add(15 * time.Minute).After(now) {
-			dates = append(dates, s.Date)
-		}
-	}
-	points := map[string]rpc.MarketHistoryPoint{}
-	if h != nil && h.Contract.SecType == "STK" && h.Contract.ConID == c.ConID && h.Contract.Symbol == c.Symbol && h.Contract.Currency == c.Currency && h.Interval == "1 day" && h.TimestampKind == "session_date" && h.PriceBasis == "TRADES" && !h.AsOf.IsZero() && !h.AsOf.After(now) {
-		for _, p := range h.Points {
-			if positive(p.Value) {
-				points[p.At.Format(time.DateOnly)] = p
-			}
-		}
-	}
-	if len(dates) > 1 {
-		lastDay, priorDay := dates[len(dates)-1], dates[len(dates)-2]
-		if last, ok := points[lastDay]; ok {
-			out.Price = new(last.Value)
-			out.PriceAt = last.At
-			out.PriceKind = "close"
-			if prior, ok := points[priorDay]; ok {
-				out.DayChangePct = new((last.Value/prior.Value - 1) * 100)
-			}
-			if last.Volume != nil && *last.Volume >= 0 {
-				out.Volume = last.Volume
-				out.VolumeDate = lastDay
-			}
-			if len(dates) >= 20 {
-				sum := 0.0
-				complete := true
-				for _, date := range dates[len(dates)-20:] {
-					p, ok := points[date]
-					if !ok || p.Volume == nil || *p.Volume < 0 {
-						complete = false
-						break
-					}
-					sum += p.Value * float64(*p.Volume)
-				}
-				if complete && !math.IsInf(sum, 0) {
-					out.AvgDollarVolume20D = new(sum / 20)
-					out.LiquidityAsOf = lastDay
-				}
-			}
-			yearStart := time.Date(now.Year(), 1, 1, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
-			// At the calendar's coverage boundary only an actual 31 December
-			// bar can prove year-end without guessing an earlier holiday session.
-			baseDay := time.Date(now.Year()-1, 12, 31, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
-			for _, date := range slices.Backward(dates) {
-				if date < yearStart {
-					baseDay = date
-					break
-				}
-			}
-			if base, ok := points[baseDay]; ok && lastDay >= yearStart {
-				out.YTDChangePct = new((last.Value/base.Value - 1) * 100)
-				out.YTDBaseDate = baseDay
-				out.YTDAsOf = lastDay
-			}
-		}
-	}
-	return overlayLendingQuote(out, c, q, now)
-}
-
-func overlayLendingQuote(out rpc.LendingMarketRow, c rpc.ContractParams, q *rpc.Quote, now time.Time) rpc.LendingMarketRow {
-	positive := func(v float64) bool { return v > 0 && !math.IsNaN(v) && !math.IsInf(v, 0) }
-	// A regular-close snapshot carries its own official session date. It may
-	// supply the price while yearly history is unavailable; an undated prev_close
-	// or old last trade never receives today's date.
-	if q != nil && q.Contract.Symbol == c.Symbol && q.Contract.ConID == c.ConID && q.Contract.SecType == "STK" && q.Contract.Currency == "USD" && !q.Stale && q.RegularClose != nil && positive(*q.RegularClose) && !q.RegularCloseAt.IsZero() && !q.RegularCloseAt.After(now) && q.RegularCloseAt.UTC().Format(time.DateOnly) == lendingCompletedSession(now) && out.Price == nil {
-		out.Price = q.RegularClose
-		out.PriceKind = "close"
-		out.PriceAt = q.RegularCloseAt
-		if q.RegularChangePct != nil && !math.IsNaN(*q.RegularChangePct) && !math.IsInf(*q.RegularChangePct, 0) {
-			out.DayChangePct = q.RegularChangePct
-		}
-	}
-	// Only an actual recent trade replaces the last completed close. Frozen or
-	// bid/ask indications retain the daily fallback and its matching daily volume.
-	if q != nil && q.Contract.SecType == "STK" && q.Contract.ConID == c.ConID && q.Contract.Symbol == c.Symbol && q.Contract.Currency == c.Currency && q.Last != nil && positive(*q.Last) && !q.Stale && !q.TradeAt.IsZero() && !q.TradeAt.After(now) && now.Sub(q.TradeAt) <= 20*time.Minute {
-		out.Price = q.Last
-		out.PriceAt = q.TradeAt
-		out.PriceKind = "intraday"
-		if q.DataType == rpc.MarketDataDelayed || q.DataType == rpc.MarketDataDelayedFrozen {
-			out.PriceKind = "delayed"
-		}
-		out.DayChangePct = nil
-		if q.PrevClose != nil && positive(*q.PrevClose) {
-			out.DayChangePct = new((*q.Last / *q.PrevClose - 1) * 100)
-		}
-		if q.Volume != nil && *q.Volume >= 0 {
-			out.Volume = q.Volume
-			loc := marketcal.NewYork()
-			out.VolumeDate = q.TradeAt.In(loc).Format(time.DateOnly)
-		}
-	}
-	if out.Price != nil {
-		out.Status = "partial"
-		out.Detail = "YTD is a completed-close price return, excluding dividends; volume is session shares. Liquidity needs all 20 completed sessions."
-		if out.DayChangePct != nil && out.Volume != nil && out.YTDChangePct != nil && out.AvgDollarVolume20D != nil {
-			out.Status = "available"
-		}
-	}
-	return out
 }

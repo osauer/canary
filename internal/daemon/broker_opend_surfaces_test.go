@@ -179,19 +179,6 @@ func TestOpenDHasNoWSHEarningsProvider(t *testing.T) {
 	}
 }
 
-// The borrow sources are off for this broker, not unknown.
-func TestBorrowSourcesReadAsIBKROnlyUnderOpenD(t *testing.T) {
-	c := &marketEventCache{noIBKRHosts: true, now: time.Now}
-	_, fee, err := c.loadBorrowFees(context.Background())
-	if err != nil || fee.Status != rpc.SourceStatusNotApplicable {
-		t.Errorf("borrow fee: %+v %v", fee, err)
-	}
-	inventory := c.borrowInventory(context.Background(), nil, nil, nil, nil, time.Now(), nil)
-	if inventory.Status != rpc.SourceStatusNotApplicable {
-		t.Errorf("borrow inventory: %+v", inventory)
-	}
-}
-
 // The IBKR-only methods answer a typed not_applicable under OpenD, not an error of
 // any other kind; the same request under IBKR reaches its handler.
 func TestIBKROnlyMethodsAnswerNotApplicable(t *testing.T) {

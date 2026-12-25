@@ -162,15 +162,15 @@ func GammaPublicationPending(env *rpc.GammaZeroSPXResult, now time.Time) bool {
 	return !now.Before(current.Open) && now.Before(current.Open.Add(GammaPublicationWindow))
 }
 
-// lastCompletedOptionsSession is LastCompletedMarketSession for US options.
+// lastCompletedOptionsSession is lastCompletedMarketSession for US options.
 func lastCompletedOptionsSession(now time.Time) (string, marketcal.Session, bool) {
-	return LastCompletedMarketSession(now, marketcal.MarketUSOptions)
+	return lastCompletedMarketSession(now, marketcal.MarketUSOptions)
 }
 
-// LastCompletedMarketSession returns the date of market's last completed
+// lastCompletedMarketSession returns the date of market's last completed
 // session and the calendar entry for now's date, which may be a closed day. ok
 // is false outside calendar coverage.
-func LastCompletedMarketSession(now time.Time, market marketcal.Market) (string, marketcal.Session, bool) {
+func lastCompletedMarketSession(now time.Time, market marketcal.Market) (string, marketcal.Session, bool) {
 	completed, current, ok := marketcal.LastCompletedSession(now, market)
 	return completed.Date, current, ok
 }

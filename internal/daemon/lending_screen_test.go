@@ -8,14 +8,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 func TestLendingScreenRanksFullFeedAndExcludesKnown(t *testing.T) {
 	now := time.Date(2026, 10, 2, 20, 0, 0, 0, time.UTC)
-	bulk := marketEventBorrowFeeEntry{AsOf: now.Add(-time.Minute), FetchedAt: now, SkippedRows: 2, Symbols: map[string]marketEventBorrowFeeRecord{}}
+	bulk := marketevents.BorrowFeeEntry{AsOf: now.Add(-time.Minute), FetchedAt: now, SkippedRows: 2, Symbols: map[string]marketevents.BorrowFeeRecord{}}
 	for symbol, rate := range map[string]float64{"AAA": 90, "BBB": 90, "CCC": 150, "DDD": 20, "EEE": 70, "FFF": 65, "GGG": math.NaN()} {
-		bulk.Symbols[symbol] = marketEventBorrowFeeRecord{Symbol: symbol, Name: "Synthetic " + symbol, Currency: "USD", FeeRate: rate}
+		bulk.Symbols[symbol] = marketevents.BorrowFeeRecord{Symbol: symbol, Name: "Synthetic " + symbol, Currency: "USD", FeeRate: rate}
 	}
 	rec := bulk.Symbols["EEE"]
 	rec.FeeRateUnpublished = true

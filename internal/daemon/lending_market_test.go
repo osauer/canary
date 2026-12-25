@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/lendingmarket"
+	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/daemon/markettape"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -41,60 +43,18 @@ func lendingMarketFixture(t *testing.T) (rpc.ContractParams, *rpc.MarketHistoryR
 	}
 	return c, h, now
 }
-func TestLendingMarketCompletedDatesAndGaps(t *testing.T) {
-	c, h, now := lendingMarketFixture(t)
-	r := projectLendingMarket(c, h, nil, now)
-	if r.Status != "available" || *r.AvgDollarVolume20D != 20000000 || *r.YTDChangePct != 100 || r.YTDBaseDate != "2025-12-31" || r.VolumeDate != "2026-10-02" || r.PriceKind != "close" {
-		t.Fatalf("wrong projection: %+v", r)
-	}
-	if err := rpc.ValidateLendingMarketResult(rpc.LendingMarketResult{Kind: "lending_market", Symbols: []string{"AAA"}, Rows: []rpc.LendingMarketRow{r}}, []string{"AAA"}); err != nil {
-		t.Fatal(err)
-	}
-	h.Points[len(h.Points)-3].Volume = nil
-	if r = projectLendingMarket(c, h, nil, now); r.AvgDollarVolume20D != nil || r.Price == nil {
-		t.Fatal("missing volume must withhold liquidity only")
-	}
-	h.Points = h.Points[30:]
-	for i, p := range h.Points {
-		if p.At.Format(time.DateOnly) == "2025-12-31" {
-			h.Points = append(h.Points[:i], h.Points[i+1:]...)
-			break
-		}
-	}
-	if r = projectLendingMarket(c, h, nil, now); r.YTDChangePct != nil {
-		t.Fatal("must not substitute first YTD price for year-end baseline")
-	}
-	h.Contract.ConID++
-	if r = projectLendingMarket(c, h, nil, now); r.Price != nil {
-		t.Fatal("wrong contract accepted")
-	}
-}
-func TestLendingMarketIntradayAndFrozenFallback(t *testing.T) {
-	c, h, now := lendingMarketFixture(t)
-	q := &rpc.Quote{Contract: c, Last: new(21.0), PrevClose: new(20.0), TradeAt: now.Add(-time.Minute), DataType: rpc.MarketDataDelayed, Volume: new(int64(300000))}
-	r := projectLendingMarket(c, h, q, now)
-	if r.PriceKind != "delayed" || *r.Price != 21 || r.DayChangePct == nil || *r.DayChangePct < 4.99 || *r.YTDChangePct != 100 {
-		t.Fatal("intraday context changed completed-close YTD")
-	}
-	q.TradeAt = now.Add(-time.Hour)
-	if r = projectLendingMarket(c, h, q, now); r.PriceKind != "close" || *r.Volume != 1000000 {
-		t.Fatal("old trade masqueraded as intraday")
-	}
-	q.TradeAt = now.Add(time.Minute)
-	if r = projectLendingMarket(c, h, q, now); r.PriceKind != "close" {
-		t.Fatal("future trade accepted")
-	}
-	h.Points = h.Points[:len(h.Points)-1]
-	if r = projectLendingMarket(c, h, nil, now); r.Price != nil || r.AvgDollarVolume20D != nil {
-		t.Fatal("missing final session must not become current data")
-	}
-}
 
 func TestLendingMarketBoundedInterestIdentityAndExpiry(t *testing.T) {
 	c, _, now := lendingMarketFixture(t)
 	s := &Server{now: func() time.Time { return now }}
-	s.marketCaches.marketEvents = offlineMarketEventCache(&now)
-	s.marketCaches.marketEvents.borrowFees = marketEventBorrowFeeEntry{AsOf: now.Add(-38 * time.Hour), FetchedAt: now, Symbols: map[string]marketEventBorrowFeeRecord{"AAA": {Symbol: "AAA", ConID: "91001", Currency: "USD"}}}
+	m := &syntheticMarketEvents{now: &now}
+	s.marketCaches.marketEvents = m.cache()
+	friday := time.Date(2026, 10, 2, 19, 0, 0, 0, time.UTC)
+	list := func(at time.Time, conID string) {
+		t.Helper()
+		m.deliver(t, s.marketCaches.marketEvents, at, marketevents.BorrowFeeEntry{AsOf: at, SourceURL: "ftp://synthetic.invalid/usa.txt", Symbols: map[string]marketevents.BorrowFeeRecord{"AAA": {Symbol: "AAA", ConID: conID, Currency: "USD"}}})
+	}
+	list(friday, "91001")
 	s.marketCaches.lendingMarket.entries = map[string]lendingMarketEntry{}
 	for i := range lendingMarketCapacity {
 		s.marketCaches.lendingMarket.entries[fmt.Sprint(i)] = lendingMarketEntry{until: now.Add(time.Minute)}
@@ -119,9 +79,7 @@ func TestLendingMarketBoundedInterestIdentityAndExpiry(t *testing.T) {
 	if r := read(); r.Price != nil || r.Status != "pending" {
 		t.Fatal("expired financial fields served")
 	}
-	rec := s.marketCaches.marketEvents.borrowFees.Symbols["AAA"]
-	rec.ConID = "91002"
-	s.marketCaches.marketEvents.borrowFees.Symbols["AAA"] = rec
+	list(friday.Add(time.Hour-time.Minute), "91002")
 	if r := read(); r.Contract.ConID != 91002 || r.Price != nil {
 		t.Fatal("contract identity change retained prior evidence")
 	}
@@ -158,18 +116,18 @@ func TestLendingMarketParksAContractTheBrokerDoesNotKnow(t *testing.T) {
 	reads := 0
 	read := func(context.Context, lendingMarketEntry) (rpc.LendingMarketRow, rpc.LendingMarketRow, error) {
 		reads++
-		empty := projectLendingMarket(c, nil, nil, clock)
+		empty := lendingmarket.Project(c, nil, nil, clock)
 		return empty, empty, fmt.Errorf("chart: %w", ibkrlib.ErrContractNoDefinition)
 	}
 	visible := func() rpc.LendingMarketRow {
-		return lendingMarketVisible(s.marketCaches.lendingMarket.entries["AAA"], clock, lendingCompletedSession(clock))
+		return lendingMarketVisible(s.marketCaches.lendingMarket.entries["AAA"], clock, lendingmarket.CompletedSession(clock))
 	}
 	s.refreshLendingMarketOnce(t.Context(), read)
 	if row := visible(); reads != 1 || row.Status != "unavailable" || !strings.Contains(row.Detail, "does not recognise") {
 		t.Fatalf("verdict not recorded: reads=%d row=%+v", reads, row)
 	}
 	// The old five-minute retry, past the session floor, then a new session.
-	for _, step := range []time.Duration{lendingMarketLifetime, marketHistoryDefinitionMissFloor} {
+	for _, step := range []time.Duration{lendingmarket.Lifetime, marketHistoryDefinitionMissFloor} {
 		clock = clock.Add(step + time.Second)
 		s.refreshLendingMarketOnce(t.Context(), read)
 	}
@@ -212,7 +170,7 @@ func TestLendingMarketVerdictWithoutConIDHoldsForTheSession(t *testing.T) {
 		if !ibkrlib.DefinitionMissClassified(ctx) {
 			t.Error("lending read does not mark its definition misses as classified")
 		}
-		empty := projectLendingMarket(c, nil, nil, clock)
+		empty := lendingmarket.Project(c, nil, nil, clock)
 		return empty, empty, fmt.Errorf("chart: %w", ibkrlib.ErrContractNoDefinition)
 	}
 	s.refreshLendingMarketOnce(t.Context(), read)

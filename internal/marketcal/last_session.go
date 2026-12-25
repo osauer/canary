@@ -36,3 +36,13 @@ func LastCompletedSession(now time.Time, market Market) (Session, Session, bool)
 	}
 	return Session{}, current, false
 }
+
+// SessionClose returns when market's session on date (YYYY-MM-DD) closes. It
+// is zero when the calendar has no session close for that date.
+func SessionClose(market Market, date string) time.Time {
+	res, err := New().Query(Query{Market: market, Date: date, Days: 1})
+	if err != nil || res.Session.Close.IsZero() {
+		return time.Time{}
+	}
+	return res.Session.Close
+}

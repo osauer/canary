@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -167,11 +168,11 @@ func (w *gatewayAppWatch) polling() bool {
 // lendingMarketRows admits at most a small pending batch per source family.
 // Every candidate still receives a row, so capacity cannot silently erase the
 // wider universe. Later reads replenish admission as the joined worker advances.
-func (s *Server) lendingMarketRows(bulk marketEventBorrowFeeEntry, health rpc.SourceHealth, symbols []string, now time.Time) []rpc.LendingMarketRow {
+func (s *Server) lendingMarketRows(bulk marketevents.BorrowFeeEntry, health rpc.SourceHealth, symbols []string, now time.Time) []rpc.LendingMarketRow {
 	return s.lendingMarketRowsForFamily(bulk, health, symbols, now, "lending")
 }
 
-func projectLendingScreen(bulk marketEventBorrowFeeEntry, health rpc.SourceHealth, p rpc.LendingScreenParams, now time.Time) rpc.LendingScreenResult {
+func projectLendingScreen(bulk marketevents.BorrowFeeEntry, health rpc.SourceHealth, p rpc.LendingScreenParams, now time.Time) rpc.LendingScreenResult {
 	out := lendingScreenCandidates(bulk, health, p, now)
 	if out.Status == "observed" {
 		finishLendingScreen(&out, p)

@@ -1,7 +1,10 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+// Package shortinterest reads FINRA's twice-monthly short-interest publication
+// of US equities: it finds the latest file, fetches it within fixed bounds and
+// parses it strictly.
+package shortinterest
 
 import (
 	"bytes"
@@ -23,11 +26,11 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-const shortInterestIndexURL = "https://www.finra.org/finra-data/browse-catalog/equity-short-interest/files"
-const shortInterestMaxBytes = 16 << 20
-const shortInterestMaxRows = 30000
+const IndexURL = "https://www.finra.org/finra-data/browse-catalog/equity-short-interest/files"
+const maxBytes = 16 << 20
+const maxRows = 30000
 
-type shortInterestPublication struct {
+type Publication struct {
 	URL            string                 `json:"url"`
 	SettlementDate string                 `json:"settlement_date"`
 	FetchedAt      time.Time              `json:"fetched_at"`
@@ -35,10 +38,10 @@ type shortInterestPublication struct {
 	Rows           []rpc.ShortInterestRow `json:"rows"`
 }
 
-var shortInterestLink = regexp.MustCompile(`^https://cdn\.finra\.org/equity/otcmarket/biweekly/shrt([0-9]{8})\.csv$`)
+var link = regexp.MustCompile(`^https://cdn\.finra\.org/equity/otcmarket/biweekly/shrt([0-9]{8})\.csv$`)
 
-func shortInterestURLDate(url string, now time.Time) (string, error) {
-	match := shortInterestLink.FindStringSubmatch(url)
+func urlDate(url string, now time.Time) (string, error) {
+	match := link.FindStringSubmatch(url)
 	if match == nil {
 		return "", errors.New("invalid FINRA publication URL")
 	}
@@ -49,7 +52,7 @@ func shortInterestURLDate(url string, now time.Time) (string, error) {
 	return day.Format(time.DateOnly), nil
 }
 
-func shortInterestLatestURL(body []byte, now time.Time) (string, string, error) {
+func latestURL(body []byte, now time.Time) (string, string, error) {
 	latest, url := "", ""
 	// Match a complete link target, not a FINRA-looking substring inside
 	// another URL or page text. The existing HTML tokenizer decodes hrefs.
@@ -69,7 +72,7 @@ func shortInterestLatestURL(body []byte, now time.Time) (string, string, error) 
 				break
 			}
 		}
-		date, err := shortInterestURLDate(href, now)
+		date, err := urlDate(href, now)
 		if err != nil {
 			continue
 		}
@@ -83,7 +86,7 @@ func shortInterestLatestURL(body []byte, now time.Time) (string, string, error) 
 	return url, latest, nil
 }
 
-func fetchShortInterest(ctx context.Context, now time.Time) (shortInterestPublication, error) {
+func Fetch(ctx context.Context, now time.Time) (Publication, error) {
 	client := &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) > 2 || req.URL.Scheme != "https" || (req.URL.Host != "www.finra.org" && req.URL.Host != "cdn.finra.org") {
 			return errors.New("unexpected FINRA redirect")
@@ -113,27 +116,27 @@ func fetchShortInterest(ctx context.Context, now time.Time) (shortInterestPublic
 		}
 		return b, nil
 	}
-	index, err := read(shortInterestIndexURL, 2<<20)
+	index, err := read(IndexURL, 2<<20)
 	if err != nil {
-		return shortInterestPublication{}, err
+		return Publication{}, err
 	}
-	url, date, err := shortInterestLatestURL(index, now)
+	url, date, err := latestURL(index, now)
 	if err != nil {
-		return shortInterestPublication{}, err
+		return Publication{}, err
 	}
-	body, err := read(url, shortInterestMaxBytes)
+	body, err := read(url, maxBytes)
 	if err != nil {
-		return shortInterestPublication{}, err
+		return Publication{}, err
 	}
-	rows, skipped, err := parseShortInterest(string(body), date)
+	rows, skipped, err := parse(string(body), date)
 	if err != nil {
-		return shortInterestPublication{}, err
+		return Publication{}, err
 	}
-	return shortInterestPublication{URL: url, SettlementDate: date, FetchedAt: now, Rows: rows, Skipped: skipped}, nil
+	return Publication{URL: url, SettlementDate: date, FetchedAt: now, Rows: rows, Skipped: skipped}, nil
 }
 
-func parseShortInterest(body, date string) ([]rpc.ShortInterestRow, int, error) {
-	if len(body) > shortInterestMaxBytes {
+func parse(body, date string) ([]rpc.ShortInterestRow, int, error) {
+	if len(body) > maxBytes {
 		return nil, 0, errors.New("FINRA file exceeds bound")
 	}
 	reader := csv.NewReader(strings.NewReader(body))
@@ -166,7 +169,7 @@ func parseShortInterest(body, date string) ([]rpc.ShortInterestRow, int, error) 
 		if e != nil {
 			return nil, skipped, e
 		}
-		if len(rows)+skipped >= shortInterestMaxRows {
+		if len(rows)+skipped >= maxRows {
 			return nil, skipped, errors.New("FINRA row bound exceeded")
 		}
 		get := func(k string) string { return strings.TrimSpace(record[fields[k]]) }
@@ -230,4 +233,30 @@ func parseShortInterest(body, date string) ([]rpc.ShortInterestRow, int, error) 
 		return nil, skipped, errors.New("FINRA publication empty or excessively malformed")
 	}
 	return rows, skipped, nil
+}
+
+// Valid reports whether p, read back from disk, is a publication Fetch could
+// have returned by now.
+func Valid(p Publication, now time.Time) bool {
+	if p.FetchedAt.IsZero() || p.FetchedAt.After(now) || len(p.Rows) == 0 || len(p.Rows) > maxRows || p.Skipped < 0 {
+		return false
+	}
+	date, e := urlDate(p.URL, now)
+	if e != nil || date != p.SettlementDate {
+		return false
+	}
+	day, e := time.Parse(time.DateOnly, date)
+	if e != nil || day.After(p.FetchedAt) {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, row := range p.Rows {
+		params, _ := rpc.NormalizeShortInterestScreenParams(rpc.ShortInterestScreenParams{Limit: 1})
+		r := rpc.ShortInterestScreenResult{Kind: "short_interest_screen", Status: "stale", Source: "FINRA equity short interest", SourceURL: p.URL, Params: params, SettlementDate: date, FetchedAt: p.FetchedAt, CheckedAt: now, Total: 1, Matching: 1, Rows: []rpc.ShortInterestRow{row}, Coverage: rpc.ShortInterestCoverage{Complete: true}}
+		if seen[row.Symbol] || rpc.ValidateShortInterestScreenResult(r, params) != nil || row.MarketContext != nil || row.FeeRate != nil {
+			return false
+		}
+		seen[row.Symbol] = true
+	}
+	return true
 }

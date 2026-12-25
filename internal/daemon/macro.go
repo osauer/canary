@@ -271,7 +271,7 @@ func (s *Server) macroSnapshotWindow(start, end string) rpc.MacroSnapshotResult 
 		// note is derived here; the persisted success envelope stays detail-free.
 		note := record.Batch.SkippedDisclosure(spec)
 		if note != "" {
-			source.Detail = strings.Join(compactNonEmptyStrings(source.Detail, note), " · ")
+			source.Detail = strings.Join(rpc.CompactDetails(source.Detail, note), " · ")
 		}
 		if source.Availability != "available" || source.Stale || note != "" || source.WindowStart != "" && (start < source.WindowStart || end > source.WindowEnd) {
 			out.CoverageStatus = "partial"

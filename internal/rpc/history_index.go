@@ -1921,3 +1921,17 @@ func TapeSessionFor(now time.Time) (state, reason string, nextOpen *time.Time) {
 		return "", "", nil
 	}
 }
+
+// CompactDetails keeps the parts of a detail line that say something: blank
+// ones and a "key=" without a value are left out.
+func CompactDetails(values ...string) []string {
+	out := []string{}
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" || strings.HasSuffix(value, "=") {
+			continue
+		}
+		out = append(out, value)
+	}
+	return out
+}

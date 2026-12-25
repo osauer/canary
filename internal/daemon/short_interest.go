@@ -15,6 +15,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/marketevents"
+	"github.com/osauer/canary/v5/internal/daemon/shortinterest"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -30,11 +32,11 @@ const shortInterestStaleAfter = 48 * time.Hour
 
 type shortInterestCache struct {
 	mu           sync.Mutex
-	publication  shortInterestPublication
+	publication  shortinterest.Publication
 	until, retry time.Time
 	failed       bool
 	// fetch replaces the FINRA read in tests; nil reads FINRA.
-	fetch func(context.Context, time.Time) (shortInterestPublication, error)
+	fetch func(context.Context, time.Time) (shortinterest.Publication, error)
 }
 
 func (s *Server) shortInterestPath() string {
@@ -48,11 +50,11 @@ func (s *Server) shortInterestPath() string {
 func (s *Server) startShortInterestRefresh(ctx context.Context) {
 	if path := s.shortInterestPath(); path != "" && shortInterestRegularFile(path) {
 		if file, err := os.Open(path); err == nil {
-			var p shortInterestPublication
+			var p shortinterest.Publication
 			err = json.NewDecoder(io.LimitReader(file, 32<<20)).Decode(&p)
 			file.Close()
 			now := s.now().UTC()
-			if err == nil && validShortInterestPublication(p, now) {
+			if err == nil && shortinterest.Valid(p, now) {
 				s.marketCaches.shortInterest.mu.Lock()
 				s.marketCaches.shortInterest.publication = p
 				s.marketCaches.shortInterest.retry = p.FetchedAt.Add(shortInterestRefreshEvery)
@@ -87,7 +89,7 @@ func (s *Server) refreshShortInterestIfDue(ctx context.Context) {
 		return
 	}
 	if fetch == nil {
-		fetch = fetchShortInterest
+		fetch = shortinterest.Fetch
 	}
 	readCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	p, err := fetch(readCtx, now)
@@ -112,34 +114,10 @@ func (s *Server) refreshShortInterestIfDue(ctx context.Context) {
 	}
 }
 
-func validShortInterestPublication(p shortInterestPublication, now time.Time) bool {
-	if p.FetchedAt.IsZero() || p.FetchedAt.After(now) || len(p.Rows) == 0 || len(p.Rows) > shortInterestMaxRows || p.Skipped < 0 {
-		return false
-	}
-	date, e := shortInterestURLDate(p.URL, now)
-	if e != nil || date != p.SettlementDate {
-		return false
-	}
-	day, e := time.Parse(time.DateOnly, date)
-	if e != nil || day.After(p.FetchedAt) {
-		return false
-	}
-	seen := map[string]bool{}
-	for _, row := range p.Rows {
-		params, _ := rpc.NormalizeShortInterestScreenParams(rpc.ShortInterestScreenParams{Limit: 1})
-		r := rpc.ShortInterestScreenResult{Kind: "short_interest_screen", Status: "stale", Source: "FINRA equity short interest", SourceURL: p.URL, Params: params, SettlementDate: date, FetchedAt: p.FetchedAt, CheckedAt: now, Total: 1, Matching: 1, Rows: []rpc.ShortInterestRow{row}, Coverage: rpc.ShortInterestCoverage{Complete: true}}
-		if seen[row.Symbol] || rpc.ValidateShortInterestScreenResult(r, params) != nil || row.MarketContext != nil || row.FeeRate != nil {
-			return false
-		}
-		seen[row.Symbol] = true
-	}
-	return true
-}
-
 // demand records one reader's demand and returns the publication held, whether
 // the last attempt failed, and whether the reader should wait for the refresh
 // due now.
-func (c *shortInterestCache) demand(now time.Time) (pub shortInterestPublication, failed, refreshing bool) {
+func (c *shortInterestCache) demand(now time.Time) (pub shortinterest.Publication, failed, refreshing bool) {
 	c.mu.Lock()
 	// A failure from an earlier demand says nothing about the attempt this
 	// reader is about to trigger; within one demand it stands until retried.
@@ -168,7 +146,7 @@ func (s *Server) handleShortInterestScreen(ctx context.Context, req *rpc.Request
 	}
 	now := s.now().UTC()
 	pub, failed, refreshing := s.marketCaches.shortInterest.demand(now)
-	out := &rpc.ShortInterestScreenResult{Kind: "short_interest_screen", Status: "pending", Source: "FINRA equity short interest", SourceURL: shortInterestIndexURL, Params: p, Rows: []rpc.ShortInterestRow{}, Coverage: rpc.ShortInterestCoverage{Complete: true}, Detail: "Loading the latest FINRA publication."}
+	out := &rpc.ShortInterestScreenResult{Kind: "short_interest_screen", Status: "pending", Source: "FINRA equity short interest", SourceURL: shortinterest.IndexURL, Params: p, Rows: []rpc.ShortInterestRow{}, Coverage: rpc.ShortInterestCoverage{Complete: true}, Detail: "Loading the latest FINRA publication."}
 	if len(pub.Rows) == 0 || refreshing {
 		if failed && !refreshing {
 			out.Status = "unavailable"
@@ -181,7 +159,7 @@ func (s *Server) handleShortInterestScreen(ctx context.Context, req *rpc.Request
 	if s.marketCaches.marketEvents == nil {
 		s.installMarketEventCache()
 	}
-	bulk, health, _ := s.marketCaches.marketEvents.loadBorrowFees(ctx)
+	bulk, health, _ := s.marketCaches.marketEvents.BorrowFees(ctx)
 	symbols := make([]string, len(candidates))
 	for i, row := range candidates {
 		symbols[i] = row.Symbol
@@ -227,7 +205,7 @@ func (s *Server) handleShortInterestScreen(ctx context.Context, req *rpc.Request
 
 // describeShortInterestPublication copies the publication's facts to the
 // result and grades it available or stale.
-func describeShortInterestPublication(out *rpc.ShortInterestScreenResult, pub shortInterestPublication, failed bool, now time.Time) {
+func describeShortInterestPublication(out *rpc.ShortInterestScreenResult, pub shortinterest.Publication, failed bool, now time.Time) {
 	out.Status = "available"
 	out.SourceURL = pub.URL
 	out.SettlementDate = pub.SettlementDate
@@ -280,8 +258,8 @@ func countShortInterestCoverage(coverage *rpc.ShortInterestCoverage, m *rpc.Lend
 
 // shortInterestFeeUsable reports a published USD borrow fee for the symbol
 // from a source that is current by its own clock.
-func shortInterestFeeUsable(bulk marketEventBorrowFeeEntry, health rpc.SourceHealth, rec marketEventBorrowFeeRecord, symbol string, now time.Time) bool {
-	return borrowFeeFTPPolicyUsable(health) && !bulk.AsOf.IsZero() && !bulk.AsOf.After(bulk.FetchedAt) && !bulk.FetchedAt.After(now) && now.Sub(bulk.AsOf) <= 96*time.Hour && rec.Symbol == symbol && rec.Currency == "USD" && !rec.FeeRateUnpublished && rec.FeeRate >= 0 && !math.IsNaN(rec.FeeRate) && !math.IsInf(rec.FeeRate, 0)
+func shortInterestFeeUsable(bulk marketevents.BorrowFeeEntry, health rpc.SourceHealth, rec marketevents.BorrowFeeRecord, symbol string, now time.Time) bool {
+	return marketevents.BorrowFeePolicyUsable(health) && !bulk.AsOf.IsZero() && !bulk.AsOf.After(bulk.FetchedAt) && !bulk.FetchedAt.After(now) && now.Sub(bulk.AsOf) <= 96*time.Hour && rec.Symbol == symbol && rec.Currency == "USD" && !rec.FeeRateUnpublished && rec.FeeRate >= 0 && !math.IsNaN(rec.FeeRate) && !math.IsInf(rec.FeeRate, 0)
 }
 
 // shortInterestMarketPasses applies the market filters; a filter whose figure
