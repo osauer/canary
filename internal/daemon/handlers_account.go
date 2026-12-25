@@ -4,10 +4,8 @@
 package daemon
 
 import (
-	"cmp"
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"time"
 
@@ -16,6 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/accountday"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/reconcile"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
@@ -119,7 +118,7 @@ func (s *Server) buildAccountSummaryWithAuthority(ctx context.Context, observe b
 	copyReportedAccountAmounts(res, raw)
 	if res.BaseCurrency != "" {
 		ledger := s.repairCurrencyLedgerFXRatesCached(ctx, c, raw.CurrencyLedger, res.BaseCurrency)
-		res.CurrencyExposure = buildCurrencyExposure(ledger, res.BaseCurrency)
+		res.CurrencyExposure = holdings.CurrencyExposure(ledger, res.BaseCurrency)
 		cashplan.AnnotateLedgerCash(res, ledger, raw.Raw)
 		cashplan.AnnotateSettledSchedules(res, c.CaptureSettledCashSchedulesForSession(healthBinding, scope.Account))
 	}
@@ -456,45 +455,4 @@ func waitForAccountDailyPnL(ctx context.Context, reader accountDailyPnLReader, d
 		return ok && snap.DailyPnL != nil
 	})
 	return snap, ok && snap.DailyPnL != nil
-}
-
-// buildCurrencyExposure flattens RawAccountSummary.CurrencyLedger into the
-// wire-shape CurrencyExposure rows, sorted by currency for stable output.
-// It drops the base row and invalid exchange rates; when base is unknown, a
-// rate of exactly one is conservatively treated as the likely base row.
-func buildCurrencyExposure(ledger map[string]broker.CurrencyLedger, baseCcy string) []rpc.CurrencyExposure {
-	if len(ledger) == 0 {
-		return nil
-	}
-	baseCcy = normCcy(baseCcy)
-	out := make([]rpc.CurrencyExposure, 0, len(ledger))
-	for ccy, row := range ledger {
-		upper := normCcy(ccy)
-		if upper == baseCcy {
-			continue
-		}
-		if row.ExchangeRate <= 0 {
-			continue
-		}
-		// ExchangeRate==1 is the conservative fallback when base is unknown.
-		if baseCcy == "" && row.ExchangeRate == 1.0 {
-			continue
-		}
-		nlBase := row.NetLiquidationByCurrency * row.ExchangeRate
-		out = append(out, rpc.CurrencyExposure{
-			Currency:               upper,
-			NetLiquidationCcy:      row.NetLiquidationByCurrency,
-			CashCcy:                row.CashBalance,
-			StockMarketValueCcy:    row.StockMarketValue,
-			OptionMarketValueCcy:   row.OptionMarketValue,
-			UnrealizedPnLCcy:       row.UnrealizedPnL,
-			RealizedPnLCcy:         row.RealizedPnL,
-			ExchangeRate:           row.ExchangeRate,
-			ExchangeRateImplied:    row.ExchangeRateImplied,
-			NetLiquidationBase:     nlBase,
-			NetLiquidationObserved: row.NetLiquidationObserved,
-		})
-	}
-	slices.SortStableFunc(out, func(a, b rpc.CurrencyExposure) int { return cmp.Compare(a.Currency, b.Currency) })
-	return out
 }

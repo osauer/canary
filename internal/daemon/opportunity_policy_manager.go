@@ -75,7 +75,7 @@ func (m *opportunityPolicyManager) Run(ctx context.Context, logf func(string, ..
 func (m *opportunityPolicyManager) Active() (policyfiles.Opportunity, rpc.OpportunityPolicyStatus) {
 	if m == nil {
 		p := policyfiles.DefaultOpportunity()
-		return p, opportunityPolicyStatus(p, rpc.OpportunityPolicyStatusDefault, "", "", time.Now().UTC())
+		return p, policyfiles.OpportunityStatus(p, rpc.OpportunityPolicyStatusDefault, "", "", time.Now().UTC())
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -104,7 +104,7 @@ func (m *opportunityPolicyManager) reload() {
 			m.active = policyfiles.DefaultOpportunity()
 			m.lastFingerprint = policyfiles.OpportunityFingerprint(m.active)
 		}
-		st := opportunityPolicyStatus(m.active, rpc.OpportunityPolicyStatusError, source, err.Error(), now)
+		st := policyfiles.OpportunityStatus(m.active, rpc.OpportunityPolicyStatusError, source, err.Error(), now)
 		st.Path = m.path
 		st.Review = m.status.Review
 		m.status = st
@@ -120,7 +120,7 @@ func (m *opportunityPolicyManager) reload() {
 		if source == "embedded-default" {
 			statusKind = rpc.OpportunityPolicyStatusDefault
 		}
-		st := opportunityPolicyStatus(policy, statusKind, source, "", now)
+		st := policyfiles.OpportunityStatus(policy, statusKind, source, "", now)
 		st.Path = m.path
 		st.Review = review
 		m.status = st
@@ -131,19 +131,19 @@ func (m *opportunityPolicyManager) reload() {
 
 	switch {
 	case source != "file":
-		st := opportunityPolicyStatus(m.active, rpc.OpportunityPolicyStatusDrift, "file", "policy file removed; last loaded settings stay in force", now)
+		st := policyfiles.OpportunityStatus(m.active, rpc.OpportunityPolicyStatusDrift, "file", "policy file removed; last loaded settings stay in force", now)
 		st.Path, st.Review = m.path, m.status.Review
 		m.status = st
 	case policy.PolicyVersion > m.active.PolicyVersion:
 		m.active = policy
-		st := opportunityPolicyStatus(policy, rpc.OpportunityPolicyStatusActive, source, "", now)
+		st := policyfiles.OpportunityStatus(policy, rpc.OpportunityPolicyStatusActive, source, "", now)
 		st.Path = m.path
 		st.Review = review
 		m.status = st
 		m.lastFingerprint = fp
 	case policy.PolicyVersion == m.active.PolicyVersion && policyfiles.SameEffective(policyfiles.EffectiveOpportunityFingerprint(policy), policyfiles.EffectiveOpportunityFingerprint(m.active)):
 		m.active, m.lastFingerprint = policy, fp
-		st := opportunityPolicyStatus(m.active, m.status.Status, source, "", now)
+		st := policyfiles.OpportunityStatus(m.active, m.status.Status, source, "", now)
 		if st.Status == "" || st.Status == rpc.OpportunityPolicyStatusDrift || st.Status == rpc.OpportunityPolicyStatusError {
 			st.Status = rpc.OpportunityPolicyStatusActive
 		}
@@ -151,37 +151,8 @@ func (m *opportunityPolicyManager) reload() {
 		st.Review = review
 		m.status = st
 	case policy.PolicyVersion <= m.active.PolicyVersion && fp.Key != m.lastFingerprint.Key:
-		st := opportunityPolicyStatus(m.active, rpc.OpportunityPolicyStatusDrift, source, "policy file changed without a higher policy_version", now)
+		st := policyfiles.OpportunityStatus(m.active, rpc.OpportunityPolicyStatusDrift, source, "policy file changed without a higher policy_version", now)
 		st.Path = m.path
 		m.status = st
 	}
-}
-
-func opportunityPolicyStatus(p policyfiles.Opportunity, status, source, message string, at time.Time) rpc.OpportunityPolicyStatus {
-	fp := policyfiles.OpportunityFingerprint(p)
-	st := rpc.OpportunityPolicyStatus{
-		Kind:                 policyfiles.OpportunityKind,
-		Status:               status,
-		PolicyID:             p.PolicyID,
-		PolicyVersion:        p.PolicyVersion,
-		Profile:              p.Profile,
-		Fingerprint:          fp,
-		EffectiveFingerprint: policyfiles.EffectiveOpportunityFingerprint(p),
-		Diagnostics:          p.Diagnostics(),
-		Source:               source,
-		LoadedAt:             at,
-		LastCheckedAt:        at,
-		Message:              message,
-	}
-	if status == rpc.OpportunityPolicyStatusDrift || status == rpc.OpportunityPolicyStatusError {
-		st.Blockers = []rpc.TradingBlocker{{
-			Code:    "opportunity_policy_" + status,
-			Message: nonEmptyString(message, "opportunity policy is not safe for exercise preview or submit"),
-			Action:  "Fix the opportunity policy file and bump policy_version before preview or submit.",
-		}}
-	}
-	if st.Message == "" {
-		st.Message = policyDiagnosticsMessage(p.Diagnostics())
-	}
-	return st
 }

@@ -232,13 +232,5 @@ func (s *Server) opendQuoteSentence() string {
 	return sentence
 }
 
-// quoteDeliveryOf is the wire's delivery word for a seam quote.
-func quoteDeliveryOf(q *broker.Quote) string {
-	if q == nil {
-		return ""
-	}
-	return q.Delivery
-}
-
 // errStreamingNotAvailable answers a stream request for a name without a line.
 var errStreamingNotAvailable = &rpc.Error{Code: rpc.CodeNotApplicable, Message: "OpenD streams the held and regime names; read this name as one quote"}

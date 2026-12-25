@@ -24,8 +24,8 @@ import (
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
-// ProtectionKind is the kind a protection policy file declares.
-const ProtectionKind = "canary.protection_policy"
+// protectionKind is the kind a protection policy file declares.
+const protectionKind = "canary.protection_policy"
 
 // Protection is the protection policy file: what the daemon may propose to
 // close or reduce, what it may submit on its own, and cash management.
@@ -442,7 +442,7 @@ func adoptLegacyCashPolicy(p *Protection) error {
 // read. It pre-authorises nothing.
 func DefaultProtection() Protection {
 	return Protection{
-		Kind:          ProtectionKind,
+		Kind:          protectionKind,
 		SchemaVersion: 1,
 		PolicyID:      "protection-mvp",
 		PolicyVersion: 1,
@@ -503,7 +503,7 @@ func applyProtectionPolicyDefaults(p *Protection, md *toml.MetaData) {
 		return
 	}
 	if p.Kind == "" {
-		p.Kind = ProtectionKind
+		p.Kind = protectionKind
 	}
 	if p.SchemaVersion == 0 {
 		p.SchemaVersion = 1
@@ -585,7 +585,7 @@ func applyProtectionPolicyDefaults(p *Protection, md *toml.MetaData) {
 // ValidateProtection refuses a policy whose keys are out of range or
 // contradict each other.
 func ValidateProtection(p Protection) error {
-	if p.Kind != ProtectionKind && p.Kind != "ibkr.protection_policy" {
+	if p.Kind != protectionKind && p.Kind != "ibkr.protection_policy" {
 		return fmt.Errorf("protection policy kind %q is invalid", p.Kind)
 	}
 	if p.SchemaVersion != 1 {

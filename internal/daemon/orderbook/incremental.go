@@ -77,7 +77,7 @@ func finishOrderViewFold(fold *orderViewFold) rpc.OrderView {
 	view, last, attemptUncertain := f.finish()
 	view.LifecycleStatus = mapOrderViewLifecycleStatus(view, last, attemptUncertain)
 	view.Open = orderViewIsOpen(view)
-	view.ModifyEligible = OrderViewModifyEligible(view)
+	view.ModifyEligible = orderViewModifyEligible(view)
 	view.CancelEligible = orderViewCancelEligibleWithAttemptTruth(view, attemptUncertain)
 	return view
 }

@@ -107,7 +107,7 @@ say what belongs in a part and what stays in the daemon itself.
 | `optionchain` | The live option chain a person looks at: the expiries with their volatility, or one expiry's strikes and legs, read under one ceiling of lines. |
 | `orderbook` | The record of orders: the journal of what was ordered and the fold that says what became of it. |
 | `policyedit` | What a change from Desk to the policy files means: the settings in scope, what a draft loosens, the terms the owner signs and the lines the files would hold. |
-| `policyfiles` | The policy files: types, parsing, templates, migration, the effective view and the plausibility check. |
+| `policyfiles` | The policy files: types, parsing, templates, migration, the status they are served with, the effective view and the plausibility check. |
 | `quotes` | What a contract trades at, how far to trust it, and the broker's answers kept while they stay usable. |
 | `reconcile` | The comparison of the statements with the declared ledger and the runtime book. |
 | `regimecore` | The market regime: its rows as the broker and the public sources give them, their scoring and the caches behind both. |

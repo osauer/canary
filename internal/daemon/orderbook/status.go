@@ -230,7 +230,7 @@ func orderViewIsOpen(view rpc.OrderView) bool {
 	}
 }
 
-func OrderViewModifyEligible(view rpc.OrderView) bool {
+func orderViewModifyEligible(view rpc.OrderView) bool {
 	if view.AttachedStop != nil || (view.EntryLink != nil && view.EntryState != "active") {
 		return false
 	}

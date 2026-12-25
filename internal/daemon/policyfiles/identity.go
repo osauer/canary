@@ -27,7 +27,7 @@ func EffectiveOpportunityFingerprint(p Opportunity) rpc.Fingerprint {
 func EffectiveProtectionFingerprint(p Protection) rpc.Fingerprint {
 	// Profile is display text; no evaluator or grant reader consumes it.
 	// Every authority field, including pre-authorised buckets, stays in the key.
-	p.Kind, p.SchemaVersion, p.PolicyVersion, p.Profile = ProtectionKind, 0, 0, ""
+	p.Kind, p.SchemaVersion, p.PolicyVersion, p.Profile = protectionKind, 0, 0, ""
 	return effectivePolicyFingerprint(p)
 }
 

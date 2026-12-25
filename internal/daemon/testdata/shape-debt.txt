@@ -170,8 +170,6 @@ leveling 6
 [misplaced]
 account_authority.go 176
 add_market.go 413
-alert_shadow_cadence.go 245
-broker_opend.go 166
 broker_permissions.go 201
 cash_policy_device.go 212
 coverage.go 241
@@ -179,13 +177,11 @@ data_health.go 391
 data_health_collect.go 235
 edge_protection_context.go 171
 fill_quotes.go 697
-handlers.go 196
-handlers_account.go 222
+handlers_account.go 186
 index_hedge_order.go 345
 lending_market.go 176
 nudges.go 467
 opportunity_engine.go 449
-opportunity_policy_manager.go 155
 option_exit_evidence.go 432
 option_exit_units.go 374
 order_lifecycle.go 302
@@ -213,7 +209,6 @@ proposal_snapshot_state.go 374
 proposal_stop_risk.go 241
 proposal_strategy_legs.go 169
 protection_coverage.go 335
-protection_policy_manager.go 172
 protective_exit.go 312
 protective_oca.go 163
 protective_stop_guard.go 192
@@ -222,7 +217,6 @@ reduce_portfolio.go 306
 reduce_scope.go 187
 regime_decisions.go 169
 regime_projection_recovery.go 300
-rulebook_policy_manager.go 155
 rulebook_regime_stage.go 209
 setup_coverage.go 293
 setup_profiles.go 231
@@ -346,7 +340,7 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 33879
+lines that need nothing of Server 33524
 methods of Server and functions that take it 1727
 
 [lock]

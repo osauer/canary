@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -14,7 +15,7 @@ import (
 func TestStockAddCanonicalHeldStockAccounting(t *testing.T) {
 	for _, currency := range []string{"EUR", "USD"} {
 		t.Run(currency, func(t *testing.T) {
-			row := rpc.PositionView{Symbol: "SYNA", SecType: positionSecType("STK"), ConID: 101, Currency: currency, Quantity: 4, Mark: 20, FXRate: new(2.)}
+			row := rpc.PositionView{Symbol: "SYNA", SecType: holdings.RowSecType("STK"), ConID: 101, Currency: currency, Quantity: 4, Mark: 20, FXRate: new(2.)}
 			input := risk.StockAddInput{}
 			contract := rpc.ContractParams{Symbol: row.Symbol, ConID: row.ConID, SecType: "STK", Currency: currency}
 			want := 80.
@@ -36,8 +37,8 @@ func TestStockAddCanonicalHeldStockAccounting(t *testing.T) {
 
 func TestPortfolioPlanCanonicalHeldStocksRemainInUniverse(t *testing.T) {
 	rows := []rpc.PositionView{
-		{Symbol: "SYNE", SecType: positionSecType("STK"), ConID: 101, Currency: "EUR", Quantity: 4, Mark: 20, FXRate: new(2.)},
-		{Symbol: "SYNU", SecType: positionSecType("STK"), ConID: 102, Currency: "USD", Quantity: 3, Mark: 30},
+		{Symbol: "SYNE", SecType: holdings.RowSecType("STK"), ConID: 101, Currency: "EUR", Quantity: 4, Mark: 20, FXRate: new(2.)},
+		{Symbol: "SYNU", SecType: holdings.RowSecType("STK"), ConID: 102, Currency: "USD", Quantity: 3, Mark: 30},
 	}
 	policy := &risk.PortfolioPlanPolicy{Targets: []risk.PortfolioPlanTarget{{ConID: 101, Symbol: "SYNE", Currency: "EUR"}, {ConID: 102, Symbol: "SYNU", Currency: "USD"}}}
 	evidence, unassigned := portfolioTargetEvidence(policy, &rpc.AccountResult{BaseCurrency: "USD"}, &rpc.PositionsResult{Stocks: rows}, &rpc.Watchlist{}, time.Now())
@@ -56,8 +57,8 @@ func TestPortfolioPlanCanonicalHeldStocksRemainInUniverse(t *testing.T) {
 // every stock addition); a zero mark without that verdict is still unknown
 // and refuses.
 func TestStockAddSkipsADefunctHolding(t *testing.T) {
-	live := rpc.PositionView{Symbol: "SYNA", SecType: positionSecType("STK"), ConID: 101, Currency: "USD", Quantity: 4, Mark: 20}
-	defunct := rpc.PositionView{Symbol: "SYND", SecType: positionSecType("STK"), ConID: 202, Currency: "USD", Quantity: 20000, Stale: true,
+	live := rpc.PositionView{Symbol: "SYNA", SecType: holdings.RowSecType("STK"), ConID: 101, Currency: "USD", Quantity: 4, Mark: 20}
+	defunct := rpc.PositionView{Symbol: "SYND", SecType: holdings.RowSecType("STK"), ConID: 202, Currency: "USD", Quantity: 20000, Stale: true,
 		StaleReason: "zero-value portfolio row; likely inactive or defunct", QuoteExpectation: rpc.QuoteExpectationNone,
 		QuoteExpectationReason: rpc.QuoteExpectationReasonTerminal, MarketValueBase: new(0.)}
 	contract := rpc.ContractParams{Symbol: live.Symbol, ConID: live.ConID, SecType: "STK", Currency: "USD"}

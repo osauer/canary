@@ -16,6 +16,7 @@ import (
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/discover"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -298,7 +299,7 @@ func (s *Server) opendAccountSummary(ctx context.Context) (*rpc.AccountResult, a
 	assign(&res.UnrealizedPnL, raw.UnrealizedPnL)
 	assign(&res.RealizedPnL, raw.RealizedPnL)
 	if res.BaseCurrency != "" {
-		res.CurrencyExposure = buildCurrencyExposure(raw.CurrencyLedger, res.BaseCurrency)
+		res.CurrencyExposure = holdings.CurrencyExposure(raw.CurrencyLedger, res.BaseCurrency)
 		cashplan.AnnotateLedgerCash(res, raw.CurrencyLedger, raw.Raw)
 	}
 	res.Authority = accountResultDataAuthority(scope, raw, snapshot.provenance, res)
@@ -348,7 +349,7 @@ func (s *Server) opendPositions(ctx context.Context, p rpc.PositionsListParams, 
 			if wantSym == "" || wantSym == strings.ToUpper(in.Symbol) {
 				res.NotServed = append(res.NotServed, rpc.PositionView{
 					Symbol:        in.Symbol,
-					SecType:       positionSecType(in.SecType),
+					SecType:       holdings.RowSecType(in.SecType),
 					Exchange:      in.Venue,
 					Currency:      in.Currency,
 					Quantity:      pos.Quantity,
@@ -381,11 +382,11 @@ func (s *Server) opendPositions(ctx context.Context, p rpc.PositionsListParams, 
 		}
 		res.Stocks = append(res.Stocks, rpc.PositionView{
 			Symbol:        in.Symbol,
-			SecType:       positionSecType(in.SecType),
+			SecType:       holdings.RowSecType(in.SecType),
 			Exchange:      in.Venue,
 			Currency:      in.Currency,
 			Quantity:      pos.Quantity,
-			Multiplier:    positionViewMultiplier(in.SecType, in.Multiplier),
+			Multiplier:    holdings.RowMultiplier(in.SecType, in.Multiplier),
 			AvgCost:       pos.AverageCost,
 			Mark:          pos.MarketPrice,
 			ValuationMark: pos.MarketPrice,
@@ -462,7 +463,7 @@ func (s *Server) readOpenDQuote(ctx context.Context, p rpc.QuoteSnapshotParams) 
 	if !s.opendBroker.opend.Current(binding) {
 		return nil, broker.SessionBinding{}, s.sessionUnavailableError()
 	}
-	return rpcQuoteOf(p.Contract, line), binding, nil
+	return quotes.FromBroker(p.Contract, line), binding, nil
 }
 
 // instrumentOfContract reads a request's contract as the seam's identity.
@@ -475,55 +476,4 @@ func instrumentOfContract(contract rpc.ContractParams) broker.Instrument {
 		Primary:  contract.PrimaryExch,
 		Currency: contract.Currency,
 	}
-}
-
-// rpcQuoteOf maps a seam quote to the wire. A value OpenD did not send stays nil.
-func rpcQuoteOf(contract rpc.ContractParams, q *broker.Quote) *rpc.Quote {
-	positive := func(v float64) *float64 {
-		if v > 0 {
-			return &v
-		}
-		return nil
-	}
-	symbol := contract.Symbol
-	if _, listed, coded := strings.Cut(symbol, "."); coded {
-		symbol = listed
-	}
-	out := &rpc.Quote{
-		Symbol:       symbol,
-		Contract:     contract,
-		IVStatus:     "unavailable",
-		DataType:     "live",
-		FeedType:     "live",
-		Delivery:     quoteDeliveryOf(q),
-		ReceivedAt:   q.Timestamp,
-		AsOf:         q.Timestamp,
-		Bid:          positive(q.Bid),
-		Ask:          positive(q.Ask),
-		Last:         positive(q.Last),
-		Price:        positive(q.Last),
-		PriceSource:  "last",
-		PriceAt:      q.LastAt,
-		QuotePrice:   positive(q.Last),
-		QuotePriceAt: q.LastAt,
-		PrevClose:    positive(q.Close),
-		DayOpen:      positive(q.Open),
-		DayHigh:      positive(q.High),
-		DayLow:       positive(q.Low),
-	}
-	if q.VolumeObserved {
-		out.Volume = new(q.Volume)
-	}
-	if q.BidSize > 0 {
-		out.BidSize = new(q.BidSize)
-	}
-	if q.AskSize > 0 {
-		out.AskSize = new(q.AskSize)
-	}
-	if out.Last != nil && out.PrevClose != nil {
-		change := *out.Last - *out.PrevClose
-		out.Change = &change
-		out.ChangePct = new(change / *out.PrevClose * 100)
-	}
-	return out
 }
