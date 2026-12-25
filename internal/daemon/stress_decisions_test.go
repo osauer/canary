@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/stress"
@@ -68,7 +69,7 @@ func (r *stressJournalRig) expireRules() {
 
 func (r *stressJournalRig) journal() []stressDecisionLine {
 	r.t.Helper()
-	events, err := loadAllCoreEvents(r.t.Context(), r.coreStore, coreEventStressDecision)
+	events, err := stateio.LoadAllEvents(r.t.Context(), r.coreStore, coreEventStressDecision)
 	if err != nil {
 		r.t.Fatal(err)
 	}

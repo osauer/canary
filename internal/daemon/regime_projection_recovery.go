@@ -484,7 +484,7 @@ func (s *Server) reconcileRegimeDecisionProjection(ctx context.Context, snapshot
 		s.regime.regimeDecisions.core = s.coreStore
 	}
 	publication := plan.publication
-	events, err := loadAllCoreEvents(ctx, s.coreStore, coreEventRegimeDecision)
+	events, err := stateio.LoadAllEvents(ctx, s.coreStore, coreEventRegimeDecision)
 	if err != nil {
 		return "", fmt.Errorf("load regime decisions for projection recovery: %w", err)
 	}

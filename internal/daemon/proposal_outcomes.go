@@ -127,7 +127,7 @@ func (s *proposalOutcomeStore) appendMarkLocked(mark proposalOutcomeMark) error 
 
 func (s *proposalOutcomeStore) loadOutcomeKeysLocked() (map[string]struct{}, error) {
 	out := map[string]struct{}{}
-	events, err := loadAllCoreEvents(context.Background(), s.core, coreEventProposalOutcome)
+	events, err := stateio.LoadAllEvents(context.Background(), s.core, coreEventProposalOutcome)
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +156,7 @@ func (s *proposalOutcomeStore) SessionSummary() (offered, acted int, day string,
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var marks []proposalOutcomeMark
-	events, loadErr := loadAllCoreEvents(context.Background(), s.core, coreEventProposalOutcome)
+	events, loadErr := stateio.LoadAllEvents(context.Background(), s.core, coreEventProposalOutcome)
 	if loadErr != nil {
 		return 0, 0, "", false, loadErr
 	}

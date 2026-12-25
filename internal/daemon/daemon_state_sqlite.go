@@ -30,39 +30,6 @@ const (
 	coreEventActionUpdate = "update"
 )
 
-func loadAllCoreEvents(ctx context.Context, core *corestore.Store, eventType string) ([]corestore.EventRecord, error) {
-	var out []corestore.EventRecord
-	if err := eachCoreEventPage(ctx, core, eventType, coreEventPageSize, func(page []corestore.EventRecord) {
-		out = append(out, page...)
-	}); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-// coreEventPageSize is the store's largest event page. Each page sorts the
-// scope's events again, so smaller pages cost more than they save.
-const coreEventPageSize = 10000
-
-// eachCoreEventPage reads every daemon event of one type, oldest first, and
-// hands visit one page at a time.
-func eachCoreEventPage(ctx context.Context, core *corestore.Store, eventType string, size int, visit func([]corestore.EventRecord)) error {
-	var after int64
-	for {
-		page, err := core.LoadEvents(ctx, corestore.EventQuery{
-			ScopeKey: stateio.DaemonStateScope, Type: eventType, AfterEventSeq: after, Limit: size,
-		})
-		if err != nil {
-			return err
-		}
-		visit(page)
-		if len(page) < size {
-			return nil
-		}
-		after = page[len(page)-1].EventSeq
-	}
-}
-
 // bindAuthoritativeDaemonState is called by Start after the daemon owns the
 // process/state locks and before it publishes a socket or touches the broker.
 // None of these stores keeps anything before it is attached.
@@ -173,7 +140,7 @@ func (s *Server) bindDecisionStores(ctx context.Context, core *corestore.Store) 
 	// payloads fail startup rather than appearing as a partial history later.
 	// The read is the check; no page is kept.
 	for _, kind := range []string{coreEventRegimeDecision, coreEventRuleTransition, coreEventStressDecision} {
-		if err := eachCoreEventPage(ctx, core, kind, coreEventPageSize, func([]corestore.EventRecord) {}); err != nil {
+		if err := stateio.EachEventPage(ctx, core, kind, stateio.EventPageSize, func([]corestore.EventRecord) {}); err != nil {
 			return fmt.Errorf("load %s events from SQLite: %w", kind, err)
 		}
 	}

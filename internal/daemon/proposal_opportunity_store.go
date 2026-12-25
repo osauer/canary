@@ -66,12 +66,12 @@ func initializeCleanProposalOpportunityAuthority(ctx context.Context, core *core
 	if err := validateCleanOpportunityDocument(opportunityDoc, opportunityExists); err != nil {
 		return err
 	}
-	if events, err := loadAllCoreEvents(ctx, core, proposalCoreEventType); err != nil {
+	if events, err := stateio.LoadAllEvents(ctx, core, proposalCoreEventType); err != nil {
 		return fmt.Errorf("inspect clean proposal events: %w", err)
 	} else if len(events) != 0 {
 		return fmt.Errorf("clean proposal authority already has %d events", len(events))
 	}
-	if events, err := loadAllCoreEvents(ctx, core, opportunityCoreEventType); err != nil {
+	if events, err := stateio.LoadAllEvents(ctx, core, opportunityCoreEventType); err != nil {
 		return fmt.Errorf("inspect clean opportunity events: %w", err)
 	} else if len(events) != 0 {
 		return fmt.Errorf("clean opportunity authority already has %d events", len(events))
@@ -621,7 +621,7 @@ func operationalOpportunityEvent(eventType string) bool {
 }
 
 func loadProposalEvents(ctx context.Context, core *corestore.Store) ([]proposalEvent, error) {
-	records, err := loadAllCoreEvents(ctx, core, proposalCoreEventType)
+	records, err := stateio.LoadAllEvents(ctx, core, proposalCoreEventType)
 	if err != nil {
 		return nil, err
 	}
@@ -639,7 +639,7 @@ func loadProposalEvents(ctx context.Context, core *corestore.Store) ([]proposalE
 	return out, nil
 }
 func loadOpportunityEvents(ctx context.Context, core *corestore.Store) ([]opportunityEvent, error) {
-	records, err := loadAllCoreEvents(ctx, core, opportunityCoreEventType)
+	records, err := stateio.LoadAllEvents(ctx, core, opportunityCoreEventType)
 	if err != nil {
 		return nil, err
 	}

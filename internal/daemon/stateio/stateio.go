@@ -385,3 +385,37 @@ func AccountMode(port int, account string) string {
 		return rpc.AccountModeUnknown
 	}
 }
+
+// LoadAllEvents reads every daemon event of one type, oldest first.
+func LoadAllEvents(ctx context.Context, core *corestore.Store, eventType string) ([]corestore.EventRecord, error) {
+	var out []corestore.EventRecord
+	if err := EachEventPage(ctx, core, eventType, EventPageSize, func(page []corestore.EventRecord) {
+		out = append(out, page...)
+	}); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// EventPageSize is the store's largest event page. Each page sorts the
+// scope's events again, so smaller pages cost more than they save.
+const EventPageSize = 10000
+
+// EachEventPage reads every daemon event of one type, oldest first, and
+// hands visit one page at a time.
+func EachEventPage(ctx context.Context, core *corestore.Store, eventType string, size int, visit func([]corestore.EventRecord)) error {
+	var after int64
+	for {
+		page, err := core.LoadEvents(ctx, corestore.EventQuery{
+			ScopeKey: DaemonStateScope, Type: eventType, AfterEventSeq: after, Limit: size,
+		})
+		if err != nil {
+			return err
+		}
+		visit(page)
+		if len(page) < size {
+			return nil
+		}
+		after = page[len(page)-1].EventSeq
+	}
+}

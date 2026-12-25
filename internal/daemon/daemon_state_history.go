@@ -85,7 +85,7 @@ func (s *Server) sqliteHistoryEvents(ctx context.Context, eventType string, sinc
 	if s == nil || s.coreStore == nil {
 		return nil, fmt.Errorf("SQLite authority is unavailable")
 	}
-	events, err := loadAllCoreEvents(ctx, s.coreStore, eventType)
+	events, err := stateio.LoadAllEvents(ctx, s.coreStore, eventType)
 	if err != nil {
 		return nil, err
 	}
