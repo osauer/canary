@@ -49,7 +49,8 @@ type regimeProjectionReceipt struct {
 // already match the current publication, or may advance exactly once from the
 // prior receipted publication (missing/legacy metadata is accepted only for a
 // first publication with no receipt). When the receipt already names current,
-// validateOnly forbids every content or metadata repair.
+// validateOnly forbids every content or metadata repair but two: a streak's
+// last value, and an outage floor the stored rule stage lacks.
 type regimeProjectionPlan struct {
 	publication      regimecore.SnapshotPublication
 	receipt          regimeProjectionReceipt
@@ -370,22 +371,28 @@ func (s *Server) projectRulesRegimeStageExact(ctx context.Context, snapshot *rpc
 		if plan.previous != nil && !regimecore.ExactSnapshotPublication(base.publication, *plan.previous) {
 			return fmt.Errorf("rules regime stage projection predecessor diverges from receipted revision %d", plan.previous.Revision)
 		}
-		expected := projectedRulesRegimeStageState(base, snapshot, publication)
-		if !equalRulesRegimeStageState(state, expected) {
+		if !equalRulesRegimeStageState(state, latchedRulesRegimeStageState(base, snapshot, publication)) {
 			return fmt.Errorf("rules regime stage projection content mismatch at snapshot revision %d", publication.Revision)
 		}
-		return nil
+		// A build without the outage floor left its latch below it. Raise it
+		// now, on a receipted publication too: it only tightens, and a next
+		// publication that merely holds would never apply it.
+		expected := projectedRulesRegimeStageState(base, snapshot, publication)
+		if equalRulesRegimeStageState(state, expected) {
+			return nil
+		}
+		return s.writeRulesRegimeStageProjection(ctx, expected, doc.Revision)
 	}
 
-	base := state.withoutProjectionHistory()
-	expected := projectedRulesRegimeStageState(base, snapshot, publication)
-	raw, err := json.Marshal(expected)
+	// Without a document, doc.Revision is zero: the write creates it.
+	expected := projectedRulesRegimeStageState(state.withoutProjectionHistory(), snapshot, publication)
+	return s.writeRulesRegimeStageProjection(ctx, expected, doc.Revision)
+}
+
+func (s *Server) writeRulesRegimeStageProjection(ctx context.Context, state rulesRegimeStageState, expectedRevision int64) error {
+	raw, err := json.Marshal(state)
 	if err != nil {
 		return fmt.Errorf("encode rules regime stage projection: %w", err)
-	}
-	expectedRevision := int64(0)
-	if ok {
-		expectedRevision = doc.Revision
 	}
 	if _, err := s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
 		ScopeKey: stateio.DaemonStateScope, Kind: stateKindRulesRegimeStage,
@@ -423,7 +430,21 @@ func rulesRegimeProjectionPosition(state rulesRegimeStageState, exists bool, pla
 	return regimeProjectionInitial, nil
 }
 
+// projectedRulesRegimeStageState is the latch a publication leaves. The
+// outage floor raises the latch the publication starts from, so the stored
+// predecessor carries the raise too. Builds without the floor recompute the
+// latch from that predecessor at every start and refuse to start on any
+// difference; stored this way they accept it and keep the raise.
 func projectedRulesRegimeStageState(base rulesRegimeStageState, snapshot *rpc.RegimeSnapshotResult, publication regimecore.SnapshotPublication) rulesRegimeStageState {
+	return latchedRulesRegimeStageState(raisedByOutageFloor(base, snapshot), snapshot, publication)
+}
+
+// latchedRulesRegimeStageState latches the stage a snapshot read, or holds
+// base when it read none. A closed date always holds: with the tape terms
+// gated its stage rests on clusters alone and must neither refresh nor relax
+// the latch, so the last trading date's stage ages into the carried path
+// until the next open reads one.
+func latchedRulesRegimeStageState(base rulesRegimeStageState, snapshot *rpc.RegimeSnapshotResult, publication regimecore.SnapshotPublication) rulesRegimeStageState {
 	base = base.withoutProjectionHistory()
 	next := base
 	next.Version = rulesRegimeStageStateVer

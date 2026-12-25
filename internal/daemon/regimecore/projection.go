@@ -121,32 +121,6 @@ func (s *StreakStore) CommitRegimeEvaluation(ctx context.Context, evaluated *Str
 	return nil
 }
 
-// CommitLegacyRegimeEvaluation persists an evaluated streak store without
-// snapshot publication metadata (legacy non-corestore path).
-func (s *StreakStore) CommitLegacyRegimeEvaluation(ctx context.Context, evaluated *StreakStore, publishedAt time.Time) error {
-	if s == nil || evaluated == nil {
-		return nil
-	}
-	evaluated.mu.Lock()
-	entries := cloneStreakEntries(evaluated.entries)
-	evaluated.mu.Unlock()
-	s.mu.Lock()
-	beforeEntries := cloneStreakEntries(s.entries)
-	beforeAsOf := s.asOf
-	s.entries = entries
-	s.loaded = true
-	err := s.saveLockedContextAt(ctx, publishedAt)
-	if err != nil {
-		s.entries = beforeEntries
-		s.asOf = beforeAsOf
-	}
-	s.mu.Unlock()
-	if err != nil {
-		return fmt.Errorf("commit legacy regime streak projection: %w", err)
-	}
-	return nil
-}
-
 // ReconcileRegimeProjection repairs or validates StreakStore against an
 // authoritative snapshot revision during startup recovery.
 func (s *StreakStore) ReconcileRegimeProjection(ctx context.Context, snapshot *rpc.RegimeSnapshotResult, plan StreakProjectionPlan) error {

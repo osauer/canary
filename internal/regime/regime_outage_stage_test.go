@@ -4,6 +4,7 @@
 package regime
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -46,6 +47,11 @@ func TestRegimeOutageNeverReadsCalmerThanTheConfirmationItHid(t *testing.T) {
 	}
 	if got := regimeVote(outage(true)); got.Stage != rpc.LifecycleDataQuality || len(got.ConfirmedBy) != 0 {
 		t.Fatalf("outage that hid a confirmation reads %s (confirmed by %v), want data_quality", got.Stage, got.ConfirmedBy)
+	} else if !slices.ContainsFunc(got.Governors, func(g rpc.GovernorAction) bool {
+		return g.Action == rpc.RegimeGovernorStageBlanked && g.Reason == rpc.RegimeGovernorOutageHidesConfirmation && g.From == rpc.LifecycleEarlyWarning
+	}) {
+		// The Rulebook reads its floor from this record.
+		t.Fatalf("the blank does not name the early warning it replaced: %+v", got.Governors)
 	}
 	if got := regimeVote(outage(false)); got.Stage != rpc.LifecycleEarlyWarning {
 		t.Fatalf("outage of reds that never confirmed reads %s, want early_warning", got.Stage)
