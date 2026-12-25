@@ -22,7 +22,6 @@ briefrows -> gammazero 1
 briefrows -> regimecore 1
 coreupgrade -> corestore 1
 coreupgrade -> stateio 1
-datafarms -> pkg/ibkr 1
 earnings -> corestore 1
 earnings -> pkg/ibkr 1
 earnings -> stateio 1

@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/breadth/spx"
-	"github.com/osauer/canary/v5/internal/daemon/datafarms"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/regimequality"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -179,13 +178,13 @@ func (s *Server) currentDecisionReadyRegimeSnapshot(ctx context.Context) (*rpc.R
 // historyReadiness is the history farm readiness plus the primary
 // connector's stall verdict. It reads the connector without the reconnect
 // that gatewayConnector triggers; a status read must not cause one.
-func (s *Server) historyReadiness(connected bool, farms []ibkrlib.DataFarmStatus) datafarms.Readiness {
-	readiness := datafarms.Historical(connected, farms)
+func (s *Server) historyReadiness(connected bool, farms []ibkrlib.DataFarmStatus) ibkrpoll.FarmReadiness {
+	readiness := ibkrpoll.HistoricalFarms(connected, farms)
 	s.mu.Lock()
 	c := s.connector
 	s.mu.Unlock()
 	since, stalled := c.HistoricalServiceStalled()
-	return datafarms.WithHistoryStall(readiness, since, stalled)
+	return ibkrpoll.WithHistoryStall(readiness, since, stalled)
 }
 
 func (s *Server) observeMarketDataWitness(at time.Time) {
