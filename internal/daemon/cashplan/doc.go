@@ -13,5 +13,8 @@
 // missing, and plans nothing.
 //
 // A Plan is a figure, not a request. The daemon turns it into a proposal, and
-// every check of the order stands there.
+// every check of the order stands there. The order's preview takes two facts
+// from here, which bill a broker's line is and when it matures
+// (GermanCandidate, HeldMaturity), and compares them with the reviewed terms
+// itself. Neither fact reads the policy or a plan.
 package cashplan

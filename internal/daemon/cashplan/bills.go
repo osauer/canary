@@ -100,6 +100,27 @@ func ResolveBills(ctx context.Context, src BillSource, bucket *policyfiles.CashS
 	}
 }
 
+// sameHeldBill reports whether the broker's line is still the bill the holding
+// was classified as, so its size grid may size the sale. It decides nothing
+// about an order: the preview compares the line with the reviewed terms itself.
+func sameHeldBill(ctx context.Context, src BillSource, h *Holding, lines []ibkrlib.BondContractDetails, line ibkrlib.BondContractDetails, now time.Time) bool {
+	held := h.Maturity.Format(time.DateOnly)
+	if h.Bond.ResolutionSource == ResolutionRequestBound {
+		issuerSrc, ok := src.(GermanBillSource)
+		if !ok {
+			return false
+		}
+		bill, err := GermanCandidate(ctx, issuerSrc, lines, line, h.Bond.ISIN, now)
+		return err == nil && bill.Maturity.Format(time.DateOnly) == held &&
+			h.Instrument == policyfiles.SweepDEBubill && h.Bond.MaturitySource == rpc.CashSweepMaturitySourceGermanIssuer
+	}
+	if h.Bond.CUSIP != "" && h.Bond.CUSIP != line.CUSIP() || h.Bond.ISIN != "" && h.Bond.ISIN != line.ISIN() {
+		return false
+	}
+	date, _, _, err := HeldMaturity(src, lines, line, now)
+	return err == nil && date == held
+}
+
 // resolveRedemption reads the held bill's line by contract id for
 // its order grid and session and puts the sale on the grid. A line without
 // the rules, or a sale the grid refuses, keeps the row and blocks it: the
@@ -114,15 +135,7 @@ func resolveRedemption(ctx context.Context, src BillSource, cp *CurrencyPlan, no
 	if src != nil {
 		if lines, err := src.Held(ctx, h.Row.ConID, ccy, bondline.HeldSecTypes(h.Row.SecType, h.Instrument)); err == nil {
 			if l, _, err := bondline.Pick(lines, ccy, h.Row.ConID); err == nil {
-				terms := rpc.OrderBondTerms{Maturity: h.Maturity.Format(time.DateOnly), CUSIP: h.Bond.CUSIP, ISIN: h.Bond.ISIN}
-				if h.Bond.ResolutionSource == ResolutionRequestBound {
-					terms.Instrument, terms.MaturitySource = h.Instrument, h.Bond.MaturitySource
-					if issuerSrc, ok := src.(GermanBillSource); ok {
-						if err := CheckGermanBill(ctx, issuerSrc, lines, l, terms, now); err == nil {
-							line = &l
-						}
-					}
-				} else if err := CheckReviewedMaturity(src, lines, l, terms, now); err == nil {
+				if sameHeldBill(ctx, src, h, lines, l, now) {
 					line = &l
 				}
 			}
@@ -283,7 +296,7 @@ func listedCandidates(ctx context.Context, src BillSource, cfg policyfiles.Sweep
 		}
 		if instrument == policyfiles.SweepDEBubill {
 			if issuerSrc, ok := src.(GermanBillSource); ok {
-				candidate, err := germanCandidate(ctx, issuerSrc, lines, line, isin, now)
+				candidate, err := GermanCandidate(ctx, issuerSrc, lines, line, isin, now)
 				if err != nil {
 					evidence = append(evidence, fmt.Sprintf("%s: %v", isin, err))
 					continue

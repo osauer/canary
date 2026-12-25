@@ -11,6 +11,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -72,6 +73,46 @@ func validatePreviewBondParams(p rpc.OrderPreviewParams, replace bool) error {
 	return nil
 }
 
+// The preview compares the bill the broker names now with the terms the owner
+// reviewed. The facts come from cashplan: who the bill is and when it matures.
+// They read no policy and no plan, and a public receipt older than
+// bondsource.ReceiptMaxAge is no fact there. What the terms must agree with is
+// decided here, and TestPreviewRefusesABillItsTermsDoNotName holds both.
+
+// checkReviewedGermanBill repeats the exact ISIN lookup on the preview's
+// own broker session before accepting its request-bound ConID. No old lookup
+// can substitute for this proof, and held positions cannot call this admission.
+func checkReviewedGermanBill(ctx context.Context, src cashplan.GermanBillSource, lines []ibkrlib.BondContractDetails, line ibkrlib.BondContractDetails, terms rpc.OrderBondTerms, now time.Time) error {
+	candidate, err := cashplan.GermanCandidate(ctx, src, lines, line, terms.ISIN, now)
+	if err != nil {
+		return err
+	}
+	if candidate.Maturity.Format(time.DateOnly) != terms.Maturity || terms.Instrument != policyfiles.SweepDEBubill || terms.MaturitySource != rpc.CashSweepMaturitySourceGermanIssuer {
+		return fmt.Errorf("the German bill's reviewed issuer maturity or instrument changed")
+	}
+	return nil
+}
+
+// checkReviewedMaturity rechecks semantic identity against fresh
+// preview-session frames. A missing date needs the same public provenance;
+// broker dates must match the review exactly. Receipt-time refresh is harmless.
+func checkReviewedMaturity(src cashplan.BillSource, lines []ibkrlib.BondContractDetails, line ibkrlib.BondContractDetails, terms rpc.OrderBondTerms, now time.Time) error {
+	if terms.Maturity == "" {
+		return nil
+	}
+	if terms.CUSIP != "" && terms.CUSIP != line.CUSIP() || terms.ISIN != "" && terms.ISIN != line.ISIN() {
+		return fmt.Errorf("the bill's identifier changed after proposal review")
+	}
+	date, _, _, err := cashplan.HeldMaturity(src, lines, line, now)
+	if err != nil {
+		return err
+	}
+	if date != terms.Maturity {
+		return fmt.Errorf("the bill's maturity changed after proposal review")
+	}
+	return nil
+}
+
 // resolvePreviewBondContract reads the line's contract details by contract
 // id on the preview's broker session (the test seam replaces the read),
 // checks the line is still the vocabulary bill the row names, and returns
@@ -119,10 +160,10 @@ func (s *Server) resolvePreviewBondContract(ctx context.Context, authority *orde
 		if err != nil || exactLine.ConID != contract.ConID {
 			return fail(fmt.Errorf("%w: exact bill identity changed", ErrTradingDisabled))
 		}
-		if err := cashplan.CheckGermanBill(ctx, serverBillSource{s}, exactLines, exactLine, terms, s.orderNow()); err != nil {
+		if err := checkReviewedGermanBill(ctx, serverBillSource{s}, exactLines, exactLine, terms, s.orderNow()); err != nil {
 			return fail(fmt.Errorf("%w: %v", ErrTradingDisabled, err))
 		}
-		if err := cashplan.CheckGermanBill(ctx, serverBillSource{s}, lines, line, terms, s.orderNow()); err != nil {
+		if err := checkReviewedGermanBill(ctx, serverBillSource{s}, lines, line, terms, s.orderNow()); err != nil {
 			return fail(fmt.Errorf("%w: held contract details contradict the exact bill: %v", ErrTradingDisabled, err))
 		}
 	}
@@ -130,7 +171,7 @@ func (s *Server) resolvePreviewBondContract(ctx context.Context, authority *orde
 		return fail(fmt.Errorf("%w: contract %d is not a %s bill (its details read %q)", ErrTradingDisabled, contract.ConID, terms.Instrument, nonEmptyString(instrument, bondline.ClassOf(line))))
 	}
 	if !requestBound {
-		if err := cashplan.CheckReviewedMaturity(serverBillSource{s}, lines, line, terms, s.orderNow()); err != nil {
+		if err := checkReviewedMaturity(serverBillSource{s}, lines, line, terms, s.orderNow()); err != nil {
 			return fail(fmt.Errorf("%w: bill maturity identity: %v", ErrTradingDisabled, err))
 		}
 	}

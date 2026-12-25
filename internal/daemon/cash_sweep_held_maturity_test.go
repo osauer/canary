@@ -57,7 +57,7 @@ func TestCashSweepHeldPublicMaturityFlowsThroughLadderAndRedemption(t *testing.T
 	if terms.Maturity != row.CashSweep.MaturityDate || terms.CUSIP != synthCUSIP35 {
 		t.Fatalf("preview lost binding: %+v", terms)
 	}
-	if err := cashplan.CheckReviewedMaturity(src, []ibkrlib.BondContractDetails{line}, line, *terms, now); err != nil {
+	if err := checkReviewedMaturity(src, []ibkrlib.BondContractDetails{line}, line, *terms, now); err != nil {
 		t.Fatal(err)
 	}
 	revision := func(p rpc.TradeProposal) string {

@@ -57,7 +57,7 @@ func TestCashSweepGermanBindingRejectsAmbiguityAndContradictions(t *testing.T) {
 			src, line := syntheticGermanBoundSource(now)
 			lines := []ibkrlib.BondContractDetails{line}
 			change(src, &lines)
-			if _, err := germanCandidate(context.Background(), src, lines, lines[0], synthDEBill, now); err == nil {
+			if _, err := GermanCandidate(context.Background(), src, lines, lines[0], synthDEBill, now); err == nil {
 				t.Fatal("contradictory issuer/broker evidence admitted")
 			}
 		})
