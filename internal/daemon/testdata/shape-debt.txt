@@ -55,6 +55,8 @@ regimecore -> stateio 1
 riskcapital -> corestore 1
 riskcapital -> pkg/ibkr 1
 riskcapital -> stateio 1
+scorebars -> edgebars 1
+scorebars -> pkg/ibkr 1
 stateio -> corestore 1
 
 [doc]
@@ -174,7 +176,6 @@ risk_policy_manager.go 185
 rulebook.go 1131
 rulebook_policy_manager.go 155
 rulebook_regime_stage.go 209
-scorecard_authority.go 367
 server_state.go 634
 server_test_seams.go 161
 setup_coverage.go 293

@@ -9,7 +9,8 @@ serves it with uncertainty bands, never as a single badge.
 The verdict is read through `scorecard.read`, `canary scorecard` and
 `canary_scorecard`. The gate thresholds are proposals compiled into
 `internal/scorecard/model.go`; the owner has not decided them. The code is in
-`internal/scorecard` and `internal/daemon/scorecard_*.go`.
+`internal/scorecard`, `internal/daemon/scorebars` and
+`internal/daemon/scorecard_*.go`.
 
 ## Owner decisions
 
