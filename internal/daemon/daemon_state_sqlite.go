@@ -117,7 +117,7 @@ func (s *Server) bindDecisionStores(ctx context.Context, core *corestore.Store) 
 	if s.engines.proposalOutcomes == nil {
 		s.installProposalOutcomeStore()
 	}
-	s.regime.regimeDecisions.core = core
+	s.regime.regimeDecisions.attach(core)
 	s.regime.stressDecisions.core = core
 	if err := s.engines.proposalOutcomes.BindCore(core); err != nil {
 		return fmt.Errorf("load proposal outcomes from SQLite: %w", err)

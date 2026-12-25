@@ -500,10 +500,9 @@ func (s *Server) reconcileRegimeDecisionProjection(ctx context.Context, snapshot
 		return "", errors.New("regime decision projection authority is unavailable")
 	}
 	if s.regime.regimeDecisions == nil {
-		s.regime.regimeDecisions = &regimeDecisionJournal{core: s.coreStore}
-	} else if s.regime.regimeDecisions.core == nil {
-		s.regime.regimeDecisions.core = s.coreStore
+		s.regime.regimeDecisions = &regimeDecisionJournal{}
 	}
+	s.regime.regimeDecisions.attachIfDetached(s.coreStore)
 	publication := plan.publication
 	events, err := stateio.LoadAllEvents(ctx, s.coreStore, coreEventRegimeDecision)
 	if err != nil {

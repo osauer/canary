@@ -28,6 +28,23 @@ type regimeDecisionJournal struct {
 	core *corestore.Store
 }
 
+// attach makes core the journal's authority, in place of any before it.
+func (j *regimeDecisionJournal) attach(core *corestore.Store) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.core = core
+}
+
+// attachIfDetached gives a journal without an authority this one. A journal
+// that has one keeps it.
+func (j *regimeDecisionJournal) attachIfDetached(core *corestore.Store) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.core == nil {
+		j.core = core
+	}
+}
+
 const regimeDecisionHeartbeat = time.Hour
 
 // regimeDecisionLineVersion advances whenever the replay payload's rendered
