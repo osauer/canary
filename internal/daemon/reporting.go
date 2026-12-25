@@ -13,9 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/edgebars"
-	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
-	"github.com/osauer/canary/v5/internal/daemon/flexstore"
-	"github.com/osauer/canary/v5/internal/daemon/reportsetup"
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -68,7 +66,7 @@ func (s *Server) handleReportingStatus(ctx context.Context) (*rpc.ReportingStatu
 
 	fetch := s.flexFetchStatusAt(now)
 	result.Broker = rpc.ReportingBrokerStatus{
-		State: fetch.State, Reason: fetch.Reason, Reachability: reportsetup.Reachability(fetch),
+		State: fetch.State, Reason: fetch.Reason, Reachability: flexstatements.ServiceReachability(fetch),
 		BrokerCode: fetch.BrokerCode, LastSuccess: fetch.LastSuccess, LastAttempt: fetch.LastAttempt,
 		NextAttempt: fetch.NextAttempt, RetryAutomatic: fetch.RetryAutomatic, Busy: fetch.Busy,
 	}
@@ -101,7 +99,7 @@ func (s *Server) handleReportingStatus(ctx context.Context) (*rpc.ReportingStatu
 		}
 	}
 	result.MissingRequirements = flexstmt.MissingQueryRequirements(currentStatements)
-	result.OptionalSections = reportsetup.OptionalSections(currentStatements)
+	result.OptionalSections = flexstatements.OptionalSections(currentStatements)
 	result.Evidence.SchemaFingerprint = flexstmt.QuerySchemaFingerprint(currentStatements)
 	for _, statement := range allStatements {
 		if statement.ToDate.After(result.Evidence.CoverageTo) {
@@ -117,7 +115,7 @@ func (s *Server) handleReportingStatus(ctx context.Context) (*rpc.ReportingStatu
 		result.Evidence.State = rpc.ReportingEvidenceObserved
 	}
 
-	reportsetup.SetOverall(result, loadErr != nil)
+	flexstatements.JudgeSetup(result, loadErr != nil)
 	if err := rpc.ValidateReportingStatusResult(*result); err != nil {
 		return nil, err
 	}
@@ -128,14 +126,14 @@ func (s *Server) loadReportingStatements(ctx context.Context) ([]flexstmt.Statem
 	if s == nil || s.coreStore == nil {
 		return nil, fmt.Errorf("reporting projection authority unavailable")
 	}
-	records, err := s.coreStore.LoadStatementRecords(ctx, s.activeStatementProjectionScope(), []string{corestore.StatementRecordMetadata}, flexstore.MaxRows)
+	records, err := s.coreStore.LoadStatementRecords(ctx, s.activeStatementProjectionScope(), []string{corestore.StatementRecordMetadata}, flexstatements.MaxRows)
 	if err != nil {
 		return nil, err
 	}
-	if len(records) == flexstore.MaxRows {
+	if len(records) == flexstatements.MaxRows {
 		return nil, fmt.Errorf("reporting metadata projection exceeds supported size")
 	}
-	return flexstore.Headers(records)
+	return flexstatements.Headers(records)
 }
 
 // latestReportingStatements selects the normal daily-window report for the
@@ -221,22 +219,22 @@ func (s *Server) handleReportingValidate(ctx context.Context, req *rpc.Request) 
 	if s != nil && s.now != nil {
 		now = s.now()
 	}
-	to := flexfetch.LatestCompletedDate(now)
+	to := flexstatements.LatestCompletedDate(now)
 	from := to.AddDate(0, 0, -(edgebars.DailyLookbackDays - 1))
-	result := reportsetup.NewValidation()
+	result := flexstatements.NewCandidate()
 
-	query := flexfetch.Query{From: from, To: to, PollAttempts: reportingValidationPollAttempts, QueryID: queryID, TokenPath: tokenPath, Broker: s.testSeams.flexRawDateRangeLockedFn}
+	query := flexstatements.Query{From: from, To: to, PollAttempts: reportingValidationPollAttempts, QueryID: queryID, TokenPath: tokenPath, Broker: s.testSeams.flexRawDateRangeLockedFn}
 	err = s.flex.lane.Report(ctx, query, func(raw []byte) error {
 		defer clear(raw)
 		s.judgeReportingCandidate(result, raw)
 		return nil
 	})
 	if err != nil {
-		reason, _ := flexfetch.FailureStatus(err)
+		reason, _ := flexstatements.FailureStatus(err)
 		result.Outcome = rpc.ReportingValidationActionRequired
 		result.Reason = reason
-		result.BrokerCode = flexfetch.FailureBrokerCode(err)
-		result.Action = reportsetup.FailureAction(reason, result.BrokerCode, now)
+		result.BrokerCode = flexstatements.FailureBrokerCode(err)
+		result.Action = flexstatements.CandidateFailureAction(reason, result.BrokerCode, now)
 	}
 	return result, nil
 }
@@ -261,7 +259,7 @@ func (s *Server) judgeReportingCandidate(result *rpc.ReportingValidationResult, 
 		}
 		return
 	}
-	reportsetup.JudgeEvidence(result, statements)
+	flexstatements.JudgeCandidate(result, statements)
 }
 
 func validateReportingCandidateAccountScope(statements []flexstmt.Statement, scope stateio.BrokerScope) string {

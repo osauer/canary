@@ -14,8 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
-	"github.com/osauer/canary/v5/internal/daemon/flexstore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -87,7 +86,7 @@ func TestFXBackfillBacksOffAndWarnsOnChange(t *testing.T) {
 			warned++
 		}
 	}
-	want := []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 16 * time.Minute, flexfetch.RetryAfterFail, flexfetch.RetryAfterFail, flexfetch.RetryAfterFail}
+	want := []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 16 * time.Minute, flexstatements.RetryAfterFail, flexstatements.RetryAfterFail, flexstatements.RetryAfterFail}
 	for i := range want {
 		if delays[i] != want[i] {
 			t.Fatalf("retry delays %v, want %v", delays, want)
@@ -174,7 +173,7 @@ func TestFXBackfillLeavesUnusableReportsToTheOwner(t *testing.T) {
 // authority incident) instead of reading as a catch-all.
 func TestFXProjectionFailureKeepsStoreBlockVisible(t *testing.T) {
 	err := projectionFailure(fmt.Errorf("replace statement projection: %w", corestore.ErrBlocked))
-	failure, ok := errors.AsType[*flexfetch.Failure](err)
+	failure, ok := errors.AsType[*flexstatements.Failure](err)
 	if !ok || failure.Reason != rpc.ReconReportReasonProjectionFailed || !errors.Is(err, corestore.ErrBlocked) ||
 		err.Error() != "statement projection refresh failed: corestore: health is blocked" {
 		t.Fatalf("blocked projection failure=%v", err)
@@ -195,16 +194,16 @@ func TestFXBackfillStopsWhereNoRetryCanHelp(t *testing.T) {
 		wait   time.Duration
 	}{
 		{"1011", true, 0}, {"1012", true, 0}, {"1013", true, 0}, {"1015", true, 0},
-		{"1025", false, flexfetch.LockoutWait},
+		{"1025", false, flexstatements.LockoutWait},
 		{"1009", false, delay}, {"1018", false, delay}, {"1021", false, delay},
 	} {
-		// Which codes a retry can cure is flexfetch.TestFlexEnvelopeFailureRecognizesCurrentV3Codes.
-		failure := &flexfetch.Failure{BrokerCode: tc.code, Retryable: !tc.parked}
+		// Which codes a retry can cure is flexstatements.TestFlexEnvelopeFailureRecognizesCurrentV3Codes.
+		failure := &flexstatements.Failure{BrokerCode: tc.code, Retryable: !tc.parked}
 		if parked, wait := failureWait(failure, delay); parked != tc.parked || wait != tc.wait {
 			t.Errorf("code %s: parked %v, wait %s; want %v, %s", tc.code, parked, wait, tc.parked, tc.wait)
 		}
 	}
-	if parked, wait := failureWait(flexstore.ErrInventoryChanged, delay); parked || wait != delay {
+	if parked, wait := failureWait(flexstatements.ErrInventoryChanged, delay); parked || wait != delay {
 		t.Errorf("a local read failure: parked %v, wait %s", parked, wait)
 	}
 }

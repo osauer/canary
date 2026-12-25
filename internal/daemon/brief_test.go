@@ -21,8 +21,7 @@ import (
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
-	"github.com/osauer/canary/v5/internal/daemon/flexstore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/gammastore"
 	"github.com/osauer/canary/v5/internal/daemon/gammazero"
 	"github.com/osauer/canary/v5/internal/daemon/reconcile"
@@ -424,14 +423,14 @@ func TestRestartAfterRawRetentionResumesProjectionWithoutRedownload(t *testing.T
 	if err := first.flex.flexFetch.Bind(t.Context(), firstCore); err != nil {
 		t.Fatal(err)
 	}
-	queryFingerprint := flexstore.QueryFingerprint("daily-report")
+	queryFingerprint := flexstatements.QueryFingerprint("daily-report")
 	fixtureName := "flex-" + queryFingerprint + "-crash.xml"
 	writeFlexFixture(t, fixtureName, "20260721;070000", "20260714", "20260720", "")
-	dir, _ := flexstore.Dir()
+	dir, _ := flexstatements.Dir()
 	if err := os.Chtimes(filepath.Join(dir, fixtureName), now, now); err != nil {
 		t.Fatal(err)
 	}
-	target := flexfetch.LatestCompletedDate(now)
+	target := flexstatements.LatestCompletedDate(now)
 	writeFlexCheckState(t, firstCore, flexCheckDocument{
 		Stage: rpc.ReconReportStateChecking, QueryFingerprint: queryFingerprint, LastAttempt: now, TargetDate: target,
 	})
@@ -439,7 +438,7 @@ func TestRestartAfterRawRetentionResumesProjectionWithoutRedownload(t *testing.T
 		t.Fatal(err)
 	}
 
-	now = now.Add(flexfetch.RetryAfterFail - time.Second)
+	now = now.Add(flexstatements.RetryAfterFail - time.Second)
 	restartedCore, err := corestore.Open(t.Context(), corestore.Options{Path: dbPath})
 	if err != nil {
 		t.Fatal(err)
@@ -454,9 +453,9 @@ func TestRestartAfterRawRetentionResumesProjectionWithoutRedownload(t *testing.T
 	}
 	now = now.Add(time.Second)
 	var fetchCalls, projectionCalls int
-	restarted.testSeams.flexFetchOnceFn = func(context.Context, time.Time) (flexfetch.Outcome, error) {
+	restarted.testSeams.flexFetchOnceFn = func(context.Context, time.Time) (flexstatements.Outcome, error) {
 		fetchCalls++
-		return flexfetch.Outcome{}, errors.New("broker redownload must not run")
+		return flexstatements.Outcome{}, errors.New("broker redownload must not run")
 	}
 	restarted.testSeams.flexProjectionFn = func(ctx context.Context) error { projectionCalls++; return restarted.refreshStatementProjection(ctx) }
 	if !restarted.startFlexFetch(t.Context(), false) {
@@ -486,9 +485,9 @@ func TestDrawdownLatchFlexRechecksBackOffUntilCoverage(t *testing.T) {
 	latchAt := current.Add(-30 * time.Minute)
 	restartFlexCheckWith(t, s, core, flexCheckDocument{LastAttempt: latchAt.Add(-time.Hour)})
 	var fetchCalls int
-	s.testSeams.flexFetchOnceFn = func(context.Context, time.Time) (flexfetch.Outcome, error) {
+	s.testSeams.flexFetchOnceFn = func(context.Context, time.Time) (flexstatements.Outcome, error) {
 		fetchCalls++
-		return flexfetch.Outcome{}, errors.New("test fetch stopped")
+		return flexstatements.Outcome{}, errors.New("test fetch stopped")
 	}
 	fire := func(want bool, note string) {
 		t.Helper()
@@ -514,7 +513,7 @@ func TestDrawdownLatchFlexRechecksBackOffUntilCoverage(t *testing.T) {
 	}
 
 	// Retained coverage reaching the latch day ends the rechecks.
-	writeFlexFixture(t, "flex-"+flexstore.QueryFingerprint("daily-report")+"-latch-covered.xml", "20260810;170000", "20260810", "20260810", "")
+	writeFlexFixture(t, "flex-"+flexstatements.QueryFingerprint("daily-report")+"-latch-covered.xml", "20260810;170000", "20260810", "20260810", "")
 	if err := s.refreshStatementProjection(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -540,7 +539,7 @@ func writeFlexFixture(t *testing.T, name, whenGenerated, from, to, body string) 
 
 func writeFlexFixtureForAccount(t *testing.T, name, account, whenGenerated, from, to, body string) {
 	t.Helper()
-	dir, err := flexstore.Dir()
+	dir, err := flexstatements.Dir()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,7 +10,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -31,7 +31,7 @@ func Build(rows []flexstmt.Statement, now time.Time) rpc.FXResult {
 		dates = append(dates, d)
 	}
 	sort.Strings(dates)
-	latest := flexfetch.LatestCompletedDate(now).Format(time.DateOnly)
+	latest := flexstatements.LatestCompletedDate(now).Format(time.DateOnly)
 	expectedSnapshots := map[string]bool{}
 	for index, d := range dates {
 		if d < start || d > latest {

@@ -10,14 +10,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/flexstore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 func TestFlexStatusUsesCommittedProjectionUnderPollingLoad(t *testing.T) {
 	now := berlinTestTime(t, 2026, 9, 19, 7, 7)
 	s, _ := newFlexScheduleTestServer(t, &now)
-	name := "flex-" + flexstore.QueryFingerprint("daily-report") + "-friday.xml"
+	name := "flex-" + flexstatements.QueryFingerprint("daily-report") + "-friday.xml"
 	writeFlexFixture(t, name, "20260919;070700", "20250919", "20260918", "")
 	persistFlexScheduleTestState(t, s, flexCheckDocument{
 		Stage: rpc.ReconReportStateCurrent, LastAttempt: now, LastSuccess: now,
@@ -25,7 +25,7 @@ func TestFlexStatusUsesCommittedProjectionUnderPollingLoad(t *testing.T) {
 	})
 	// Status describes committed evidence. It must neither parse mutable input
 	// nor acquire the parser's resource slot on each poll.
-	dir, _ := flexstore.Dir()
+	dir, _ := flexstatements.Dir()
 	if err := os.WriteFile(filepath.Join(dir, name), []byte("incomplete incoming XML"), 0600); err != nil {
 		t.Fatal(err)
 	}

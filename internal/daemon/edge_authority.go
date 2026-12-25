@@ -17,7 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/edgebars"
 	"github.com/osauer/canary/v5/internal/daemon/edgeview"
-	"github.com/osauer/canary/v5/internal/daemon/flexstore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/financing"
@@ -163,7 +163,7 @@ func (s *Server) rebuildEdgePublication(ctx context.Context) error {
 	}
 	var (
 		lastFullRevalidation time.Time
-		projected            flexstore.Evidence
+		projected            flexstatements.Evidence
 	)
 	if simulatorProjected != nil {
 		lastFullRevalidation = s.edgeNow()
@@ -236,7 +236,7 @@ func (s *Server) rebuildEdgePublication(ctx context.Context) error {
 
 // edgeSimulatorEvidence is the statement evidence the simulator generated
 // locally, nil when a Flex query is configured or there is none.
-func (s *Server) edgeSimulatorEvidence(ctx context.Context, configured bool, scope stateio.BrokerScope) *flexstore.Evidence {
+func (s *Server) edgeSimulatorEvidence(ctx context.Context, configured bool, scope stateio.BrokerScope) *flexstatements.Evidence {
 	if configured || !s.sim.simulator || !brokerScopeConcrete(scope) {
 		return nil
 	}
@@ -409,8 +409,8 @@ func (s *Server) edgeNow() time.Time {
 	return time.Now().UTC()
 }
 
-func (s *Server) loadEdgeProjectionEvidence(ctx context.Context, scope stateio.BrokerScope, scopeFingerprint string) (flexstore.Evidence, error) {
-	return flexstore.LoadEvidence(ctx, s.coreStore, s.activeStatementProjectionScope(), scope, scopeFingerprint)
+func (s *Server) loadEdgeProjectionEvidence(ctx context.Context, scope stateio.BrokerScope, scopeFingerprint string) (flexstatements.Evidence, error) {
+	return flexstatements.LoadEvidence(ctx, s.coreStore, s.activeStatementProjectionScope(), scope, scopeFingerprint)
 }
 
 func (s *Server) edgeProjectionFingerprint(ctx context.Context, scope stateio.BrokerScope, scopeFingerprint string) (string, error) {

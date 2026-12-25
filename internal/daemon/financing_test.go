@@ -15,7 +15,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/flexstore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -36,7 +36,7 @@ func TestFinancingAcceptanceProjectionRPCAndEquityInvariant(t *testing.T) {
 	project := func(inputs ...[]byte) corestore.StatementProjectionSnapshot {
 		t.Helper()
 		seedStatements(t, store, srv.cfg.Flex.QueryID, now, inputs...)
-		snapshot, err := store.LoadStatementProjectionSnapshot(t.Context(), srv.activeStatementProjectionScope(), flexstore.MaxRows*25, flexstore.MaxRows)
+		snapshot, err := store.LoadStatementProjectionSnapshot(t.Context(), srv.activeStatementProjectionScope(), flexstatements.MaxRows*25, flexstatements.MaxRows)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -44,7 +44,7 @@ func TestFinancingAcceptanceProjectionRPCAndEquityInvariant(t *testing.T) {
 	}
 	snapshot := project(raw, raw) // Repeated import cannot increase earned fees.
 	metadata := slices.DeleteFunc(snapshot.Records, func(r corestore.StatementRecord) bool { return r.Kind != corestore.StatementRecordMetadata })
-	var payload flexstore.Metadata
+	var payload flexstatements.Metadata
 	if len(metadata) != 1 || json.Unmarshal(metadata[0].RawJSON, &payload) != nil || payload.Financing == nil || len(payload.Financing.Fees) != 2 {
 		t.Fatal("typed fee snapshots were not retained")
 	}

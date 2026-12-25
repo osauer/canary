@@ -13,8 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
-	"github.com/osauer/canary/v5/internal/daemon/flexstore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -46,7 +45,7 @@ type fxWorkerHarness struct {
 func newFXWorkerHarness(t *testing.T) *fxWorkerHarness {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	dir, err := flexstore.Dir()
+	dir, err := flexstatements.Dir()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +84,7 @@ func newFXWorkerHarness(t *testing.T) *fxWorkerHarness {
 // refreshing the SQLite projection.
 func (h *fxWorkerHarness) save(t *testing.T, stamp string, raw []byte) {
 	t.Helper()
-	name := "flex-" + flexstore.QueryFingerprint("123") + "-" + stamp + ".xml"
+	name := "flex-" + flexstatements.QueryFingerprint("123") + "-" + stamp + ".xml"
 	if err := os.WriteFile(filepath.Join(h.dir, name), raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +180,7 @@ func TestFXWorkerParksOnAnExpiredToken(t *testing.T) {
 	h := newFXWorkerHarness(t)
 	h.s.testSeams.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
 		h.fetched <- struct{}{}
-		return nil, &flexfetch.Failure{Reason: rpc.ReconReportReasonTokenExpired, BrokerCode: "1012", Detail: "IBKR Flex token has expired"}
+		return nil, &flexstatements.Failure{Reason: rpc.ReconReportReasonTokenExpired, BrokerCode: "1012", Detail: "IBKR Flex token has expired"}
 	}
 	h.firstTick(t)
 	deadline := time.Now().Add(10 * time.Second)

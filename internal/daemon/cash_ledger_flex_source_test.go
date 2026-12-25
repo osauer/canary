@@ -14,8 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
-	"github.com/osauer/canary/v5/internal/daemon/flexstore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 )
@@ -60,7 +59,7 @@ func TestFlexCashBaselineAcceptedQueryScopedEvidence(t *testing.T) {
 	if err != nil || baseline.Currencies["EUR"].EndingSettledCash == nil || *baseline.Currencies["EUR"].EndingSettledCash != 11000 || baseline.Currencies["USD"].EndingSettledCash == nil || *baseline.Currencies["USD"].EndingSettledCash != 0 {
 		t.Fatalf("baseline %+v error %v", baseline, err)
 	}
-	expected := time.Date(2026, 9, 30, 0, 0, 0, 0, flexfetch.ReportingLocation())
+	expected := time.Date(2026, 9, 30, 0, 0, 0, 0, flexstatements.ReportingLocation())
 	if !baseline.ActivityFrom.Equal(expected) || !baseline.AcceptedAt.Equal(now) || baseline.QueryFingerprint != s.configuredFlexQueryFingerprint() || baseline.ReportFingerprint == "" || !sameBrokerScope(baseline.Scope, scope) {
 		t.Fatalf("unbound source identity: %+v", baseline)
 	}
@@ -154,7 +153,7 @@ func TestFlexCashBaselinePrefersCurrentDailyShapeAndRejectsInvalidRows(t *testin
 	}
 	daily := parse(syntheticFlexCashSourceXML(scope.Account, "20260930", "20260930", "20261001;003000", "11000"))
 	backfill := parse(syntheticFlexCashSourceXML(scope.Account, "20260101", "20260930", "20261001;010000", "11900"))
-	base, err := selectFlexCashBaseline(flexstore.QueryFingerprint("12345"), scope, []flexCashSourceStatement{backfill, daily}, now)
+	base, err := selectFlexCashBaseline(flexstatements.QueryFingerprint("12345"), scope, []flexCashSourceStatement{backfill, daily}, now)
 	if err != nil || *base.Currencies["EUR"].EndingSettledCash != 11000 {
 		t.Fatal("backfill displaced current daily baseline")
 	}
@@ -168,7 +167,7 @@ func TestFlexCashBaselinePrefersCurrentDailyShapeAndRejectsInvalidRows(t *testin
 	} {
 		changed := parse(syntheticFlexCashSourceXML(scope.Account, "20260930", "20260930", "20261001;003000", "11000"))
 		change(&changed)
-		if _, err := selectFlexCashBaseline(flexstore.QueryFingerprint("12345"), scope, []flexCashSourceStatement{changed}, now); err == nil {
+		if _, err := selectFlexCashBaseline(flexstatements.QueryFingerprint("12345"), scope, []flexCashSourceStatement{changed}, now); err == nil {
 			t.Fatal("invalid baseline selected")
 		}
 	}

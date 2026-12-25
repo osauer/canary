@@ -10,7 +10,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/flexstore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/flexstmt"
@@ -69,7 +69,7 @@ func AnalyzeWindows(statements []flexstmt.Statement, cache Cache, protectionReco
 	for symbol, series := range cache.MarketContext {
 		contextBars[symbol] = append([]edgecore.DailyBar(nil), series.Bars...)
 	}
-	baseCurrency := flexstore.BaseCurrency(statements)
+	baseCurrency := flexstatements.BaseCurrency(statements)
 	windows := make(map[string]edgecore.Result, 2)
 	for _, window := range []struct {
 		key  string

@@ -8,8 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
-	"github.com/osauer/canary/v5/internal/daemon/flexstore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/fxcontrib"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -23,7 +22,7 @@ func (s *Server) fxStatements(ctx context.Context) ([]flexstmt.Statement, error)
 	}
 	scope := s.currentBrokerStateScope()
 	selection := s.flexEvidenceSelection()
-	if !brokerScopeConcrete(scope) || !flexstore.ValidQueryFingerprint(selection.ActiveQueryFingerprint) {
+	if !brokerScopeConcrete(scope) || !flexstatements.ValidQueryFingerprint(selection.ActiveQueryFingerprint) {
 		return nil, fmt.Errorf("reporting_scope_unavailable")
 	}
 	accepted, err := s.flex.retainedFlex.Accepted(ctx, s.coreStore, selection)
@@ -41,7 +40,7 @@ func (s *Server) fxStatements(ctx context.Context) ([]flexstmt.Statement, error)
 	if !accepted.Current(ctx) || selection != s.flexEvidenceSelection() || !sameBrokerScope(scope, s.currentBrokerStateScope()) {
 		return nil, fxcontrib.ErrAuthorityChanged
 	}
-	out, _ = flexstore.ForAccount(out, scope)
+	out, _ = flexstatements.ForAccount(out, scope)
 	return out, nil
 }
 
@@ -92,23 +91,23 @@ func (s *Server) startFXWorker(ctx context.Context) {
 
 // fetchFXStatement retains only a broker-authenticated response matching
 // the requested historical range. It serializes on the same lane as ordinary Flex fetches.
-func (s *Server) fetchFXStatement(ctx context.Context, from, to time.Time) (flexfetch.Outcome, error) {
+func (s *Server) fetchFXStatement(ctx context.Context, from, to time.Time) (flexstatements.Outcome, error) {
 	if from.IsZero() || to.IsZero() || from.After(to) || int(to.Sub(from)/(24*time.Hour))+1 > 365 {
-		return flexfetch.Outcome{}, &flexfetch.Failure{Reason: rpc.ReconReportReasonQueryInvalid, Detail: "historical FX request range invalid"}
+		return flexstatements.Outcome{}, &flexstatements.Failure{Reason: rpc.ReconReportReasonQueryInvalid, Detail: "historical FX request range invalid"}
 	}
 	query := s.cfg.Flex.QueryID
-	var outcome flexfetch.Outcome
-	err := s.flex.lane.Report(ctx, flexfetch.Query{From: from, To: to, PollAttempts: flexfetch.PollAttempts, QueryID: query, TokenPath: s.cfg.Flex.TokenPath, Broker: s.testSeams.flexRawDateRangeLockedFn}, func(raw []byte) error {
+	var outcome flexstatements.Outcome
+	err := s.flex.lane.Report(ctx, flexstatements.Query{From: from, To: to, PollAttempts: flexstatements.PollAttempts, QueryID: query, TokenPath: s.cfg.Flex.TokenPath, Broker: s.testSeams.flexRawDateRangeLockedFn}, func(raw []byte) error {
 		rows, err := flexstmt.Parse(raw)
 		if err != nil {
-			return &flexfetch.Failure{Reason: rpc.ReconReportReasonReportInvalid, Detail: "daily FX report could not be parsed"}
+			return &flexstatements.Failure{Reason: rpc.ReconReportReasonReportInvalid, Detail: "daily FX report could not be parsed"}
 		}
 		for _, row := range rows {
 			if !row.FromDate.Equal(from) || !row.ToDate.Equal(to) {
-				return &flexfetch.Failure{Reason: rpc.ReconReportReasonReportInvalid, Detail: "historical FX report does not match requested range"}
+				return &flexstatements.Failure{Reason: rpc.ReconReportReasonReportInvalid, Detail: "historical FX report does not match requested range"}
 			}
 		}
-		outcome, err = flexfetch.Retain(ctx, raw, flexstore.Selection{ActiveQueryFingerprint: flexstore.QueryFingerprint(query)}, true, s.loadCachedRetainedFlexStatements)
+		outcome, err = flexstatements.Retain(ctx, raw, flexstatements.Selection{ActiveQueryFingerprint: flexstatements.QueryFingerprint(query)}, true, s.loadCachedRetainedFlexStatements)
 		return err
 	})
 	return outcome, err

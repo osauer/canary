@@ -15,18 +15,14 @@ coreupgrade -> corestore 1
 coreupgrade -> stateio 1
 earnings -> corestore 1
 earnings -> stateio 1
-edgebars -> flexstore 1
+edgebars -> flexstatements 1
 edgebars -> pkg/ibkr 1
 edgebars -> regimecore 1
 edgeview -> briefview 1
-flexfetch -> corestore 1
-flexfetch -> flexstore 1
-flexfetch -> stateio 1
-flexstore -> corestore 1
-flexstore -> stateio 1
+flexstatements -> corestore 1
+flexstatements -> stateio 1
 fxcontrib -> corestore 1
-fxcontrib -> flexfetch 1
-fxcontrib -> flexstore 1
+fxcontrib -> flexstatements 1
 fxrates -> corestore 1
 fxrates -> stateio 1
 gammastore -> corestore 1
@@ -54,7 +50,6 @@ regimecore -> corestore 1
 regimecore -> earnings 1
 regimecore -> pkg/ibkr 1
 regimecore -> stateio 1
-reportsetup -> flexfetch 1
 riskcapital -> corestore 1
 riskcapital -> pkg/ibkr 1
 riskcapital -> stateio 1
@@ -414,7 +409,7 @@ earnings/releases.go 1
 edge_authority.go 1
 edge_flex_acquisition.go 1
 edge_levels.go 1
-flexstore/cache.go 1
+flexstatements/cache.go 1
 gateway_app_watch.go 1
 handlers_quote.go 1
 market_data.go 2

@@ -11,7 +11,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/core"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/flexstore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/scorebars"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
@@ -122,7 +122,7 @@ func (s *Server) rebuildScorecard(ctx context.Context) error {
 	if len(projected.Statements) == 0 {
 		return s.saveScorecardPublication(ctx, scorecardPublication{ScopeFingerprint: scopeFingerprint, Result: scorecardStateOnlyResult(rpc.ScorecardStateBackfilling, "statement_account_pending")})
 	}
-	base := flexstore.BaseCurrency(projected.Statements)
+	base := flexstatements.BaseCurrency(projected.Statements)
 	evidence, err := edgecore.PositionChanges(projected.Statements, base)
 	if err != nil {
 		return err
@@ -180,7 +180,7 @@ func (s *Server) rebuildScorecard(ctx context.Context) error {
 	return s.saveScorecardPublication(ctx, scorecardPublication{ScopeFingerprint: scopeFingerprint, EvidenceFingerprint: projected.Fingerprint, Result: result})
 }
 
-func scorecardEvidenceTo(projected flexstore.Evidence) time.Time {
+func scorecardEvidenceTo(projected flexstatements.Evidence) time.Time {
 	var out time.Time
 	for _, statement := range projected.Statements {
 		if statement.ToDate.After(out) {

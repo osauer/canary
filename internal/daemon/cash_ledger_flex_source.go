@@ -14,8 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
-	"github.com/osauer/canary/v5/internal/daemon/flexstore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 )
@@ -58,16 +57,16 @@ func (s *Server) flexSettledCashBaseline(scope stateio.BrokerScope, now time.Tim
 		return fail("Flex cash baseline requires a concrete current broker scope and accepted reporting authority")
 	}
 	selection := s.flexEvidenceSelection()
-	if !flexstore.ValidQueryFingerprint(selection.ActiveQueryFingerprint) {
+	if !flexstatements.ValidQueryFingerprint(selection.ActiveQueryFingerprint) {
 		return fail("Flex cash baseline requires an active Activity Flex Query")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	accepted, err := s.flex.retainedFlex.Accepted(ctx, s.coreStore, selection)
 	switch {
-	case errors.Is(err, flexstore.ErrInventoryUnavailable):
+	case errors.Is(err, flexstatements.ErrInventoryUnavailable):
 		return fail("accepted Flex statement inventory is unavailable")
-	case errors.Is(err, flexstore.ErrInventoryChanged):
+	case errors.Is(err, flexstatements.ErrInventoryChanged):
 		return fail("Flex statement bytes do not match accepted active-query evidence")
 	case err != nil:
 		return fail("Flex cash baseline read exceeded its budget")
@@ -102,7 +101,7 @@ func (s *Server) flexSettledCashBaseline(scope stateio.BrokerScope, now time.Tim
 
 func selectFlexCashBaseline(query string, scope stateio.BrokerScope, statements []flexCashSourceStatement, now time.Time) (flexCashBaseline, error) {
 	fail := func(reason string) (flexCashBaseline, error) { return flexCashBaseline{}, fmt.Errorf("%s", reason) }
-	if !flexstore.ValidQueryFingerprint(query) || !brokerScopeConcrete(scope) || now.IsZero() {
+	if !flexstatements.ValidQueryFingerprint(query) || !brokerScopeConcrete(scope) || now.IsZero() {
 		return fail("Flex cash baseline identity is unavailable")
 	}
 	metadata := make([]flexstmt.Statement, 0, len(statements))
@@ -113,7 +112,7 @@ func selectFlexCashBaseline(query string, scope stateio.BrokerScope, statements 
 	if len(latest) == 0 {
 		return fail("no accepted current-query Flex statement is available")
 	}
-	target := flexfetch.LatestCompletedDate(now)
+	target := flexstatements.LatestCompletedDate(now)
 	if !latest[0].ToDate.Equal(target) {
 		return fail("Flex cash baseline must cover the latest completed reporting day")
 	}
@@ -137,7 +136,7 @@ func selectFlexCashBaseline(query string, scope stateio.BrokerScope, statements 
 		if st.FromDate.IsZero() || st.FromDate.After(st.ToDate) || st.WhenGenerated.IsZero() || item.AcceptedAt.IsZero() || item.AcceptedAt.After(now) {
 			return fail("Flex cash baseline dates or acceptance receipt are invalid")
 		}
-		activityFrom := time.Date(st.ToDate.Year(), st.ToDate.Month(), st.ToDate.Day(), 0, 0, 0, 0, flexfetch.ReportingLocation())
+		activityFrom := time.Date(st.ToDate.Year(), st.ToDate.Month(), st.ToDate.Day(), 0, 0, 0, 0, flexstatements.ReportingLocation())
 		generationDay := time.Date(st.WhenGenerated.Year(), st.WhenGenerated.Month(), st.WhenGenerated.Day(), 0, 0, 0, 0, time.UTC)
 		if item.AcceptedAt.Before(activityFrom) || generationDay.Before(st.ToDate) || generationDay.After(cashSweepDay(now).AddDate(0, 0, 1)) {
 			return fail("Flex cash baseline has contradictory receipt or generation dates")
@@ -176,7 +175,7 @@ func selectFlexCashBaseline(query string, scope stateio.BrokerScope, statements 
 		digests = append(digests, hex.EncodeToString(item.Digest[:]))
 		if selected.Currencies == nil || item.AcceptedAt.After(selected.AcceptedAt) {
 			selected = flexCashBaseline{QueryFingerprint: query, Scope: scope, FromDate: st.FromDate, ToDate: st.ToDate, ReportDate: st.ToDate, GeneratedAt: st.WhenGenerated, AcceptedAt: item.AcceptedAt, Currencies: currencies,
-				ActivityFrom: time.Date(st.ToDate.Year(), st.ToDate.Month(), st.ToDate.Day(), 0, 0, 0, 0, flexfetch.ReportingLocation())}
+				ActivityFrom: time.Date(st.ToDate.Year(), st.ToDate.Month(), st.ToDate.Day(), 0, 0, 0, 0, flexstatements.ReportingLocation())}
 		}
 	}
 	if selected.Currencies == nil {

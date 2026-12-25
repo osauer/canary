@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/flexstore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/reconcile"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -58,7 +58,7 @@ func (s *Server) buildReconBacktest() *rpc.ReconBacktestResult {
 		res.InputHealth = append(health, rpc.SourceHealth{Source: "statements", Status: "unavailable"})
 		return res
 	}
-	statements, skipped := flexstore.ForAccount(statements, scope)
+	statements, skipped := flexstatements.ForAccount(statements, scope)
 	res.FlowCounts[reconcile.SkippedSiblings] = skipped
 	if len(statements) == 0 {
 		res.Status = rpc.ReconStatusUnavailable

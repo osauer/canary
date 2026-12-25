@@ -12,13 +12,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/flexstore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // refreshStatementProjection brings the store's view of the statements up to
-// the retained files (flexstore.Cache.Refresh).
+// the retained files (flexstatements.Cache.Refresh).
 func (s *Server) refreshStatementProjection(ctx context.Context) error {
 	if s == nil || s.coreStore == nil {
 		return fmt.Errorf("statement SQLite authority is unavailable")
@@ -45,11 +45,11 @@ func (s *Server) sqliteStatementEquityDays(ctx context.Context, since, until tim
 	fromDay := since.UTC().Format("2006-01-02")
 	toDay := until.UTC().Add(-time.Nanosecond).Format("2006-01-02")
 	projectionScope := s.activeStatementProjectionScope()
-	rows, err := s.coreStore.LoadStatementEquityDays(ctx, projectionScope, fromDay, toDay, flexstore.MaxRows)
+	rows, err := s.coreStore.LoadStatementEquityDays(ctx, projectionScope, fromDay, toDay, flexstatements.MaxRows)
 	if err != nil {
 		return nil, 0, fmt.Errorf("load statement equity projection: %w", err)
 	}
-	if len(rows) == flexstore.MaxRows {
+	if len(rows) == flexstatements.MaxRows {
 		return nil, 0, fmt.Errorf("statement equity projection exceeds supported query size")
 	}
 	sort.Slice(rows, func(i, j int) bool {
@@ -84,7 +84,7 @@ func (s *Server) sqliteStatementsHealth(ctx context.Context) (rpc.HistoryIndexHe
 		return health, fmt.Errorf("statement SQLite authority is unavailable")
 	}
 	selection := s.flexEvidenceSelection()
-	files, err := s.coreStore.LoadStatementFiles(ctx, flexstore.ScopeFor(selection))
+	files, err := s.coreStore.LoadStatementFiles(ctx, flexstatements.ScopeFor(selection))
 	if err != nil {
 		return health, fmt.Errorf("load statement projection health: %w", err)
 	}
@@ -94,7 +94,7 @@ func (s *Server) sqliteStatementsHealth(ctx context.Context) (rpc.HistoryIndexHe
 			health.LastIngestAt = *file.IngestedAt
 		}
 	}
-	dir, err := flexstore.Dir()
+	dir, err := flexstatements.Dir()
 	if err != nil {
 		return health, err
 	}
@@ -142,23 +142,23 @@ func (s *Server) configuredFlexQueryFingerprint() string {
 	if s == nil || s.cfg == nil {
 		return ""
 	}
-	return flexstore.QueryFingerprint(s.cfg.Flex.QueryID)
+	return flexstatements.QueryFingerprint(s.cfg.Flex.QueryID)
 }
 
-// flexstore.Selection derives authority directly from the configured Query
+// flexstatements.Selection derives authority directly from the configured Query
 // ID. Untagged pre-generation XML remains immutable broker evidence, but a
 // configured query must refetch it under its opaque tag before it can certify
 // Reporting, Recon, or Edge.
-func (s *Server) flexEvidenceSelection() flexstore.Selection {
-	return flexstore.Selection{ActiveQueryFingerprint: s.configuredFlexQueryFingerprint()}
+func (s *Server) flexEvidenceSelection() flexstatements.Selection {
+	return flexstatements.Selection{ActiveQueryFingerprint: s.configuredFlexQueryFingerprint()}
 }
 
 func (s *Server) activeStatementProjectionScope() string {
-	return flexstore.ScopeFor(s.flexEvidenceSelection())
+	return flexstatements.ScopeFor(s.flexEvidenceSelection())
 }
 
 // loadActiveRetainedFlexStatementsContext returns the retained statements of
-// the configured query (flexstore.Cache.Load).
+// the configured query (flexstatements.Cache.Load).
 func (s *Server) loadActiveRetainedFlexStatementsContext(ctx context.Context, checkpoint func(string) error) ([]flexstmt.Statement, []string, error) {
 	return s.flex.retainedFlex.Load(ctx, checkpoint, s.flexEvidenceSelection())
 }

@@ -12,14 +12,13 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
-	"github.com/osauer/canary/v5/internal/daemon/flexstore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // ErrAuthorityChanged: the authority moved during the read. The backfill
-// worker tells it and flexstore.ErrInventoryChanged apart from other read
+// worker tells it and flexstatements.ErrInventoryChanged apart from other read
 // failures.
 var ErrAuthorityChanged = errors.New("reporting_authority_changed")
 
@@ -95,7 +94,7 @@ func (b *Backfill) Start(ctx context.Context, d BackfillDeps) {
 				activeQuery = query
 			}
 			rows, err := d.Statements(ctx)
-			if errors.Is(err, flexstore.ErrInventoryChanged) || errors.Is(err, ErrAuthorityChanged) {
+			if errors.Is(err, flexstatements.ErrInventoryChanged) || errors.Is(err, ErrAuthorityChanged) {
 				// The daily Flex check saves its report under the shared lane and
 				// refreshes the projection only after leaving it, so a read in
 				// between sees files the projection does not list yet. Reconcile
@@ -107,7 +106,7 @@ func (b *Backfill) Start(ctx context.Context, d BackfillDeps) {
 			}
 			if err == nil {
 				now := d.Now()
-				latest := flexfetch.LatestCompletedDate(now)
+				latest := flexstatements.LatestCompletedDate(now)
 				from := time.Date(now.Year(), 1, 1, 0, 0, 0, 0, time.UTC)
 				seedFrom, seedTo, seeded := nextSeed(rows, from, latest.Format(time.DateOnly))
 				if !seeded {
@@ -137,7 +136,7 @@ func (b *Backfill) Start(ctx context.Context, d BackfillDeps) {
 					delete(attempted, attemptedDay)
 				}
 				b.reason = "backfill_fetch_or_acceptance_failed"
-				if failure, ok := errors.AsType[*flexfetch.Failure](err); ok {
+				if failure, ok := errors.AsType[*flexstatements.Failure](err); ok {
 					b.reason = "backfill_" + failure.Reason
 				}
 				// err is a read code, a redacted Flex failure, a redacted
@@ -244,7 +243,7 @@ func backfillDates(rows []flexstmt.Statement, result rpc.FXResult, attempted map
 
 // retryBackoff spaces the FX backfill's retries while one failure lasts: a
 // minute after the first, doubling to the Flex check's own retry interval
-// (flexfetch.RetryAfterFail). The worker warns when the failure starts or its
+// (flexstatements.RetryAfterFail). The worker warns when the failure starts or its
 // reason changes and once when it recovers, never on every attempt
 // (an outage of the Flex service once wrote 870 identical warnings a minute
 // apart). A wake (the owner's backfill) retries at once and starts
@@ -264,7 +263,7 @@ func (b *retryBackoff) fail(reason string) (time.Duration, bool) {
 	b.reason = reason
 	b.failures++
 	delay := time.Minute << min(b.failures-1, 10)
-	return min(delay, flexfetch.RetryAfterFail), changed
+	return min(delay, flexstatements.RetryAfterFail), changed
 }
 
 // succeed ends a failure, returning how many attempts it lasted and its
@@ -281,14 +280,14 @@ func (b *retryBackoff) succeed() (int, string) {
 // brings: every further request counts as a failed attempt at IBKR, which
 // then locks the account's Flex service, for a new token too.
 func failureWait(err error, delay time.Duration) (parked bool, wait time.Duration) {
-	failure, ok := errors.AsType[*flexfetch.Failure](err)
+	failure, ok := errors.AsType[*flexstatements.Failure](err)
 	switch {
 	case !ok:
 		return false, delay
 	case !failure.Retryable:
 		return true, 0
-	case failure.BrokerCode == flexfetch.CodeTooManyFailures:
-		return false, max(delay, flexfetch.LockoutWait)
+	case failure.BrokerCode == flexstatements.CodeTooManyFailures:
+		return false, max(delay, flexstatements.LockoutWait)
 	}
 	return false, delay
 }
@@ -300,7 +299,7 @@ func projectionFailure(err error) error {
 	if err == nil {
 		return nil
 	}
-	failure := &flexfetch.Failure{Reason: rpc.ReconReportReasonProjectionFailed, Retryable: true, Detail: "statement projection refresh failed"}
+	failure := &flexstatements.Failure{Reason: rpc.ReconReportReasonProjectionFailed, Retryable: true, Detail: "statement projection refresh failed"}
 	if errors.Is(err, corestore.ErrBlocked) {
 		return fmt.Errorf("%w: %w", failure, corestore.ErrBlocked)
 	}

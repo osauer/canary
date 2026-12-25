@@ -11,8 +11,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/edgebars"
-	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
-	"github.com/osauer/canary/v5/internal/daemon/flexstore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -65,7 +64,7 @@ func (s *Server) advanceEdgeFlexAcquisition(ctx context.Context, scopeFingerprin
 	now := s.edgeNow()
 	queryFingerprint := ""
 	if s.cfg != nil {
-		queryFingerprint = flexstore.QueryFingerprint(s.cfg.Flex.QueryID)
+		queryFingerprint = flexstatements.QueryFingerprint(s.cfg.Flex.QueryID)
 	}
 	schemaFingerprint, schemaObservedAt, err := s.latestReportingSchemaEvidence(ctx)
 	if err != nil {
@@ -116,7 +115,7 @@ func (s *Server) advanceEdgeFlexAcquisition(ctx context.Context, scopeFingerprin
 	}
 	progress.Pending = true
 	if state.AnchorDate.IsZero() {
-		state.AnchorDate = flexfetch.LatestCompletedDate(now)
+		state.AnchorDate = flexstatements.LatestCompletedDate(now)
 		state.NextChunk = 0
 		state.NextAttempt = time.Time{}
 		state.LastReason = ""
@@ -139,20 +138,20 @@ func (s *Server) advanceEdgeFlexAcquisition(ctx context.Context, scopeFingerprin
 		return progress, fmt.Errorf("invalid Edge Flex acquisition chunk %d", state.NextChunk)
 	}
 	current := ranges[state.NextChunk]
-	var outcome flexfetch.Outcome
+	var outcome flexstatements.Outcome
 	if s.testSeams.edgeFlexFetchRangeFn != nil {
 		outcome, err = s.testSeams.edgeFlexFetchRangeFn(ctx, current.From, current.To)
 	} else {
 		outcome, err = s.fetchFlexDateRangeWithPollAttempts(ctx, current.From, current.To, edgeFlexPollAttempts, true)
 	}
 	if err == nil && !flexOutcomeCoversRange(outcome, current) {
-		err = &flexfetch.Failure{Reason: rpc.ReconReportReasonReportNotReady, Retryable: true, Detail: "IBKR Flex response did not prove the requested date range"}
+		err = &flexstatements.Failure{Reason: rpc.ReconReportReasonReportNotReady, Retryable: true, Detail: "IBKR Flex response did not prove the requested date range"}
 	}
 	if err == nil {
 		err = s.projectRetainedStatements(ctx, "Edge statement projection refresh")
 	}
 	if err != nil {
-		reason, retryable := flexfetch.FailureStatus(err)
+		reason, retryable := flexstatements.FailureStatus(err)
 		state.LastReason = reason
 		state.NextAttempt = time.Time{}
 		if retryable {
@@ -199,10 +198,10 @@ func (s *Server) advanceEdgeFlexAcquisition(ctx context.Context, scopeFingerprin
 	return progress, nil
 }
 
-func flexOutcomeCoversRange(outcome flexfetch.Outcome, requested edgeFlexRange) bool {
-	from := flexfetch.DateUTC(outcome.CoverageFrom)
-	to := flexfetch.DateUTC(outcome.CoverageTo)
-	return !from.IsZero() && !to.IsZero() && !from.After(flexfetch.DateUTC(requested.From)) && !to.Before(flexfetch.DateUTC(requested.To))
+func flexOutcomeCoversRange(outcome flexstatements.Outcome, requested edgeFlexRange) bool {
+	from := flexstatements.DateUTC(outcome.CoverageFrom)
+	to := flexstatements.DateUTC(outcome.CoverageTo)
+	return !from.IsZero() && !to.IsZero() && !from.After(flexstatements.DateUTC(requested.From)) && !to.Before(flexstatements.DateUTC(requested.To))
 }
 
 type edgeFlexRange struct {
@@ -211,7 +210,7 @@ type edgeFlexRange struct {
 }
 
 func edgeFlexRanges(anchor time.Time) []edgeFlexRange {
-	anchor = flexfetch.DateUTC(anchor)
+	anchor = flexstatements.DateUTC(anchor)
 	start := anchor.AddDate(0, 0, -364)
 	sizes := [...]int{92, 91, 91, 91}
 	ranges := make([]edgeFlexRange, 0, len(sizes))
@@ -298,25 +297,25 @@ func (s *Server) recentCompletedEdgeFlexReceipt(ctx context.Context, queryFinger
 	if s == nil || s.coreStore == nil || queryFingerprint == "" || schemaObservedAt.IsZero() {
 		return time.Time{}, false, nil
 	}
-	records, err := s.coreStore.LoadStatementRecords(ctx, s.activeStatementProjectionScope(), []string{corestore.StatementRecordMetadata}, flexstore.MaxRows)
+	records, err := s.coreStore.LoadStatementRecords(ctx, s.activeStatementProjectionScope(), []string{corestore.StatementRecordMetadata}, flexstatements.MaxRows)
 	if err != nil {
 		return time.Time{}, false, err
 	}
-	if len(records) == flexstore.MaxRows {
+	if len(records) == flexstatements.MaxRows {
 		return time.Time{}, false, fmt.Errorf("edge Flex receipt projection exceeds supported size")
 	}
-	want := edgeFlexRanges(flexfetch.LatestCompletedDate(now))
+	want := edgeFlexRanges(flexstatements.LatestCompletedDate(now))
 	generations := make([]time.Time, len(want))
 	for _, record := range records {
-		var item flexstore.Metadata
-		if err := json.Unmarshal(record.RawJSON, &item); err != nil || item.Version != flexstore.ProjectionVersion {
+		var item flexstatements.Metadata
+		if err := json.Unmarshal(record.RawJSON, &item); err != nil || item.Version != flexstatements.ProjectionVersion {
 			return time.Time{}, false, fmt.Errorf("decode edge Flex receipt metadata projection")
 		}
 		if item.QueryFingerprint != queryFingerprint {
 			continue
 		}
 		for i, expected := range want {
-			if flexfetch.DateUTC(item.FromDate).Equal(expected.From) && flexfetch.DateUTC(item.ToDate).Equal(expected.To) && record.GeneratedAt.After(generations[i]) {
+			if flexstatements.DateUTC(item.FromDate).Equal(expected.From) && flexstatements.DateUTC(item.ToDate).Equal(expected.To) && record.GeneratedAt.After(generations[i]) {
 				generations[i] = record.GeneratedAt.UTC()
 			}
 		}

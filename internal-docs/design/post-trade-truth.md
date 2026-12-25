@@ -13,8 +13,8 @@ after a trade. It sits beside
 `docs/docs/operate/daily-desk.md`.
 
 Code: `internal/flexstmt` (a pure parser) and, in `internal/daemon`, the parts
-`flexfetch` (asking IBKR), `flexstore` (keeping the statements) and
-`reconcile` (the comparison), which `flex_fetch.go`, `recon_engine.go` and
+`flexstatements` (asking IBKR and keeping the statements) and `reconcile` (the
+comparison), which `flex_fetch.go`, `recon_engine.go` and
 `recon_auto_extend.go` run.
 
 ## Contract

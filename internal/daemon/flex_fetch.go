@@ -12,8 +12,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/edgebars"
-	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
-	"github.com/osauer/canary/v5/internal/daemon/flexstore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -27,7 +26,7 @@ func (s *Server) runFlexFetchLoop(ctx context.Context) {
 	if s == nil || s.cfg == nil || !s.cfg.Flex.Enabled {
 		return
 	}
-	t := time.NewTicker(flexfetch.CheckInterval)
+	t := time.NewTicker(flexstatements.CheckInterval)
 	defer t.Stop()
 	for {
 		s.maybeFetchFlex(ctx)
@@ -57,7 +56,7 @@ func (s *Server) kickFlexFetch(ctx context.Context) bool {
 }
 
 // maybeFetchFlexForLatch schedules bounded statement rechecks while a
-// drawdown latch waits for the report covering its day (flexfetch.LatchRecheckDue).
+// drawdown latch waits for the report covering its day (flexstatements.LatchRecheckDue).
 // startFlexFetch keeps the manual-retry floor.
 func (s *Server) maybeFetchFlexForLatch(ctx context.Context, latchedAt time.Time) bool {
 	if s == nil || latchedAt.IsZero() {
@@ -67,7 +66,7 @@ func (s *Server) maybeFetchFlexForLatch(ctx context.Context, latchedAt time.Time
 	if s.now != nil {
 		now = s.now()
 	}
-	if !flexfetch.LatchRecheckDue(s.flexFetchStatusAt(now), latchedAt, now) {
+	if !flexstatements.LatchRecheckDue(s.flexFetchStatusAt(now), latchedAt, now) {
 		return false
 	}
 	return s.startFlexFetch(ctx, true)
@@ -86,13 +85,13 @@ func (s *Server) startFlexFetch(ctx context.Context, manual bool) bool {
 	return s.flex.flexFetch.Start(ctx, parent, manual, s.flexCheckRun())
 }
 
-// flexfetch.CheckRun binds one statement check to this daemon.
-func (s *Server) flexCheckRun() flexfetch.CheckRun {
+// flexstatements.CheckRun binds one statement check to this daemon.
+func (s *Server) flexCheckRun() flexstatements.CheckRun {
 	fetch := s.fetchFlexOnce
 	if s.testSeams.flexFetchOnceFn != nil {
 		fetch = s.testSeams.flexFetchOnceFn
 	}
-	return flexfetch.CheckRun{
+	return flexstatements.CheckRun{
 		Selection: s.flexEvidenceSelection(),
 		Now: func() time.Time {
 			if s.now != nil {
@@ -128,7 +127,7 @@ func (s *Server) flexCheckRun() flexfetch.CheckRun {
 // broker values (projectionFailure).
 func (s *Server) projectRetainedStatements(ctx context.Context, what string) error {
 	started := time.Now()
-	projectionCtx, cancel := context.WithTimeout(ctx, flexfetch.Timeout)
+	projectionCtx, cancel := context.WithTimeout(ctx, flexstatements.Timeout)
 	defer cancel()
 	var err error
 	if s.testSeams.flexProjectionFn != nil {
@@ -148,7 +147,7 @@ func (s *Server) projectRetainedStatements(ctx context.Context, what string) err
 	case errors.Is(err, corestore.ErrBlocked):
 		class = "was blocked by the store"
 	}
-	failure := &flexfetch.Failure{Reason: rpc.ReconReportReasonProjectionFailed, Retryable: true,
+	failure := &flexstatements.Failure{Reason: rpc.ReconReportReasonProjectionFailed, Retryable: true,
 		Detail: fmt.Sprintf("%s %s after %s", what, class, time.Since(started).Round(time.Millisecond))}
 	return failure
 }
@@ -158,12 +157,12 @@ func (s *Server) projectRetainedStatements(ctx context.Context, what string) err
 // The saved raw file is validated through the parser before retention so a
 // service envelope can never sit in the statements dir pretending to be a
 // week with no activity.
-func (s *Server) fetchFlexOnce(ctx context.Context, target time.Time) (flexfetch.Outcome, error) {
-	to := flexfetch.DateUTC(target)
+func (s *Server) fetchFlexOnce(ctx context.Context, target time.Time) (flexstatements.Outcome, error) {
+	to := flexstatements.DateUTC(target)
 	if to.IsZero() {
-		to = flexfetch.LatestCompletedDate(time.Now())
+		to = flexstatements.LatestCompletedDate(time.Now())
 		if s != nil && s.now != nil {
-			to = flexfetch.LatestCompletedDate(s.now())
+			to = flexstatements.LatestCompletedDate(s.now())
 		}
 	}
 	return s.fetchFlexDateRange(ctx, to.AddDate(0, 0, -(edgebars.DailyLookbackDays-1)), to)
@@ -171,45 +170,45 @@ func (s *Server) fetchFlexOnce(ctx context.Context, target time.Time) (flexfetch
 
 // fetchFlexDateRange requests one explicit inclusive window. The caller owns
 // scheduling; this method owns the single broker lane and the fixed endpoint.
-func (s *Server) fetchFlexDateRange(ctx context.Context, from, to time.Time) (flexfetch.Outcome, error) {
-	return s.fetchFlexDateRangeWithPollAttempts(ctx, from, to, flexfetch.PollAttempts, false)
+func (s *Server) fetchFlexDateRange(ctx context.Context, from, to time.Time) (flexstatements.Outcome, error) {
+	return s.fetchFlexDateRangeWithPollAttempts(ctx, from, to, flexstatements.PollAttempts, false)
 }
 
 // historical scopes the generation guard to the requested date range; see
-// flexfetch.Retain.
-func (s *Server) fetchFlexDateRangeWithPollAttempts(ctx context.Context, from, to time.Time, pollAttempts int, historical bool) (flexfetch.Outcome, error) {
-	from, to = flexfetch.DateUTC(from), flexfetch.DateUTC(to)
+// flexstatements.Retain.
+func (s *Server) fetchFlexDateRangeWithPollAttempts(ctx context.Context, from, to time.Time, pollAttempts int, historical bool) (flexstatements.Outcome, error) {
+	from, to = flexstatements.DateUTC(from), flexstatements.DateUTC(to)
 	if from.IsZero() || to.IsZero() || from.After(to) || int(to.Sub(from)/(24*time.Hour))+1 > 365 || pollAttempts < 1 {
-		return flexfetch.Outcome{}, &flexfetch.Failure{Reason: rpc.ReconReportReasonQueryInvalid, Detail: "Flex date range is invalid"}
+		return flexstatements.Outcome{}, &flexstatements.Failure{Reason: rpc.ReconReportReasonQueryInvalid, Detail: "Flex date range is invalid"}
 	}
 	cfg := s.cfg.Flex
 	queryID := strings.TrimSpace(cfg.QueryID)
 	if queryID == "" {
-		return flexfetch.Outcome{}, &flexfetch.Failure{Reason: rpc.ReconReportReasonQueryMissing, Detail: "Flex query id is not configured"}
+		return flexstatements.Outcome{}, &flexstatements.Failure{Reason: rpc.ReconReportReasonQueryMissing, Detail: "Flex query id is not configured"}
 	}
-	var outcome flexfetch.Outcome
-	query := flexfetch.Query{From: from, To: to, PollAttempts: pollAttempts, QueryID: queryID, TokenPath: cfg.TokenPath, Broker: s.testSeams.flexRawDateRangeLockedFn}
+	var outcome flexstatements.Outcome
+	query := flexstatements.Query{From: from, To: to, PollAttempts: pollAttempts, QueryID: queryID, TokenPath: cfg.TokenPath, Broker: s.testSeams.flexRawDateRangeLockedFn}
 	err := s.flex.lane.Report(ctx, query, func(raw []byte) (err error) {
 		if s.testSeams.flexRetainRawFn != nil {
 			outcome, err = s.testSeams.flexRetainRawFn(raw)
 			return err
 		}
-		outcome, err = s.retainFlexStatementForQuery(ctx, raw, flexstore.QueryFingerprint(queryID), historical)
+		outcome, err = s.retainFlexStatementForQuery(ctx, raw, flexstatements.QueryFingerprint(queryID), historical)
 		return err
 	})
 	return outcome, err
 }
 
-func (s *Server) retainFlexStatementForQuery(ctx context.Context, raw []byte, queryFingerprint string, historical bool) (flexfetch.Outcome, error) {
+func (s *Server) retainFlexStatementForQuery(ctx context.Context, raw []byte, queryFingerprint string, historical bool) (flexstatements.Outcome, error) {
 	selection := s.flexEvidenceSelection()
-	if !flexstore.ValidQueryFingerprint(queryFingerprint) || selection.ActiveQueryFingerprint != queryFingerprint {
-		return flexfetch.Outcome{}, &flexfetch.Failure{Reason: rpc.ReconReportReasonAuthorityUnavailable, Retryable: true, Detail: "Flex query generation changed during retention"}
+	if !flexstatements.ValidQueryFingerprint(queryFingerprint) || selection.ActiveQueryFingerprint != queryFingerprint {
+		return flexstatements.Outcome{}, &flexstatements.Failure{Reason: rpc.ReconReportReasonAuthorityUnavailable, Retryable: true, Detail: "Flex query generation changed during retention"}
 	}
-	return flexfetch.Retain(ctx, raw, selection, historical, s.loadCachedRetainedFlexStatements)
+	return flexstatements.Retain(ctx, raw, selection, historical, s.loadCachedRetainedFlexStatements)
 }
 
 func (s *Server) latestFlexEvidence(ctx context.Context) (coverage, generated time.Time, valid bool) {
-	return flexstore.Latest(s.loadCachedRetainedFlexStatements(ctx))
+	return flexstatements.Latest(s.loadCachedRetainedFlexStatements(ctx))
 }
 
 // loadCachedRetainedFlexStatements is the active query's retained statements
@@ -234,14 +233,14 @@ func (s *Server) flexFetchStatusAt(now time.Time) rpc.ReconFetchStatus {
 	if s == nil || s.cfg == nil || !s.cfg.Flex.Enabled {
 		status.State, status.Reason = rpc.ReconReportStateActionRequired, rpc.ReconReportReasonFlexDisabled
 		status.RetryAutomatic = false
-		status.LastError = flexfetch.ReasonMessage(status.Reason)
+		status.LastError = flexstatements.ReasonMessage(status.Reason)
 		return status
 	}
 	status.Configured = strings.TrimSpace(s.cfg.Flex.QueryID) != ""
 	if !status.Configured {
 		status.State, status.Reason = rpc.ReconReportStateActionRequired, rpc.ReconReportReasonQueryMissing
 		status.RetryAutomatic = false
-		status.LastError = flexfetch.ReasonMessage(status.Reason)
+		status.LastError = flexstatements.ReasonMessage(status.Reason)
 		return status
 	}
 	return s.flex.flexFetch.Status(status, evidenceOK, s.flexEvidenceSelection(), now)

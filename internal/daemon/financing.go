@@ -13,8 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
-	"github.com/osauer/canary/v5/internal/daemon/flexstore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/financing"
 	"github.com/osauer/canary/v5/internal/flexstmt"
@@ -31,9 +30,9 @@ func (s *Server) loadFinancingStatements(ctx context.Context, scope stateio.Brok
 		return nil, fmt.Errorf("financing authority unavailable")
 	}
 	selection := s.flexEvidenceSelection()
-	projectionScope := flexstore.ScopeFor(selection)
-	records, err := s.coreStore.LoadStatementRecords(ctx, projectionScope, []string{corestore.StatementRecordMetadata}, flexstore.MaxRows)
-	if err != nil || len(records) == flexstore.MaxRows {
+	projectionScope := flexstatements.ScopeFor(selection)
+	records, err := s.coreStore.LoadStatementRecords(ctx, projectionScope, []string{corestore.StatementRecordMetadata}, flexstatements.MaxRows)
+	if err != nil || len(records) == flexstatements.MaxRows {
 		return nil, fmt.Errorf("financing projection unavailable")
 	}
 	statements := []flexstmt.Statement{}
@@ -41,8 +40,8 @@ func (s *Server) loadFinancingStatements(ctx context.Context, scope stateio.Brok
 		if record.AccountKey != scope.Account {
 			continue
 		}
-		var item flexstore.Metadata
-		if err := json.Unmarshal(record.RawJSON, &item); err != nil || item.Version != flexstore.ProjectionVersion || item.QueryFingerprint != selection.ActiveQueryFingerprint || item.FromDate.IsZero() || item.ToDate.Before(item.FromDate) {
+		var item flexstatements.Metadata
+		if err := json.Unmarshal(record.RawJSON, &item); err != nil || item.Version != flexstatements.ProjectionVersion || item.QueryFingerprint != selection.ActiveQueryFingerprint || item.FromDate.IsZero() || item.ToDate.Before(item.FromDate) {
 			return nil, fmt.Errorf("financing projection metadata invalid")
 		}
 		statements = append(statements, flexstmt.Statement{AccountID: record.AccountKey, FromDate: item.FromDate, ToDate: item.ToDate,
@@ -62,7 +61,7 @@ func (s *Server) attachLendingAnnotations(ctx context.Context, positions *rpc.Po
 	if err != nil {
 		return
 	}
-	annotations := financing.LoanAnnotations(statements, flexfetch.LatestCompletedDate(s.edgeNow()))
+	annotations := financing.LoanAnnotations(statements, flexstatements.LatestCompletedDate(s.edgeNow()))
 	for i := range positions.Stocks {
 		row := &positions.Stocks[i]
 		annotation, ok := annotations[int64(row.ConID)]
@@ -86,7 +85,7 @@ func (s *Server) attachLendingAnnotations(ctx context.Context, positions *rpc.Po
 }
 
 func (s *Server) financingPeriod(ctx context.Context, scope stateio.BrokerScope, window string) (time.Time, time.Time, string) {
-	to := flexfetch.LatestCompletedDate(s.edgeNow())
+	to := flexstatements.LatestCompletedDate(s.edgeNow())
 	days := 365
 	if window == "90d" {
 		days = 90

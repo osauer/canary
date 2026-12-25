@@ -16,9 +16,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
-	"github.com/osauer/canary/v5/internal/daemon/flexstore"
-	"github.com/osauer/canary/v5/internal/daemon/reportsetup"
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -31,7 +29,7 @@ func TestActiveFlexRetentionRemainsInsideBrokerLaneAndPreservesReturnedRange(t *
 	srv.testSeams.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
 		return slices.Clone(raw), nil
 	}
-	srv.testSeams.flexRetainRawFn = func(data []byte) (flexfetch.Outcome, error) {
+	srv.testSeams.flexRetainRawFn = func(data []byte) (flexstatements.Outcome, error) {
 		requireFlexLaneHeld(t, srv, "active retention ran outside the request lane")
 		retainInsideLane = true
 		return retainFlexStatement(data)
@@ -150,7 +148,7 @@ func TestReportingCandidateValidationLeavesNoDurableOrProjectionSideEffects(t *t
 	core := openTestCoreStore(t, filepath.Join(privateTestDir(t), "daemon.db"))
 	t.Cleanup(func() { _ = core.Close() })
 	restartFlexCheckWith(t, srv, core, flexCheckDocument{
-		QueryFingerprint: flexstore.QueryFingerprint("222"), Stage: rpc.ReconReportStateRetryScheduled,
+		QueryFingerprint: flexstatements.QueryFingerprint("222"), Stage: rpc.ReconReportStateRetryScheduled,
 		LastReason: rpc.ReconReportReasonResponseInvalid, LastBrokerCode: "1025", LastRetryable: true,
 	})
 	beforeState, beforeStatus := readFlexCheckState(t, core), srv.flexFetchStatusAt(srv.now())
@@ -182,7 +180,7 @@ func TestReportingCandidateValidationLeavesNoDurableOrProjectionSideEffects(t *t
 		t.Fatal("candidate validation scheduled an Edge rebuild")
 	default:
 	}
-	dir, err := flexstore.Dir()
+	dir, err := flexstatements.Dir()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,14 +248,14 @@ func TestReportingStatusPublishesOnlyTypedBrokerAndManifestDiagnostics(t *testin
 	stateHome := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", stateHome)
 	tokenPath := writeReportingTestToken(t)
-	dir, err := flexstore.Dir()
+	dir, err := flexstatements.Dir()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	fixtureName := "flex-" + flexstore.QueryFingerprint("123") + "-fixture.xml"
+	fixtureName := "flex-" + flexstatements.QueryFingerprint("123") + "-fixture.xml"
 	if err := os.WriteFile(filepath.Join(dir, fixtureName), reportingFlexFixture("20260801", "20260824"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -272,10 +270,10 @@ func TestReportingStatusPublishesOnlyTypedBrokerAndManifestDiagnostics(t *testin
 		t.Fatal(err)
 	}
 	restartFlexCheckWith(t, srv, store, flexCheckDocument{
-		QueryFingerprint: flexstore.QueryFingerprint("123"), Stage: rpc.ReconReportStateRetryScheduled,
-		LastAttempt: now.Add(-time.Minute), TargetDate: flexfetch.DateUTC(now),
+		QueryFingerprint: flexstatements.QueryFingerprint("123"), Stage: rpc.ReconReportStateRetryScheduled,
+		LastAttempt: now.Add(-time.Minute), TargetDate: flexstatements.DateUTC(now),
 		LastReason: rpc.ReconReportReasonResponseInvalid, LastBrokerCode: "1025", LastRetryable: true,
-		NextAttempt: now.Add(flexfetch.RetryAfterFail),
+		NextAttempt: now.Add(flexstatements.RetryAfterFail),
 	})
 	result, err := srv.handleReportingStatus(t.Context())
 	if err != nil {
@@ -292,7 +290,7 @@ func TestReportingStatusPublishesOnlyTypedBrokerAndManifestDiagnostics(t *testin
 	current := *result
 	current.Broker.State, current.Broker.BrokerCode = rpc.ReconReportStateCurrent, ""
 	current.Reason, current.Action = "", ""
-	reportsetup.SetOverall(&current, false)
+	flexstatements.JudgeSetup(&current, false)
 	if current.State != rpc.ReportingStateCurrent || len(current.UnprovedSections) != 0 {
 		t.Fatalf("zero activity stalled current reporting: %+v", current)
 	}
@@ -403,14 +401,14 @@ func TestReportingStatusReadsSaturdayFlex1025AsMaintenance(t *testing.T) {
 	stateHome := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", stateHome)
 	tokenPath := writeReportingTestToken(t)
-	dir, err := flexstore.Dir()
+	dir, err := flexstatements.Dir()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	fixtureName := "flex-" + flexstore.QueryFingerprint("123") + "-fixture.xml"
+	fixtureName := "flex-" + flexstatements.QueryFingerprint("123") + "-fixture.xml"
 	if err := os.WriteFile(filepath.Join(dir, fixtureName), reportingFlexFixture("20261101", "20261119"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -425,10 +423,10 @@ func TestReportingStatusReadsSaturdayFlex1025AsMaintenance(t *testing.T) {
 		t.Fatal(err)
 	}
 	restartFlexCheckWith(t, srv, store, flexCheckDocument{
-		QueryFingerprint: flexstore.QueryFingerprint("123"), Stage: rpc.ReconReportStateRetryScheduled,
-		LastAttempt: now.Add(-time.Minute), TargetDate: flexfetch.DateUTC(now),
+		QueryFingerprint: flexstatements.QueryFingerprint("123"), Stage: rpc.ReconReportStateRetryScheduled,
+		LastAttempt: now.Add(-time.Minute), TargetDate: flexstatements.DateUTC(now),
 		LastReason: rpc.ReconReportReasonResponseInvalid, LastBrokerCode: "1025", LastRetryable: true,
-		NextAttempt: now.Add(flexfetch.RetryAfterFail),
+		NextAttempt: now.Add(flexstatements.RetryAfterFail),
 	})
 	result, err := srv.handleReportingStatus(t.Context())
 	if err != nil {
@@ -464,7 +462,7 @@ func TestReportingCandidateValidationPinpointsFormatAndBrokerErrors(t *testing.T
 
 	t.Run("service inactive names Flex Web Service toggle and 1 Year expiry", func(t *testing.T) {
 		srv.testSeams.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
-			return nil, &flexfetch.Failure{Reason: rpc.ReconReportReasonServiceInactive, BrokerCode: "1011", Detail: "IBKR Flex Web Service is inactive"}
+			return nil, &flexstatements.Failure{Reason: rpc.ReconReportReasonServiceInactive, BrokerCode: "1011", Detail: "IBKR Flex Web Service is inactive"}
 		}
 		params, _ := json.Marshal(rpc.ReportingValidateParams{QueryID: "111", TokenPath: tokenPath})
 		res, err := srv.handleReportingValidate(t.Context(), &rpc.Request{Params: params})
@@ -478,7 +476,7 @@ func TestReportingCandidateValidationPinpointsFormatAndBrokerErrors(t *testing.T
 
 	t.Run("saturday 1025 names maintenance", func(t *testing.T) {
 		srv.testSeams.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
-			return nil, &flexfetch.Failure{Reason: rpc.ReconReportReasonResponseInvalid, BrokerCode: "1025", Retryable: true, Detail: "IBKR refused the Flex request after too many failed attempts"}
+			return nil, &flexstatements.Failure{Reason: rpc.ReconReportReasonResponseInvalid, BrokerCode: "1025", Retryable: true, Detail: "IBKR refused the Flex request after too many failed attempts"}
 		}
 		params, _ := json.Marshal(rpc.ReportingValidateParams{QueryID: "111", TokenPath: tokenPath})
 		res, err := srv.handleReportingValidate(t.Context(), &rpc.Request{Params: params})

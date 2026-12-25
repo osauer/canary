@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/flexstore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -24,7 +24,7 @@ func TestProjectionRefreshReusesVerifiedStatementBytes(t *testing.T) {
 	acceptSyntheticFlexCash(t, s, raw)
 	// Simulate startup with accepted SQLite evidence and an empty parse cache.
 	// One refresh must warm itself; no FX/cash read should be required first.
-	s.flex.retainedFlex = flexstore.Cache{}
+	s.flex.retainedFlex = flexstatements.Cache{}
 	if err := s.refreshStatementProjection(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestProjectionRefreshReusesVerifiedStatementBytes(t *testing.T) {
 
 func TestReportingMetadataSkipsUnusedPositionAndFinancingArrays(t *testing.T) {
 	now := time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)
-	item := flexstore.Metadata{Version: flexstore.ProjectionVersion, FromDate: now, ToDate: now, ManifestVersion: flexstmt.ManifestVersion, Financing: &flexstmt.FinancingStatement{}}
+	item := flexstatements.Metadata{Version: flexstatements.ProjectionVersion, FromDate: now, ToDate: now, ManifestVersion: flexstmt.ManifestVersion, Financing: &flexstmt.FinancingStatement{}}
 	for range 8000 {
 		item.PositionSnapshot = append(item.PositionSnapshot, flexstmt.OpenPosition{})
 		item.Financing.Loans = append(item.Financing.Loans, flexstmt.LendingLoan{})
@@ -55,7 +55,7 @@ func TestReportingMetadataSkipsUnusedPositionAndFinancingArrays(t *testing.T) {
 	records := []corestore.StatementRecord{{Kind: corestore.StatementRecordMetadata, RawJSON: raw, GeneratedAt: now, AccountKey: "SYNTHETIC"}}
 	result := testing.Benchmark(func(b *testing.B) {
 		for b.Loop() {
-			rows, err := flexstore.Headers(records)
+			rows, err := flexstatements.Headers(records)
 			if err != nil || len(rows) != 1 || !rows[0].ToDate.Equal(now) || rows[0].ManifestVersion != flexstmt.ManifestVersion {
 				b.Fatalf("reporting header lost: %v", err)
 			}
@@ -67,7 +67,7 @@ func TestReportingMetadataSkipsUnusedPositionAndFinancingArrays(t *testing.T) {
 	}
 	for _, bad := range []string{`{`, `{"version":0}`, `{"version":8,"coverage":"invalid"}`} {
 		records[0].RawJSON = []byte(bad)
-		if _, err := flexstore.Headers(records); err == nil {
+		if _, err := flexstatements.Headers(records); err == nil {
 			t.Fatal("invalid reporting metadata accepted")
 		}
 	}

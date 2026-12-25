@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
-	"github.com/osauer/canary/v5/internal/daemon/flexstore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 )
 
@@ -57,7 +57,7 @@ func TestRetainedFlexReadersShareParsingWithoutSharingAcceptance(t *testing.T) {
 	if got, problems, err := s.loadActiveRetainedFlexStatementsContext(t.Context(), nil); err != nil || len(problems) != 0 || len(got) != 1 {
 		t.Fatalf("changed raw evidence: problems=%v err=%v", problems, err)
 	}
-	if _, err := s.fxStatements(t.Context()); !errors.Is(err, flexstore.ErrInventoryChanged) {
+	if _, err := s.fxStatements(t.Context()); !errors.Is(err, flexstatements.ErrInventoryChanged) {
 		t.Fatalf("unaccepted cached bytes certified FX: %v", err)
 	}
 	if _, err := s.flexSettledCashBaseline(scope, now); err == nil {

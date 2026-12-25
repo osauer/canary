@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/flexstore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/reconcile"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/flexstmt"
@@ -48,7 +48,7 @@ func (s *Server) handleReportingPerformance(ctx context.Context) (*rpc.Reporting
 		result.Evidence.Reason = rpc.ReconReportReasonStorageFailed
 		return &result, nil
 	}
-	statements, _ = flexstore.ForAccount(statements, scope)
+	statements, _ = flexstatements.ForAccount(statements, scope)
 	result = buildReportingPerformance(statements, now)
 	if err := rpc.ValidateReportingPerformanceResult(result); err != nil {
 		return nil, err
@@ -76,7 +76,7 @@ func buildReportingPerformance(statements []flexstmt.Statement, now time.Time) r
 		return result
 	}
 	merged := reconcile.Merge(statements)
-	result.BaseCurrency = flexstore.BaseCurrency(statements)
+	result.BaseCurrency = flexstatements.BaseCurrency(statements)
 	for _, row := range merged.EquityByDay {
 		result.Days = append(result.Days, rpc.PerformanceDay{Day: row.ReportDate.UTC().Format(performanceDayFormat), EquityBase: row.TotalBase})
 	}

@@ -14,8 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
-	"github.com/osauer/canary/v5/internal/daemon/flexstore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 )
 
@@ -47,7 +46,7 @@ func waitFlexCheck(t *testing.T, s *Server) {
 
 // writeFlexCheckState stores the statement check's document, as a check that
 // ended in state would have left it. A check already bound to core takes it
-// up at its next flexfetch.Bind, the way a restarted daemon does.
+// up at its next flexstatements.Bind, the way a restarted daemon does.
 func writeFlexCheckState(t *testing.T, core *corestore.Store, state flexCheckDocument) {
 	t.Helper()
 	state.Version = 2
@@ -93,7 +92,7 @@ func requireFlexLaneHeld(t *testing.T, s *Server, message string) {
 	t.Helper()
 	entered := make(chan struct{})
 	go func() {
-		_ = s.flex.lane.Report(context.Background(), flexfetch.Query{Broker: func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
+		_ = s.flex.lane.Report(context.Background(), flexstatements.Query{Broker: func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
 			close(entered)
 			return nil, errors.New("probe")
 		}}, nil)
@@ -111,21 +110,21 @@ func requireFlexLaneHeld(t *testing.T, s *Server, message string) {
 func seedStatements(t *testing.T, store *corestore.Store, query string, now time.Time, reports ...[]byte) {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", privateTestDir(t))
-	dir, err := flexstore.Dir()
+	dir, err := flexstatements.Dir()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	selection := flexstore.Selection{ActiveQueryFingerprint: flexstore.QueryFingerprint(query)}
+	selection := flexstatements.Selection{ActiveQueryFingerprint: flexstatements.QueryFingerprint(query)}
 	for i, raw := range reports {
 		name := fmt.Sprintf("flex-%s-%d.xml", selection.ActiveQueryFingerprint, i)
 		if err := os.WriteFile(filepath.Join(dir, name), raw, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := (&flexstore.Cache{}).Refresh(t.Context(), store, selection, func() time.Time { return now }); err != nil {
+	if err := (&flexstatements.Cache{}).Refresh(t.Context(), store, selection, func() time.Time { return now }); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/chainrec"
-	"github.com/osauer/canary/v5/internal/daemon/flexstore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/flexstmt"
@@ -140,7 +140,7 @@ func (s *Server) handleEdgeReplay(ctx context.Context, req *rpc.Request) (*rpc.E
 	halfSpread, samples, source := s.replayHalfSpread()
 
 	result := edgecore.ExitReplay(edgecore.ExitReplayInput{
-		Statements: statements, BaseCurrency: flexstore.BaseCurrency(statements), From: from, To: to, Rules: params.Rules,
+		Statements: statements, BaseCurrency: flexstatements.BaseCurrency(statements), From: from, To: to, Rules: params.Rules,
 		Policy: replayPolicy, Underlyings: bars, HistoryNotes: notes, HistorySource: replayHistorySource, ClosedSessions: closed, ChainMarks: chainMarks,
 		HalfSpreadPct: halfSpread, HalfSpreadSamples: samples, HalfSpreadSource: source,
 	})

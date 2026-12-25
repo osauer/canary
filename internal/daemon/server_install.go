@@ -100,7 +100,7 @@ func (s *Server) installPlatformSettingsStore() {
 	}
 	// New runs before the instance/persistence locks are won. Resolve the
 	// legacy path for the explicit cutover only; never read it here. The Start
-	// winner imports it into an unpublished daemon.db, then flexfetch.Bind publishes
+	// winner imports it into an unpublished daemon.db, then flexstatements.Bind publishes
 	// the authoritative value.
 	s.policies.platformSettings = &platformSettingsStore{path: path, data: platformSettingsData{Version: platformSettingsDocVersion}}
 }

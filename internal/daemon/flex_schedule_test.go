@@ -13,8 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
-	"github.com/osauer/canary/v5/internal/daemon/flexstore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -44,9 +43,9 @@ func newFlexScheduleTestServer(t *testing.T, clock *time.Time) (*Server, *[]time
 		t.Fatal(err)
 	}
 	targets := &[]time.Time{}
-	s.testSeams.flexFetchOnceFn = func(_ context.Context, target time.Time) (flexfetch.Outcome, error) {
+	s.testSeams.flexFetchOnceFn = func(_ context.Context, target time.Time) (flexstatements.Outcome, error) {
 		*targets = append(*targets, target)
-		return flexfetch.Outcome{}, errors.New("test fetch stopped")
+		return flexstatements.Outcome{}, errors.New("test fetch stopped")
 	}
 	return s, targets
 }
@@ -56,7 +55,7 @@ func persistFlexScheduleTestState(t *testing.T, s *Server, state flexCheckDocume
 	if err := s.refreshStatementProjection(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	state.QueryFingerprint = flexstore.QueryFingerprint(s.cfg.Flex.QueryID)
+	state.QueryFingerprint = flexstatements.QueryFingerprint(s.cfg.Flex.QueryID)
 	restartFlexCheckWith(t, s, s.coreStore, state)
 }
 
@@ -65,7 +64,7 @@ func TestFlexFetchStaysCurrentAcrossNonSessionDays(t *testing.T) {
 	now := saturdayRun
 	s, targets := newFlexScheduleTestServer(t, &now)
 	friday := utcDate(2026, 9, 18)
-	writeFlexFixture(t, "flex-"+flexstore.QueryFingerprint("daily-report")+"-friday.xml", "20260919;070700", "20250919", "20260918", "")
+	writeFlexFixture(t, "flex-"+flexstatements.QueryFingerprint("daily-report")+"-friday.xml", "20260919;070700", "20250919", "20260918", "")
 	persistFlexScheduleTestState(t, s, flexCheckDocument{
 		Stage: rpc.ReconReportStateCurrent, LastAttempt: saturdayRun.UTC(), LastSuccess: saturdayRun.UTC(),
 		TargetDate: friday, CoverageTo: friday,
@@ -111,7 +110,7 @@ func TestFlexFetchLeavesShortCoverageOpenForLatchRechecks(t *testing.T) {
 	now := saturdayRun
 	s, _ := newFlexScheduleTestServer(t, &now)
 	// IBKR answered with a range that stops short of the completed target.
-	writeFlexFixture(t, "flex-"+flexstore.QueryFingerprint("daily-report")+"-short.xml", "20260919;070700", "20250918", "20260917", "")
+	writeFlexFixture(t, "flex-"+flexstatements.QueryFingerprint("daily-report")+"-short.xml", "20260919;070700", "20250918", "20260917", "")
 	persistFlexScheduleTestState(t, s, flexCheckDocument{
 		Stage: rpc.ReconReportStateCurrent, LastAttempt: saturdayRun.UTC(), LastSuccess: saturdayRun.UTC(),
 		TargetDate: utcDate(2026, 9, 18), CoverageTo: utcDate(2026, 9, 17),
@@ -130,7 +129,7 @@ func TestFlexFetchRecoversFromAWeekendDatedTarget(t *testing.T) {
 	saturdayRun := berlinTestTime(t, 2026, 9, 19, 7, 7)
 	now := berlinTestTime(t, 2026, 9, 20, 19, 30)
 	s, targets := newFlexScheduleTestServer(t, &now)
-	writeFlexFixture(t, "flex-"+flexstore.QueryFingerprint("daily-report")+"-friday.xml", "20260919;070700", "20250919", "20260918", "")
+	writeFlexFixture(t, "flex-"+flexstatements.QueryFingerprint("daily-report")+"-friday.xml", "20260919;070700", "20250919", "20260918", "")
 	persistFlexScheduleTestState(t, s, flexCheckDocument{
 		Stage: rpc.ReconReportStateRetryScheduled, LastAttempt: berlinTestTime(t, 2026, 9, 20, 19, 29).UTC(), LastSuccess: saturdayRun.UTC(),
 		LastReason: rpc.ReconReportReasonResponseInvalid, LastBrokerCode: "1025", LastRetryable: true,
