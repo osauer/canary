@@ -26,7 +26,6 @@ var (
 	errOrderNotModifiable     = errors.New("corestore: order durable frontier is not modifiable")
 	errCheckpointBusy         = errors.New("corestore: WAL checkpoint is busy")
 	ErrFreshAuthorityConflict = errors.New("corestore: fresh trading authority requires empty order and purge state")
-	errProjectionConflict     = errors.New("corestore: immutable projection conflict")
 	ErrUpgradeRequired        = errors.New("corestore: schema upgrade required")
 	ErrRecoveryNotEligible    = errors.New("corestore: transient recovery is not eligible")
 )
