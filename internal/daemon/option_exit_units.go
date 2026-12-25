@@ -242,16 +242,8 @@ func (e *proposalEngine) unitExitProposals(ctx context.Context, in proposalrow.I
 		if hedge, _ := e.optionExitUnitHedge(unit, in.Pos, book.rulebook, book.evidence); hedge {
 			continue
 		}
-		x := &optionUnitExit{unit: unit, cfg: in.Policy.Buckets.TrailingStop.Options, lossExitPct: book.rulebook.ExitActLossPct}
-		x.costBasis()
-		e.optionUnitQuotes(ctx, x, in.Now, book.evidence.Closed)
-		x.quoteBlockers()
-		x.contract = rpc.ContractParams{Symbol: unit.underlying, SecType: "BAG", Exchange: "SMART", Currency: nonEmptyString(x.currency, "USD"), LocalSymbol: unit.id}
-		key := proposalrow.Key(rpc.TradeProposalBucketStrategyExit, x.contract, rpc.OrderActionSell)
-		if len(x.blockers) == 0 {
-			x.decide(e.unitHighWater(key))
-		}
-		p, ok := x.proposal(in, key)
+		p, ok := optionUnitExitRow(in, unit, book.rulebook.ExitActLossPct, book.evidence.Closed,
+			func(row rpc.PositionView) (rpc.PositionView, string) { return e.optionExitExactQuote(ctx, row) }, e.unitHighWater)
 		if !ok {
 			continue
 		}
@@ -262,6 +254,23 @@ func (e *proposalEngine) unitExitProposals(ctx context.Context, in proposalrow.I
 		}
 	}
 	return out
+}
+
+// optionUnitExitRow judges one unit and writes its row; ok is false when no
+// rule applies and nothing is missing. quote reads a leg's exact quote, or
+// names why it could not; it is not asked while the market is closed or once
+// something blocks the unit. highWater is the unit's carried high-water mark.
+func optionUnitExitRow(in proposalrow.Inputs, unit optionExitUnit, lossExitPct float64, closed bool, quote func(rpc.PositionView) (rpc.PositionView, string), highWater func(key string) risk.OptionExitHighWater) (rpc.TradeProposal, bool) {
+	x := &optionUnitExit{unit: unit, cfg: in.Policy.Buckets.TrailingStop.Options, lossExitPct: lossExitPct}
+	x.costBasis()
+	x.quotes(in.Now, closed, quote)
+	x.quoteBlockers()
+	x.contract = rpc.ContractParams{Symbol: unit.underlying, SecType: "BAG", Exchange: "SMART", Currency: nonEmptyString(x.currency, "USD"), LocalSymbol: unit.id}
+	key := proposalrow.Key(rpc.TradeProposalBucketStrategyExit, x.contract, rpc.OrderActionSell)
+	if len(x.blockers) == 0 {
+		x.decide(highWater(key))
+	}
+	return x.proposal(in, key)
 }
 
 // optionUnitExit is one unit while its exit is judged: what it cost, what
@@ -335,10 +344,10 @@ func (x *optionUnitExit) costBasis() {
 	x.costPerShare = x.netDebit / 100
 }
 
-// optionUnitQuotes values the unit at each leg's exact quote: a long leg
-// closes at its bid, a short leg at its ask. A closed market or a unit
-// already blocked asks the broker for no quote.
-func (e *proposalEngine) optionUnitQuotes(ctx context.Context, x *optionUnitExit, now time.Time, closed bool) {
+// quotes values the unit at each leg's exact quote: a long leg closes at its
+// bid, a short leg at its ask. A closed market or a unit already blocked asks
+// for no quote.
+func (x *optionUnitExit) quotes(now time.Time, closed bool, quote func(rpc.PositionView) (rpc.PositionView, string)) {
 	x.live, x.fresh, x.twoSided = true, true, true
 	x.sessionOpen = marketcal.USOptionsOpen(now)
 	x.minDTE = math.MaxInt
@@ -347,7 +356,7 @@ func (e *proposalEngine) optionUnitQuotes(ctx context.Context, x *optionUnitExit
 		row := optionExitWithoutQuote(leg.row)
 		if !closed && len(x.blockers) == 0 {
 			var failure string
-			row, failure = e.optionExitExactQuote(ctx, leg.row)
+			row, failure = quote(leg.row)
 			x.quoteFailure = cmp.Or(x.quoteFailure, failure)
 		}
 		if row.SessionContext != nil {

@@ -195,7 +195,7 @@ nudges.go 467
 opportunity_engine.go 409
 opportunity_policy_manager.go 155
 option_exit_evidence.go 406
-option_exit_units.go 374
+option_exit_units.go 424
 order_lifecycle.go 302
 order_place_trading.go 164
 order_preview.go 1143
@@ -210,7 +210,7 @@ portfolio_plan.go 220
 proposal_automatic.go 369
 proposal_automatic_submit.go 229
 proposal_budget.go 1021
-proposal_generate.go 657
+proposal_generate.go 681
 proposal_queue.go 557
 proposal_queue_executor.go 159
 proposal_safety_clone.go 312
@@ -352,7 +352,7 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 32491
+lines that need nothing of Server 32565
 methods of Server and functions that take it 1729
 
 [lock]

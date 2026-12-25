@@ -281,7 +281,7 @@ func (e *proposalEngine) optionExitLegFor(in proposalrow.Inputs, book optionExit
 // writes its row: an exit, or the review work its missing evidence leaves.
 // No row when no rule applies.
 func (e *proposalEngine) optionExitLegProposal(ctx context.Context, in proposalrow.Inputs, book optionExitBook, leg optionExitLeg) (rpc.TradeProposal, bool) {
-	cfg, row := in.Policy.Buckets.TrailingStop.Options, leg.row
+	row := leg.row
 	exactRow := optionExitWithoutQuote(row)
 	intentCurrent := leg.purpose == "directional"
 	// Missing intent still creates review work, without spending a broker
@@ -293,26 +293,10 @@ func (e *proposalEngine) optionExitLegProposal(ctx context.Context, in proposalr
 	if quoteRequested {
 		exactRow, quoteFailure = e.optionExitExactQuote(ctx, row)
 	}
-	// The expiry window reads moneyness from this refresh's exact book
-	// evidence only, and the profit trail resumes from the high water its
-	// last published row carried.
-	decision := evaluateOptionExitRow(cfg, exactRow, in.Now, optionExitRowContext{
-		directionalIntent: intentCurrent, standalone: leg.standalone, roleAllowed: leg.roleAllowed, quoteSkipped: !quoteRequested,
-		lossExitPct: book.rulebook.ExitActLossPct, expiryCloseDTE: book.rulebook.RunwayActDTE,
-		underlying: optionExitUnderlying(leg.evidence, row.ConID), highWater: e.legHighWater(optionExitTrailKey(row)),
-	})
-	if decision.Action == "" && len(decision.Blockers) == 0 {
-		return rpc.TradeProposal{}, false
-	}
-	minTick := 0.0
-	if decision.Action == risk.OptionExitActionProfitTrail {
-		minTick = e.resolveRowMinTick(exactRow)
-	}
-	p, ok := optionExitProposal(in.Policy, in.Status, exactRow, in.Sources, in.Now, decision, leg.economicRole, minTick, book.rulebook)
+	p, decision, ok := optionExitLegRow(in, book, leg, exactRow, quoteRequested, quoteFailure, e.legHighWater, e.resolveRowMinTick)
 	if !ok {
 		return rpc.TradeProposal{}, false
 	}
-	leg.explain(&p, cfg, book.intents[row.ConID], quoteFailure, in.Now)
 	if p.Trail != nil {
 		p.ExecutionSemantics = buildProposalExecutionSemantics(p, "bid", decision.ReferencePrice, exactRow.PriceAt)
 	}
@@ -324,6 +308,35 @@ func (e *proposalEngine) optionExitLegProposal(ctx context.Context, in proposalr
 		}
 	}
 	return p, true
+}
+
+// optionExitLegRow judges one option at its exact quote and writes its row;
+// ok is false when no rule applies and nothing is missing. highWater is the
+// profit trail's carried high-water mark, and minTick, asked for a trail
+// only, the contract's own price step.
+func optionExitLegRow(in proposalrow.Inputs, book optionExitBook, leg optionExitLeg, exactRow rpc.PositionView, quoteRequested bool, quoteFailure string, highWater func(key string) risk.OptionExitHighWater, minTick func(rpc.PositionView) float64) (rpc.TradeProposal, risk.OptionExitDecision, bool) {
+	cfg, row := in.Policy.Buckets.TrailingStop.Options, leg.row
+	// The expiry window reads moneyness from this refresh's exact book
+	// evidence only, and the profit trail resumes from the high water its
+	// last published row carried.
+	decision := evaluateOptionExitRow(cfg, exactRow, in.Now, optionExitRowContext{
+		directionalIntent: leg.purpose == "directional", standalone: leg.standalone, roleAllowed: leg.roleAllowed, quoteSkipped: !quoteRequested,
+		lossExitPct: book.rulebook.ExitActLossPct, expiryCloseDTE: book.rulebook.RunwayActDTE,
+		underlying: optionExitUnderlying(leg.evidence, row.ConID), highWater: highWater(optionExitTrailKey(row)),
+	})
+	if decision.Action == "" && len(decision.Blockers) == 0 {
+		return rpc.TradeProposal{}, decision, false
+	}
+	tick := 0.0
+	if decision.Action == risk.OptionExitActionProfitTrail {
+		tick = minTick(exactRow)
+	}
+	p, ok := optionExitProposal(in.Policy, in.Status, exactRow, in.Sources, in.Now, decision, leg.economicRole, tick, book.rulebook)
+	if !ok {
+		return rpc.TradeProposal{}, decision, false
+	}
+	leg.explain(&p, cfg, book.intents[row.ConID], quoteFailure, in.Now)
+	return p, decision, true
 }
 
 // explain writes on the row what the option is held for and on whose word,
