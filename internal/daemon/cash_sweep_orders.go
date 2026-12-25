@@ -28,10 +28,6 @@ import (
 // when the owner lists cash_sweep under [cash] pre_authorised, by the
 // daemon after the full veto window.
 
-// cashSweepAssumedSessionDays is how many calendar days of assumed windows a
-// session carries from generation: a week covers any weekend.
-const cashSweepAssumedSessionDays = 8
-
 // proposalBondSession is the session a cash_sweep BOND row's order fills in,
 // when the row carries one.
 func proposalBondSession(prop rpc.TradeProposal) (*rpc.BondSession, bool) {

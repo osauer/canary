@@ -18,7 +18,6 @@ const (
 
 	stateKindNudges           = "governance_nudges"
 	stateKindRulesRegimeStage = "rules_regime_stage"
-	stateKindProposalOutcomes = "proposal_outcomes"
 
 	coreEventRegimeDecision   = "regime_decision"
 	coreEventStressDecision   = "stress_decision"

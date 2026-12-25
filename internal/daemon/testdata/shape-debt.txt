@@ -119,7 +119,7 @@ cash_policy_presets.go 177
 cash_policy_settings.go 773
 cash_sweep_account.go 159
 cash_sweep_bills.go 238
-cash_sweep_orders.go 257
+cash_sweep_orders.go 256
 chain.go 164
 core_rebalance.go 423
 coverage.go 241
@@ -175,7 +175,7 @@ proposal_generate.go 1126
 proposal_opportunity_store.go 523
 proposal_outcomes.go 360
 proposal_queue.go 567
-proposal_queue_executor.go 160
+proposal_queue_executor.go 159
 proposal_safety_clone.go 451
 proposal_same_contract.go 313
 proposal_snapshot_state.go 374
@@ -327,7 +327,7 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 48099
+lines that need nothing of Server 48095
 methods of Server and functions that take it 1420
 
 [lock]

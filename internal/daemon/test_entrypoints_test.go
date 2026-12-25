@@ -43,6 +43,10 @@ func selectAddCall(ctx context.Context, side addSide, calls []ibkr.ResolvedOrder
 
 func defaultAddSide(right string) addSide { return (*Server)(nil).addSide(right) }
 
+// cashSweepAssumedSessionDays is how many calendar days of assumed windows
+// the session below carries: a week covers any weekend.
+const cashSweepAssumedSessionDays = 8
+
 // cashSweepAssumedSession is the instrument's assumed session (A5) for the
 // days from now: one window a weekday, holidays not modelled.
 func cashSweepAssumedSession(instrument string, now time.Time) *rpc.BondSession {
@@ -336,6 +340,11 @@ func (s *Server) recordRegimeProjectionReceipt(ctx context.Context, publication 
 func (s *Server) riskPolicyBrakeError(draft rpc.OrderDraft, position rpc.OrderPositionImpact) error {
 	return s.riskPolicyBrakeErrorFor(draft, position, false)
 }
+
+// legacyLiveMarkType is the mark v3.25.4 and earlier kept under
+// legacyLiveMarkScope, naming no account, mode or line. Those rows stay in the
+// event log for audit and are never read as a measure (liveMarkBinding).
+const legacyLiveMarkType = "strategy.mark.v1"
 
 // legacyLiveMarkScope is where v3.25.4 and earlier kept a strategy's
 // marks, for every account alike. Nothing reads it as a measure.
