@@ -579,7 +579,7 @@ func (m *subManager) heldKeys() []string {
 // buildFrame projects a cached quote into the wire frame shape, using nil
 // pointers for fields the broker hasn't delivered yet. Note: the original
 // code lifted on `!= 0` for all fields, but bid/ask/last only carry positive
-// prices and negative values would be a protocol bug, so ptrIfPos is the
+// prices and negative values would be a protocol bug, so ibkrpoll.Positive is the
 // safer semantic.
 func buildFrame(md *broker.Quote, dt string) rpc.Frame {
 	if dt == "" && (md.Last > 0 || md.Bid > 0 || md.Ask > 0) {
@@ -588,11 +588,11 @@ func buildFrame(md *broker.Quote, dt string) rpc.Frame {
 	return rpc.Frame{
 		T:        time.Now(),
 		DataType: dt,
-		Bid:      ptrIfPos(md.Bid),
-		Ask:      ptrIfPos(md.Ask),
-		Last:     ptrIfPos(md.Last),
-		BidSize:  ptrIfPos(md.BidSize),
-		AskSize:  ptrIfPos(md.AskSize),
+		Bid:      ibkrpoll.Positive(md.Bid),
+		Ask:      ibkrpoll.Positive(md.Ask),
+		Last:     ibkrpoll.Positive(md.Last),
+		BidSize:  ibkrpoll.Positive(md.BidSize),
+		AskSize:  ibkrpoll.Positive(md.AskSize),
 	}
 }
 

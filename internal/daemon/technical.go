@@ -303,7 +303,7 @@ func buildTechnicalRow(symbol string, bars []ibkrlib.HistoricalBar, bench63, ben
 		row.MissingReasons = []string{"price_unavailable", "insufficient_history"}
 		return row
 	}
-	row.Price = ptrIfPos(latest.Close)
+	row.Price = ibkrpoll.Positive(latest.Close)
 	row.PriceAsOf = barDate(latest)
 	row.SMA50 = technicalSMA(bars, 50)
 	row.SMA200 = technicalSMA(bars, 200)

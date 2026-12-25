@@ -8,18 +8,6 @@ import (
 	"strings"
 )
 
-// ptrIfPos returns &v when v > 0 (using ordered comparison) and nil
-// otherwise. Replaces ~80 instances of `if x > 0 { v := x; row.X = &v }`
-// across handlers.go and subs.go. The fresh-local pattern is preserved so
-// callers don't share storage across rows.
-func ptrIfPos[T int | int64 | float64](v T) *T {
-	if v > 0 {
-		x := v
-		return &x
-	}
-	return nil
-}
-
 // normCcy normalises a currency code: uppercase, trimmed. Centralises the
 // ~18 inlined `strings.ToUpper(strings.TrimSpace(...))` calls in handlers.go
 // that had already drifted (e.g. handlers.go:622 vs handlers.go:1107).

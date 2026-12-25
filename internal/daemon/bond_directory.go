@@ -293,7 +293,7 @@ func (s *Server) quoteBondLine(ctx context.Context, line ibkrlib.BondContractDet
 // fillBondQuote copies a market-data observation into a bond quote and
 // judges freshness: only a live bid or ask is fresh.
 func fillBondQuote(q *rpc.BondQuote, d *ibkrlib.MarketData) {
-	q.Bid, q.Ask, q.Last, q.Close = ptrIfPos(d.Bid), ptrIfPos(d.Ask), ptrIfPos(d.Last), ptrIfPos(d.Close)
+	q.Bid, q.Ask, q.Last, q.Close = ibkrpoll.Positive(d.Bid), ibkrpoll.Positive(d.Ask), ibkrpoll.Positive(d.Last), ibkrpoll.Positive(d.Close)
 	q.BidYield, q.AskYield, q.LastYield = cloneFloat64Ptr(d.BidYield), cloneFloat64Ptr(d.AskYield), cloneFloat64Ptr(d.LastYield)
 	q.DataType = bondFeedName(d.FeedType)
 	twoSided := q.Bid != nil || q.Ask != nil
@@ -360,9 +360,9 @@ func bondContractView(line ibkrlib.BondContractDetails, today time.Time) rpc.Bon
 	}
 	out.Coupon = new(line.Coupon)
 	if line.Complete {
-		out.MinSize, out.SizeIncrement = ptrIfPos(line.MinSize), ptrIfPos(line.SizeIncrement)
+		out.MinSize, out.SizeIncrement = ibkrpoll.Positive(line.MinSize), ibkrpoll.Positive(line.SizeIncrement)
 	}
-	out.MinTick = ptrIfPos(line.MinTick)
+	out.MinTick = ibkrpoll.Positive(line.MinTick)
 	if instrument := bondLineInstrument(line); instrument != "" {
 		out.QuantityUnit = cashSweepInstrumentConventions[instrument].QuantityUnit
 	}

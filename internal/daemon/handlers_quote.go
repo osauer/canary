@@ -343,11 +343,11 @@ func (s *Server) handleOptionQuoteSnapshot(ctx context.Context, c *ibkrlib.Conne
 			fillQuoteMarketData(q, d)
 		}
 		if bid, ask, ok := c.OptionQuoteBidAsk(key); ok {
-			q.Bid = ptrIfPos(bid)
-			q.Ask = ptrIfPos(ask)
+			q.Bid = ibkrpoll.Positive(bid)
+			q.Ask = ibkrpoll.Positive(ask)
 		}
 		if prev, ok := c.OptionPrevClose(key); ok {
-			q.PrevClose = ptrIfPos(prev)
+			q.PrevClose = ibkrpoll.Positive(prev)
 		}
 		if iv, ok := c.OptionIV(key); ok && iv > 0 {
 			q.IV = &iv
@@ -574,20 +574,20 @@ func fillQuoteMarketData(q *rpc.Quote, d *ibkrlib.MarketData) {
 	if q == nil || d == nil {
 		return
 	}
-	q.Bid = ptrIfPos(d.Bid)
-	q.Ask = ptrIfPos(d.Ask)
-	q.Last = ptrIfPos(d.Last)
-	q.Mark = ptrIfPos(d.MarkPrice)
-	q.PrevClose = ptrIfPos(d.Close)
-	q.DayOpen = ptrIfPos(d.Open)
-	q.DayHigh = ptrIfPos(d.High)
-	q.DayLow = ptrIfPos(d.Low)
-	q.Week52High = ptrIfPos(d.Week52High)
-	q.Week52Low = ptrIfPos(d.Week52Low)
-	q.BidSize = ptrIfPos(d.BidSize)
-	q.AskSize = ptrIfPos(d.AskSize)
-	q.Volume = ptrIfPos(d.Volume)
-	q.AvgVolume = ptrIfPos(d.AvgVolume)
+	q.Bid = ibkrpoll.Positive(d.Bid)
+	q.Ask = ibkrpoll.Positive(d.Ask)
+	q.Last = ibkrpoll.Positive(d.Last)
+	q.Mark = ibkrpoll.Positive(d.MarkPrice)
+	q.PrevClose = ibkrpoll.Positive(d.Close)
+	q.DayOpen = ibkrpoll.Positive(d.Open)
+	q.DayHigh = ibkrpoll.Positive(d.High)
+	q.DayLow = ibkrpoll.Positive(d.Low)
+	q.Week52High = ibkrpoll.Positive(d.Week52High)
+	q.Week52Low = ibkrpoll.Positive(d.Week52Low)
+	q.BidSize = ibkrpoll.Positive(d.BidSize)
+	q.AskSize = ibkrpoll.Positive(d.AskSize)
+	q.Volume = ibkrpoll.Positive(d.Volume)
+	q.AvgVolume = ibkrpoll.Positive(d.AvgVolume)
 	if d.IV > 0 {
 		v := d.IV
 		q.IV = &v
@@ -849,8 +849,8 @@ func applyQuoteLiquidityEntry(q *rpc.Quote, e quotecache.Liquidity) {
 	q.LiquiditySource = e.Source
 	q.LiquiditySampleDays = e.SampleDays
 	q.LiquidityAsOf = e.AsOf
-	q.AvgVolume20D = ptrIfPos(e.AvgVolume)
-	q.AvgDollarVolume20D = ptrIfPos(e.AvgDollarVolume)
+	q.AvgVolume20D = ibkrpoll.Positive(e.AvgVolume)
+	q.AvgDollarVolume20D = ibkrpoll.Positive(e.AvgDollarVolume)
 }
 
 func quoteHistoricalContract(q *rpc.Quote) ibkrlib.Contract {

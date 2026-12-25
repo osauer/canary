@@ -1388,7 +1388,7 @@ func fillOptionLeg(ctx context.Context, r chainLegReader, ticket *chainLineTicke
 		obs.prevClose = px
 	}
 	leg := chainLegOf(row, right)
-	*leg.bid, *leg.ask, *leg.last, *leg.prevClose, *leg.iv = positivePtr(obs.bid), positivePtr(obs.ask), positivePtr(obs.last), positivePtr(obs.prevClose), positivePtr(obs.iv)
+	*leg.bid, *leg.ask, *leg.last, *leg.prevClose, *leg.iv = ibkrpoll.Positive(obs.bid), ibkrpoll.Positive(obs.ask), ibkrpoll.Positive(obs.last), ibkrpoll.Positive(obs.prevClose), ibkrpoll.Positive(obs.iv)
 	*leg.delta, *leg.gamma, *leg.theta, *leg.vega = nil, nil, nil, nil
 	if obs.seen.Delta {
 		*leg.delta = new(obs.greeks.Delta)
