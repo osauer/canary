@@ -22,6 +22,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -39,9 +40,9 @@ func cashSweepTestResolve(cp cashplan.CurrencyPlan, price float64, now time.Time
 	}
 	ccy := cp.Status.Currency
 	id := map[string]string{"USD": synthCUSIP60, "EUR": synthDEBill, "GBP": synthGBBill, "CAD": synthCABill}[ccy]
-	maturity := bondline.Day(now).AddDate(0, 0, cp.TargetDays)
+	maturity := marketcal.UTCDay(now).AddDate(0, 0, cp.TargetDays)
 	src := &fakeBillSource{at: now, byID: map[string][]ibkrlib.BondContractDetails{id: {bondline.LineForTest(7900, id, ccy, maturity)}},
-		bills:  []bondsource.USBill{{CUSIP: id, IssueDate: bondline.Day(now).AddDate(0, 0, -30).Format(time.DateOnly), MaturityDate: maturity.Format(time.DateOnly)}},
+		bills:  []bondsource.USBill{{CUSIP: id, IssueDate: marketcal.UTCDay(now).AddDate(0, 0, -30).Format(time.DateOnly), MaturityDate: maturity.Format(time.DateOnly)}},
 		quotes: map[int]rpc.BondQuote{7900: bondline.QuoteForTest(price)}}
 	cfg := policyfiles.SweepCurrency{Instruments: []string{cp.Instrument}, ISINs: []string{id}, MinMaturityDays: cp.TargetDays, MaxMaturityDays: cp.TargetDays}
 	return resolveSweep(src, &policyfiles.CashSweep{Enabled: true, Currency: map[string]policyfiles.SweepCurrency{ccy: cfg}}, cp, now)
@@ -66,7 +67,7 @@ func TestCashSweepBondSessions(t *testing.T) {
 	if _, known := bondline.SessionAt(cashSweepAssumedSession(policyfiles.SweepUSTBill, wed), wed); known {
 		t.Fatal("assumed hours supplied authority")
 	}
-	line := bondline.LineForTest(7101, synthCUSIP35, "USD", bondline.Day(wed).AddDate(0, 0, 35))
+	line := bondline.LineForTest(7101, synthCUSIP35, "USD", marketcal.UTCDay(wed).AddDate(0, 0, 35))
 	line.LiquidHours = "20260930:0800-1500"
 	line.TimeZoneID = "America/New_York"
 	s := bondline.SessionOf(&line, policyfiles.SweepUSTBill, wed)
@@ -92,7 +93,7 @@ func eurRedeemInput(face float64) cashplan.Input {
 	in := cashSweepTestInput(map[string]float64{"EUR": 3000})
 	in.Holdings["EUR"] = []cashplan.Holding{{
 		Row:        rpc.PositionView{Symbol: "SYNTHB", SecType: "BOND", ConID: 7401, Currency: "EUR", Quantity: face / 1000, MarketValue: face * 0.995},
-		Instrument: policyfiles.SweepDEBubill, Maturity: bondline.Day(cashSweepTestNow()).AddDate(0, 0, 60), FaceValue: face, MarketValue: face * 0.995,
+		Instrument: policyfiles.SweepDEBubill, Maturity: marketcal.UTCDay(cashSweepTestNow()).AddDate(0, 0, 60), FaceValue: face, MarketValue: face * 0.995,
 	}}
 	return in
 }
@@ -105,7 +106,7 @@ func TestCashSweepRedemptionOnTheBillsGrid(t *testing.T) {
 	now := cashSweepTestNow()
 	policy := cashSweepTestPolicy(rpc.CashSweepModeActive, 1e9)
 	// The held line sells in lots of two bonds (2,000 of face).
-	line := bondline.LineForTest(7401, synthDEBill2, "EUR", bondline.Day(now).AddDate(0, 0, 60))
+	line := bondline.LineForTest(7401, synthDEBill2, "EUR", marketcal.UTCDay(now).AddDate(0, 0, 60))
 	line.MinSize, line.SizeIncrement = 2, 2
 	held := &fakeBillSource{heldLines: map[int][]ibkrlib.BondContractDetails{7401: {line}}}
 	row := func(in cashplan.Input, src cashplan.BillSource) rpc.TradeProposal {
@@ -252,7 +253,7 @@ func newSweepPreviewRig(t *testing.T, now time.Time) *sweepPreviewRig {
 	if rig.row.Contract.ConID != 7101 || rig.row.Quantity != 55 || len(rig.row.Blockers) != 0 {
 		t.Fatalf("fixture row = %+v", rig.row)
 	}
-	rig.line = bondline.LineForTest(7101, synthCUSIP35, "USD", bondline.Day(now).AddDate(0, 0, 35))
+	rig.line = bondline.LineForTest(7101, synthCUSIP35, "USD", marketcal.UTCDay(now).AddDate(0, 0, 35))
 	srv.testSeams.orderBondDetailsForTest = func(_ context.Context, conID int, ccy string) ([]ibkrlib.BondContractDetails, error) {
 		if conID != 7101 || ccy != "USD" {
 			t.Fatalf("details asked for %d %s", conID, ccy)

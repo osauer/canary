@@ -12,6 +12,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -43,13 +44,13 @@ type Input struct {
 func For(ctx context.Context, in Input, b *rpc.PositionBond, row rpc.PositionView) *rpc.BondFacts {
 	f := &rpc.BondFacts{Currency: b.Currency, PriceConvention: rpc.BondPriceConventionPer100, ScenarioModel: rpc.BondScenarioModel}
 	instrument := bondline.HeldBillInstrument(*b, b.Currency)
-	today := bondline.Day(in.Now)
+	today := marketcal.UTCDay(in.Now)
 	maturity, err := time.Parse(time.DateOnly, b.Maturity)
 	if err != nil || !maturity.After(today) {
 		f.Unavailable = "the maturity is unknown or has passed"
 		return f
 	}
-	days := bondline.DaysLeft(today, maturity)
+	days := marketcal.DaysUntil(today, maturity)
 
 	// Face and what it pays at maturity.
 	facePerUnit := 0.0

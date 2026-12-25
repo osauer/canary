@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -29,14 +30,14 @@ func (f *fakeGermanBillSource) GermanBill(_ context.Context, _ string, now time.
 }
 
 func syntheticGermanBoundSource(now time.Time) (*fakeGermanBillSource, ibkrlib.BondContractDetails) {
-	date := bondline.Day(now).AddDate(0, 0, 100)
+	date := marketcal.UTCDay(now).AddDate(0, 0, 100)
 	line := bondline.LineForTest(8451, synthDEBill, "EUR", date)
 	line.Maturity = ""
 	line.IssueDate = ""
 	line.CUSIPField = "IBCID8451"
 	line.SecIDs = nil
 	line.SecType = "BILL"
-	src := &fakeGermanBillSource{fakeBillSource: &fakeBillSource{byID: map[string][]ibkrlib.BondContractDetails{synthDEBill: {line}}, quotes: map[int]rpc.BondQuote{8451: bondline.QuoteForTest(99.5)}}, issuer: bondsource.GermanBill{ISIN: synthDEBill, IssueDate: bondline.Day(now).AddDate(0, 0, -200), MaturityDate: date, FetchedAt: now.Add(-time.Minute)}}
+	src := &fakeGermanBillSource{fakeBillSource: &fakeBillSource{byID: map[string][]ibkrlib.BondContractDetails{synthDEBill: {line}}, quotes: map[int]rpc.BondQuote{8451: bondline.QuoteForTest(99.5)}}, issuer: bondsource.GermanBill{ISIN: synthDEBill, IssueDate: marketcal.UTCDay(now).AddDate(0, 0, -200), MaturityDate: date, FetchedAt: now.Add(-time.Minute)}}
 	return src, line
 }
 

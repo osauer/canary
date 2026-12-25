@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -245,7 +245,7 @@ func planCurrency(bucket *policyfiles.CashSweep, in Input, ccy string, now time.
 	}
 	st.SettlementProjection = rpc.CloneCashSweepSettlementProjection(in.FlexProjections[ccy])
 	st.Evidence = append(st.Evidence, flexCashProjectionEvidence(st.SettlementProjection)...)
-	today := bondline.Day(now)
+	today := marketcal.UTCDay(now)
 
 	// Figures first, so every state shows what was observed.
 	row, inLedger := in.Ledger[ccy]
@@ -303,7 +303,7 @@ func planCurrency(bucket *policyfiles.CashSweep, in Input, ccy string, now time.
 		equivalents := 0.0
 		for _, h := range holdings {
 			if h.Instrument != policyfiles.SweepETF {
-				days := bondline.DaysLeft(today, h.Maturity)
+				days := marketcal.DaysUntil(today, h.Maturity)
 				if days > policyfiles.SweepMaturityCeilingDays {
 					continue
 				}
@@ -554,7 +554,7 @@ func planInvest(cp *CurrencyPlan, sizing *rpc.CashSweepSizing, cfg policyfiles.S
 // A redemption restores the reserve or keep_cash, so it is never held to the
 // smallest order: it sells what the gap needs, on the bill's size grid.
 func planRedeem(cp *CurrencyPlan, sizing *rpc.CashSweepSizing, cfg policyfiles.SweepCurrency, holdings []Holding, now time.Time) {
-	today := bondline.Day(now)
+	today := marketcal.UTCDay(now)
 	st := &cp.Status
 	ccy := st.Currency
 	keepWord := "keep_cash"
@@ -578,7 +578,7 @@ func planRedeem(cp *CurrencyPlan, sizing *rpc.CashSweepSizing, cfg policyfiles.S
 	})
 	var pick *Holding
 	for i := range candidates {
-		if !candidates[i].Maturity.IsZero() && bondline.DaysLeft(today, candidates[i].Maturity) > policyfiles.SweepMaturityCeilingDays {
+		if !candidates[i].Maturity.IsZero() && marketcal.DaysUntil(today, candidates[i].Maturity) > policyfiles.SweepMaturityCeilingDays {
 			continue // not a cash equivalent
 		}
 		if candidates[i].Row.Quantity >= 1 && candidates[i].MarketValue > 0 {

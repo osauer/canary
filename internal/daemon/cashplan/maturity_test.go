@@ -9,6 +9,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/bondsource"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -21,11 +22,11 @@ func TestCashSweepHeldMaturityRefusesUnboundEvidence(t *testing.T) {
 		},
 		"future": func(s *fakeBillSource, _ *[]ibkrlib.BondContractDetails) { s.at = now.Add(time.Second) },
 		"not issued": func(s *fakeBillSource, _ *[]ibkrlib.BondContractDetails) {
-			s.bills[1].IssueDate = bondline.Day(now).AddDate(0, 0, 1).Format(time.DateOnly)
+			s.bills[1].IssueDate = marketcal.UTCDay(now).AddDate(0, 0, 1).Format(time.DateOnly)
 		},
 		"conflicting public date": func(s *fakeBillSource, _ *[]ibkrlib.BondContractDetails) {
 			b := s.bills[1]
-			b.MaturityDate = bondline.Day(now).AddDate(0, 0, 36).Format(time.DateOnly)
+			b.MaturityDate = marketcal.UTCDay(now).AddDate(0, 0, 36).Format(time.DateOnly)
 			s.bills = append(s.bills, b)
 		},
 		"malformed broker": func(_ *fakeBillSource, l *[]ibkrlib.BondContractDetails) { (*l)[0].Maturity = "2026-02-30" },
@@ -46,7 +47,7 @@ func TestCashSweepHeldMaturityRefusesUnboundEvidence(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			src := usBillSource(now)
-			line := bondline.LineForTest(8401, synthCUSIP35, "USD", bondline.Day(now).AddDate(0, 0, 35))
+			line := bondline.LineForTest(8401, synthCUSIP35, "USD", marketcal.UTCDay(now).AddDate(0, 0, 35))
 			line.Maturity = ""
 			lines := []ibkrlib.BondContractDetails{line}
 			change(src, &lines)
@@ -59,7 +60,7 @@ func TestCashSweepHeldMaturityRefusesUnboundEvidence(t *testing.T) {
 
 func TestCashSweepNativeHeldMaturityRejectsIdentifierPrecedence(t *testing.T) {
 	now := testNow()
-	line := bondline.LineForTest(8401, synthCUSIP35, "USD", bondline.Day(now).AddDate(0, 0, 35))
+	line := bondline.LineForTest(8401, synthCUSIP35, "USD", marketcal.UTCDay(now).AddDate(0, 0, 35))
 	line.SecIDs[ibkrlib.BondIdentifierCUSIP] = synthCUSIP60
 	if _, _, _, err := HeldMaturity(nil, []ibkrlib.BondContractDetails{line}, line, now); err == nil {
 		t.Fatal("native maturity hid conflicting issuer identity")

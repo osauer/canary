@@ -15,6 +15,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bondsource"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/flexstmt"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -80,14 +81,14 @@ func (f *fakeGermanBillSource) GermanBill(_ context.Context, _ string, now time.
 }
 
 func syntheticGermanBoundSource(now time.Time) (*fakeGermanBillSource, ibkrlib.BondContractDetails) {
-	date := bondline.Day(now).AddDate(0, 0, 100)
+	date := marketcal.UTCDay(now).AddDate(0, 0, 100)
 	line := bondline.LineForTest(8451, synthDEBill, "EUR", date)
 	line.Maturity = ""
 	line.IssueDate = ""
 	line.CUSIPField = "IBCID8451"
 	line.SecIDs = nil
 	line.SecType = "BILL"
-	src := &fakeGermanBillSource{fakeBillSource: &fakeBillSource{byID: map[string][]ibkrlib.BondContractDetails{synthDEBill: {line}}, quotes: map[int]rpc.BondQuote{8451: bondline.QuoteForTest(99.5)}}, issuer: bondsource.GermanBill{ISIN: synthDEBill, IssueDate: bondline.Day(now).AddDate(0, 0, -200), MaturityDate: date, FetchedAt: now.Add(-time.Minute)}}
+	src := &fakeGermanBillSource{fakeBillSource: &fakeBillSource{byID: map[string][]ibkrlib.BondContractDetails{synthDEBill: {line}}, quotes: map[int]rpc.BondQuote{8451: bondline.QuoteForTest(99.5)}}, issuer: bondsource.GermanBill{ISIN: synthDEBill, IssueDate: marketcal.UTCDay(now).AddDate(0, 0, -200), MaturityDate: date, FetchedAt: now.Add(-time.Minute)}}
 	return src, line
 }
 
@@ -164,7 +165,7 @@ func (f *fakeBillSource) Quote(_ context.Context, line ibkrlib.BondContractDetai
 // usBillSource lists four issued bills (20, 35, 60 and 90 days) and one
 // announced but not yet issued, each resolvable and quoted live.
 func usBillSource(now time.Time) *fakeBillSource {
-	day := bondline.Day(now)
+	day := marketcal.UTCDay(now)
 	bill := func(cusip string, days, issuedDaysAgo int) bondsource.USBill {
 		return bondsource.USBill{CUSIP: cusip, IssueDate: day.AddDate(0, 0, -issuedDaysAgo).Format(time.DateOnly), MaturityDate: day.AddDate(0, 0, days).Format(time.DateOnly)}
 	}
@@ -274,7 +275,7 @@ func testBill(conID int, ccy, instrument string, units float64, days int) Holdin
 	mv := units * 1000 * 0.99
 	return Holding{
 		Row:        rpc.PositionView{Symbol: "BBB", SecType: "BOND", ConID: conID, Currency: ccy, Quantity: units, MarketValue: mv},
-		Instrument: instrument, Maturity: bondline.Day(testNow()).AddDate(0, 0, days), FaceValue: units * 1000, MarketValue: mv,
+		Instrument: instrument, Maturity: marketcal.UTCDay(testNow()).AddDate(0, 0, days), FaceValue: units * 1000, MarketValue: mv,
 	}
 }
 

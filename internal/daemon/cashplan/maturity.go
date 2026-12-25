@@ -11,6 +11,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/bondsource"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -43,7 +44,7 @@ func HeldMaturity(src BillSource, lines []ibkrlib.BondContractDetails, line ibkr
 			}
 			issue, okIssue := bondsource.TreasuryDirectDate(bill.IssueDate)
 			date, okDate := bondsource.TreasuryDirectDate(bill.MaturityDate)
-			if !okIssue || !okDate || issue.After(bondline.Day(now)) || !issue.Before(date) || !date.After(bondline.Day(now)) || (found && !maturity.Equal(date)) {
+			if !okIssue || !okDate || issue.After(marketcal.UTCDay(now)) || !issue.Before(date) || !date.After(marketcal.UTCDay(now)) || (found && !maturity.Equal(date)) {
 				return "", "", at, fmt.Errorf("the exact public Treasury bill dates are unavailable or contradictory")
 			}
 			maturity, found = date, true

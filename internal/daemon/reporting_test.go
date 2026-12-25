@@ -19,6 +19,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/flexstmt"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -272,7 +273,7 @@ func TestReportingStatusPublishesOnlyTypedBrokerAndManifestDiagnostics(t *testin
 	}
 	restartFlexCheckWith(t, srv, store, flexCheckDocument{
 		QueryFingerprint: flexstatements.QueryFingerprint("123"), Stage: rpc.ReconReportStateRetryScheduled,
-		LastAttempt: now.Add(-time.Minute), TargetDate: flexstatements.DateUTC(now),
+		LastAttempt: now.Add(-time.Minute), TargetDate: marketcal.UTCDay(now),
 		LastReason: rpc.ReconReportReasonResponseInvalid, LastBrokerCode: "1025", LastRetryable: true,
 		NextAttempt: now.Add(flexstatements.RetryAfterFail),
 	})
@@ -425,7 +426,7 @@ func TestReportingStatusReadsSaturdayFlex1025AsMaintenance(t *testing.T) {
 	}
 	restartFlexCheckWith(t, srv, store, flexCheckDocument{
 		QueryFingerprint: flexstatements.QueryFingerprint("123"), Stage: rpc.ReconReportStateRetryScheduled,
-		LastAttempt: now.Add(-time.Minute), TargetDate: flexstatements.DateUTC(now),
+		LastAttempt: now.Add(-time.Minute), TargetDate: marketcal.UTCDay(now),
 		LastReason: rpc.ReconReportReasonResponseInvalid, LastBrokerCode: "1025", LastRetryable: true,
 		NextAttempt: now.Add(flexstatements.RetryAfterFail),
 	})

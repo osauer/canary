@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bondsource"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -139,14 +140,14 @@ func (s *Server) classifyBondPositions(ctx context.Context, rows []rpc.PositionV
 			if err == nil {
 				var line ibkrlib.BondContractDetails
 				if line, _, err = bondline.Pick(lines, b.Currency, row.ConID); err == nil {
-					view := bondline.ContractView(line, bondline.Day(now))
+					view := bondline.ContractView(line, marketcal.UTCDay(now))
 					b.Class, b.ISIN, b.CUSIP, b.Issuer = view.Class, view.ISIN, view.CUSIP, view.Issuer
 					b.Maturity, b.DaysToMaturity, b.Coupon = view.Maturity, view.DaysToMaturity, view.Coupon
 					if view.Class == rpc.BondClassBill {
 						b.Maturity, b.MaturitySource, b.MaturitySourceAsOf, err = cashplan.HeldMaturity(serverBillSource{s}, lines, line, now)
 						if err == nil {
 							date, _ := time.Parse(time.DateOnly, b.Maturity)
-							b.DaysToMaturity = new(bondline.DaysLeft(bondline.Day(now), date))
+							b.DaysToMaturity = new(marketcal.DaysUntil(marketcal.UTCDay(now), date))
 						} else {
 							b.Class, b.DaysToMaturity = rpc.BondClassUnresolved, nil
 						}

@@ -13,6 +13,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/bondsource"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -39,7 +40,7 @@ func germanCandidate(ctx context.Context, src GermanBillSource, lines []ibkrlib.
 	if err != nil {
 		return BillCandidate{}, err
 	}
-	today := bondline.Day(now)
+	today := marketcal.UTCDay(now)
 	if issuer.ISIN != isin || issuer.FetchedAt.IsZero() || issuer.FetchedAt.After(now) || now.Sub(issuer.FetchedAt) > bondsource.ReceiptMaxAge || issuer.IssueDate.IsZero() || issuer.IssueDate.After(today) || !issuer.IssueDate.Before(issuer.MaturityDate) || !issuer.MaturityDate.After(today) {
 		return fail("German issuer evidence is not current, issued, and exact")
 	}
@@ -70,7 +71,7 @@ func germanCandidate(ctx context.Context, src GermanBillSource, lines []ibkrlib.
 		}
 	}
 	return BillCandidate{idType: ibkrlib.BondIdentifierISIN, ID: isin, instrument: policyfiles.SweepDEBubill,
-		source: rpc.CashSweepBillSourcePolicyISINs, Maturity: issuer.MaturityDate, Days: bondline.DaysLeft(today, issuer.MaturityDate),
+		source: rpc.CashSweepBillSourcePolicyISINs, Maturity: issuer.MaturityDate, Days: marketcal.DaysUntil(today, issuer.MaturityDate),
 		MaturitySource: rpc.CashSweepMaturitySourceGermanIssuer, PublicFetchedAt: issuer.FetchedAt.UTC(), ResolutionSource: ResolutionRequestBound, line: &line}, nil
 }
 

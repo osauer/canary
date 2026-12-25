@@ -16,6 +16,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/bondsource"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -229,7 +230,7 @@ func resolveCurrency(ctx context.Context, src BillSource, cfg policyfiles.SweepC
 // that mature within the window. Without a current list, or a bill on it, it
 // returns the state and the reason instead.
 func treasuryCandidates(src BillSource, cfg policyfiles.SweepCurrency, window string, now time.Time) (candidates []BillCandidate, state, why string) {
-	today := bondline.Day(now)
+	today := marketcal.UTCDay(now)
 	bills, fetchedAt, reason := src.USBills(now)
 	if reason != "" {
 		return nil, rpc.CashSweepStateUniverseUnavailable, reason + "; USD bills are chosen from that list"
@@ -243,7 +244,7 @@ func treasuryCandidates(src BillSource, cfg policyfiles.SweepCurrency, window st
 		if !okIssue || !okMaturity || issue.After(today) || !ibkrlib.ValidCUSIP(bill.CUSIP) || !bondline.IsUSTreasuryBillCUSIP(bill.CUSIP) {
 			continue
 		}
-		if days := bondline.DaysLeft(today, maturity); days >= cfg.MinMaturityDays && days <= cfg.MaxMaturityDays {
+		if days := marketcal.DaysUntil(today, maturity); days >= cfg.MinMaturityDays && days <= cfg.MaxMaturityDays {
 			candidates = append(candidates, BillCandidate{idType: ibkrlib.BondIdentifierCUSIP, ID: bill.CUSIP,
 				instrument: policyfiles.SweepUSTBill, source: rpc.CashSweepBillSourceTreasuryDirect, Maturity: maturity, Days: days, PublicFetchedAt: fetchedAt})
 		}
@@ -260,7 +261,7 @@ func treasuryCandidates(src BillSource, cfg policyfiles.SweepCurrency, window st
 // the window. Each listed bill passed over is explained in the evidence; with
 // none left it returns the state and the reason.
 func listedCandidates(ctx context.Context, src BillSource, cfg policyfiles.SweepCurrency, ccy, window string, now time.Time) (candidates []BillCandidate, evidence []string, state, why string) {
-	today := bondline.Day(now)
+	today := marketcal.UTCDay(now)
 	if len(cfg.ISINs) == 0 {
 		return nil, nil, rpc.CashSweepStateUniverseUnavailable, fmt.Sprintf("no isins are listed in [cash.sweep.currency.%s]; list the %s bills the sweep may buy", ccy, ccy)
 	}
@@ -299,7 +300,7 @@ func listedCandidates(ctx context.Context, src BillSource, cfg policyfiles.Sweep
 			evidence = append(evidence, fmt.Sprintf("%s: the contract carries no maturity", isin))
 			continue
 		}
-		days := bondline.DaysLeft(today, maturity)
+		days := marketcal.DaysUntil(today, maturity)
 		if days < cfg.MinMaturityDays || days > cfg.MaxMaturityDays {
 			evidence = append(evidence, fmt.Sprintf("%s: matures %s (%d days), outside %s", isin, maturity.Format(time.DateOnly), days, window))
 			continue
@@ -453,7 +454,7 @@ func usBillMaturity(cand BillCandidate, line ibkrlib.BondContractDetails, now ti
 		issue, ok := line.IssueDateValue()
 		// Reopenings may have a different issue date from the earliest public
 		// auction. It must still be issued by today and precede this maturity.
-		if !ok || issue.After(bondline.Day(now)) || !issue.Before(cand.Maturity) {
+		if !ok || issue.After(marketcal.UTCDay(now)) || !issue.Before(cand.Maturity) {
 			return "", fmt.Errorf("the broker's issue date %q contradicts an issued bill maturing %s", line.IssueDate, cand.Maturity.Format(time.DateOnly))
 		}
 	}

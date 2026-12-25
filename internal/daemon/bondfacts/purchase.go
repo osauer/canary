@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -64,7 +64,7 @@ func purchaseLots(in Input, b *rpc.PositionBond, row rpc.PositionView, facePerUn
 			continue
 		}
 		lotFace := view.Filled * facePerUnit
-		lots = append(lots, risk.BondLot{Face: lotFace, PricePer100: view.AvgFillPrice, Date: bondline.Day(at)})
+		lots = append(lots, risk.BondLot{Face: lotFace, PricePer100: view.AvgFillPrice, Date: marketcal.UTCDay(at)})
 		journalFace += lotFace
 		weighted += lotFace * view.AvgFillPrice
 		if first.IsZero() || at.Before(first) {
@@ -72,7 +72,7 @@ func purchaseLots(in Input, b *rpc.PositionBond, row rpc.PositionView, facePerUn
 		}
 	}
 	if len(lots) > 0 && facePerUnit > 0 && math.Abs(journalFace-heldFace) <= math.Max(1, heldFace*0.005) {
-		return purchase{lots: lots, source: rpc.BondPurchaseSourceJournal, pricePer100: weighted / journalFace, firstDate: bondline.Day(first)}
+		return purchase{lots: lots, source: rpc.BondPurchaseSourceJournal, pricePer100: weighted / journalFace, firstDate: marketcal.UTCDay(first)}
 	}
 	// The broker's cost, unit-free: cost = market value − unrealised gain,
 	// so the price paid per 100 is mark × (1 − gain / market value).
@@ -86,7 +86,7 @@ func purchaseLots(in Input, b *rpc.PositionBond, row rpc.PositionView, facePerUn
 	out := purchase{source: rpc.BondPurchaseSourceBrokerCost, pricePer100: price}
 	switch {
 	case len(lots) > 0:
-		out.firstDate = bondline.Day(first)
+		out.firstDate = marketcal.UTCDay(first)
 		out.lots = []risk.BondLot{{Face: heldFace, PricePer100: price, Date: out.firstDate}}
 		out.note = fmt.Sprintf("the journal's %d buy(s) cover %.0f of %.0f face; the broker's average cost prices the position from the first buy's day", len(lots), journalFace, heldFace)
 	default:

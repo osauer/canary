@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -45,7 +46,7 @@ func ContractView(line ibkrlib.BondContractDetails, today time.Time) rpc.BondCon
 		Class: ClassOf(line), Currency: line.Currency, Exchange: line.Exchange, PriceConvention: rpc.BondPriceConventionPer100}
 	if maturity, ok := line.MaturityDate(); ok {
 		out.Maturity = maturity.Format(time.DateOnly)
-		out.DaysToMaturity = new(DaysLeft(today, maturity))
+		out.DaysToMaturity = new(marketcal.DaysUntil(today, maturity))
 	}
 	if issue, ok := line.IssueDateValue(); ok {
 		out.IssueDate = issue.Format(time.DateOnly)
@@ -151,15 +152,4 @@ var bondISINCurrency = map[string]string{
 	"US": "USD", "GB": "GBP", "CA": "CAD", "CH": "CHF", "JP": "JPY",
 	"DE": "EUR", "FR": "EUR", "IT": "EUR", "ES": "EUR", "NL": "EUR", "BE": "EUR", "AT": "EUR", "FI": "EUR",
 	"IE": "EUR", "PT": "EUR", "LU": "EUR", "GR": "EUR", "SK": "EUR", "SI": "EUR", "LT": "EUR", "LV": "EUR", "EE": "EUR",
-}
-
-// Day is now's calendar day in UTC.
-func Day(now time.Time) time.Time {
-	now = now.UTC()
-	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-}
-
-// DaysLeft counts calendar days from today to a maturity date.
-func DaysLeft(today, maturity time.Time) int {
-	return int(math.Ceil(Day(maturity).Sub(today).Hours() / 24))
 }

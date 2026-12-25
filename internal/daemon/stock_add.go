@@ -17,13 +17,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -570,7 +570,7 @@ func stagedWorkingOrderMatchesRecord(r rpc.StagedOrder, o ibkrlib.OrderLifecycle
 		!o.ClientIDPresent || r.ClientID != o.ClientID || !strings.EqualFold(r.Account, o.Account) || !strings.EqualFold(r.Account, scope.Account) {
 		return false
 	}
-	if r.StagedAt.IsZero() || r.StagedAt.After(now) || !bondline.Day(r.StagedAt).Equal(bondline.Day(now)) {
+	if r.StagedAt.IsZero() || r.StagedAt.After(now) || !marketcal.UTCDay(r.StagedAt).Equal(marketcal.UTCDay(now)) {
 		return false
 	}
 	wantSec := "STK"

@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -74,7 +74,7 @@ func TestCashSweepPurchaseGainIncludesCashInterestAndSpread(t *testing.T) {
 	prop, preview := sweepFeePreview(30000, 990, 1)
 	prop.CashSweep.MinTranche = 0
 	prop.CashSweep.MinNetGainBase = 25
-	prop.CashSweep.Bill.Maturity = bondline.Day(preview.AsOf).AddDate(0, 0, 90).Format(time.DateOnly)
+	prop.CashSweep.Bill.Maturity = marketcal.UTCDay(preview.AsOf).AddDate(0, 0, 90).Format(time.DateOnly)
 	prop.CashSweep.CashInterest = cashInterestTestSide(0.04)
 	preview.Quote.Ask = new(99.0)
 	preview.Quote.DataType = rpc.MarketDataLive

@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -32,7 +32,7 @@ type Settlement struct {
 // SettlementWindowStart bounds the legacy T+1 estimate. It has no
 // settlement-calendar or T+2 authority and never certifies settled cash.
 func SettlementWindowStart(now time.Time) time.Time {
-	day := bondline.Day(now).AddDate(0, 0, -1)
+	day := marketcal.UTCDay(now).AddDate(0, 0, -1)
 	for day.Weekday() == time.Saturday || day.Weekday() == time.Sunday {
 		day = day.AddDate(0, 0, -1)
 	}

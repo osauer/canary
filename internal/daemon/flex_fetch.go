@@ -15,6 +15,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/flexstmt"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -159,7 +160,7 @@ func (s *Server) projectRetainedStatements(ctx context.Context, what string) err
 // service envelope can never sit in the statements dir pretending to be a
 // week with no activity.
 func (s *Server) fetchFlexOnce(ctx context.Context, target time.Time) (flexstatements.Outcome, error) {
-	to := flexstatements.DateUTC(target)
+	to := marketcal.UTCDay(target)
 	if to.IsZero() {
 		to = flexstatements.LatestCompletedDate(time.Now())
 		if s != nil && s.now != nil {
@@ -178,7 +179,7 @@ func (s *Server) fetchFlexDateRange(ctx context.Context, from, to time.Time) (fl
 // historical scopes the generation guard to the requested date range; see
 // flexstatements.Retain.
 func (s *Server) fetchFlexDateRangeWithPollAttempts(ctx context.Context, from, to time.Time, pollAttempts int, historical bool) (flexstatements.Outcome, error) {
-	from, to = flexstatements.DateUTC(from), flexstatements.DateUTC(to)
+	from, to = marketcal.UTCDay(from), marketcal.UTCDay(to)
 	if from.IsZero() || to.IsZero() || from.After(to) || int(to.Sub(from)/(24*time.Hour))+1 > 365 || pollAttempts < 1 {
 		return flexstatements.Outcome{}, &flexfetch.Failure{Reason: rpc.ReconReportReasonQueryInvalid, Detail: "Flex date range is invalid"}
 	}

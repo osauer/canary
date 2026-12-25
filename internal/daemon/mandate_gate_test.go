@@ -24,6 +24,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
@@ -1161,9 +1162,9 @@ func TestMandateGatePreviewPassesABillAndRefusesABond(t *testing.T) {
 	verdict := &mandate.Verdict{Status: mandate.StatusReduce, BaseCurrency: "USD"}
 	rig.srv.engines.mandateVerdicts.set(&rpc.MandateRiskResult{AsOf: rig.now, Active: true, Verdict: verdict}, &mandate.Input{}, rig.now, c.FingerprintKey(), false, rig.srv.captureMandateBookBinding())
 
-	billLine := bondline.LineForTest(8201, synthCUSIP35, "USD", bondline.Day(rig.now).AddDate(0, 0, 120))
+	billLine := bondline.LineForTest(8201, synthCUSIP35, "USD", marketcal.UTCDay(rig.now).AddDate(0, 0, 120))
 	rig.setLine(synthCUSIP35, billLine)
-	maturity := bondline.Day(rig.now).AddDate(0, 0, 120).Format(time.DateOnly) + "T00:00:00"
+	maturity := marketcal.UTCDay(rig.now).AddDate(0, 0, 120).Format(time.DateOnly) + "T00:00:00"
 	rig.treasury[synthCUSIP35] = []bondsource.TreasurySecurity{{CUSIP: synthCUSIP35, SecurityType: "Bill", Type: "Bill", MaturityDate: maturity}}
 	res, err := rig.preview(rpc.OrderActionBuy, synthCUSIP35, "BILL", "USD", 5000)
 	if err != nil {
@@ -1175,7 +1176,7 @@ func TestMandateGatePreviewPassesABillAndRefusesABond(t *testing.T) {
 
 	note := bondline.IdentifierForTest("91282CZZ")
 	rig.line(note, "USD", 8202)
-	rig.treasury[note] = []bondsource.TreasurySecurity{{CUSIP: note, SecurityType: "Note", Type: "Note", MaturityDate: bondline.Day(rig.now).AddDate(7, 0, 0).Format(time.DateOnly) + "T00:00:00", InterestRate: "5.000000"}}
+	rig.treasury[note] = []bondsource.TreasurySecurity{{CUSIP: note, SecurityType: "Note", Type: "Note", MaturityDate: marketcal.UTCDay(rig.now).AddDate(7, 0, 0).Format(time.DateOnly) + "T00:00:00", InterestRate: "5.000000"}}
 	_, err = rig.preview(rpc.OrderActionBuy, note, "BOND", "USD", 5000)
 	if codes := refusalCodes(err); err == nil || !slices.Equal(codes, []string{mandateBudgetCode}) {
 		t.Fatalf("note buy under a reduce verdict: %v (%v), want mandate_budget", err, codes)

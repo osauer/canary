@@ -12,6 +12,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/bondsource"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -115,24 +116,24 @@ func TestCashSweepUSMaturityFallbackRefusesUnverifiedEvidence(t *testing.T) {
 		change func(*fakeBillSource)
 	}{
 		{"contradictory maturity", func(s *fakeBillSource) {
-			s.byID[synthCUSIP35][0].Maturity = bondline.Day(now).AddDate(0, 0, 36).Format("20060102")
+			s.byID[synthCUSIP35][0].Maturity = marketcal.UTCDay(now).AddDate(0, 0, 36).Format("20060102")
 		}},
 		{"malformed maturity", func(s *fakeBillSource) { s.byID[synthCUSIP35][0].Maturity = "2026-11" }},
 		{"malformed broker issue", func(s *fakeBillSource) { s.byID[synthCUSIP35][0].IssueDate = "2026-11" }},
 		{"future broker issue", func(s *fakeBillSource) {
-			s.byID[synthCUSIP35][0].IssueDate = bondline.Day(now).AddDate(0, 0, 1).Format("20060102")
+			s.byID[synthCUSIP35][0].IssueDate = marketcal.UTCDay(now).AddDate(0, 0, 1).Format("20060102")
 		}},
 		{"broker issue on maturity", func(s *fakeBillSource) {
-			s.byID[synthCUSIP35][0].IssueDate = bondline.Day(now).AddDate(0, 0, 35).Format("20060102")
+			s.byID[synthCUSIP35][0].IssueDate = marketcal.UTCDay(now).AddDate(0, 0, 35).Format("20060102")
 		}},
 		{"broker issue after maturity", func(s *fakeBillSource) {
-			s.byID[synthCUSIP35][0].IssueDate = bondline.Day(now).AddDate(0, 0, 36).Format("20060102")
+			s.byID[synthCUSIP35][0].IssueDate = marketcal.UTCDay(now).AddDate(0, 0, 36).Format("20060102")
 		}},
 		{"conflicting raw CUSIP", func(s *fakeBillSource) { s.byID[synthCUSIP35][0].CUSIPField = synthCUSIP60 }},
 		{"conflicting US ISIN", func(s *fakeBillSource) { s.byID[synthCUSIP35][0].SecIDs["ISIN"] = "US912797ZY61" }},
 		{"contradictory same contract line", func(s *fakeBillSource) {
 			line := s.byID[synthCUSIP35][0]
-			line.Maturity = bondline.Day(now).AddDate(0, 0, 36).Format("20060102")
+			line.Maturity = marketcal.UTCDay(now).AddDate(0, 0, 36).Format("20060102")
 			s.byID[synthCUSIP35] = append(s.byID[synthCUSIP35], line)
 		}},
 		{"contradictory same contract currency", func(s *fakeBillSource) {
@@ -157,13 +158,13 @@ func TestCashSweepUSMaturityFallbackRefusesUnverifiedEvidence(t *testing.T) {
 		{"undated public source", func(s *fakeBillSource) { s.at = time.Time{} }},
 		{"future public receipt", func(s *fakeBillSource) { s.at = now.Add(time.Second) }},
 		{"unissued bill", func(s *fakeBillSource) {
-			s.bills[0].IssueDate = bondline.Day(now).AddDate(0, 0, 1).Format(time.DateOnly)
+			s.bills[0].IssueDate = marketcal.UTCDay(now).AddDate(0, 0, 1).Format(time.DateOnly)
 		}},
 		{"before maturity window", func(s *fakeBillSource) {
-			s.bills[0].MaturityDate = bondline.Day(now).AddDate(0, 0, 27).Format(time.DateOnly)
+			s.bills[0].MaturityDate = marketcal.UTCDay(now).AddDate(0, 0, 27).Format(time.DateOnly)
 		}},
 		{"after maturity window", func(s *fakeBillSource) {
-			s.bills[0].MaturityDate = bondline.Day(now).AddDate(0, 0, 92).Format(time.DateOnly)
+			s.bills[0].MaturityDate = marketcal.UTCDay(now).AddDate(0, 0, 92).Format(time.DateOnly)
 		}},
 		{"invalid public CUSIP", func(s *fakeBillSource) { s.bills[0].CUSIP = "912797ZZ0" }},
 	} {
@@ -190,18 +191,18 @@ func TestCashSweepUSMaturityAllowsIssuedReopeningAndMatchingChannels(t *testing.
 	line.Maturity = ""
 	// A reopening date differs from the public list's earliest issue, but
 	// is already issued and before maturity. Neither date is rewritten.
-	line.IssueDate = bondline.Day(now).Format("20060102")
+	line.IssueDate = marketcal.UTCDay(now).Format("20060102")
 	line.SecIDs["ISIN"] = "US912797ZZ37"
 	line.CUSIPField = "US912797ZZ37"
 	line.Symbol = "non-identifier display text"
 	matching := *line
-	matching.Maturity = bondline.Day(now).AddDate(0, 0, 35).Format("20060102")
+	matching.Maturity = marketcal.UTCDay(now).AddDate(0, 0, 35).Format("20060102")
 	src.byID[synthCUSIP35] = append(src.byID[synthCUSIP35], matching)
 	_, got := planAndResolve(t, testPolicy(rpc.CashSweepModeActive, 1e9), testInput(map[string]float64{"USD": 60000}), src)
 	if b := got["USD"].Bill; b == nil || b.MaturitySource != rpc.CashSweepMaturitySourceBrokerTreasuryDirect {
 		t.Fatalf("matching reopening refused or broker match hidden: %+v", got["USD"].Status)
 	}
-	if src.byID[synthCUSIP35][0].Maturity != "" || src.byID[synthCUSIP35][0].IssueDate != bondline.Day(now).Format("20060102") {
+	if src.byID[synthCUSIP35][0].Maturity != "" || src.byID[synthCUSIP35][0].IssueDate != marketcal.UTCDay(now).Format("20060102") {
 		t.Fatal("public verification changed the raw broker dates")
 	}
 }

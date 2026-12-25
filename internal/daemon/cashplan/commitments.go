@@ -12,6 +12,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -40,7 +41,7 @@ func workingAttempt(o ibkrlib.OrderLifecycleEvent, scope stateio.BrokerScope, ev
 		if ev.Type != orderbook.OrderJournalEventSendAttempted && ev.Type != orderbook.OrderJournalEventModifyRequested {
 			continue
 		}
-		if ev.At.IsZero() || ev.At.After(e.Now) || !bondline.Day(ev.At).Equal(bondline.Day(e.Now)) || ev.TIF != rpc.OrderTIFDay || o.TIF != rpc.OrderTIFDay ||
+		if ev.At.IsZero() || ev.At.After(e.Now) || !marketcal.UTCDay(ev.At).Equal(marketcal.UTCDay(e.Now)) || ev.TIF != rpc.OrderTIFDay || o.TIF != rpc.OrderTIFDay ||
 			ev.ConID != o.ConID || ev.SecType != o.SecType || normCcy(ev.Currency) != normCcy(o.Currency) || ev.Multiplier != o.Multiplier || ev.Exchange != o.Exchange ||
 			!orderbook.OrderAlgorithmMatches(ev.AdaptivePriority, o.AdaptivePriority, o.AlgoStrategy, o.AlgoKnown) || ev.Action != o.Action || ev.OrderType != o.OrderType || ev.Quantity != o.TotalQuantity || ev.LimitPrice != o.LimitPrice || ev.TriggerMethod != o.TriggerMethod || ev.OutsideRTH != o.OutsideRth || ev.Trail != nil || ev.StrategyGroup != nil {
 			return orderbook.OrderJournalEvent{}, false
