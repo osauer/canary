@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package bondsource
 
 import (
 	"bytes"
@@ -25,17 +25,17 @@ var evidenceNow = time.Date(2026, 10, 6, 12, 0, 0, 0, time.UTC)
 
 func TestTreasuryBondEvidenceAdmitsOnlyNominalTreasuries(t *testing.T) {
 	cusip := bondline.IdentifierForTest("91282CZZ")
-	note := treasuryDirectSecurity{CUSIP: cusip, SecurityType: "Note", Type: "Note", MaturityDate: "2033-09-30T00:00:00", InterestRate: "5.000000", TIPS: "No", FloatingRate: "No"}
-	ev, err := treasuryBondEvidence(cusip, []treasuryDirectSecurity{note, note}, evidenceNow)
-	if err != nil || ev.Class != bondEvidenceGovernment || ev.Source != bondEvidenceTreasuryDirect || ev.Currency != "USD" || ev.Coupon != 5 ||
+	note := TreasurySecurity{CUSIP: cusip, SecurityType: "Note", Type: "Note", MaturityDate: "2033-09-30T00:00:00", InterestRate: "5.000000", TIPS: "No", FloatingRate: "No"}
+	ev, err := treasuryBondEvidence(cusip, []TreasurySecurity{note, note}, evidenceNow)
+	if err != nil || ev.Class != bondEvidenceGovernment || ev.Source != SourceTreasuryDirect || ev.Currency != "USD" || ev.Coupon != 5 ||
 		ev.Maturity.Format(time.DateOnly) != "2033-09-30" {
 		t.Fatalf("note evidence = %+v, %v", ev, err)
 	}
-	bill := treasuryDirectSecurity{CUSIP: cusip, SecurityType: "Bill", Type: "Bill", MaturityDate: "2027-01-05T00:00:00"}
-	if ev, err := treasuryBondEvidence(cusip, []treasuryDirectSecurity{bill}, evidenceNow); err != nil || ev.Coupon != 0 {
+	bill := TreasurySecurity{CUSIP: cusip, SecurityType: "Bill", Type: "Bill", MaturityDate: "2027-01-05T00:00:00"}
+	if ev, err := treasuryBondEvidence(cusip, []TreasurySecurity{bill}, evidenceNow); err != nil || ev.Coupon != 0 {
 		t.Fatalf("bill evidence = %+v, %v", ev, err)
 	}
-	refused := map[string]treasuryDirectSecurity{
+	refused := map[string]TreasurySecurity{
 		"TIPS":      {CUSIP: cusip, SecurityType: "Note", Type: "TIPS", TIPS: "Yes", MaturityDate: "2031-01-15T00:00:00", InterestRate: "1.5"},
 		"FRN":       {CUSIP: cusip, SecurityType: "Note", Type: "FRN", FloatingRate: "Yes", MaturityDate: "2028-01-31T00:00:00"},
 		"type":      {CUSIP: cusip, SecurityType: "Strip", MaturityDate: "2030-01-31T00:00:00"},
@@ -43,7 +43,7 @@ func TestTreasuryBondEvidenceAdmitsOnlyNominalTreasuries(t *testing.T) {
 		"no coupon": {CUSIP: cusip, SecurityType: "Note", Type: "Note", MaturityDate: "2033-09-30T00:00:00", InterestRate: ""},
 	}
 	for name, r := range refused {
-		if _, err := treasuryBondEvidence(cusip, []treasuryDirectSecurity{r}, evidenceNow); err == nil {
+		if _, err := treasuryBondEvidence(cusip, []TreasurySecurity{r}, evidenceNow); err == nil {
 			t.Errorf("%s: admitted", name)
 		}
 	}
@@ -52,7 +52,7 @@ func TestTreasuryBondEvidenceAdmitsOnlyNominalTreasuries(t *testing.T) {
 	}
 	reopened := note
 	reopened.MaturityDate = "2034-09-30T00:00:00"
-	if _, err := treasuryBondEvidence(cusip, []treasuryDirectSecurity{note, reopened}, evidenceNow); err == nil || !strings.Contains(err.Error(), "disagree") {
+	if _, err := treasuryBondEvidence(cusip, []TreasurySecurity{note, reopened}, evidenceNow); err == nil || !strings.Contains(err.Error(), "disagree") {
 		t.Fatalf("disagreeing records: %v", err)
 	}
 }
@@ -108,7 +108,7 @@ func TestECBEvidenceReadsTheListAndAdmitsPlainBonds(t *testing.T) {
 	if err != nil || ev.Class != bondEvidenceGovernment || ev.Issuer != "Synthetic Republic" || ev.Currency != "EUR" || ev.Coupon != 2.5 || ev.Maturity.Format(time.DateOnly) != "2036-02-15" {
 		t.Fatalf("government = %+v, %v", ev, err)
 	}
-	if ev, err := ecbBondEvidence(assets[corp], published); err != nil || ev.Class != bondEvidenceInvestmentGrade || ev.Source != bondEvidenceECB {
+	if ev, err := ecbBondEvidence(assets[corp], published); err != nil || ev.Class != bondEvidenceInvestmentGrade || ev.Source != SourceECB {
 		t.Fatalf("corporate = %+v, %v", ev, err)
 	}
 	if _, err := ecbBondEvidence(assets[abs], published); err == nil || !strings.Contains(err.Error(), "asset-backed") {
@@ -189,32 +189,32 @@ func TestOpenFIGIEvidenceNeedsAgreementWithIBKR(t *testing.T) {
 	gilt := bondline.IdentifierForTest("GB00SYNTH00")
 	canada := bondline.IdentifierForTest("CA135SYN000")
 	giltLine := ibkrlib.BondContractDetails{ConID: 1, DescAppend: "UKT 0 3/8 10/22/26"}
-	giltFIGI := openFIGIRecord{Name: "UNITED KINGDOM GILT", Ticker: "UKT 0.375 10/22/26", SecurityType: "UK GILT STOCK", SecurityType2: "Govt", MarketSector: "Govt"}
+	giltFIGI := OpenFIGIRecord{Name: "UNITED KINGDOM GILT", Ticker: "UKT 0.375 10/22/26", SecurityType: "UK GILT STOCK", SecurityType2: "Govt", MarketSector: "Govt"}
 
-	ev, err := openFIGIBondEvidence(gilt, []openFIGIRecord{giltFIGI, giltFIGI}, giltLine, evidenceNow)
+	ev, err := openFIGIBondEvidence(gilt, []OpenFIGIRecord{giltFIGI, giltFIGI}, giltLine, evidenceNow)
 	if err != nil || ev.Class != bondEvidenceGovernment || ev.Currency != "GBP" || ev.Coupon != 0.375 || ev.Maturity.Format(time.DateOnly) != "2026-10-22" || ev.Source != bondEvidenceOpenFIGI {
 		t.Fatalf("gilt = %+v, %v", ev, err)
 	}
-	canadaFIGI := openFIGIRecord{Name: "CANADIAN GOVERNMENT", Ticker: "CAN 3.25 12/01/34", SecurityType: "CANADIAN", MarketSector: "Govt"}
-	if ev, err := openFIGIBondEvidence(canada, []openFIGIRecord{canadaFIGI}, ibkrlib.BondContractDetails{LongName: "CAN 3 1/4 12/01/34"}, evidenceNow); err != nil || ev.Currency != "CAD" {
+	canadaFIGI := OpenFIGIRecord{Name: "CANADIAN GOVERNMENT", Ticker: "CAN 3.25 12/01/34", SecurityType: "CANADIAN", MarketSector: "Govt"}
+	if ev, err := openFIGIBondEvidence(canada, []OpenFIGIRecord{canadaFIGI}, ibkrlib.BondContractDetails{LongName: "CAN 3 1/4 12/01/34"}, evidenceNow); err != nil || ev.Currency != "CAD" {
 		t.Fatalf("canada = %+v, %v", ev, err)
 	}
 
 	refusals := []struct {
 		name    string
 		isin    string
-		records []openFIGIRecord
+		records []OpenFIGIRecord
 		line    ibkrlib.BondContractDetails
 		want    string
 	}{
-		{"index-linked", gilt, []openFIGIRecord{{Name: "TSY 0 1/8% 2031 I/L GILT", Ticker: "UKTI 0.125 08/10/31", SecurityType: "UK GILT STOCK", MarketSector: "Govt"}}, giltLine, "index-linked"},
-		{"real return", canada, []openFIGIRecord{{Name: "CANADIAN GOVERNMENT RRB", Ticker: "CANRRB 1.5 12/01/44", SecurityType: "CANADIAN", MarketSector: "Govt"}}, giltLine, "index-linked"},
-		{"corporate", gilt, []openFIGIRecord{{Name: "SYNTH PLC", Ticker: "SYNPLC 4 10/22/26", SecurityType: "EURO-DOLLAR", MarketSector: "Corp"}}, giltLine, "sector"},
-		{"wrong country", canada, []openFIGIRecord{giltFIGI}, giltLine, "is not from GB"},
-		{"brokers maturity differs", gilt, []openFIGIRecord{giltFIGI}, ibkrlib.BondContractDetails{DescAppend: "UKT 0 3/8 10/22/27"}, "disagree"},
-		{"broker silent", gilt, []openFIGIRecord{giltFIGI}, ibkrlib.BondContractDetails{}, "cannot be checked"},
+		{"index-linked", gilt, []OpenFIGIRecord{{Name: "TSY 0 1/8% 2031 I/L GILT", Ticker: "UKTI 0.125 08/10/31", SecurityType: "UK GILT STOCK", MarketSector: "Govt"}}, giltLine, "index-linked"},
+		{"real return", canada, []OpenFIGIRecord{{Name: "CANADIAN GOVERNMENT RRB", Ticker: "CANRRB 1.5 12/01/44", SecurityType: "CANADIAN", MarketSector: "Govt"}}, giltLine, "index-linked"},
+		{"corporate", gilt, []OpenFIGIRecord{{Name: "SYNTH PLC", Ticker: "SYNPLC 4 10/22/26", SecurityType: "EURO-DOLLAR", MarketSector: "Corp"}}, giltLine, "sector"},
+		{"wrong country", canada, []OpenFIGIRecord{giltFIGI}, giltLine, "is not from GB"},
+		{"brokers maturity differs", gilt, []OpenFIGIRecord{giltFIGI}, ibkrlib.BondContractDetails{DescAppend: "UKT 0 3/8 10/22/27"}, "disagree"},
+		{"broker silent", gilt, []OpenFIGIRecord{giltFIGI}, ibkrlib.BondContractDetails{}, "cannot be checked"},
 		{"unknown", gilt, nil, giltLine, "does not know"},
-		{"listings disagree", gilt, []openFIGIRecord{giltFIGI, {Name: "UNITED KINGDOM GILT", Ticker: "UKT 0.5 10/22/26", SecurityType: "UK GILT STOCK", MarketSector: "Govt"}}, giltLine, "disagree"},
+		{"listings disagree", gilt, []OpenFIGIRecord{giltFIGI, {Name: "UNITED KINGDOM GILT", Ticker: "UKT 0.5 10/22/26", SecurityType: "UK GILT STOCK", MarketSector: "Govt"}}, giltLine, "disagree"},
 	}
 	for _, c := range refusals {
 		if _, err := openFIGIBondEvidence(c.isin, c.records, c.line, evidenceNow); err == nil || !strings.Contains(err.Error(), c.want) {
@@ -232,17 +232,17 @@ func TestBondBuyEvidenceRoutesEachIdentifierToItsSource(t *testing.T) {
 	gilt := bondline.IdentifierForTest("GB00SYNTH00")
 	other := bondline.IdentifierForTest("US000SYN000")
 	var tdCalls, figiCalls atomic.Int32
-	src := &bondEvidenceSources{
-		fetchTreasury: func(_ context.Context, c string) ([]treasuryDirectSecurity, error) {
+	src := &Issuers{
+		fetchTreasury: func(_ context.Context, c string) ([]TreasurySecurity, error) {
 			tdCalls.Add(1)
-			return []treasuryDirectSecurity{{CUSIP: c, SecurityType: "Note", MaturityDate: "2033-09-30T00:00:00", InterestRate: "5"}}, nil
+			return []TreasurySecurity{{CUSIP: c, SecurityType: "Note", MaturityDate: "2033-09-30T00:00:00", InterestRate: "5"}}, nil
 		},
-		fetchFIGI: func(context.Context, string) ([]openFIGIRecord, error) {
+		fetchFIGI: func(context.Context, string) ([]OpenFIGIRecord, error) {
 			figiCalls.Add(1)
-			return []openFIGIRecord{{Name: "UNITED KINGDOM GILT", Ticker: "UKT 4 10/22/31", SecurityType: "UK GILT STOCK", MarketSector: "Govt"}}, nil
+			return []OpenFIGIRecord{{Name: "UNITED KINGDOM GILT", Ticker: "UKT 4 10/22/31", SecurityType: "UK GILT STOCK", MarketSector: "Govt"}}, nil
 		},
-		fetchECB: func(context.Context, time.Time) (*ecbEligibleList, error) {
-			return &ecbEligibleList{Published: evidenceNow.Truncate(24 * time.Hour), Assets: map[string]ecbEligibleAsset{
+		fetchECB: func(context.Context, time.Time) (*ECBList, error) {
+			return &ECBList{Published: evidenceNow.Truncate(24 * time.Hour), Assets: map[string]ECBAsset{
 				listed: {ISIN: listed, Type: "AT01", Denomination: "EUR", CouponDefinition: "CD4", IssuerName: "SYNTH CORP", IssuerGroup: "IG3", Maturity: evidenceNow.AddDate(5, 0, 0), Coupon: 3},
 			}}, nil
 		},
@@ -258,16 +258,16 @@ func TestBondBuyEvidenceRoutesEachIdentifierToItsSource(t *testing.T) {
 		}
 		return d
 	}
-	if ev, err := src.bondBuyEvidence(ctx, line("", cusip, ""), cusip, evidenceNow); err != nil || ev.Source != bondEvidenceTreasuryDirect {
+	if ev, err := src.EvidenceFor(ctx, line("", cusip, ""), cusip, evidenceNow); err != nil || ev.Source != SourceTreasuryDirect {
 		t.Fatalf("treasury = %+v, %v", ev, err)
 	}
-	if ev, err := src.bondBuyEvidence(ctx, line(listed, "", ""), listed, evidenceNow); err != nil || ev.Source != bondEvidenceECB || ev.Class != bondEvidenceInvestmentGrade {
+	if ev, err := src.EvidenceFor(ctx, line(listed, "", ""), listed, evidenceNow); err != nil || ev.Source != SourceECB || ev.Class != bondEvidenceInvestmentGrade {
 		t.Fatalf("listed = %+v, %v", ev, err)
 	}
-	if ev, err := src.bondBuyEvidence(ctx, line(gilt, "", "UKT 4 10/22/31"), gilt, evidenceNow); err != nil || ev.Source != bondEvidenceOpenFIGI {
+	if ev, err := src.EvidenceFor(ctx, line(gilt, "", "UKT 4 10/22/31"), gilt, evidenceNow); err != nil || ev.Source != bondEvidenceOpenFIGI {
 		t.Fatalf("gilt = %+v, %v", ev, err)
 	}
-	if _, err := src.bondBuyEvidence(ctx, line(other, "", ""), other, evidenceNow); err == nil || !strings.Contains(err.Error(), "not on the ECB's list") {
+	if _, err := src.EvidenceFor(ctx, line(other, "", ""), other, evidenceNow); err == nil || !strings.Contains(err.Error(), "not on the ECB's list") {
 		t.Fatalf("unlisted corporate: %v", err)
 	}
 	if tdCalls.Load() != 1 || figiCalls.Load() != 1 {
@@ -275,24 +275,24 @@ func TestBondBuyEvidenceRoutesEachIdentifierToItsSource(t *testing.T) {
 	}
 	// Evidence is keyed by the identifier the owner named: an XS ISIN whose
 	// line also carries a Treasury CUSIP is not vouched for by TreasuryDirect.
-	if _, err := src.bondBuyEvidence(ctx, line(other, cusip, ""), other, evidenceNow); err == nil || tdCalls.Load() != 1 {
+	if _, err := src.EvidenceFor(ctx, line(other, cusip, ""), other, evidenceNow); err == nil || tdCalls.Load() != 1 {
 		t.Fatalf("a non-Treasury ISIN was admitted on Treasury evidence: %v (TreasuryDirect asked %d times)", err, tdCalls.Load())
 	}
 	// Answers are kept: the same buys ask no source again.
-	_, _ = src.bondBuyEvidence(ctx, line("", cusip, ""), cusip, evidenceNow.Add(time.Hour))
-	_, _ = src.bondBuyEvidence(ctx, line(gilt, "", "UKT 4 10/22/31"), gilt, evidenceNow.Add(time.Hour))
+	_, _ = src.EvidenceFor(ctx, line("", cusip, ""), cusip, evidenceNow.Add(time.Hour))
+	_, _ = src.EvidenceFor(ctx, line(gilt, "", "UKT 4 10/22/31"), gilt, evidenceNow.Add(time.Hour))
 	if tdCalls.Load() != 1 || figiCalls.Load() != 1 {
 		t.Fatalf("cached answers were asked again: TreasuryDirect %d, OpenFIGI %d", tdCalls.Load(), figiCalls.Load())
 	}
 
-	down := &bondEvidenceSources{
+	down := &Issuers{
 		fetchFIGI: src.fetchFIGI,
-		fetchECB:  func(context.Context, time.Time) (*ecbEligibleList, error) { return nil, errors.New("HTTP 503") },
+		fetchECB:  func(context.Context, time.Time) (*ECBList, error) { return nil, errors.New("HTTP 503") },
 	}
-	if ev, err := down.bondBuyEvidence(ctx, line(gilt, "", "UKT 4 10/22/31"), gilt, evidenceNow); err != nil || ev.Source != bondEvidenceOpenFIGI {
+	if ev, err := down.EvidenceFor(ctx, line(gilt, "", "UKT 4 10/22/31"), gilt, evidenceNow); err != nil || ev.Source != bondEvidenceOpenFIGI {
 		t.Fatalf("gilt with the ECB down = %+v, %v", ev, err)
 	}
-	if _, err := down.bondBuyEvidence(ctx, line(listed, "", ""), listed, evidenceNow); err == nil || !strings.Contains(err.Error(), "HTTP 503") {
+	if _, err := down.EvidenceFor(ctx, line(listed, "", ""), listed, evidenceNow); err == nil || !strings.Contains(err.Error(), "HTTP 503") {
 		t.Fatalf("listed bond with the ECB down: %v", err)
 	}
 }
@@ -303,10 +303,10 @@ func TestECBListLoadsDetachedAndExpires(t *testing.T) {
 	release := make(chan struct{})
 	var calls atomic.Int32
 	published := evidenceNow.Truncate(24 * time.Hour)
-	src := &bondEvidenceSources{fetchECB: func(context.Context, time.Time) (*ecbEligibleList, error) {
+	src := &Issuers{fetchECB: func(context.Context, time.Time) (*ECBList, error) {
 		calls.Add(1)
 		<-release
-		return &ecbEligibleList{Published: published, Assets: map[string]ecbEligibleAsset{}}, nil
+		return &ECBList{Published: published, Assets: map[string]ECBAsset{}}, nil
 	}}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
@@ -329,7 +329,7 @@ func TestECBListLoadsDetachedAndExpires(t *testing.T) {
 		t.Fatalf("the list was read %d times, want once", calls.Load())
 	}
 	src.mu.Lock()
-	src.fetchECB = func(context.Context, time.Time) (*ecbEligibleList, error) { return nil, fmt.Errorf("HTTP 503") }
+	src.fetchECB = func(context.Context, time.Time) (*ECBList, error) { return nil, fmt.Errorf("HTTP 503") }
 	src.mu.Unlock()
 	if _, err := src.ecbList(context.Background(), evidenceNow.Add(5*24*time.Hour)); err == nil {
 		t.Fatal("a list published five days ago still served")

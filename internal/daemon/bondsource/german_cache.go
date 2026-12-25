@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package bondsource
 
 import (
 	"context"
@@ -10,11 +10,11 @@ import (
 	"time"
 )
 
-// germanBillCache keeps the issuer factsheets the sweep reads for the
+// GermanBills keeps the issuer factsheets the sweep reads for the
 // owner's German bills, in memory, on the life the TreasuryDirect list has:
 // a factsheet is read again after treasuryBillUniverseRefresh, a failed read
 // is retried after treasuryBillUniverseRetry, and a receipt serves until
-// treasuryBillUniverseMaxAge, the age the binding accepts
+// ReceiptMaxAge, the age the binding accepts
 // (cashSweepGermanCandidate). A bill's issue and maturity dates do not
 // change, and FetchedAt stays the time of the receipt served.
 //
@@ -25,13 +25,13 @@ import (
 // retry; a factsheet that answered and was refused holds only its own, so one
 // bad bill cannot starve the others. A read cut short by its caller is no
 // evidence about either and is not remembered.
-type germanBillCache struct {
+type GermanBills struct {
 	mu     sync.Mutex
-	bills  map[string]germanBill
+	bills  map[string]GermanBill
 	failed map[string]germanBillFailure
 	site   germanBillFailure
 	// fetch and now are test seams; nil reads the factsheet and the clock.
-	fetch func(context.Context, string) (germanBill, error)
+	fetch func(context.Context, string) (GermanBill, error)
 	now   func() time.Time
 }
 
@@ -44,7 +44,7 @@ func (f germanBillFailure) holds(now time.Time) bool {
 	return f.err != nil && now.Sub(f.at) < treasuryBillUniverseRetry
 }
 
-func (c *germanBillCache) read(ctx context.Context, isin string) (germanBill, error) {
+func (c *GermanBills) Read(ctx context.Context, isin string) (GermanBill, error) {
 	c.mu.Lock()
 	fetch, clock := c.fetch, c.now
 	if fetch == nil {
@@ -55,7 +55,7 @@ func (c *germanBillCache) read(ctx context.Context, isin string) (germanBill, er
 	}
 	now := clock()
 	kept, have := c.bills[isin]
-	if have && now.Sub(kept.FetchedAt) >= treasuryBillUniverseMaxAge {
+	if have && now.Sub(kept.FetchedAt) >= ReceiptMaxAge {
 		delete(c.bills, isin)
 		have = false
 	}
@@ -69,7 +69,7 @@ func (c *germanBillCache) read(ctx context.Context, isin string) (germanBill, er
 		return kept, nil
 	}
 	if waiting {
-		return germanBill{}, held.err
+		return GermanBill{}, held.err
 	}
 	bill, err := fetch(ctx, isin)
 	c.mu.Lock()
@@ -88,10 +88,10 @@ func (c *germanBillCache) read(ctx context.Context, isin string) (germanBill, er
 		if have {
 			return kept, nil
 		}
-		return germanBill{}, err
+		return GermanBill{}, err
 	}
 	if c.bills == nil {
-		c.bills = map[string]germanBill{}
+		c.bills = map[string]GermanBill{}
 	}
 	c.bills[isin] = bill
 	delete(c.failed, isin)

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
+	"github.com/osauer/canary/v5/internal/daemon/bondsource"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -20,11 +21,11 @@ import (
 const cashSweepResolutionRequestBound = "request_bound"
 
 type germanBillSource interface {
-	germanBill(context.Context, string, time.Time) (germanBill, error)
+	germanBill(context.Context, string, time.Time) (bondsource.GermanBill, error)
 }
 
-func (src serverBillSource) germanBill(ctx context.Context, isin string, _ time.Time) (germanBill, error) {
-	return src.s.bondSupport().german.read(ctx, isin)
+func (src serverBillSource) germanBill(ctx context.Context, isin string, _ time.Time) (bondsource.GermanBill, error) {
+	return src.s.bondSupport().german.Read(ctx, isin)
 }
 
 // cashSweepGermanCandidate binds an exact issuer factsheet to the single
@@ -45,7 +46,7 @@ func cashSweepGermanCandidate(ctx context.Context, src germanBillSource, lines [
 		now = serverSrc.s.nowUTC()
 	}
 	today := bondline.Day(now)
-	if issuer.ISIN != isin || issuer.FetchedAt.IsZero() || issuer.FetchedAt.After(now) || now.Sub(issuer.FetchedAt) > treasuryBillUniverseMaxAge || issuer.IssueDate.IsZero() || issuer.IssueDate.After(today) || !issuer.IssueDate.Before(issuer.MaturityDate) || !issuer.MaturityDate.After(today) {
+	if issuer.ISIN != isin || issuer.FetchedAt.IsZero() || issuer.FetchedAt.After(now) || now.Sub(issuer.FetchedAt) > bondsource.ReceiptMaxAge || issuer.IssueDate.IsZero() || issuer.IssueDate.After(today) || !issuer.IssueDate.Before(issuer.MaturityDate) || !issuer.MaturityDate.After(today) {
 		return fail("German issuer evidence is not current, issued, and exact")
 	}
 	for _, sibling := range lines {

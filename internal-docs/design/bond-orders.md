@@ -10,7 +10,7 @@ commission). The EUR, GBP and CAD bond units are proof pending: first accepted
 WhatIf in each market.
 
 Authority and the policy file follow the root [AGENTS.md](../../AGENTS.md).
-The code is in `internal/daemon/bond_evidence.go`,
+The code is in `internal/daemon/bondsource`,
 `order_preview_bond_request.go` and `internal/rpc/bond.go`.
 
 ```

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
+	"github.com/osauer/canary/v5/internal/daemon/bondsource"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -27,16 +28,16 @@ import (
 type cashSweepBonds struct {
 	mu       sync.Mutex
 	dir      *bondline.Directory
-	universe *billUniverse
+	universe *bondsource.USBills
 	// german keeps the issuer factsheets read for the owner's German bills
 	// (cash_sweep_german_cache.go).
-	german germanBillCache
+	german bondsource.GermanBills
 	// source replaces the bill source the proposal engine reads; nil reads
 	// the daemon's own (tests set it).
 	source cashSweepBillSource
 	// evidence holds the issuer sources a user bond buy is admitted by
 	// (bond_evidence.go).
-	evidence *bondEvidenceSources
+	evidence *bondsource.Issuers
 	// yields keeps the daily yield records the console's spread since
 	// purchase is read from (bond_facts.go).
 	yields *bondYieldRecords
@@ -63,7 +64,7 @@ func (s *Server) bondSupport() *cashSweepBonds {
 					return nil, nil, ibkrlib.ErrIBKRUnavailable
 				}
 				lines, trace, err := c.BondContractDetailsTraced(ctx, r, bondline.DetailsWait)
-				s.bondEvidenceSupport().noteFactorPriced(lines)
+				s.bondEvidenceSupport().NoteFactorPriced(lines)
 				return lines, trace, err
 			},
 			func(ctx context.Context, line ibkrlib.BondContractDetails) (rpc.BondQuote, error) {

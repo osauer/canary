@@ -116,7 +116,7 @@ func (s *Server) resolvePreviewBondRequest(ctx context.Context, authority *order
 	if err != nil {
 		return fail(fmt.Errorf("%w: bond contract details for %s: %s", ErrTradingDisabled, req.identifier, bondline.LookupReason(err)))
 	}
-	s.bondEvidenceSupport().noteFactorPriced(lines)
+	s.bondEvidenceSupport().NoteFactorPriced(lines)
 	line, _, err := bondline.Pick(lines, req.currency, 0)
 	if err != nil {
 		return fail(fmt.Errorf("%w: bond contract details for %s: %v", ErrTradingDisabled, req.identifier, err))
@@ -168,7 +168,7 @@ func (s *Server) admitBondBuy(ctx context.Context, req previewBondRequest, line 
 		return refusePreview(errBadRequest(message), rpc.TradingBlocker{Code: previewBondIssuerUnprovenCode, Message: message, Action: action})
 	}
 	src := s.bondEvidenceSupport()
-	if line.FactorPriced || src.factorPricedConID(line.ConID) {
+	if line.FactorPriced || src.FactorPricedConID(line.ConID) {
 		return refuse(fmt.Sprintf("IBKR prices %s on a factored principal, as an inflation-linked bond; its value cannot be bounded from face and price", req.identifier),
 			"Canary buys only nominal bonds with a fixed or zero coupon.")
 	}
@@ -177,7 +177,7 @@ func (s *Server) admitBondBuy(ctx context.Context, req previewBondRequest, line 
 	}
 	evCtx, cancel := context.WithTimeout(ctx, bondEvidenceWait)
 	defer cancel()
-	ev, err := src.bondBuyEvidence(evCtx, line, req.identifier, now)
+	ev, err := src.EvidenceFor(evCtx, line, req.identifier, now)
 	if err != nil {
 		return refuse(fmt.Sprintf("%s cannot be bought: %v", req.identifier, err),
 			"Canary buys US Treasuries, UK gilts, Government of Canada bonds and bonds on the ECB's list of eligible assets (government or investment grade).")

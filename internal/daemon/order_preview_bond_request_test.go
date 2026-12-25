@@ -15,6 +15,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
+	"github.com/osauer/canary/v5/internal/daemon/bondsource"
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -31,15 +32,15 @@ type bondRequestRig struct {
 	lookups      []ibkrlib.BondContractRequest
 	drafts       []rpc.OrderDraft
 	marginFactor float64
-	treasury     map[string][]treasuryDirectSecurity
-	ecb          map[string]ecbEligibleAsset
-	figi         map[string][]openFIGIRecord
+	treasury     map[string][]bondsource.TreasurySecurity
+	ecb          map[string]bondsource.ECBAsset
+	figi         map[string][]bondsource.OpenFIGIRecord
 }
 
 func newBondRequestRig(t *testing.T) *bondRequestRig {
 	t.Helper()
 	rig := &bondRequestRig{now: time.Date(2026, 5, 27, 14, 0, 0, 0, time.UTC), lines: map[string]ibkrlib.BondContractDetails{}, marginFactor: 0.05,
-		treasury: map[string][]treasuryDirectSecurity{}, ecb: map[string]ecbEligibleAsset{}, figi: map[string][]openFIGIRecord{}}
+		treasury: map[string][]bondsource.TreasurySecurity{}, ecb: map[string]bondsource.ECBAsset{}, figi: map[string][]bondsource.OpenFIGIRecord{}}
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper, MaxNotional: new(1e6)})
 	srv.now = func() time.Time { return rig.now }
 	srv.testSeams.orderBondLookupForTest = func(_ context.Context, r ibkrlib.BondContractRequest) ([]ibkrlib.BondContractDetails, error) {
@@ -71,13 +72,13 @@ func newBondRequestRig(t *testing.T) *bondRequestRig {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: rig.now}, stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}, nil
 	}
 	src := srv.bondEvidenceSupport()
-	src.fetchTreasury = func(_ context.Context, cusip string) ([]treasuryDirectSecurity, error) {
+	src.AnswerForTest(func(_ context.Context, cusip string) ([]bondsource.TreasurySecurity, error) {
 		return rig.treasury[cusip], nil
-	}
-	src.fetchECB = func(context.Context, time.Time) (*ecbEligibleList, error) {
-		return &ecbEligibleList{Published: bondline.Day(rig.now), Assets: rig.ecb}, nil
-	}
-	src.fetchFIGI = func(_ context.Context, isin string) ([]openFIGIRecord, error) { return rig.figi[isin], nil }
+	}, func(_ context.Context, isin string) ([]bondsource.OpenFIGIRecord, error) {
+		return rig.figi[isin], nil
+	}, func(context.Context, time.Time) (*bondsource.ECBList, error) {
+		return &bondsource.ECBList{Published: bondline.Day(rig.now), Assets: rig.ecb}, nil
+	})
 	rig.srv = srv
 	return rig
 }
@@ -119,7 +120,7 @@ func TestBondOrderByIdentifierBuysATreasuryNote(t *testing.T) {
 	cusip := bondline.IdentifierForTest("91282CZZ")
 	rig.line(cusip, "USD", 8101)
 	maturity := bondline.Day(rig.now).AddDate(7, 0, 0)
-	rig.treasury[cusip] = []treasuryDirectSecurity{{CUSIP: cusip, SecurityType: "Note", Type: "Note", MaturityDate: maturity.Format(time.DateOnly) + "T00:00:00", InterestRate: "5.000000"}}
+	rig.treasury[cusip] = []bondsource.TreasurySecurity{{CUSIP: cusip, SecurityType: "Note", Type: "Note", MaturityDate: maturity.Format(time.DateOnly) + "T00:00:00", InterestRate: "5.000000"}}
 
 	res, err := rig.preview(rpc.OrderActionBuy, cusip, "BOND", "USD", 25000)
 	if err != nil {
@@ -132,7 +133,7 @@ func TestBondOrderByIdentifierBuysATreasuryNote(t *testing.T) {
 	}
 	b := d.Bond
 	if b == nil || b.Instrument != rpc.OrderBondInstrumentByIdentifier || b.FacePerUnit != 1000 || b.FaceValue != 25000 || b.IssuerClass != rpc.BondIssuerGovernment ||
-		b.EvidenceSource != bondEvidenceTreasuryDirect || b.Issuer != "United States Treasury" || b.Maturity != maturity.Format(time.DateOnly) ||
+		b.EvidenceSource != bondsource.SourceTreasuryDirect || b.Issuer != "United States Treasury" || b.Maturity != maturity.Format(time.DateOnly) ||
 		b.Coupon == nil || *b.Coupon != 5 || b.AccruedBound != 1250 || b.CUSIP != cusip {
 		t.Fatalf("bond terms = %+v", b)
 	}
@@ -157,15 +158,15 @@ func TestBondOrderByIdentifierAdmitsECBListedBonds(t *testing.T) {
 	rig.line(bund, "EUR", 8201)
 	rig.line(corp, "EUR", 8202)
 	maturity := bondline.Day(rig.now).AddDate(10, 0, 0)
-	rig.ecb[bund] = ecbEligibleAsset{ISIN: bund, Type: "AT01", Denomination: "EUR", CouponDefinition: "CD4", IssuerName: "Central government: Synthetic Republic", IssuerGroup: "IG2", Maturity: maturity, Coupon: 2.5}
-	rig.ecb[corp] = ecbEligibleAsset{ISIN: corp, Type: "AT02", Denomination: "EUR", CouponDefinition: "CD4", IssuerName: "SYNTH CORP", IssuerGroup: "IG3", Maturity: maturity, Coupon: 3}
+	rig.ecb[bund] = bondsource.ECBAsset{ISIN: bund, Type: "AT01", Denomination: "EUR", CouponDefinition: "CD4", IssuerName: "Central government: Synthetic Republic", IssuerGroup: "IG2", Maturity: maturity, Coupon: 2.5}
+	rig.ecb[corp] = bondsource.ECBAsset{ISIN: corp, Type: "AT02", Denomination: "EUR", CouponDefinition: "CD4", IssuerName: "SYNTH CORP", IssuerGroup: "IG3", Maturity: maturity, Coupon: 3}
 
 	res, err := rig.preview(rpc.OrderActionBuy, bund, "BOND", "EUR", 10000)
 	if err != nil {
 		t.Fatalf("bund: %v (%v)", err, refusalCodes(err))
 	}
 	if b := res.Draft.Bond; res.Draft.Quantity != 10000 || b.FacePerUnit != 1 || b.IssuerClass != rpc.BondIssuerGovernment || b.Issuer != "Synthetic Republic" ||
-		b.EvidenceSource != bondEvidenceECB || b.AccruedBound != 250 {
+		b.EvidenceSource != bondsource.SourceECB || b.AccruedBound != 250 {
 		t.Fatalf("bund draft = %+v terms %+v", res.Draft, res.Draft.Bond)
 	}
 	res, err = rig.preview(rpc.OrderActionBuy, corp, "BOND", "EUR", 5000)
@@ -195,19 +196,19 @@ func TestBondOrderByIdentifierRefusals(t *testing.T) {
 			line := r.line(id, "EUR", 8302)
 			line.FactorPriced = true
 			r.setLine(id, *line)
-			r.ecb[id] = ecbEligibleAsset{ISIN: id, Type: "AT01", Denomination: "EUR", CouponDefinition: "CD4", IssuerGroup: "IG2", Maturity: r.now.AddDate(10, 0, 0), Coupon: 0.1}
+			r.ecb[id] = bondsource.ECBAsset{ISIN: id, Type: "AT01", Denomination: "EUR", CouponDefinition: "CD4", IssuerGroup: "IG2", Maturity: r.now.AddDate(10, 0, 0), Coupon: 0.1}
 			return rpc.OrderActionBuy, id, "EUR", 10000
 		}, previewBondIssuerUnprovenCode, "factored principal"},
 		"beyond the 30-year limit": {func(t *testing.T, r *bondRequestRig) (string, string, string, float64) {
 			id := bondline.IdentifierForTest("DE000SYN002")
 			r.line(id, "EUR", 8303)
-			r.ecb[id] = ecbEligibleAsset{ISIN: id, Type: "AT01", Denomination: "EUR", CouponDefinition: "CD4", IssuerGroup: "IG2", Maturity: bondline.Day(r.now).AddDate(31, 0, 0), Coupon: 3}
+			r.ecb[id] = bondsource.ECBAsset{ISIN: id, Type: "AT01", Denomination: "EUR", CouponDefinition: "CD4", IssuerGroup: "IG2", Maturity: bondline.Day(r.now).AddDate(31, 0, 0), Coupon: 3}
 			return rpc.OrderActionBuy, id, "EUR", 10000
 		}, previewRiskLimitCode, "max_bond_maturity_years"},
 		"the wrong currency": {func(t *testing.T, r *bondRequestRig) (string, string, string, float64) {
 			id := bondline.IdentifierForTest("DE000SYN003")
 			r.line(id, "USD", 8304)
-			r.ecb[id] = ecbEligibleAsset{ISIN: id, Type: "AT01", Denomination: "EUR", CouponDefinition: "CD4", IssuerGroup: "IG2", Maturity: r.now.AddDate(5, 0, 0), Coupon: 3}
+			r.ecb[id] = bondsource.ECBAsset{ISIN: id, Type: "AT01", Denomination: "EUR", CouponDefinition: "CD4", IssuerGroup: "IG2", Maturity: r.now.AddDate(5, 0, 0), Coupon: 3}
 			return rpc.OrderActionBuy, id, "USD", 10000
 		}, previewBondIssuerUnprovenCode, "a EUR bond"},
 		"a broker maturity that disagrees": {func(t *testing.T, r *bondRequestRig) (string, string, string, float64) {
@@ -215,7 +216,7 @@ func TestBondOrderByIdentifierRefusals(t *testing.T) {
 			line := r.line(id, "EUR", 8305)
 			line.Maturity = bondline.Day(r.now).AddDate(6, 0, 0).Format("20060102")
 			r.setLine(id, *line)
-			r.ecb[id] = ecbEligibleAsset{ISIN: id, Type: "AT01", Denomination: "EUR", CouponDefinition: "CD4", IssuerGroup: "IG2", Maturity: bondline.Day(r.now).AddDate(5, 0, 0), Coupon: 3}
+			r.ecb[id] = bondsource.ECBAsset{ISIN: id, Type: "AT01", Denomination: "EUR", CouponDefinition: "CD4", IssuerGroup: "IG2", Maturity: bondline.Day(r.now).AddDate(5, 0, 0), Coupon: 3}
 			return rpc.OrderActionBuy, id, "EUR", 10000
 		}, previewBondIssuerUnprovenCode, "differs"},
 		"a broker coupon that disagrees": {func(t *testing.T, r *bondRequestRig) (string, string, string, float64) {
@@ -223,13 +224,13 @@ func TestBondOrderByIdentifierRefusals(t *testing.T) {
 			line := r.line(id, "EUR", 8312)
 			line.Coupon = 4
 			r.setLine(id, *line)
-			r.ecb[id] = ecbEligibleAsset{ISIN: id, Type: "AT01", Denomination: "EUR", CouponDefinition: "CD4", IssuerGroup: "IG2", Maturity: r.now.AddDate(5, 0, 0), Coupon: 3}
+			r.ecb[id] = bondsource.ECBAsset{ISIN: id, Type: "AT01", Denomination: "EUR", CouponDefinition: "CD4", IssuerGroup: "IG2", Maturity: r.now.AddDate(5, 0, 0), Coupon: 3}
 			return rpc.OrderActionBuy, id, "EUR", 10000
 		}, previewBondIssuerUnprovenCode, "coupon 4"},
 		"maturing within a week": {func(t *testing.T, r *bondRequestRig) (string, string, string, float64) {
 			id := bondline.IdentifierForTest("DE000SYN005")
 			r.line(id, "EUR", 8306)
-			r.ecb[id] = ecbEligibleAsset{ISIN: id, Type: "AT03", Denomination: "EUR", CouponDefinition: "CD1", IssuerGroup: "IG2", Maturity: bondline.Day(r.now).AddDate(0, 0, 5)}
+			r.ecb[id] = bondsource.ECBAsset{ISIN: id, Type: "AT03", Denomination: "EUR", CouponDefinition: "CD1", IssuerGroup: "IG2", Maturity: bondline.Day(r.now).AddDate(0, 0, 5)}
 			return rpc.OrderActionBuy, id, "EUR", 10000
 		}, previewBondIssuerUnprovenCode, "within 7 days"},
 		"a face of half a USD unit": {func(t *testing.T, r *bondRequestRig) (string, string, string, float64) {
@@ -247,7 +248,7 @@ func TestBondOrderByIdentifierRefusals(t *testing.T) {
 		"a unit the broker's margin contradicts": {func(t *testing.T, r *bondRequestRig) (string, string, string, float64) {
 			id := bondline.IdentifierForTest("DE000SYN008")
 			r.line(id, "EUR", 8309)
-			r.ecb[id] = ecbEligibleAsset{ISIN: id, Type: "AT01", Denomination: "EUR", CouponDefinition: "CD4", IssuerGroup: "IG2", Maturity: r.now.AddDate(5, 0, 0), Coupon: 3}
+			r.ecb[id] = bondsource.ECBAsset{ISIN: id, Type: "AT01", Denomination: "EUR", CouponDefinition: "CD4", IssuerGroup: "IG2", Maturity: r.now.AddDate(5, 0, 0), Coupon: 3}
 			r.marginFactor = 1000
 			return rpc.OrderActionBuy, id, "EUR", 10000
 		}, previewBondUnitMismatchCode, "outside the band"},
@@ -278,7 +279,7 @@ func TestBondOrderByIdentifierSellsAHeldLine(t *testing.T) {
 	id := bondline.IdentifierForTest("XS000SYN009")
 	rig.line(id, "EUR", 8401)
 	src := rig.srv.bondEvidenceSupport()
-	src.fetchECB = func(context.Context, time.Time) (*ecbEligibleList, error) { return nil, errors.New("HTTP 503") }
+	src.AnswerForTest(nil, nil, func(context.Context, time.Time) (*bondsource.ECBList, error) { return nil, errors.New("HTTP 503") })
 
 	res, err := rig.preview(rpc.OrderActionSell, id, "BOND", "EUR", 20000)
 	if err != nil {
@@ -387,7 +388,7 @@ func TestBondOrderByIdentifierCapIncludesAccruedInterest(t *testing.T) {
 	rig := newBondRequestRig(t)
 	bund := bondline.IdentifierForTest("DE000SYN000")
 	rig.line(bund, "EUR", 8201)
-	rig.ecb[bund] = ecbEligibleAsset{ISIN: bund, Type: "AT01", Denomination: "EUR", CouponDefinition: "CD4", IssuerGroup: "IG2", Maturity: rig.now.AddDate(5, 0, 0), Coupon: 3}
+	rig.ecb[bund] = bondsource.ECBAsset{ISIN: bund, Type: "AT01", Denomination: "EUR", CouponDefinition: "CD4", IssuerGroup: "IG2", Maturity: rig.now.AddDate(5, 0, 0), Coupon: 3}
 	// 10,000 face at 98.42 is 9,842 EUR clean; one year of a 3% coupon adds 300.
 	setTestOrderLimits(rig.srv, func(o *risk.ConstitutionOrderLimits) {
 		o.MaxOrderFloorBase, o.MaxOrderCeilingBase = new(10000.0), new(10000.0)
@@ -410,7 +411,7 @@ func TestBondOrderByIdentifierRemembersAFactorPricedLine(t *testing.T) {
 	rig := newBondRequestRig(t)
 	id := bondline.IdentifierForTest("FR000SYN000")
 	line := rig.line(id, "EUR", 8501)
-	rig.ecb[id] = ecbEligibleAsset{ISIN: id, Type: "AT01", Denomination: "EUR", CouponDefinition: "CD4", IssuerGroup: "IG2", Maturity: rig.now.AddDate(10, 0, 0), Coupon: 0.1}
+	rig.ecb[id] = bondsource.ECBAsset{ISIN: id, Type: "AT01", Denomination: "EUR", CouponDefinition: "CD4", IssuerGroup: "IG2", Maturity: rig.now.AddDate(10, 0, 0), Coupon: 0.1}
 	flagged := *line
 	flagged.FactorPriced = true
 	rig.setLine(id, flagged)
@@ -451,7 +452,7 @@ func TestMissingBondMaturityKeyRefusesBondBuysOnly(t *testing.T) {
 	rig := newBondRequestRig(t)
 	bund := bondline.IdentifierForTest("DE000SYN000")
 	rig.line(bund, "EUR", 8201)
-	rig.ecb[bund] = ecbEligibleAsset{ISIN: bund, Type: "AT01", Denomination: "EUR", CouponDefinition: "CD4", IssuerGroup: "IG2", Maturity: rig.now.AddDate(5, 0, 0), Coupon: 3}
+	rig.ecb[bund] = bondsource.ECBAsset{ISIN: bund, Type: "AT01", Denomination: "EUR", CouponDefinition: "CD4", IssuerGroup: "IG2", Maturity: rig.now.AddDate(5, 0, 0), Coupon: 3}
 	setTestOrderLimits(rig.srv, func(o *risk.ConstitutionOrderLimits) { o.MaxBondMaturityYears = nil })
 	if _, err := rig.preview(rpc.OrderActionBuy, bund, "BOND", "EUR", 10000); err == nil || !strings.Contains(err.Error(), "max_bond_maturity_years is not set") {
 		t.Fatalf("bond buy with the key missing: %v", err)
@@ -479,7 +480,7 @@ func TestBondOrderByIdentifierQuotesALineWithoutSymbol(t *testing.T) {
 	line := rig.line(cusip, "USD", 8701)
 	line.Symbol = ""
 	rig.setLine(cusip, *line)
-	rig.treasury[cusip] = []treasuryDirectSecurity{{CUSIP: cusip, SecurityType: "Note", Type: "Note", MaturityDate: bondline.Day(rig.now).AddDate(7, 0, 0).Format(time.DateOnly) + "T00:00:00", InterestRate: "5"}}
+	rig.treasury[cusip] = []bondsource.TreasurySecurity{{CUSIP: cusip, SecurityType: "Note", Type: "Note", MaturityDate: bondline.Day(rig.now).AddDate(7, 0, 0).Format(time.DateOnly) + "T00:00:00", InterestRate: "5"}}
 	var quoted rpc.ContractParams
 	quote := rig.srv.testSeams.orderPreviewQuote
 	rig.srv.testSeams.orderPreviewQuote = func(ctx context.Context, c rpc.ContractParams, d time.Duration) (rpc.OrderQuoteSnapshot, error) {
@@ -560,7 +561,7 @@ func TestBondBuyYieldRefusal(t *testing.T) {
 	rig := newBondRequestRig(t)
 	bund := bondline.IdentifierForTest("DE000SYN000")
 	rig.line(bund, "EUR", 8901)
-	rig.ecb[bund] = ecbEligibleAsset{ISIN: bund, Type: "AT01", Denomination: "EUR", CouponDefinition: "CD1", IssuerGroup: "IG2", Maturity: rig.now.AddDate(3, 0, 0)}
+	rig.ecb[bund] = bondsource.ECBAsset{ISIN: bund, Type: "AT01", Denomination: "EUR", CouponDefinition: "CD1", IssuerGroup: "IG2", Maturity: rig.now.AddDate(3, 0, 0)}
 	rig.srv.testSeams.orderPreviewQuote = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
 		bid, ask := 100.20, 100.24
 		return rpc.OrderQuoteSnapshot{Symbol: c.Symbol, Bid: &bid, Ask: &ask, DataType: rpc.MarketDataLive, PriceAt: rig.now, AsOf: rig.now}, nil

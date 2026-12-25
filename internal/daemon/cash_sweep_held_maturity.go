@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
+	"github.com/osauer/canary/v5/internal/daemon/bondsource"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -32,7 +33,7 @@ func cashSweepHeldMaturity(src cashSweepBillSource, lines []ibkrlib.BondContract
 			return "", "", at, fmt.Errorf("the held bill has no broker maturity or supported public source")
 		}
 		bills, fetchedAt, reason := src.usBills(now)
-		if reason != "" || fetchedAt.IsZero() || fetchedAt.After(now) || now.Sub(fetchedAt) > treasuryBillUniverseMaxAge {
+		if reason != "" || fetchedAt.IsZero() || fetchedAt.After(now) || now.Sub(fetchedAt) > bondsource.ReceiptMaxAge {
 			return "", "", at, fmt.Errorf("the held bill needs a current dated TreasuryDirect list")
 		}
 		found := false
@@ -40,8 +41,8 @@ func cashSweepHeldMaturity(src cashSweepBillSource, lines []ibkrlib.BondContract
 			if bill.CUSIP != line.CUSIP() {
 				continue
 			}
-			issue, okIssue := treasuryDirectDate(bill.IssueDate)
-			date, okDate := treasuryDirectDate(bill.MaturityDate)
+			issue, okIssue := bondsource.TreasuryDirectDate(bill.IssueDate)
+			date, okDate := bondsource.TreasuryDirectDate(bill.MaturityDate)
 			if !okIssue || !okDate || issue.After(bondline.Day(now)) || !issue.Before(date) || !date.After(bondline.Day(now)) || (found && !maturity.Equal(date)) {
 				return "", "", at, fmt.Errorf("the exact public Treasury bill dates are unavailable or contradictory")
 			}

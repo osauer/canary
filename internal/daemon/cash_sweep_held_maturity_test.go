@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
+	"github.com/osauer/canary/v5/internal/daemon/bondsource"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -25,7 +26,7 @@ func TestCashSweepHeldPublicMaturityFlowsThroughLadderAndRedemption(t *testing.T
 	s.accounts.cashSweepB.dir = bondline.NewDirectory(bondline.FetchForTest(func(context.Context, ibkrlib.BondContractRequest) ([]ibkrlib.BondContractDetails, error) {
 		return []ibkrlib.BondContractDetails{line}, nil
 	}), nil, nil)
-	s.accounts.cashSweepB.universe = &billUniverse{record: treasuryBillUniverseRecord{FetchedAt: src.at, Bills: src.bills}}
+	s.accounts.cashSweepB.universe = bondsource.USBillsForTest(src.at, src.bills)
 	rows := []rpc.PositionView{{Symbol: "SYNTH", SecType: "BILL", ConID: 8401, Currency: "USD", Quantity: 5, MarketValue: 4975}}
 	pos := &rpc.PositionsResult{Stocks: rows, Bonds: s.classifyBondPositions(context.Background(), rows, now)}
 	if len(pos.Bonds) != 1 || pos.Bonds[0].Maturity != src.bills[1].MaturityDate || pos.Bonds[0].MaturitySource != rpc.CashSweepMaturitySourceTreasuryDirect || !pos.Bonds[0].MaturitySourceAsOf.Equal(src.at) {
@@ -84,7 +85,7 @@ func TestCashSweepHeldMaturityRefusesUnboundEvidence(t *testing.T) {
 	for name, change := range map[string]func(*fakeBillSource, *[]ibkrlib.BondContractDetails){
 		"no public match": func(s *fakeBillSource, _ *[]ibkrlib.BondContractDetails) { s.bills = nil },
 		"stale": func(s *fakeBillSource, _ *[]ibkrlib.BondContractDetails) {
-			s.at = now.Add(-treasuryBillUniverseMaxAge - time.Second)
+			s.at = now.Add(-bondsource.ReceiptMaxAge - time.Second)
 		},
 		"future": func(s *fakeBillSource, _ *[]ibkrlib.BondContractDetails) { s.at = now.Add(time.Second) },
 		"not issued": func(s *fakeBillSource, _ *[]ibkrlib.BondContractDetails) {

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
+	"github.com/osauer/canary/v5/internal/daemon/bondsource"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -39,7 +40,7 @@ import (
 // it; tests fake it.
 type cashSweepBillSource interface {
 	// usBills is TreasuryDirect's outstanding list, when it can be served.
-	usBills(now time.Time) ([]treasuryBill, time.Time, string)
+	usBills(now time.Time) ([]bondsource.USBill, time.Time, string)
 	// lines are the broker's lines for an identifier in a currency, asked as
 	// secTypes in order (BILL, BOND).
 	lines(ctx context.Context, idType, id, ccy string, secTypes []string) ([]ibkrlib.BondContractDetails, error)
@@ -62,11 +63,11 @@ const cashSweepMaxBillAttempts = 6
 // serverBillSource reads the daemon's own list, directory and quotes.
 type serverBillSource struct{ s *Server }
 
-func (src serverBillSource) usBills(now time.Time) ([]treasuryBill, time.Time, string) {
+func (src serverBillSource) usBills(now time.Time) ([]bondsource.USBill, time.Time, string) {
 	u := src.s.billUniverse()
-	bills, at, reason := u.snapshot(now)
+	bills, at, reason := u.Snapshot(now)
 	if reason != "" {
-		u.requestRefresh()
+		u.RequestRefresh()
 	}
 	return bills, at, reason
 }
@@ -272,12 +273,12 @@ func cashSweepTreasuryCandidates(src cashSweepBillSource, cfg policyfiles.SweepC
 	if reason != "" {
 		return nil, rpc.CashSweepStateUniverseUnavailable, reason + "; USD bills are chosen from that list"
 	}
-	if fetchedAt.IsZero() || fetchedAt.After(now) || now.Sub(fetchedAt) > treasuryBillUniverseMaxAge {
+	if fetchedAt.IsZero() || fetchedAt.After(now) || now.Sub(fetchedAt) > bondsource.ReceiptMaxAge {
 		return nil, rpc.CashSweepStateUniverseUnavailable, "TreasuryDirect's bill list has no current, dated receipt; USD bills are chosen only from that list"
 	}
 	for _, bill := range bills {
-		issue, okIssue := treasuryDirectDate(bill.IssueDate)
-		maturity, okMaturity := treasuryDirectDate(bill.MaturityDate)
+		issue, okIssue := bondsource.TreasuryDirectDate(bill.IssueDate)
+		maturity, okMaturity := bondsource.TreasuryDirectDate(bill.MaturityDate)
 		if !okIssue || !okMaturity || issue.After(today) || !ibkrlib.ValidCUSIP(bill.CUSIP) || !bondline.IsUSTreasuryBillCUSIP(bill.CUSIP) {
 			continue
 		}

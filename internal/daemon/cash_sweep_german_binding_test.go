@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
+	"github.com/osauer/canary/v5/internal/daemon/bondsource"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -18,11 +19,11 @@ import (
 
 type fakeGermanBillSource struct {
 	*fakeBillSource
-	issuer    germanBill
+	issuer    bondsource.GermanBill
 	issuerErr error
 }
 
-func (f *fakeGermanBillSource) germanBill(context.Context, string, time.Time) (germanBill, error) {
+func (f *fakeGermanBillSource) germanBill(context.Context, string, time.Time) (bondsource.GermanBill, error) {
 	return f.issuer, f.issuerErr
 }
 
@@ -34,7 +35,7 @@ func syntheticGermanBoundSource(now time.Time) (*fakeGermanBillSource, ibkrlib.B
 	line.CUSIPField = "IBCID8451"
 	line.SecIDs = nil
 	line.SecType = "BILL"
-	src := &fakeGermanBillSource{fakeBillSource: &fakeBillSource{byID: map[string][]ibkrlib.BondContractDetails{synthDEBill: {line}}, quotes: map[int]rpc.BondQuote{8451: bondline.QuoteForTest(99.5)}}, issuer: germanBill{ISIN: synthDEBill, IssueDate: bondline.Day(now).AddDate(0, 0, -200), MaturityDate: date, FetchedAt: now.Add(-time.Minute)}}
+	src := &fakeGermanBillSource{fakeBillSource: &fakeBillSource{byID: map[string][]ibkrlib.BondContractDetails{synthDEBill: {line}}, quotes: map[int]rpc.BondQuote{8451: bondline.QuoteForTest(99.5)}}, issuer: bondsource.GermanBill{ISIN: synthDEBill, IssueDate: bondline.Day(now).AddDate(0, 0, -200), MaturityDate: date, FetchedAt: now.Add(-time.Minute)}}
 	return src, line
 }
 
@@ -88,7 +89,7 @@ func TestCashSweepGermanBindingRejectsAmbiguityAndContradictions(t *testing.T) {
 		},
 		"foreign issuer": func(s *fakeGermanBillSource, _ *[]ibkrlib.BondContractDetails) { s.issuer.ISIN = synthDEBill2 },
 		"stale": func(s *fakeGermanBillSource, _ *[]ibkrlib.BondContractDetails) {
-			s.issuer.FetchedAt = now.Add(-treasuryBillUniverseMaxAge - time.Second)
+			s.issuer.FetchedAt = now.Add(-bondsource.ReceiptMaxAge - time.Second)
 		},
 		"future": func(s *fakeGermanBillSource, _ *[]ibkrlib.BondContractDetails) {
 			s.issuer.FetchedAt = now.Add(time.Second)

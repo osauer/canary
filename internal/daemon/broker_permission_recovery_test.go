@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
+	"github.com/osauer/canary/v5/internal/daemon/bondsource"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -165,7 +166,7 @@ func TestBrokerPermissionBondPreviewRecovers(t *testing.T) {
 	rig := newBondRequestRig(t)
 	cusip := bondline.IdentifierForTest("91282CZZ")
 	rig.line(cusip, "USD", 8101)
-	rig.treasury[cusip] = []treasuryDirectSecurity{{CUSIP: cusip, SecurityType: "Note", Type: "Note", MaturityDate: bondline.Day(rig.now).AddDate(7, 0, 0).Format(time.DateOnly) + "T00:00:00", InterestRate: "5.000000"}}
+	rig.treasury[cusip] = []bondsource.TreasurySecurity{{CUSIP: cusip, SecurityType: "Note", Type: "Note", MaturityDate: bondline.Day(rig.now).AddDate(7, 0, 0).Format(time.DateOnly) + "T00:00:00", InterestRate: "5.000000"}}
 	accepted := rig.srv.testSeams.orderPreviewWhatIf
 	calls := 0
 	allowed := false

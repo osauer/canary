@@ -11,7 +11,9 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
+	"github.com/osauer/canary/v5/internal/daemon/bondsource"
 	"github.com/osauer/canary/v5/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // The held book (bond-orders.md, phase 1): a Treasury measured from
@@ -22,21 +24,18 @@ func TestMeasureBondPositions(t *testing.T) {
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper, MaxNotional: new(1e6)})
 	cusip := bondline.IdentifierForTest("91282CZZ")
 	src := srv.bondEvidenceSupport()
-	src.fetchTreasury = func(_ context.Context, c string) ([]treasuryDirectSecurity, error) {
+	src.AnswerForTest(func(_ context.Context, c string) ([]bondsource.TreasurySecurity, error) {
 		if c != cusip {
 			return nil, nil
 		}
-		return []treasuryDirectSecurity{{CUSIP: c, SecurityType: "Note", MaturityDate: "2033-09-30T00:00:00", InterestRate: "5"}}, nil
-	}
-	src.fetchECB = func(context.Context, time.Time) (*ecbEligibleList, error) {
-		return &ecbEligibleList{Published: bondline.Day(now), Assets: map[string]ecbEligibleAsset{}}, nil
-	}
+		return []bondsource.TreasurySecurity{{CUSIP: c, SecurityType: "Note", MaturityDate: "2033-09-30T00:00:00", InterestRate: "5"}}, nil
+	}, nil, func(context.Context, time.Time) (*bondsource.ECBList, error) {
+		return &bondsource.ECBList{Published: bondline.Day(now), Assets: map[string]bondsource.ECBAsset{}}, nil
+	})
 	billISIN := bondline.IdentifierForTest("DE000SYN000")
 	linked := bondline.IdentifierForTest("DE000SYN001")
-	src.noteFactorPriced(nil)
-	src.mu.Lock()
-	src.factorPriced = map[int]bool{4004: true}
-	src.mu.Unlock()
+	src.NoteFactorPriced(nil)
+	src.NoteFactorPriced([]ibkrlib.BondContractDetails{{ConID: 4004, FactorPriced: true}})
 	bonds := []rpc.PositionBond{
 		{ConID: 4001, Symbol: "UST", Currency: "USD", Class: rpc.BondClassBond, CUSIP: cusip, Issuer: "T 5 09/30/33", Quantity: 10, Mark: 99.14},
 		{ConID: 4002, Symbol: "BILL", Currency: "EUR", Class: rpc.BondClassBill, ISIN: billISIN, Maturity: "2027-01-20", Quantity: 10000, Mark: 99.2},
@@ -51,7 +50,7 @@ func TestMeasureBondPositions(t *testing.T) {
 	book := srv.measureBondPositions(context.Background(), bonds, stocks, new(200000.0), "EUR", now)
 
 	ust := bonds[0]
-	if ust.RiskUnmeasured != "" || ust.IssuerClass != rpc.BondIssuerGovernment || ust.EvidenceSource != bondEvidenceTreasuryDirect || ust.Maturity != "2033-09-30" ||
+	if ust.RiskUnmeasured != "" || ust.IssuerClass != rpc.BondIssuerGovernment || ust.EvidenceSource != bondsource.SourceTreasuryDirect || ust.Maturity != "2033-09-30" ||
 		ust.YieldPct == nil || *ust.YieldPct < 5.0 || *ust.YieldPct > 5.3 || ust.ModifiedDuration == nil || *ust.ModifiedDuration < 5.4 || *ust.ModifiedDuration > 6.0 {
 		t.Fatalf("treasury = %+v", ust)
 	}
@@ -82,7 +81,7 @@ func TestBondBuyPreviewStatesRateRisk(t *testing.T) {
 	rig := newBondRequestRig(t)
 	cusip := bondline.IdentifierForTest("91282CZZ")
 	rig.line(cusip, "USD", 8101)
-	rig.treasury[cusip] = []treasuryDirectSecurity{{CUSIP: cusip, SecurityType: "Note", MaturityDate: bondline.Day(rig.now).AddDate(7, 0, 0).Format(time.DateOnly) + "T00:00:00", InterestRate: "5"}}
+	rig.treasury[cusip] = []bondsource.TreasurySecurity{{CUSIP: cusip, SecurityType: "Note", MaturityDate: bondline.Day(rig.now).AddDate(7, 0, 0).Format(time.DateOnly) + "T00:00:00", InterestRate: "5"}}
 	res, err := rig.preview(rpc.OrderActionBuy, cusip, "BOND", "USD", 10000)
 	if err != nil {
 		t.Fatalf("preview: %v", err)

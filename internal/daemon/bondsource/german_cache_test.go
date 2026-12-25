@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package bondsource
 
 import (
 	"context"
@@ -20,18 +20,18 @@ func TestGermanBillFactsheetIsReadOnceADayAndOutagesAreNotRetriedPerBill(t *test
 	fetched := 0
 	down := errGermanBillUnreachable
 	var failing bool
-	cache := &germanBillCache{now: func() time.Time { return now }, fetch: func(_ context.Context, isin string) (germanBill, error) {
+	cache := &GermanBills{now: func() time.Time { return now }, fetch: func(_ context.Context, isin string) (GermanBill, error) {
 		fetched++
 		if failing {
-			return germanBill{}, down
+			return GermanBill{}, down
 		}
-		return germanBill{ISIN: isin, FetchedAt: now}, nil
+		return GermanBill{ISIN: isin, FetchedAt: now}, nil
 	}}
-	rebuild := func(name string, list []string, wantFetched int, wantErr bool) []germanBill {
+	rebuild := func(name string, list []string, wantFetched int, wantErr bool) []GermanBill {
 		t.Helper()
-		var out []germanBill
+		var out []GermanBill
 		for _, isin := range list {
-			bill, err := cache.read(context.Background(), isin)
+			bill, err := cache.Read(context.Background(), isin)
 			if (err != nil) != wantErr || (err == nil && bill.ISIN != isin) {
 				t.Fatalf("%s: %s = %+v, %v; want error %v", name, isin, bill, err, wantErr)
 			}
@@ -79,19 +79,19 @@ func TestGermanBillFactsheetIsReadOnceADayAndOutagesAreNotRetriedPerBill(t *test
 	refused := errors.New("german bill factsheet is not the expected bill")
 	bad := "DE000BU0E402"
 	fetched = 0
-	perBill := &germanBillCache{now: func() time.Time { return now }, fetch: func(_ context.Context, isin string) (germanBill, error) {
+	perBill := &GermanBills{now: func() time.Time { return now }, fetch: func(_ context.Context, isin string) (GermanBill, error) {
 		fetched++
 		if isin == bad {
-			return germanBill{}, refused
+			return GermanBill{}, refused
 		}
-		return germanBill{ISIN: isin, FetchedAt: now}, nil
+		return GermanBill{ISIN: isin, FetchedAt: now}, nil
 	}}
 	for round, want := range []int{3, 3, 4} {
-		if _, err := perBill.read(context.Background(), bad); !errors.Is(err, refused) {
+		if _, err := perBill.Read(context.Background(), bad); !errors.Is(err, refused) {
 			t.Fatalf("round %d: the refused bill = %v", round, err)
 		}
 		for _, isin := range isins[:2] {
-			if bill, err := perBill.read(context.Background(), isin); err != nil || bill.ISIN != isin {
+			if bill, err := perBill.Read(context.Background(), isin); err != nil || bill.ISIN != isin {
 				t.Fatalf("round %d: %s behind a refused bill = %+v, %v", round, isin, bill, err)
 			}
 		}
@@ -103,14 +103,14 @@ func TestGermanBillFactsheetIsReadOnceADayAndOutagesAreNotRetriedPerBill(t *test
 
 	// A read its caller cut short is not remembered as a failure.
 	fetched = 0
-	cut := &germanBillCache{now: func() time.Time { return now }, fetch: func(context.Context, string) (germanBill, error) {
+	cut := &GermanBills{now: func() time.Time { return now }, fetch: func(context.Context, string) (GermanBill, error) {
 		fetched++
-		return germanBill{}, errGermanBillUnreachable
+		return GermanBill{}, errGermanBillUnreachable
 	}}
 	ended, cancel := context.WithCancel(context.Background())
 	cancel()
 	for range 2 {
-		if _, err := cut.read(ended, isins[0]); err == nil {
+		if _, err := cut.Read(ended, isins[0]); err == nil {
 			t.Fatal("a cut read returned a bill")
 		}
 	}
