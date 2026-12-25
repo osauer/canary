@@ -93,14 +93,14 @@ func TestFillQuoteCaptureRetainsTheQuoteOnceAndSurvivesRestart(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "daemon.db")
 	s, core := newFillQuoteTestServer(t, dbPath)
 	reads := 0
-	s.testSeams.fillQuoteForTest = func(_ context.Context, contract rpc.ContractParams, _ time.Duration) (fillquotes.Read, error) {
+	s.accounts.fillQuoteRead = func(_ context.Context, contract rpc.ContractParams, _ time.Duration) (fillquotes.Read, error) {
 		reads++
 		if contract.ConID != 900001 || contract.Exchange != "SMART" || contract.Multiplier != 100 {
 			t.Fatalf("quote read for %+v, want the exact option routed through SMART", contract)
 		}
 		return fillquotes.Read{Bid: new(1.20), Ask: new(1.30), Last: new(1.22), BidSize: new(40), AskSize: new(25), DataType: rpc.MarketDataLive, QuoteAt: fillQuoteTestAt.Add(1200 * time.Millisecond)}, nil
 	}
-	s.testSeams.fillQuoteFXForTest = func(context.Context, string) (string, *float64, string, string) { return "EUR", new(0.9), "cache", "" }
+	s.accounts.fillQuoteFXRead = func(context.Context, string) (string, *float64, string, string) { return "EUR", new(0.9), "cache", "" }
 
 	fill := fillQuoteTestJournalFill("0000e0d5.01")
 	s.offerFillQuoteCapture(fill)
@@ -159,10 +159,10 @@ func TestFillQuoteCaptureRetainsTheQuoteOnceAndSurvivesRestart(t *testing.T) {
 func TestFillQuoteCaptureRecordsAnUnreadableQuoteWithItsReason(t *testing.T) {
 	t.Parallel()
 	s, _ := newFillQuoteTestServer(t, filepath.Join(t.TempDir(), "daemon.db"))
-	s.testSeams.fillQuoteForTest = func(context.Context, rpc.ContractParams, time.Duration) (fillquotes.Read, error) {
+	s.accounts.fillQuoteRead = func(context.Context, rpc.ContractParams, time.Duration) (fillquotes.Read, error) {
 		return fillquotes.Read{}, context.DeadlineExceeded
 	}
-	s.testSeams.fillQuoteFXForTest = func(context.Context, string) (string, *float64, string, string) {
+	s.accounts.fillQuoteFXRead = func(context.Context, string) (string, *float64, string, string) {
 		return "", nil, "", "base_currency_unknown"
 	}
 	fill := fillQuoteTestJournalFill("0000e0d5.09")

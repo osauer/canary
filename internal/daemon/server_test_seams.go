@@ -8,11 +8,9 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/broker"
-	"github.com/osauer/canary/v5/internal/daemon/fillquotes"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/policyedit"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
-	"github.com/osauer/canary/v5/internal/daemon/setuprecord"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -26,8 +24,6 @@ type serverTestSeams struct {
 	// setupSourceForTest replaces the gateway connector behind setup
 	// evaluations; nil reads the live connector.
 	setupSourceForTest setupBarSource
-	// setupCoverageStoreForTest replaces daemon.db behind the setup coverage.
-	setupCoverageStoreForTest setuprecord.CoverageStore
 	// backendLink overrides the connector's TWS-to-IBKR link report for tests;
 	// nil reads the current connector.
 	backendLink func() ibkrlib.BackendLinkReport
@@ -155,10 +151,6 @@ type serverTestSeams struct {
 	// reduceHedgeFutureForTest replaces the hedge plan's read of the front
 	// Micro S&P future and its quote (reduceHedgeFuture).
 	reduceHedgeFutureForTest func(context.Context) (rpc.ContractParams, *rpc.Quote, error)
-	// fillQuoteForTest and fillQuoteFXForTest replace the quote and the rate
-	// read for a captured fill.
-	fillQuoteForTest   func(context.Context, rpc.ContractParams, time.Duration) (fillquotes.Read, error)
-	fillQuoteFXForTest func(context.Context, string) (base string, rate *float64, source, reason string)
 	// reduceLegQuoteForTest replaces the exact-contract quote a reduce plan
 	// reads for a leg whose position row has no two-sided quote
 	// (reduceLegQuote).

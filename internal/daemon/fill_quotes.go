@@ -248,8 +248,8 @@ func (s *Server) captureFillQuote(ctx context.Context, f fillquotes.Fill) {
 }
 
 func (s *Server) readFillQuote(ctx context.Context, contract rpc.ContractParams) (fillquotes.Read, error) {
-	if s.testSeams.fillQuoteForTest != nil {
-		return s.testSeams.fillQuoteForTest(ctx, contract, fillQuoteReadBudget)
+	if s.accounts.fillQuoteRead != nil {
+		return s.accounts.fillQuoteRead(ctx, contract, fillQuoteReadBudget)
 	}
 	if contract.ConID <= 0 {
 		return fillquotes.Read{}, fillquotes.ErrContractUnknown
@@ -284,8 +284,8 @@ func (s *Server) readFillQuote(ctx context.Context, contract rpc.ContractParams)
 // rate at this moment: a fresh cached rate, else a live read, else the last
 // known rate within the cache lifetime.
 func (s *Server) fillQuoteFX(ctx context.Context, currency string) (base string, rate *float64, source, reason string) {
-	if s.testSeams.fillQuoteFXForTest != nil {
-		return s.testSeams.fillQuoteFXForTest(ctx, currency)
+	if s.accounts.fillQuoteFXRead != nil {
+		return s.accounts.fillQuoteFXRead(ctx, currency)
 	}
 	ccy := normCcy(currency)
 	if ccy == "" {

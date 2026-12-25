@@ -75,7 +75,7 @@ func (r *cutStepRig) quotes() {
 		bid, ask, mid := r.bid, r.ask, (r.bid+r.ask)/2
 		return rpc.OrderQuoteSnapshot{Symbol: contract.Symbol, Bid: &bid, Ask: &ask, Midpoint: &mid, DataType: rpc.MarketDataLive, QuoteQuality: "firm"}, nil
 	}
-	r.server.testSeams.fillQuoteFXForTest = func(context.Context, string) (string, *float64, string, string) {
+	r.server.accounts.fillQuoteFXRead = func(context.Context, string) (string, *float64, string, string) {
 		return "EUR", r.fx, "test", ""
 	}
 }

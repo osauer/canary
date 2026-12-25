@@ -220,7 +220,7 @@ func TestSetupCoverageWriteNeverDelaysAnEvaluation(t *testing.T) {
 	clock := &setupTestClock{t: time.Date(2026, 9, 30, 10, 17, 0, 0, ny)}
 	s := setupTestServer(newFakeSetupSource(), clock)
 	store := &blockingSetupCoverageStore{entered: make(chan struct{}, 1), release: make(chan struct{})}
-	s.testSeams.setupCoverageStoreForTest = store
+	s.setups.setupCoverageDB = store
 	mustEvaluateSetup(t, s, "AAA", time.Time{})
 	within(t, store.entered, "the background coverage write")
 	// The flusher is parked inside daemon.db; evaluations still answer.

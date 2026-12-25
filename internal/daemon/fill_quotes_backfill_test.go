@@ -32,11 +32,11 @@ func TestExecutionsBackfillRunsOncePerBrokerSessionAndRetainsWithoutAQuote(t *te
 	s, _ := newFillQuoteTestServer(t, filepath.Join(t.TempDir(), "daemon.db"))
 	rt := s.accounts.fillQuotes
 	quoteReads := 0
-	s.testSeams.fillQuoteForTest = func(context.Context, rpc.ContractParams, time.Duration) (fillquotes.Read, error) {
+	s.accounts.fillQuoteRead = func(context.Context, rpc.ContractParams, time.Duration) (fillquotes.Read, error) {
 		quoteReads++
 		return fillquotes.Read{Bid: new(99.9), Ask: new(100.1), QuoteAt: fillQuoteTestAt}, nil
 	}
-	s.testSeams.fillQuoteFXForTest = func(context.Context, string) (string, *float64, string, string) { return "USD", new(1.0), "cached", "" }
+	s.accounts.fillQuoteFXRead = func(context.Context, string) (string, *float64, string, string) { return "USD", new(1.0), "cached", "" }
 
 	status := rpc.TradingStatus{Account: "DU1234567", Mode: rpc.AccountModePaper, ClientID: 15, GatewayPort: 4002}
 	scope := stateio.BrokerScope{Account: status.Account, Mode: status.Mode}

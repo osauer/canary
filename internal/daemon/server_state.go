@@ -4,6 +4,7 @@
 package daemon
 
 import (
+	"context"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -588,6 +589,10 @@ type accountRuntime struct {
 	// fillQuotes retains the quote at every fill Canary places or observes and
 	// polls the account's executions; nil until daemon.db is bound.
 	fillQuotes *fillquotes.Store[*orderPreviewBrokerAuthority]
+	// fillQuoteRead and fillQuoteFXRead replace the broker reads for a captured
+	// fill in tests.
+	fillQuoteRead   func(context.Context, rpc.ContractParams, time.Duration) (fillquotes.Read, error)
+	fillQuoteFXRead func(context.Context, string) (base string, rate *float64, source, reason string)
 	// dailyPnLCloseCaptures pins each scope's account Daily P&L at the
 	// official close, the only figure that may serve as the last completed
 	// session's result.
@@ -667,6 +672,8 @@ type engineRuntime struct {
 type setupRuntime struct {
 	setupProfiles setuprecord.Bars
 	setupCoverage setuprecord.Coverage
+	// setupCoverageDB replaces daemon.db behind the coverage in tests.
+	setupCoverageDB setuprecord.CoverageStore
 	// setupResolutions remembers exact setup underlyings per broker session.
 	setupResolutions setupResolutionCache
 	// setupMarkouts schedules and captures post-fill entry markouts for

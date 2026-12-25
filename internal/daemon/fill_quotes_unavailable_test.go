@@ -44,11 +44,11 @@ func TestFillQuoteCapturedDuringUnavailableStoreRetriesOriginalPayload(t *testin
 		},
 	}
 	quotes, fxReads := 0, 0
-	srv.testSeams.fillQuoteForTest = func(context.Context, rpc.ContractParams, time.Duration) (fillquotes.Read, error) {
+	srv.accounts.fillQuoteRead = func(context.Context, rpc.ContractParams, time.Duration) (fillquotes.Read, error) {
 		quotes++
 		return fillquotes.Read{Bid: new(1.2), Ask: new(1.3), DataType: rpc.MarketDataLive, QuoteAt: fillQuoteTestAt}, nil
 	}
-	srv.testSeams.fillQuoteFXForTest = func(context.Context, string) (string, *float64, string, string) {
+	srv.accounts.fillQuoteFXRead = func(context.Context, string) (string, *float64, string, string) {
 		fxReads++
 		return "USD", new(0.88), "original synthetic fx", ""
 	}

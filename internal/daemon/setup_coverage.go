@@ -13,8 +13,8 @@ import (
 
 // setupCoverageStore is where coverage persists, nil until daemon.db is attached.
 func (s *Server) setupCoverageStore() setuprecord.CoverageStore {
-	if s.testSeams.setupCoverageStoreForTest != nil {
-		return s.testSeams.setupCoverageStoreForTest
+	if s.setups.setupCoverageDB != nil {
+		return s.setups.setupCoverageDB
 	}
 	if s.coreStore != nil {
 		return s.coreStore

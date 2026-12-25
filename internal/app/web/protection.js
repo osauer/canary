@@ -292,7 +292,7 @@ async function requestProtectionStop(row = {}) {
 
 // reduceEligibleHoldings lists the positions the discretionary trim could
 // touch: stocks/ETFs (long or short) and long options, matching the daemon's
-// reduceEligible scope. This is a cheap "is the sweep worth offering"
+// scope (reduction.Eligible). This is a cheap "is the sweep worth offering"
 // precondition only — it does not replicate the daemon's net-delta
 // direction/sign-matching logic, which is the real source of truth for which
 // legs actually trim. A Preview can still legitimately return zero candidates
