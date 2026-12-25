@@ -143,10 +143,10 @@ type Commitments struct {
 	ByCurrency map[string]float64
 }
 
-// Multiplier is the cash multiplier of one unit at its price: 1 for
+// cashMultiplier is the cash multiplier of one unit at its price: 1 for
 // a stock or ETF share; for a bond, its currency's face per unit over 100
 // (prices are per 100 of face, A5); the contract's own for anything else.
-func Multiplier(secType string, multiplier int, ccy string) (float64, bool) {
+func cashMultiplier(secType string, multiplier int, ccy string) (float64, bool) {
 	switch secType {
 	case "STK", "STOCK", "ETF":
 		return 1, true
@@ -217,7 +217,7 @@ func CommitmentsFrom(orders []ibkrlib.OrderLifecycleEvent, queued []QueuedBuy, s
 		// only a fixed limit bounds the cash this working buy can consume.
 		orderType := strings.ToUpper(strings.TrimSpace(o.OrderType))
 		bounded := orderType == "LMT" || orderType == "STP LMT"
-		multiplier, multiplierOK := Multiplier(secType, o.Multiplier, ccy)
+		multiplier, multiplierOK := cashMultiplier(secType, o.Multiplier, ccy)
 		switch {
 		case ccy == "":
 			out.Unknown[""] = "a working buy order carries no single currency, so committed cash is unknown"
@@ -250,7 +250,7 @@ func CommitmentsFrom(orders []ibkrlib.OrderLifecycleEvent, queued []QueuedBuy, s
 	for _, q := range queued {
 		ccy := q.Currency
 		outstandingFeesUnknown(&out, ccy, "an armed queued")
-		multiplier, ok := Multiplier(strings.ToUpper(strings.TrimSpace(q.SecType)), q.Multiplier, ccy)
+		multiplier, ok := cashMultiplier(strings.ToUpper(strings.TrimSpace(q.SecType)), q.Multiplier, ccy)
 		if ccy == "" || !ok || !positiveFinite(q.WorstPrice) || q.MaxQuantity <= 0 {
 			out.Unknown[ccy] = "an armed queued buy has no currency, multiplier or worst price, so the cash it commits is unknown"
 			continue
@@ -284,7 +284,7 @@ func PrincipalCommitted(orders []ibkrlib.OrderLifecycleEvent, queued []QueuedBuy
 		holdUnacknowledgedBuys(&out, orders, scope, evidence[0])
 	}
 	add := func(ccy, secType string, quantity, price float64, multiplier int, bounded bool) {
-		mult, ok := Multiplier(secType, multiplier, ccy)
+		mult, ok := cashMultiplier(secType, multiplier, ccy)
 		amount := quantity * price * mult
 		switch {
 		case ccy == "":
@@ -344,7 +344,7 @@ func AddStagedPrincipal(committed map[string]float64, unknown map[string]string,
 		if o.IsOption() {
 			secType = "OPT"
 		}
-		mult, ok := Multiplier(secType, o.Multiplier, ccy)
+		mult, ok := cashMultiplier(secType, o.Multiplier, ccy)
 		amount := float64(o.Quantity) * o.LimitPrice * mult
 		switch {
 		case ccy == "":

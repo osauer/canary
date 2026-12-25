@@ -231,7 +231,7 @@ regime_projection_recovery.go 303
 rulebook_regime_stage.go 208
 setup_coverage.go 293
 setup_profiles.go 231
-stock_add.go 339
+stock_add.go 301
 
 [global]
 
@@ -315,7 +315,7 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 27347
+lines that need nothing of Server 27309
 methods of Server and functions that take it 1714
 
 [lock]

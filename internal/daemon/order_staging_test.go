@@ -1077,14 +1077,14 @@ func TestStockAddCountsWaitingStagedOrders(t *testing.T) {
 	buy := rpc.StagedOrder{OrderRef: "s1", OrderID: 5, ClientID: 15, Account: "DU1234567", Action: "BUY", Quantity: 60, Symbol: "SYNB", Currency: "USD",
 		ConID: 102, LimitPrice: 120, TIF: "DAY", FeeUpper: new(1.0), State: rpc.StagedOrderWaiting}
 	c := cashplan.Commitments{Known: true, Unknown: map[string]string{}, ByCurrency: map[string]float64{}}
-	stagedCommitments(&c, []rpc.StagedOrder{buy})
+	cashplan.StagedCommitments(&c, []rpc.StagedOrder{buy})
 	if len(c.Unknown) != 0 || c.ByCurrency["USD"] != 7201 {
 		t.Fatalf("commitments of a waiting buy = %+v, want 7,201 USD", c)
 	}
 	legacy := buy
 	legacy.FeeUpper = nil
 	c = cashplan.Commitments{Known: true, Unknown: map[string]string{}, ByCurrency: map[string]float64{}}
-	stagedCommitments(&c, []rpc.StagedOrder{legacy})
+	cashplan.StagedCommitments(&c, []rpc.StagedOrder{legacy})
 	if c.Unknown["USD"] == "" {
 		t.Fatalf("a waiting buy without a commission bound counted as known: %+v", c)
 	}
@@ -1136,7 +1136,7 @@ func TestTransmittedStagedBuyCountsFromItsRecord(t *testing.T) {
 	other := working
 	other.OrderID, other.OrderRef, other.Symbol, other.ConID = 9, "hand", "SYNC", 103
 	events := orderbook.JournalRowsForTest(orderbook.OrderJournalEvent{OrderRef: "s1"}, orderbook.OrderJournalEvent{OrderRef: "hand"})
-	split := func(r rpc.StagedOrder, o ibkrlib.OrderLifecycleEvent) ([]ibkrlib.OrderLifecycleEvent, []stagedWorkingBuy, orderbook.OrderJournalRows) {
+	split := func(r rpc.StagedOrder, o ibkrlib.OrderLifecycleEvent) ([]ibkrlib.OrderLifecycleEvent, []cashplan.StagedWorkingBuy, orderbook.OrderJournalRows) {
 		srv.orders.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{r}}}
 		return srv.transmittedStagedBuys([]ibkrlib.OrderLifecycleEvent{o, other}, events, scope, now)
 	}
@@ -1145,7 +1145,7 @@ func TestTransmittedStagedBuyCountsFromItsRecord(t *testing.T) {
 		t.Fatalf("split = rest %+v, matched %+v, events %+v", rest, matched, kept)
 	}
 	c := cashplan.Commitments{Known: true, Unknown: map[string]string{}, ByCurrency: map[string]float64{}}
-	transmittedStagedCommitments(&c, matched)
+	cashplan.TransmittedStagedCommitments(&c, matched)
 	if len(c.Unknown) != 0 || c.ByCurrency["USD"] != 40*119.5+1 {
 		t.Fatalf("a partly filled transmitted staged buy commits %+v, want its remainder plus the bound", c)
 	}
@@ -1200,7 +1200,7 @@ func TestTransmittedStagedBuyCountsFromItsRecord(t *testing.T) {
 			t.Errorf("%s: counted from the record (%+v)", name, matched)
 		}
 	}
-	// A transmitted record is no longer waiting: stagedCommitments never
+	// A transmitted record is no longer waiting: cashplan.StagedCommitments never
 	// counts it a second time.
 	srv.orders.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{rec}}}
 	if w, err := srv.waitingStagedOrders(scope, "", nil); err != nil || len(w) != 0 {

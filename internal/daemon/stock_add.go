@@ -460,7 +460,7 @@ var errStockAddEvidenceMoved = errors.New("account, orders or policy changed whi
 // journal send attempt to carry its commission bound, so it is valued from
 // its record (transmittedStagedBuys); one without a bound stays with the
 // rest and leaves its currency unknown. Staged orders that wait in TWS are
-// pending like working ones (stagedCommitments): a person can transmit them
+// pending like working ones (cashplan.StagedCommitments): a person can transmit them
 // at any moment, and neither the broker's open orders nor the journal list
 // them (order-staging.md). judged is the reference of an order under review,
 // never its own commitment. It returns the waiting staged orders for the
@@ -473,52 +473,18 @@ func (s *Server) commitmentsWithStaged(orders []ibkrlib.OrderLifecycleEvent, que
 		evidence.Views = journal.Views // no event was left out
 	}
 	commitments := cashplan.CommitmentsFrom(others, queuedBuys(queued, scope), scope, evidence)
-	transmittedStagedCommitments(&commitments, fromRecord)
+	cashplan.TransmittedStagedCommitments(&commitments, fromRecord)
 	staged, err := s.waitingStagedOrders(scope, judged, stagedOrderListedRefs(orders, journal.Views))
 	if err != nil {
 		return cashplan.Commitments{}, nil, err
 	}
-	stagedCommitments(&commitments, staged)
+	cashplan.StagedCommitments(&commitments, staged)
 	return commitments, staged, nil
 }
 
 // stockAddJudgedRefKey carries the reference of the order an Add review
 // judges, so its own staged record never counts as its pending purchase.
 type stockAddJudgedRefKey struct{}
-
-// stagedCommitments adds the cash each waiting staged buy commits, as a
-// working buy commits it: quantity x limit x multiplier and the broker's
-// commission bound from its review. A buy without a recorded bound (staged
-// by an older build) leaves its currency's commitments
-// unknown, as a working buy without one does.
-func stagedCommitments(c *cashplan.Commitments, staged []rpc.StagedOrder) {
-	for _, o := range staged {
-		if !strings.EqualFold(strings.TrimSpace(o.Action), rpc.OrderActionBuy) {
-			continue
-		}
-		ccy := normCcy(o.Currency)
-		mult := 1.0
-		if o.IsOption() {
-			mult = float64(o.Multiplier)
-		}
-		amount := float64(o.Quantity) * o.LimitPrice * mult
-		switch {
-		case ccy == "":
-			c.Unknown[""] = "a staged buy waiting in TWS carries no currency, so committed cash is unknown"
-		case o.FeeUpper == nil || !positiveFinite(amount) || !finiteProtectionOptionPolicyValue(*o.FeeUpper) || *o.FeeUpper < 0:
-			c.Unknown[ccy] = fmt.Sprintf("a staged buy waiting in TWS in %s has no commission bound, so committed cash is unknown", ccy)
-		default:
-			c.ByCurrency[ccy] += amount + *o.FeeUpper
-		}
-	}
-}
-
-// stagedWorkingBuy is a working broker buy the staging record identifies as
-// a transmitted staged order, with the record's commission bound.
-type stagedWorkingBuy struct {
-	order ibkrlib.OrderLifecycleEvent
-	fee   float64
-}
 
 // transmittedStagedBuys splits the working orders into those the staging
 // record identifies as a transmitted staged buy with a commission bound whose
@@ -528,13 +494,13 @@ type stagedWorkingBuy struct {
 // events of the former so their open rows are not read as unreconciled. Any
 // line edited in TWS or transmitted on a later day stays with others, where its
 // fee commitment reads unknown.
-func (s *Server) transmittedStagedBuys(orders []ibkrlib.OrderLifecycleEvent, events orderbook.OrderJournalRows, scope stateio.BrokerScope, now time.Time) ([]ibkrlib.OrderLifecycleEvent, []stagedWorkingBuy, orderbook.OrderJournalRows) {
+func (s *Server) transmittedStagedBuys(orders []ibkrlib.OrderLifecycleEvent, events orderbook.OrderJournalRows, scope stateio.BrokerScope, now time.Time) ([]ibkrlib.OrderLifecycleEvent, []cashplan.StagedWorkingBuy, orderbook.OrderJournalRows) {
 	if s == nil || s.orders.orderStaging == nil || s.orders.orderStaging.unreadableRefusal() != nil {
 		return orders, nil, events
 	}
 	records := s.orders.orderStaging.snapshot().Orders
 	var others []ibkrlib.OrderLifecycleEvent
-	var matched []stagedWorkingBuy
+	var matched []cashplan.StagedWorkingBuy
 	refs := map[string]bool{}
 	for _, o := range orders {
 		ref := strings.TrimSpace(o.OrderRef)
@@ -545,7 +511,7 @@ func (s *Server) transmittedStagedBuys(orders []ibkrlib.OrderLifecycleEvent, eve
 			others = append(others, o)
 			continue
 		}
-		matched = append(matched, stagedWorkingBuy{order: o, fee: *records[i].FeeUpper})
+		matched = append(matched, cashplan.StagedWorkingBuy{Order: o, Fee: *records[i].FeeUpper})
 		refs[ref] = true
 	}
 	if len(matched) == 0 {
@@ -593,23 +559,6 @@ func stagedWorkingOrderMatchesRecord(r rpc.StagedOrder, o ibkrlib.OrderLifecycle
 		!o.OutsideRth &&
 		orderbook.OrderAlgorithmMatches("", o.AdaptivePriority, o.AlgoStrategy, o.AlgoKnown) &&
 		o.TriggerMethod == 0 && o.TrailingPercent == 0 && o.TrailStopPrice == 0
-}
-
-// transmittedStagedCommitments counts each matched working buy as a working
-// buy is counted (cashplan.CommitmentsFrom): its remainder at its limit,
-// with the whole commission bound kept after a partial fill.
-func transmittedStagedCommitments(c *cashplan.Commitments, buys []stagedWorkingBuy) {
-	for _, b := range buys {
-		o := b.order
-		ccy := normCcy(o.Currency)
-		mult, ok := cashplan.Multiplier(strings.ToUpper(strings.TrimSpace(o.SecType)), o.Multiplier, ccy)
-		amount := orderbook.BrokerOrderRemaining(o) * o.LimitPrice * mult
-		if ccy == "" || !ok || o.OrderType != rpc.OrderTypeLMT || !positiveFinite(amount) || !finiteProtectionOptionPolicyValue(b.fee) || b.fee < 0 {
-			c.Unknown[ccy] = fmt.Sprintf("a transmitted staged buy in %s has no bounded cash commitment", ccy)
-			continue
-		}
-		c.ByCurrency[ccy] += amount + b.fee
-	}
 }
 
 // stagedOrderEvents presents waiting staged orders to stockAddPending as the

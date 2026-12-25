@@ -1,13 +1,12 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package cashplan
 
 import (
 	"math"
 	"testing"
 
-	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -18,10 +17,10 @@ import (
 // currency unknown and is never counted as nothing.
 func TestAStagedBuyCommitsItsCostAndItsBound(t *testing.T) {
 	t.Parallel()
-	fresh := func() cashplan.Commitments {
-		return cashplan.Commitments{Known: true, Unknown: map[string]string{}, ByCurrency: map[string]float64{}}
+	fresh := func() Commitments {
+		return Commitments{Known: true, Unknown: map[string]string{}, ByCurrency: map[string]float64{}}
 	}
-	check := func(name string, c cashplan.Commitments, want float64, unknown bool, currency string) {
+	check := func(name string, c Commitments, want float64, unknown bool, currency string) {
 		t.Helper()
 		if c.ByCurrency["USD"] != want {
 			t.Errorf("%s: commits %v, want %g USD", name, c.ByCurrency, want)
@@ -49,29 +48,29 @@ func TestAStagedBuyCommitsItsCostAndItsBound(t *testing.T) {
 		order := buy
 		tc.change(&order)
 		c := fresh()
-		stagedCommitments(&c, []rpc.StagedOrder{order})
+		StagedCommitments(&c, []rpc.StagedOrder{order})
 		check("waiting, "+name, c, tc.want, tc.unknown, tc.currency)
 	}
 
 	working := ibkrlib.OrderLifecycleEvent{SecType: "STK", Currency: "USD", OrderType: "LMT", LimitPrice: 10, TotalQuantity: 60, Filled: 20, Remaining: 40}
 	for name, tc := range map[string]struct {
-		change   func(*stagedWorkingBuy)
+		change   func(*StagedWorkingBuy)
 		want     float64
 		unknown  bool
 		currency string
 	}{
-		"partly filled":    {func(*stagedWorkingBuy) {}, 401.5, false, "USD"},
-		"an option":        {func(b *stagedWorkingBuy) { b.order.SecType, b.order.Multiplier = "OPT", 100 }, 40001.5, false, "USD"},
-		"not a limit":      {func(b *stagedWorkingBuy) { b.order.OrderType = "MKT" }, 0, true, "USD"},
-		"no price":         {func(b *stagedWorkingBuy) { b.order.LimitPrice = 0 }, 0, true, "USD"},
-		"a negative bound": {func(b *stagedWorkingBuy) { b.fee = -1 }, 0, true, "USD"},
-		"an endless bound": {func(b *stagedWorkingBuy) { b.fee = math.Inf(1) }, 0, true, "USD"},
-		"no currency":      {func(b *stagedWorkingBuy) { b.order.Currency = "" }, 0, true, ""},
+		"partly filled":    {func(*StagedWorkingBuy) {}, 401.5, false, "USD"},
+		"an option":        {func(b *StagedWorkingBuy) { b.Order.SecType, b.Order.Multiplier = "OPT", 100 }, 40001.5, false, "USD"},
+		"not a limit":      {func(b *StagedWorkingBuy) { b.Order.OrderType = "MKT" }, 0, true, "USD"},
+		"no price":         {func(b *StagedWorkingBuy) { b.Order.LimitPrice = 0 }, 0, true, "USD"},
+		"a negative bound": {func(b *StagedWorkingBuy) { b.Fee = -1 }, 0, true, "USD"},
+		"an endless bound": {func(b *StagedWorkingBuy) { b.Fee = math.Inf(1) }, 0, true, "USD"},
+		"no currency":      {func(b *StagedWorkingBuy) { b.Order.Currency = "" }, 0, true, ""},
 	} {
-		b := stagedWorkingBuy{order: working, fee: 1.5}
+		b := StagedWorkingBuy{Order: working, Fee: 1.5}
 		tc.change(&b)
 		c := fresh()
-		transmittedStagedCommitments(&c, []stagedWorkingBuy{b})
+		TransmittedStagedCommitments(&c, []StagedWorkingBuy{b})
 		check("transmitted, "+name, c, tc.want, tc.unknown, tc.currency)
 	}
 }
