@@ -57,3 +57,30 @@ func TestMarketHistoryActiveRequestsStayBounded(t *testing.T) {
 		t.Fatalf("cancelled caller reused work: %v", err)
 	}
 }
+
+// How long an answer is kept is counted on the daemon's clock: a failed read
+// for fifteen seconds of it, however little real time has passed.
+func TestMarketHistoryAnswerExpiresOnTheDaemonClock(t *testing.T) {
+	h := testReader(nil, "")
+	now := time.Date(2030, 1, 2, 15, 0, 0, 0, time.UTC)
+	h.Clock = func() time.Time { return now }
+	reads := 0
+	h.Fetch = func(_ context.Context, _ rpc.MarketHistoryParams, _ int, at time.Time) (*rpc.MarketHistoryResult, error) {
+		reads++
+		if !at.Equal(now) {
+			t.Errorf("read at %s, want the daemon's %s", at, now)
+		}
+		return nil, errors.New("synthetic outage")
+	}
+	p := rpc.MarketHistoryParams{Contract: rpc.ContractParams{Symbol: "SYNTH", SecType: "STK", Exchange: "NYSE", Currency: "USD"}, Range: "1M"}
+	for _, step := range []struct {
+		after time.Duration
+		reads int
+	}{{0, 1}, {14 * time.Second, 1}, {2 * time.Second, 2}} {
+		now = now.Add(step.after)
+		_, _ = h.Request(t.Context(), p)
+		if reads != step.reads {
+			t.Fatalf("%d reads at %s, want %d", reads, now.Format(time.TimeOnly), step.reads)
+		}
+	}
+}

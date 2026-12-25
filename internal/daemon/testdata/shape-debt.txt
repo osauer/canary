@@ -238,9 +238,6 @@ bondsource/german_bills.go 1
 bondsource/german_cache.go 1
 bondsource/us_bills.go 1
 cashplan/ledger.go 1
-charthistory/reader.go 8
-charthistory/refresh.go 1
-charthistory/store.go 2
 corestore/chart_cache.go 1
 corestore/earnings_events.go 1
 corestore/event_receipt.go 1
@@ -275,13 +272,9 @@ marketevents/borrow_fee_ftp.go 1
 marketevents/inventory.go 1
 marketevents/options.go 1
 marketlines/marketlines.go 2
-optionchain/expiries.go 5
-optionchain/expiries_read.go 13
-optionchain/fetch.go 14
+optionchain/expiries.go 4
 optionchain/legs.go 3
 optionchain/lines.go 2
-optionchain/source.go 3
-optionchain/spot.go 1
 orderbook/journal.go 1
 policyfiles/check.go 1
 policyfiles/dir_adopt.go 1

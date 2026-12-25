@@ -14,7 +14,7 @@ import (
 )
 
 func TestChainFetchRefusesWidthAboveTheLineCap(t *testing.T) {
-	src := Source{Connector: func() *ibkrlib.Connector { return nil }, Unavailable: func() error { return ibkrlib.ErrIBKRUnavailable }}
+	src := Source{Connector: func() *ibkrlib.Connector { return nil }, Unavailable: func() error { return ibkrlib.ErrIBKRUnavailable }, Clock: time.Now}
 	for _, p := range []rpc.ChainFetchParams{
 		{Symbol: "SYNA", Expiry: "2030-01-18", Width: maxWidth + 1},
 		{Symbol: "SYNA", Expiry: "2030-01-18", Width: -1},

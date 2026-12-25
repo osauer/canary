@@ -81,12 +81,9 @@ func expiryIVWarnings(symbol string, rows []rpc.ChainExpiry, requireLive bool) [
 	}}
 }
 
-// todayLocal returns today's date at midnight local time. Surfaced as a
-// helper so daysTo and the no-IV / AllExpiries-tail paths agree on
-// the reference instant — they all read the same wall clock at handler
-// entry.
-func todayLocal() time.Time {
-	now := time.Now()
+// localDay returns now's date at midnight local time, the one reference
+// instant daysTo and the no-IV / AllExpiries-tail paths count from.
+func localDay(now time.Time) time.Time {
 	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 }
 

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -214,11 +215,18 @@ func TestMarketReadQuoteLooksStayInsideTheBudget(t *testing.T) {
 	}
 }
 
+// marketReadClockServer is a server without a broker on a clock the test
+// advances. The history reads a poll starts in the background read it too.
+func marketReadClockServer(at time.Time) (s *Server, advance func(time.Duration)) {
+	var clock atomic.Int64
+	clock.Store(at.UnixNano())
+	return &Server{now: func() time.Time { return time.Unix(0, clock.Load()).UTC() }}, func(d time.Duration) { clock.Add(int64(d)) }
+}
+
 // Callers within the cache window share one read; a caller after it gets a
 // new one. Without a broker every input is missing, and the read says so.
 func TestMarketReadAnswersPollersFromOneRead(t *testing.T) {
-	now := time.Date(2026, 9, 23, 15, 0, 0, 0, time.UTC)
-	s := &Server{now: func() time.Time { return now }}
+	s, advance := marketReadClockServer(time.Date(2026, 9, 23, 15, 0, 0, 0, time.UTC))
 	first, err := s.handleMarketRead(t.Context(), &rpc.Request{})
 	if err != nil {
 		t.Fatal(err)
@@ -226,12 +234,12 @@ func TestMarketReadAnswersPollersFromOneRead(t *testing.T) {
 	if first.Session.State != rpc.MarketReadOpen || first.Index.PriorUnavailable == "" || len(first.Tags) != 0 {
 		t.Fatalf("read without a broker: %+v", first)
 	}
-	now = now.Add(marketReadCacheFor - time.Second)
+	advance(marketReadCacheFor - time.Second)
 	if again, err := s.handleMarketRead(t.Context(), &rpc.Request{}); err != nil || again != first {
 		t.Fatalf("a caller inside the window started another read: %v", err)
 	}
-	now = now.Add(2 * time.Second)
-	if later, err := s.handleMarketRead(t.Context(), &rpc.Request{}); err != nil || later == first || !later.AsOf.Equal(now) {
+	advance(2 * time.Second)
+	if later, err := s.handleMarketRead(t.Context(), &rpc.Request{}); err != nil || later == first || !later.AsOf.Equal(s.now()) {
 		t.Fatalf("a caller after the window got the old read: %v", err)
 	}
 	if _, err := s.handleMarketRead(t.Context(), &rpc.Request{Params: []byte(`{"symbol":"SPY"}`)}); err == nil {

@@ -45,23 +45,23 @@ func (src Source) Fetch(ctx context.Context, p rpc.ChainFetchParams) (*rpc.Chain
 	if liveLines.poolAtReserve(c.MarketDataLoad) {
 		return nil, linesBusyError{}
 	}
-	dte := daysUntil(expiryYMD)
+	dte := daysUntil(expiryYMD, src.Clock())
 
 	// Per-stage budget visibility (same rationale as Expiries).
 	// "snapshot=4s, legs=21s" tells investigators where the 50 s budget
 	// went without re-running with debug logging.
-	start := time.Now()
+	start := src.Clock()
 	sym := strings.ToUpper(p.Symbol)
 	var snapshotMs, surfaceMs, prewarmMs, legsMs int64
 	var legCount int
 	defer func() {
 		src.Infof("chain.fetch %s %s done in %dms (snapshot=%dms, strikes=%dms, contracts=%dms, legs=%d in %dms)",
-			sym, expiryYMD, time.Since(start).Milliseconds(), snapshotMs, surfaceMs, prewarmMs, legCount, legsMs)
+			sym, expiryYMD, src.Clock().Sub(start).Milliseconds(), snapshotMs, surfaceMs, prewarmMs, legCount, legsMs)
 	}()
 
-	tSnapshot := time.Now()
+	tSnapshot := src.Clock()
 	spot := src.Spot(ctx, c, sym, 5*time.Second)
-	snapshotMs = time.Since(tSnapshot).Milliseconds()
+	snapshotMs = src.Clock().Sub(tSnapshot).Milliseconds()
 	if spot.Price <= 0 {
 		if src.Connector() == nil {
 			return nil, src.Unavailable()
@@ -75,9 +75,9 @@ func (src Source) Fetch(ctx context.Context, p rpc.ChainFetchParams) (*rpc.Chain
 	step := strikeStep(spot.Price)
 	atm := math.Round(spot.Price/step) * step
 	requestedClass := strings.ToUpper(strings.TrimSpace(p.TradingClass))
-	tSurface := time.Now()
-	surface, err := selectSurface(c, sym, expiryYMD, requestedClass, spot.Price, centre, p.Width, time.Now())
-	surfaceMs = time.Since(tSurface).Milliseconds()
+	tSurface := src.Clock()
+	surface, err := selectSurface(c, sym, expiryYMD, requestedClass, spot.Price, centre, p.Width, src.Clock())
+	surfaceMs = src.Clock().Sub(tSurface).Milliseconds()
 	if err != nil {
 		return nil, err
 	}
@@ -92,8 +92,8 @@ func (src Source) Fetch(ctx context.Context, p rpc.ChainFetchParams) (*rpc.Chain
 		DTE:          dte,
 		DataType:     spot.DataType,
 		FeedType:     spot.FeedType,
-		SessionState: rpc.ClassifySession(time.Now()).String(),
-		AsOf:         time.Now(),
+		SessionState: rpc.ClassifySession(src.Clock()).String(),
+		AsOf:         src.Clock(),
 	}
 	if !rpc.IsOptionRTH(res.AsOf) {
 		if res.DataType != "" {
@@ -114,17 +114,17 @@ func (src Source) Fetch(ctx context.Context, p rpc.ChainFetchParams) (*rpc.Chain
 	// window can name strikes this expiry does not list. A complete bulk
 	// lookup of the expiry says which are listed; the window is then taken
 	// from those.
-	tPrewarm := time.Now()
+	tPrewarm := src.Clock()
 	if prewarm(ctx, c, sym, surface.tradingClass, expiryYMD, res.Strikes, wantCalls, wantPuts) && len(surface.listed) > 0 {
 		if listed := listedStrikes(c, sym, surface.tradingClass, expiryYMD, surface.listed, wantCalls, wantPuts); len(listed) > 0 {
 			res.Strikes = rowsAround(listed, spot.Price, centre, p.Width)
 		}
 	}
-	prewarmMs = time.Since(tPrewarm).Milliseconds()
+	prewarmMs = src.Clock().Sub(tPrewarm).Milliseconds()
 
-	tLegs := time.Now()
+	tLegs := src.Clock()
 	legCount, busy := readLegs(ctx, c, liveLines, c.MarketDataLoad, res.Strikes, sym, surface.tradingClass, expiryYMD, wantCalls, wantPuts, legWindow, linesDeadline(ctx, legWindow))
-	legsMs = time.Since(tLegs).Milliseconds()
+	legsMs = src.Clock().Sub(tLegs).Milliseconds()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -157,11 +157,7 @@ func normalizeExpiry(s string) (string, error) {
 	}
 }
 
-func daysUntil(expiryYMD string) int {
-	return daysUntilFrom(expiryYMD, time.Now())
-}
-
-func daysUntilFrom(expiryYMD string, now time.Time) int {
+func daysUntil(expiryYMD string, now time.Time) int {
 	ny := marketcal.NewYork()
 	t, err := time.ParseInLocation("20060102", expiryYMD, ny)
 	if err != nil {

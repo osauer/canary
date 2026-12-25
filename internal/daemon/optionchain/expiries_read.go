@@ -53,25 +53,25 @@ func (src Source) Expiries(ctx context.Context, p rpc.ChainExpiriesParams) (*rpc
 	// timeout shows immediately where the 50 s budget went — "spent 8 s
 	// in expiries+strikes, 0 ms in IV fan-out" tells investigators the
 	// SECDEF farm is sick, not the IV path.
-	start := time.Now()
+	start := src.Clock()
 	var spotMs, expiriesMs, fanoutMs int64
 	defer func() {
 		src.Infof("chain.expiries %s done in %dms (expiries+strikes=%dms, spot=%dms, iv-fanout=%dms)",
-			sym, time.Since(start).Milliseconds(), expiriesMs, spotMs, fanoutMs)
+			sym, src.Clock().Sub(start).Milliseconds(), expiriesMs, spotMs, fanoutMs)
 	}()
 
-	tExpiries := time.Now()
+	tExpiries := src.Clock()
 	expiries, strikesByExpiry, err := listedByExpiry(c, sym, 12*time.Second)
-	expiriesMs = time.Since(tExpiries).Milliseconds()
+	expiriesMs = src.Clock().Sub(tExpiries).Milliseconds()
 	if err != nil {
 		return nil, expiriesError(sym, err)
 	}
-	today := todayLocal()
+	today := localDay(src.Clock())
 	expiries = expiriesByDTE(expiries, today, p.MinDTE, p.MaxDTE, p.TargetDTE)
 
 	res := &rpc.ChainExpiriesResult{
 		Symbol:   sym,
-		AsOf:     time.Now(),
+		AsOf:     src.Clock(),
 		Expiries: make([]rpc.ChainExpiry, 0, len(expiries)),
 	}
 
@@ -90,7 +90,7 @@ func (src Source) Expiries(ctx context.Context, p rpc.ChainExpiriesParams) (*rpc
 	if !p.AllExpiries && len(work) > expiryIVCap {
 		work = work[:expiryIVCap]
 	}
-	if p.RequireLiveIV && !marketcal.USOptionsOpen(time.Now()) {
+	if p.RequireLiveIV && !marketcal.USOptionsOpen(src.Clock()) {
 		for _, e := range expiries {
 			res.Expiries = append(res.Expiries, rpc.ChainExpiry{
 				Date:      e,
@@ -114,16 +114,16 @@ func (src Source) Expiries(ctx context.Context, p rpc.ChainExpiriesParams) (*rpc
 	// Spot is required to pick the ATM strike. A single brief subscribe
 	// shared across all expiries — pre-fix this ran once before the loop
 	// already; only the loop changed shape (parallel + cached).
-	tSpot := time.Now()
+	tSpot := src.Clock()
 	spot := src.Spot(ctx, c, sym, 5*time.Second)
-	spotMs = time.Since(tSpot).Milliseconds()
+	spotMs = src.Clock().Sub(tSpot).Milliseconds()
 	if spot.Price > 0 {
 		res.Spot = spot.Price
 		res.SpotSource = spot.Source
 		res.SpotAsOf = spot.AsOf
 	}
 
-	now := time.Now()
+	now := src.Clock()
 	rows := make([]rpc.ChainExpiry, len(work))
 	type job struct {
 		idx       int
@@ -172,12 +172,12 @@ func (src Source) Expiries(ctx context.Context, p rpc.ChainExpiriesParams) (*rpc
 	// needed — wg.Wait inside runOnLines provides happens-before to the
 	// caller. The expiryIVs cache is responsible for its own locking. Lines
 	// come from the gate every live chain read shares (see maxLines).
-	tFanout := time.Now()
+	tFanout := src.Clock()
 	var busyLegs int
 	var busyMu sync.Mutex
 	linesUntil := linesDeadline(ctx, expiryIVWindow)
 	if liveLines.poolAtReserve(c.MarketDataLoad) {
-		linesUntil = time.Now() // ask once; do not wait out a saturated pool
+		linesUntil = time.Time{} // ask once; do not wait out a saturated pool
 	}
 	runOnLines(ctx, liveLines, c.MarketDataLoad, linesUntil, jobs, func(j job, ticket *lineTicket) {
 		obs := readExpiryIV(ctx, c, ticket, sym, j.expiryYMD, j.atm, expiryIVWindow)
@@ -185,7 +185,7 @@ func (src Source) Expiries(ctx context.Context, p rpc.ChainExpiriesParams) (*rpc
 		if obs.IV != nil {
 			entry.IV = *obs.IV
 		}
-		src.IVs.Put(sym, j.expiry, entry, time.Now())
+		src.IVs.Put(sym, j.expiry, entry, src.Clock())
 		if obs.IV != nil {
 			rows[j.idx].IV = obs.IV
 		}
@@ -204,7 +204,7 @@ func (src Source) Expiries(ctx context.Context, p rpc.ChainExpiriesParams) (*rpc
 		busyLegs++
 		busyMu.Unlock()
 	})
-	fanoutMs = time.Since(tFanout).Milliseconds()
+	fanoutMs = src.Clock().Sub(tFanout).Milliseconds()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

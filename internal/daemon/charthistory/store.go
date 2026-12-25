@@ -37,7 +37,7 @@ type record struct {
 // Identity is the key a series is stored under and the request as the broker
 // understands it, or the refusal of a request that names no series.
 func (h Reader) Identity(p rpc.MarketHistoryParams) (string, rpc.MarketHistoryParams, error) {
-	_, interval, err := Window(p.Range, time.Now())
+	_, interval, err := Window(p.Range, h.Clock())
 	if err != nil {
 		return "", p, err
 	}
@@ -792,7 +792,7 @@ func (h Reader) Seed(ctx context.Context, p rpc.MarketHistoryParams) error {
 	if err != nil {
 		return err
 	}
-	now := time.Now()
+	now := h.Clock()
 	fresh, err := h.Fetch(ctx, p, 0, now)
 	if err == nil && fresh == nil {
 		err = errors.New("history response absent")

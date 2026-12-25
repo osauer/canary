@@ -153,13 +153,12 @@ func TestMarketReadAsksForAMissingSeriesOncePerRetryWindow(t *testing.T) {
 // While a new read is in flight, callers get the last good read (its as_of
 // says when) rather than waiting, as long as it is recent.
 func TestMarketReadServesTheLastReadWhileAReadIsInFlight(t *testing.T) {
-	now := time.Date(2026, 9, 23, 15, 0, 0, 0, time.UTC)
-	s := &Server{now: func() time.Time { return now }}
+	s, advance := marketReadClockServer(time.Date(2026, 9, 23, 15, 0, 0, 0, time.UTC))
 	first, err := s.handleMarketRead(t.Context(), &rpc.Request{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	now = now.Add(marketReadCacheFor + time.Second)
+	advance(marketReadCacheFor + time.Second)
 	s.marketCaches.marketRead.mu.Lock()
 	s.marketCaches.marketRead.flight = make(chan struct{}) // a read in flight
 	s.marketCaches.marketRead.mu.Unlock()
@@ -167,7 +166,7 @@ func TestMarketReadServesTheLastReadWhileAReadIsInFlight(t *testing.T) {
 	if err != nil || got != first {
 		t.Fatalf("did not serve the last read while one is in flight: %v", err)
 	}
-	now = now.Add(marketReadServeLastFor)
+	advance(marketReadServeLastFor)
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
 	if _, err := s.handleMarketRead(ctx, &rpc.Request{}); err == nil {

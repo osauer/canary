@@ -42,7 +42,7 @@ type Reader struct {
 	Cache *Cache
 	// Store keeps the series; nil serves what is read and keeps nothing.
 	Store *corestore.Store
-	// Clock is the daemon's clock; nil reads the machine's.
+	// Clock is the daemon's clock.
 	Clock func() time.Time
 	Route Route
 	// Fetch reads a series from the broker: tailDays of it when positive, that
@@ -60,13 +60,6 @@ type Reader struct {
 	BarFarmDown func() bool
 	// Warnf, Infof and Debugf are all nil when nothing is logged.
 	Warnf, Infof, Debugf func(string, ...any)
-}
-
-func (h Reader) now() time.Time {
-	if h.Clock != nil {
-		return h.Clock()
-	}
-	return time.Now()
 }
 
 type reading struct {
@@ -87,7 +80,7 @@ func (h Reader) Serve(ctx context.Context, p rpc.MarketHistoryParams) (*rpc.Mark
 	}
 	// A known series renders immediately, including during a broker outage.
 	// The joined daemon worker refreshes interest independently of browser life.
-	now := h.now()
+	now := h.Clock()
 	if saved, storedAt, err := h.load(ctx, key); err != nil {
 		return nil, err
 	} else if saved != nil {
@@ -103,7 +96,7 @@ func (h Reader) Request(ctx context.Context, p rpc.MarketHistoryParams) (*rpc.Ma
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if _, _, err := Window(p.Range, time.Now()); err != nil {
+	if _, _, err := Window(p.Range, h.Clock()); err != nil {
 		return nil, err
 	}
 	key, p, err := h.Identity(p)
@@ -121,14 +114,14 @@ func (h Reader) Request(ctx context.Context, p rpc.MarketHistoryParams) (*rpc.Ma
 	for k, e := range cache.history {
 		select {
 		case <-e.done:
-			if time.Now().After(e.expires) {
+			if h.Clock().After(e.expires) {
 				delete(cache.history, k)
 			}
 		default:
 		}
 	}
 	if e := cache.history[requestKey]; e != nil {
-		e.usedAt = time.Now()
+		e.usedAt = h.Clock()
 		cache.mu.Unlock()
 		select {
 		case <-ctx.Done():
@@ -158,21 +151,21 @@ func (h Reader) Request(ctx context.Context, p rpc.MarketHistoryParams) (*rpc.Ma
 		}
 		delete(cache.history, oldest)
 	}
-	e := &reading{done: make(chan struct{}), usedAt: time.Now()}
+	e := &reading{done: make(chan struct{}), usedAt: h.Clock()}
 	cache.history[requestKey] = e
 	slots := cache.slots
 	cache.mu.Unlock()
 	select {
 	case slots <- struct{}{}:
-		e.result, e.err = h.read(ctx, key, p, time.Now(), h.Fetch)
+		e.result, e.err = h.read(ctx, key, p, h.Clock(), h.Fetch)
 		<-slots
 	case <-ctx.Done():
 		e.err = ctx.Err()
 	}
 	cache.mu.Lock()
-	e.expires = time.Now().Add(time.Minute)
+	e.expires = h.Clock().Add(time.Minute)
 	if e.err != nil || e.result != nil && e.result.Cache != nil && e.result.Cache.RefreshFailed {
-		e.expires = time.Now().Add(15 * time.Second)
+		e.expires = h.Clock().Add(15 * time.Second)
 	}
 	close(e.done)
 	cache.mu.Unlock()

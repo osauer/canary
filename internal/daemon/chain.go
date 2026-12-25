@@ -25,6 +25,7 @@ func (s *Server) chains() optionchain.Source {
 			}
 			return s.handleQuoteSnapshot(ctx, &rpc.Request{ID: "chain-spot-fallback", Method: rpc.MethodQuoteSnapshot, Params: raw})
 		},
+		Clock: s.gatewayLogClock,
 		IVs:   s.marketCaches.expiryIVs,
 		Infof: s.infof,
 		Warnf: s.warnf,

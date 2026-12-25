@@ -155,7 +155,7 @@ func (s *Server) charts() charthistory.Reader {
 	h := charthistory.Reader{
 		Cache:       &s.marketCaches.charts,
 		Store:       s.coreStore,
-		Clock:       s.now,
+		Clock:       s.gatewayLogClock,
 		Route:       normaliseStockQuoteContract,
 		Fetch:       s.fetchMarketHistoryDays,
 		ContractIDs: s.opendBroker.opend == nil,

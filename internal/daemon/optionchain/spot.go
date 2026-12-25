@@ -81,8 +81,8 @@ func spotFromQuote(q *rpc.Quote) Spot {
 }
 
 // historicalSpot is the last daily close, read only while the market is closed.
-func historicalSpot(ctx context.Context, c *ibkrlib.Connector, symbol string, timeout time.Duration) (float64, string) {
-	if c == nil || !marketClosedAt(marketcal.MarketUSEquity, time.Now()) {
+func historicalSpot(ctx context.Context, c *ibkrlib.Connector, symbol string, timeout time.Duration, now time.Time) (float64, string) {
+	if c == nil || !marketClosedAt(marketcal.MarketUSEquity, now) {
 		return 0, ""
 	}
 	if timeout <= 0 || timeout > 5*time.Second {

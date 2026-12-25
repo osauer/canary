@@ -20,6 +20,7 @@ import (
 func testReader(log io.Writer, level string) *Reader {
 	h := &Reader{
 		Cache:       &Cache{},
+		Clock:       time.Now,
 		Route:       routeForTest,
 		ContractIDs: true,
 		Fetch: func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {

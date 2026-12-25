@@ -577,8 +577,10 @@ func TestMarketHistoryFuturesReconciliationKeepsSessionsBeyondServedDepth(t *tes
 	}
 
 	// A week on, the reconciliation is due and the served year has rolled
-	// past the record's first five sessions.
+	// past the record's first five sessions. The chart is opened again: one
+	// request keeps a series followed for a day.
 	clock = roll.AddDate(0, 0, 7)
+	h.Follow(p)
 	item, stored := refresh()
 	if item.Failures != 0 || !item.RetryAt.IsZero() || !stored.Result.AsOf.Equal(clock) || !stored.FullReadAt.Equal(clock) || requested[len(requested)-1] < 366 {
 		t.Fatalf("the reconciliation must succeed on what the broker still serves: failures=%d as_of=%s full_read_at=%s days=%v", item.Failures, stored.Result.AsOf, stored.FullReadAt, requested)
