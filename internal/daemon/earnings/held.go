@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package ruledata
+package earnings
 
 import (
 	"fmt"
@@ -9,16 +9,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/earnings"
 	"github.com/osauer/canary/v5/internal/earningsdates"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-// EarningsHealth says how good the earnings dates of the held names are, and
+// BookHealth says how good the earnings dates of the held names are, and
 // whether a gap degrades the evaluation.
-func EarningsHealth(infos []rpc.EarningsInfo, now time.Time) (rpc.SourceHealth, bool) {
+func BookHealth(infos []rpc.EarningsInfo, now time.Time) (rpc.SourceHealth, bool) {
 	status := rpc.SourceStatusOK
 	degraded := false
 	var lastFailure *rpc.SourceFailure
@@ -58,7 +57,7 @@ func EarningsHealth(infos []rpc.EarningsInfo, now time.Time) (rpc.SourceHealth, 
 			// degraded. The affected name's rules still read unknown — the
 			// row, not the source, carries the missing-date truth.
 			notes = append(notes, info.Symbol+": "+reason+" (vendor definitive; disclosed gap)")
-		} else if info.Reason == earnings.ReasonSingleSource && !definitive && status == rpc.SourceStatusOK {
+		} else if info.Reason == reasonSingleSource && !definitive && status == rpc.SourceStatusOK {
 			status = rpc.SourceStatusPartial
 		}
 		providers := info.Providers
@@ -72,13 +71,13 @@ func EarningsHealth(infos []rpc.EarningsInfo, now time.Time) (rpc.SourceHealth, 
 			// A permanently-unentitled provider is an account notice, never a
 			// source failure: it must neither stamp LastFailure/NextAttempt nor
 			// emit a per-symbol retained-issue note.
-			if earnings.ProviderUnentitled(provider.Status, failure) {
+			if providerUnentitled(provider.Status, failure) {
 				continue
 			}
 			if failure != nil && (lastFailure == nil || failure.FailedAt.After(lastFailure.FailedAt)) {
 				copyFailure := *failure
 				lastFailure = &copyFailure
-				nextAttempt = earnings.CloneTimePointer(provider.NextAttempt)
+				nextAttempt = cloneTimePointer(provider.NextAttempt)
 			}
 			if (resolved || definitive) && failure != nil {
 				retry := "retry=scheduled"
@@ -97,7 +96,7 @@ func EarningsHealth(infos []rpc.EarningsInfo, now time.Time) (rpc.SourceHealth, 
 		}(); failure != nil && (lastFailure == nil || failure.FailedAt.After(lastFailure.FailedAt)) {
 			copyFailure := *failure
 			lastFailure = &copyFailure
-			nextAttempt = earnings.CloneTimePointer(info.Identity.NextAttempt)
+			nextAttempt = cloneTimePointer(info.Identity.NextAttempt)
 		}
 		if resolved && info.Identity != nil && info.Identity.NotApplicable && info.Identity.LastFailure != nil {
 			failure := info.Identity.LastFailure
@@ -126,14 +125,14 @@ func earningsSingleSourceDefinitive(info rpc.EarningsInfo) bool {
 	}
 	seenDefinitive := false
 	for _, provider := range info.Providers {
-		if provider.Provider != earnings.NasdaqProvider && provider.Provider != earnings.WSHProvider {
+		if provider.Provider != NasdaqProvider && provider.Provider != WSHProvider {
 			return false
 		}
 		if provider.Status == rpc.EarningsStatusDate || provider.Status == rpc.EarningsStatusNoDatePublished || provider.Status == rpc.EarningsStatusUnsupportedSecurity {
 			seenDefinitive = true
 			continue
 		}
-		if earnings.ProviderUnentitled(provider.Status, provider.LastFailure) || earningsProviderInfoSustainedFailure(provider) {
+		if providerUnentitled(provider.Status, provider.LastFailure) || earningsProviderInfoSustainedFailure(provider) {
 			continue
 		}
 		return false
@@ -155,7 +154,7 @@ func earningsProviderInfoSustainedFailure(provider rpc.EarningsProviderInfo) boo
 	if provider.NextAttempt == nil || failure.FailedAt.IsZero() {
 		return false
 	}
-	return provider.NextAttempt.Sub(failure.FailedAt) >= earnings.SourceRefusalRetryMax
+	return provider.NextAttempt.Sub(failure.FailedAt) >= SourceRefusalRetryMax
 }
 
 // EquitySession tells whether a date is a US equity session, by weekday

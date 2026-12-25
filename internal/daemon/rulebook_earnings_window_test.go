@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
-	"github.com/osauer/canary/v5/internal/daemon/ruledata"
 	"github.com/osauer/canary/v5/internal/earningsdates"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -139,7 +138,7 @@ func TestAssembleEarningsUsesExpectedWindowsWithoutACurrentDate(t *testing.T) {
 		t.Fatalf("UNLISTED = %+v, want the reason there is no window", info)
 	}
 
-	health, degraded := ruledata.EarningsHealth(infos[:2], now)
+	health, degraded := earnings.BookHealth(infos[:2], now)
 	if !degraded || health.Status != rpc.SourceStatusPartial || !strings.Contains(strings.Join(health.Notes, " "), "expected 2027-01-12 to") {
 		t.Fatalf("earnings input = %+v (degraded %v), want partial and still not ok", health, degraded)
 	}

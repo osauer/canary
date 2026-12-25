@@ -74,7 +74,7 @@ func (c *Cache) kickSecondaryRecheckLocked(ctx context.Context, targets []Refres
 	}
 	for _, target := range targets {
 		last := c.symbols[strings.ToUpper(strings.TrimSpace(target.Symbol))].Providers[c.secondaryProvider].LastAttempt
-		if !ProviderUnentitled(last.Status, last.LastFailure) {
+		if !providerUnentitled(last.Status, last.LastFailure) {
 			continue
 		}
 		c.secondaryRechecking = true
@@ -92,7 +92,7 @@ func (c *Cache) kickSecondaryRecheckLocked(ctx context.Context, targets []Refres
 // answer is out of date as soon as the account proves it holds the feed.
 func (c *Cache) providerDueLocked(provider string, state ProviderState, now time.Time) bool {
 	if provider == c.secondaryProvider && c.secondaryAccess == secondaryEntitled &&
-		ProviderUnentitled(state.LastAttempt.Status, state.LastAttempt.LastFailure) {
+		providerUnentitled(state.LastAttempt.Status, state.LastAttempt.LastFailure) {
 		return true
 	}
 	return earningsProviderDue(provider, state, now)
@@ -266,7 +266,7 @@ func (c *Cache) RefreshTarget(ctx context.Context, target RefreshTarget) {
 		// An unentitled feed is an account-level verdict the brief already
 		// names; the daily retry that only confirms it is not news.
 		previous := state.Providers[item.provider].LastAttempt
-		if ProviderUnentitled(previous.Status, previous.LastFailure) && ProviderUnentitled(item.attempt.Status, failure) {
+		if providerUnentitled(previous.Status, previous.LastFailure) && providerUnentitled(item.attempt.Status, failure) {
 			logf = c.debugf
 		}
 		logf("earnings provider %s outcome symbol=%s status=%s code=%s stage=%s retryable=%t", item.provider, sym, item.attempt.Status, failure.Code, failure.Stage, failure.Retryable)

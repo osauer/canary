@@ -10,7 +10,6 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/briefrows"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
-	"github.com/osauer/canary/v5/internal/daemon/ruledata"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -48,7 +47,7 @@ func TestAssembleEarningsReadsAKeptPrintAsReported(t *testing.T) {
 	if len(infos) != 1 || infos[0].Status != rpc.EarningsStatusReported || infos[0].ReportedOn != "2026-10-29" || infos[0].Date != "" || infos[0].Source != "fetched" {
 		t.Fatalf("info = %+v", infos[0])
 	}
-	health, degraded := ruledata.EarningsHealth(infos, now)
+	health, degraded := earnings.BookHealth(infos, now)
 	if degraded || health.Status != rpc.SourceStatusOK {
 		t.Fatalf("a kept print is a definitive vendor answer, not a degraded source: %+v", health)
 	}
@@ -136,7 +135,7 @@ func TestAssembleEarningsWithEntitledWSHAndRefusingNasdaq(t *testing.T) {
 		t.Fatalf("PRINTED rule input = %+v, want reported on 2026-12-20", printed)
 	}
 
-	health, degraded := ruledata.EarningsHealth(infos, now)
+	health, degraded := earnings.BookHealth(infos, now)
 	if degraded || health.Status != rpc.SourceStatusOK {
 		t.Fatalf("earnings source health = %+v (degraded=%v), want ok when entitled WSH covers sustained Nasdaq refusal", health, degraded)
 	}
@@ -157,7 +156,7 @@ func TestAssembleEarningsWithEntitledWSHAndRefusingNasdaq(t *testing.T) {
 			}},
 		},
 	}}
-	unentitledHealth, unentitledDegraded := ruledata.EarningsHealth(unentitledInfo, unentitledAt)
+	unentitledHealth, unentitledDegraded := earnings.BookHealth(unentitledInfo, unentitledAt)
 	if !unentitledDegraded || unentitledHealth.LastFailure == nil || unentitledHealth.LastFailure.Code != rpc.SourceFailureTransportFailed || unentitledHealth.LastFailure.Stage != rpc.SourceFailureStageNasdaqRequest {
 		t.Fatalf("unentitled WSH overwrote Nasdaq's failure on earnings health: %+v", unentitledHealth)
 	}

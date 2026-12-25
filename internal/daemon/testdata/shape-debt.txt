@@ -131,7 +131,6 @@ riskcapital -> corestore 1
 riskcapital -> pkg/ibkr 1
 riskcapital -> stateio 1
 ruledata -> bookdelta 1
-ruledata -> earnings 1
 ruledata -> pkg/ibkr 1
 setupmarkouts -> corestore 1
 setupmarkouts -> orderbook 1

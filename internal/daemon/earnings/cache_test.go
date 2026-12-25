@@ -141,7 +141,7 @@ func TestEarningsUnentitledProviderWarnsOncePerVerdict(t *testing.T) {
 		// The stored attempt keeps its full shape: the brief and the legacy
 		// aggregate reader both key on it.
 		got := cache.symbols["SYNTH"].Providers[WSHProvider].LastAttempt
-		if wantUnentitled := step.answer.Failure.Code == rpc.SourceFailureNotEntitled; ProviderUnentitled(got.Status, got.LastFailure) != wantUnentitled {
+		if wantUnentitled := step.answer.Failure.Code == rpc.SourceFailureNotEntitled; providerUnentitled(got.Status, got.LastFailure) != wantUnentitled {
 			t.Fatalf("%s: stored attempt %+v lost its verdict", step.name, got)
 		}
 		now = now.Add(nonRetryableFailureRetry + time.Hour)

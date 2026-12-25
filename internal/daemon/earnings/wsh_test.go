@@ -68,7 +68,7 @@ func TestEarningsSecondaryFeedIsCheckedOncePerAccount(t *testing.T) {
 	for _, sym := range []string{"SYNTHA", "SYNTHB", "SYNTHC"} {
 		state, _ := cache.SymbolStateForTest(sym)
 		wsh := state.Providers[WSHProvider].LastAttempt
-		if !ProviderUnentitled(wsh.Status, wsh.LastFailure) {
+		if !providerUnentitled(wsh.Status, wsh.LastFailure) {
 			t.Fatalf("%s: WSH attempt %+v, want the account's not-entitled verdict", sym, wsh)
 		}
 		if state.Providers[NasdaqProvider].LastAttempt.Status != rpc.EarningsStatusNoDatePublished {

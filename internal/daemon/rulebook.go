@@ -473,11 +473,11 @@ func (s *Server) evaluateRulesModeLocked(ctx context.Context, includeTape, allow
 	if in.Positions.Healthy && pos != nil {
 		in.Names = ruledata.Names(pos, pol, in.BaseCurrency)
 		s.attachRulebookLiquidity(ctx, in.Names, pos, now, allowMaintenance)
-		earnings, infos := s.assembleEarnings(ctx, in.Names, pol, cal, now, allowMaintenance)
-		in.Earnings = earnings
-		in.Names = ruledata.EconomicNames(in.Names, earnings)
+		dates, infos := s.assembleEarnings(ctx, in.Names, pol, cal, now, allowMaintenance)
+		in.Earnings = dates
+		in.Names = ruledata.EconomicNames(in.Names, dates)
 		res.Earnings = infos
-		earningsHealth, degraded := ruledata.EarningsHealth(infos, now)
+		earningsHealth, degraded := earnings.BookHealth(infos, now)
 		earningsDegraded = degraded
 		health = append(health, earningsHealth)
 	} else {
@@ -656,8 +656,8 @@ func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, p
 		info := rpc.EarningsInfo{Symbol: sym, Source: "unknown", Reason: "not_observed"}
 		override, hasOverride := risk.EarningsInput{}, false
 		if raw, ok := overrides[sym]; ok {
-			override, hasOverride = ruledata.ParseOverride(raw, loc)
-			if hasOverride && ruledata.OverrideElapsed(override.Date, now.In(loc)) {
+			override, hasOverride = earnings.ParseOverride(raw, loc)
+			if hasOverride && earnings.OverrideElapsed(override.Date, now.In(loc)) {
 				// A pin whose date has passed is a print that happened, not
 				// the next date. The name resolves from the providers as if
 				// no override were set, and the info discloses the elapsed
@@ -725,7 +725,7 @@ func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, p
 		if hasOverride {
 			override.Source = "override"
 			override.Reason = "override"
-			override.SessionsUntil = ruledata.SessionsUntil(cal, now.In(loc), override.Date)
+			override.SessionsUntil = earnings.SessionsUntil(cal, now.In(loc), override.Date)
 			bySymbol[sym] = override
 			info.Source = "override"
 			info.Status = rpc.EarningsStatusDate
@@ -766,7 +766,7 @@ func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, p
 				if d, err := time.ParseInLocation("2006-01-02", entry.Date, loc); err == nil {
 					e := risk.EarningsInput{Known: true, Date: d, TimeOfDay: entry.TimeOfDay,
 						Estimated: entry.Estimated, Stale: view.Stale, Source: "fetched", Reason: view.Reason,
-						SessionsUntil: ruledata.SessionsUntil(cal, now.In(loc), d)}
+						SessionsUntil: earnings.SessionsUntil(cal, now.In(loc), d)}
 					bySymbol[sym] = e
 					info.Source = "fetched"
 					info.Date = entry.Date
@@ -837,7 +837,7 @@ func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, p
 // the last published date that has passed: once it falls inside the window
 // that quarter has reported, and the list has yet to receive the filing.
 func (s *Server) expectedEarnings(sym, reportedOn string, cal *marketcal.Calendar, today time.Time) (*risk.ExpectedEarnings, *rpc.EarningsExpected, string) {
-	window, gap := s.earningsState.releases.Expected(sym, ruledata.EquitySession(cal))
+	window, gap := s.earningsState.releases.Expected(sym, earnings.EquitySession(cal))
 	if gap != "" {
 		return nil, nil, string(gap)
 	}
@@ -854,7 +854,7 @@ func (s *Server) expectedEarnings(sym, reportedOn string, cal *marketcal.Calenda
 	if day >= from {
 		x.SessionsUntilOpen = new(0)
 	} else {
-		x.SessionsUntilOpen = ruledata.SessionsUntil(cal, today, x.From)
+		x.SessionsUntilOpen = earnings.SessionsUntil(cal, today, x.From)
 	}
 	return x, &rpc.EarningsExpected{Date: window.Estimate.Format(time.DateOnly), From: from, To: to, Open: day >= from,
 		Overdue: x.Overdue, Irregular: x.Irregular, Source: rpc.EarningsExpectedSourceSECFilings, FilingsThrough: window.FilingsThrough}, ""
@@ -912,8 +912,8 @@ func (s *Server) journalRuleTransitionsBound(res *rpc.RulesResult, binding ruleb
 	if res.PolicyFingerprint != nil {
 		policyFingerprint = res.PolicyFingerprint.Key
 	}
-	terminalAuthorities := ruledata.TerminalAuthorities(res)
-	identityAuthorities := ruledata.IdentityAuthorities(res)
+	terminalAuthorities := earnings.TerminalAuthorities(res)
+	identityAuthorities := earnings.IdentityAuthorities(res)
 	prevStatus := map[string]string{}
 	if prev != nil {
 		for _, r := range prev.Rules {

@@ -1,13 +1,12 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package ruledata
+package earnings
 
 import (
 	"sort"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/earnings"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -54,7 +53,7 @@ func IdentityAuthorities(res *rpc.RulesResult) []IdentityAuthority {
 	receipts := make(map[string]candidate)
 	conflictedReceipts := make(map[string]bool)
 	for _, info := range res.Earnings {
-		if !earnings.ValidBrokerEarningsAuthority(info, res.AsOf.UTC()) {
+		if !ValidBrokerEarningsAuthority(info, res.AsOf.UTC()) {
 			continue
 		}
 		identity := info.Identity
@@ -109,7 +108,7 @@ func TerminalAuthorities(res *rpc.RulesResult) []TerminalAuthority {
 	byConID := make(map[int]TerminalAuthority)
 	conflicted := make(map[int]bool)
 	for _, info := range res.Earnings {
-		if !earnings.ValidTerminalEarningsAuthority(info, res.AsOf.UTC()) {
+		if !ValidTerminalEarningsAuthority(info, res.AsOf.UTC()) {
 			continue
 		}
 		terminal := info.Terminal

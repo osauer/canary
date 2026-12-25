@@ -82,7 +82,7 @@ const (
 
 const (
 	earningsReasonConsensus        = "consensus"
-	ReasonSingleSource             = "single_source"
+	reasonSingleSource             = "single_source"
 	earningsReasonRetainedLastGood = "retained_last_good"
 	ReasonConflicting              = "conflicting_sources"
 	earningsReasonDateElapsed      = "date_elapsed"
@@ -429,7 +429,7 @@ func earningsSecondaryAccessCurrent(access SecondaryAccess, checkedAt, now time.
 // answer proves the subscription. Failures leave the verdict as it was.
 func (c *Cache) noteSecondaryAnswerLocked(attempt ProviderAttempt) {
 	switch {
-	case ProviderUnentitled(attempt.Status, attempt.LastFailure):
+	case providerUnentitled(attempt.Status, attempt.LastFailure):
 		c.secondaryAccess, c.secondaryCheckedAt = secondaryNotEntitled, attempt.CompletedAt
 	case attempt.LastFailure == nil:
 		c.secondaryAccess, c.secondaryCheckedAt = secondaryEntitled, attempt.CompletedAt

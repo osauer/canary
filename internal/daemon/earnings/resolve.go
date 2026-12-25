@@ -84,7 +84,7 @@ func resolveEarningsProviders(providers map[string]ProviderState, now time.Time)
 			}
 			stale = stale || candidate.retained || now.Sub(candidate.entry.ObservedAt) > FreshWindow
 		}
-		reason := ReasonSingleSource
+		reason := reasonSingleSource
 		if len(candidates) > 1 {
 			reason = earningsReasonConsensus
 		} else if candidates[0].retained {
@@ -137,18 +137,18 @@ func earningsNasdaqObservedWithoutSecondOpinion(providers map[string]ProviderSta
 		if name == NasdaqProvider {
 			continue
 		}
-		if !ProviderUnentitled(state.LastAttempt.Status, state.LastAttempt.LastFailure) {
+		if !providerUnentitled(state.LastAttempt.Status, state.LastAttempt.LastFailure) {
 			return "", false
 		}
 	}
 	return nasdaq.LastAttempt.Status, true
 }
 
-// ProviderUnentitled reports the one permanently-unusable provider
+// providerUnentitled reports the one permanently-unusable provider
 // state: a non-retryable entitlement refusal. This is the single shared
 // definition — the daemon's resolution ladder and the rulebook's source health
 // must agree on what "we do not hold this feed" looks like.
-func ProviderUnentitled(status string, failure *rpc.SourceFailure) bool {
+func providerUnentitled(status string, failure *rpc.SourceFailure) bool {
 	return status == rpc.EarningsStatusTransportFailure && failure != nil &&
 		failure.Code == rpc.SourceFailureNotEntitled && !failure.Retryable &&
 		(failure.Stage == rpc.SourceFailureStageWSHMetadata || failure.Stage == rpc.SourceFailureStageWSHEvent)
@@ -207,7 +207,7 @@ func resolveLiveEarningsProviders(providers map[string]ProviderState, now time.T
 				}
 			}
 		}
-		reason := ReasonSingleSource
+		reason := reasonSingleSource
 		if len(live) > 1 {
 			reason = earningsReasonConsensus
 		}
@@ -246,7 +246,7 @@ func earningsLiveDefinitiveWithoutContradiction(providers map[string]ProviderSta
 		if status == rpc.EarningsStatusNoDatePublished || status == rpc.EarningsStatusUnsupportedSecurity {
 			continue
 		}
-		if ProviderUnentitled(status, state.LastAttempt.LastFailure) || earningsProviderSustainedFailure(state, now) {
+		if providerUnentitled(status, state.LastAttempt.LastFailure) || earningsProviderSustainedFailure(state, now) {
 			continue
 		}
 		return "", false
@@ -320,7 +320,7 @@ func projectEarningsProviders(providers map[string]ProviderState) []rpc.Earnings
 		attempt := state.LastAttempt
 		info := rpc.EarningsProviderInfo{
 			Provider: provider, Status: attempt.Status, AttemptedAt: attempt.AttemptedAt,
-			NextAttempt: CloneTimePointer(attempt.NextAttempt), LastFailure: cloneEarningsSourceFailure(attempt.LastFailure),
+			NextAttempt: cloneTimePointer(attempt.NextAttempt), LastFailure: cloneEarningsSourceFailure(attempt.LastFailure),
 		}
 		if attempt.Entry != nil {
 			info.Date = attempt.Entry.Date
@@ -343,7 +343,7 @@ func projectEarningsIdentity(symbol string, identity *earningsIdentityState, now
 	attempt := identity.LastAttempt
 	info := &rpc.EarningsIdentityInfo{
 		Outcome: attempt.Outcome, NotApplicable: usableEarningsNotApplicable(identity, now), AttemptedAt: attempt.AttemptedAt,
-		NextAttempt: CloneTimePointer(attempt.NextAttempt), LastFailure: cloneEarningsSourceFailure(attempt.LastFailure),
+		NextAttempt: cloneTimePointer(attempt.NextAttempt), LastFailure: cloneEarningsSourceFailure(attempt.LastFailure),
 	}
 	if info.NotApplicable {
 		proof := identity.LastNotApplicable

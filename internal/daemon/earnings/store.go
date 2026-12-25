@@ -129,7 +129,7 @@ func (s *earningsStore) loadEvents(ctx context.Context) (map[string][]Event, err
 	for _, row := range rows {
 		out[row.Symbol] = append(out[row.Symbol], Event{
 			Date: row.Date, Source: row.Source, TimeOfDay: row.TimeOfDay, Estimated: row.Estimated,
-			FirstSeen: row.FirstSeen, LastSeen: row.LastSeen, WithdrawnAt: CloneTimePointer(row.WithdrawnAt),
+			FirstSeen: row.FirstSeen, LastSeen: row.LastSeen, WithdrawnAt: cloneTimePointer(row.WithdrawnAt),
 		})
 	}
 	return out, nil
@@ -655,14 +655,14 @@ func cloneEarningsSymbolState(in SymbolState) SymbolState {
 	for provider, state := range in.Providers {
 		copyState := state
 		copyState.LastAttempt.Entry = cloneEarningsEntry(state.LastAttempt.Entry)
-		copyState.LastAttempt.NextAttempt = CloneTimePointer(state.LastAttempt.NextAttempt)
+		copyState.LastAttempt.NextAttempt = cloneTimePointer(state.LastAttempt.NextAttempt)
 		copyState.LastAttempt.LastFailure = cloneEarningsSourceFailure(state.LastAttempt.LastFailure)
 		copyState.LastGood = cloneEarningsEntry(state.LastGood)
 		out.Providers[provider] = copyState
 	}
 	if in.Identity != nil {
 		identity := *in.Identity
-		identity.LastAttempt.NextAttempt = CloneTimePointer(in.Identity.LastAttempt.NextAttempt)
+		identity.LastAttempt.NextAttempt = cloneTimePointer(in.Identity.LastAttempt.NextAttempt)
 		identity.LastAttempt.LastFailure = cloneEarningsSourceFailure(in.Identity.LastAttempt.LastFailure)
 		if in.Identity.LastNotApplicable != nil {
 			proof := *in.Identity.LastNotApplicable
@@ -681,8 +681,8 @@ func cloneEarningsEntry(entry *Entry) *Entry {
 	return &copyEntry
 }
 
-// CloneTimePointer copies the time; nil stays nil.
-func CloneTimePointer(value *time.Time) *time.Time {
+// cloneTimePointer copies the time; nil stays nil.
+func cloneTimePointer(value *time.Time) *time.Time {
 	if value == nil {
 		return nil
 	}
