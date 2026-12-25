@@ -17,11 +17,18 @@
 //	            declarations that never reach Server
 //	state       what a type with a lock guards is read or written outside its
 //	            methods, its constructors and its own file; a field that is
-//	            itself an owner with methods may be reached to call it
+//	            itself an owner with methods may be reached to call it, and of
+//	            Server and the groups it holds by value only locks, atomics,
+//	            maps and channels count, since the rest is set once at start
 //	global      a package variable changes after it is declared
 //	goroutine   a go statement starts work nobody waits for by construction
 //	write       a part calls a method that sends the broker an order
 //	forward     a declaration only renames or passes on what a part exports
+//	surface     a part exports a function, constant or variable that no other
+//	            package uses, a testseams.go file apart
+//
+// The [accepted] section holds breaches that are right as they are, each with
+// its reason, and is edited by hand. They no longer count as open.
 //
 // Both product builds count, default and -tags trading. Run from tools/:
 //
@@ -61,7 +68,7 @@ const (
 )
 
 // sections are the list's sections in the order they are written.
-var sections = []string{"edge", "doc", "misplaced", "state", "global", "goroutine", "write", "forward"}
+var sections = []string{"edge", "doc", "misplaced", "state", "global", "goroutine", "write", "forward", "surface"}
 
 // brokerWrite matches the connector methods that place, cancel, stage or
 // preview an order; scripts/test-sim-scope.sh uses the same names.
@@ -103,6 +110,14 @@ func run(root string, write, verbose bool) error {
 			}
 		}
 	}
+	path := filepath.Join(root, listPath)
+	recorded, accepted, err := readList(path)
+	if err != nil && !(write && errors.Is(err, os.ErrNotExist)) {
+		return err
+	}
+	if err := accepted.apply(now); err != nil {
+		return err
+	}
 	for _, s := range sections[1:] {
 		total := 0
 		for _, n := range now[s] {
@@ -115,11 +130,7 @@ func run(root string, write, verbose bool) error {
 			}
 		}
 	}
-	path := filepath.Join(root, listPath)
-	recorded, err := readList(path)
-	if err != nil && !(write && errors.Is(err, os.ErrNotExist)) {
-		return err
-	}
+	fmt.Printf("daemonshape: accepted  %4d entries\n", len(accepted))
 	if write {
 		if len(recorded) > 0 {
 			if p := grown(now, recorded); len(p) > 0 {
@@ -127,11 +138,38 @@ func run(root string, write, verbose bool) error {
 			}
 			now["edge"] = recorded["edge"]
 		}
-		return writeList(path, now)
+		return writeList(path, now, accepted)
 	}
 	problems := append(grown(now, recorded), stale(now, recorded)...)
 	if len(problems) > 0 {
 		return errors.New("\n" + strings.Join(problems, "\n") + "\nthe rules: internal-docs/guides/daemon-shape.md")
+	}
+	return nil
+}
+
+// exception is a breach that is right as it is.
+type exception struct {
+	section, entry string
+	count          int
+	reason         string
+}
+
+type exceptions []exception
+
+// apply takes the accepted breaches off what the code owes. An exception the
+// code has outgrown fails like any other entry, and so does one it no longer
+// needs.
+func (x exceptions) apply(d debt) error {
+	var p []string
+	for _, e := range x {
+		if n := d[e.section][e.entry]; n > e.count || n == 0 {
+			p = append(p, fmt.Sprintf("accepted %s: %s is %d in the code, %d in the list: look at it again", e.section, e.entry, n, e.count))
+			continue
+		}
+		delete(d[e.section], e.entry)
+	}
+	if len(p) > 0 {
+		return errors.New("\n" + strings.Join(p, "\n"))
 	}
 	return nil
 }
@@ -177,6 +215,7 @@ func analyse(root, tags string) (debt, error) {
 		return nil, err
 	}
 	d := debt{}
+	surface(pkgs, d)
 	for _, p := range pkgs {
 		name, part := strings.CutPrefix(p.PkgPath, rootPath+"/")
 		inDaemon := part || p.PkgPath == rootPath
@@ -371,10 +410,37 @@ func service(t types.Type) bool {
 	return false
 }
 
+// groups are Server and the structs it holds by value.
+func groups(p *packages.Package) map[*types.TypeName]bool {
+	g := map[*types.TypeName]bool{}
+	t, ok := p.Types.Scope().Lookup("Server").(*types.TypeName)
+	if !ok {
+		return g
+	}
+	g[t] = true
+	for f := range t.Type().Underlying().(*types.Struct).Fields() {
+		if n, ok := types.Unalias(f.Type()).(*types.Named); ok && n.Obj().Pkg() == p.Types {
+			g[n.Obj()] = true
+		}
+	}
+	return g
+}
+
+// shared reports whether a field is a lock, an atomic, a map or a channel.
+func shared(t types.Type) bool {
+	switch t.Underlying().(type) {
+	case *types.Map, *types.Chan:
+		return true
+	}
+	n := named(t)
+	return n != nil && n.Pkg() != nil && strings.HasPrefix(n.Pkg().Path(), "sync")
+}
+
 // state counts, per guarded type and file, the uses of what it guards from
 // outside: neither its methods, nor its constructors, nor its file.
 func state(p *packages.Package, d debt) {
 	owner := map[types.Object]*types.TypeName{}
+	group := groups(p)
 	for _, n := range p.Types.Scope().Names() {
 		t, ok := p.Types.Scope().Lookup(n).(*types.TypeName)
 		if !ok || t.IsAlias() {
@@ -382,7 +448,7 @@ func state(p *packages.Package, d debt) {
 		}
 		if s, ok := t.Type().Underlying().(*types.Struct); ok && guarded(s) {
 			for f := range s.Fields() {
-				if !service(f.Type()) {
+				if !service(f.Type()) && (!group[t] || shared(f.Type())) {
 					owner[f] = t
 				}
 			}
@@ -397,9 +463,10 @@ func state(p *packages.Package, d debt) {
 		for v := range dd.objs[0].Type().(*types.Signature).Results().Variables() {
 			mine[named(v.Type())] = true
 		}
+		inner := map[ast.Expr]bool{} // reached through on the way to a counted field
 		ast.Inspect(fd, func(n ast.Node) bool {
 			sel, ok := n.(*ast.SelectorExpr)
-			if !ok {
+			if !ok || inner[sel] {
 				return true
 			}
 			v, ok := p.TypesInfo.Uses[sel.Sel].(*types.Var)
@@ -408,6 +475,7 @@ func state(p *packages.Package, d debt) {
 			}
 			if t := owner[v.Origin()]; t != nil && !mine[t] && where(p, t.Pos()) != where(p, sel.Pos()) {
 				d.add("state", t.Name()+" in "+where(p, sel.Pos()), 1)
+				inner[ast.Unparen(sel.X)] = true
 			}
 			return true
 		})
@@ -466,6 +534,35 @@ func globals(p *packages.Package, d debt) {
 	for o := range changed {
 		if o != nil {
 			d.add("global", o.Name()+" in "+where(p, o.Pos()), 1)
+		}
+	}
+}
+
+// surface finds what a part exports for nobody. A type may be exported
+// because a signature names it, so only functions, constants and variables
+// count.
+func surface(pkgs []*packages.Package, d debt) {
+	type export struct{ path, name string }
+	used := map[export]bool{}
+	for _, p := range pkgs {
+		for _, o := range p.TypesInfo.Uses {
+			if o.Pkg() != nil && o.Pkg() != p.Types && o.Parent() == o.Pkg().Scope() {
+				used[export{o.Pkg().Path(), o.Name()}] = true
+			}
+		}
+	}
+	for _, p := range pkgs {
+		if !strings.HasPrefix(p.PkgPath, rootPath+"/") {
+			continue
+		}
+		for _, n := range p.Types.Scope().Names() {
+			o := p.Types.Scope().Lookup(n)
+			if _, isType := o.(*types.TypeName); isType || !o.Exported() || used[export{p.PkgPath, n}] {
+				continue
+			}
+			if f := where(p, o.Pos()); filepath.Base(f) != "testseams.go" {
+				d.add("surface", n+" in "+f, 1)
+			}
 		}
 	}
 }
@@ -554,9 +651,11 @@ const header = `# What internal/daemon still owes the rules in
 #	go -C tools run ./daemonshape -write
 # [edge] is the design: which part may import which other part or a broker
 # client, and who outside the daemon may import a part. Edit it by hand.
+# [accepted] holds breaches that are right as they are, by hand too:
+#	<section>: <entry> <count> # <reason>
 `
 
-func writeList(path string, d debt) error {
+func writeList(path string, d debt, accepted exceptions) error {
 	var b strings.Builder
 	b.WriteString(header)
 	for _, s := range sections {
@@ -565,16 +664,21 @@ func writeList(path string, d debt) error {
 			fmt.Fprintf(&b, "%s %d\n", e, d[s][e])
 		}
 	}
+	b.WriteString("\n[accepted]\n")
+	for _, x := range accepted {
+		fmt.Fprintf(&b, "%s: %s %d # %s\n", x.section, x.entry, x.count, x.reason)
+	}
 	return os.WriteFile(path, []byte(b.String()), 0o644)
 }
 
-func readList(path string) (debt, error) {
+func readList(path string) (debt, exceptions, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer f.Close()
 	d, section := debt{}, ""
+	var accepted exceptions
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
@@ -583,20 +687,33 @@ func readList(path string) (debt, error) {
 		}
 		if s, ok := strings.CutPrefix(line, "["); ok {
 			section = strings.TrimSuffix(s, "]")
-			if !slices.Contains(sections, section) {
-				return nil, fmt.Errorf("%s: unknown section %q", path, section)
+			if section != "accepted" && !slices.Contains(sections, section) {
+				return nil, nil, fmt.Errorf("%s: unknown section %q", path, section)
 			}
 			continue
 		}
+		x := exception{section: section}
+		if section == "accepted" {
+			var ok, reasoned bool
+			x.section, line, ok = strings.Cut(line, ": ")
+			line, x.reason, reasoned = strings.Cut(line, " # ")
+			if !ok || !reasoned || x.reason == "" || x.section == "edge" || !slices.Contains(sections, x.section) {
+				return nil, nil, fmt.Errorf("%s: accepted entry %q needs a section and a reason", path, sc.Text())
+			}
+		}
 		i := strings.LastIndexByte(line, ' ')
 		if section == "" || i < 0 {
-			return nil, fmt.Errorf("%s: stray line %q", path, line)
+			return nil, nil, fmt.Errorf("%s: stray line %q", path, line)
 		}
-		n, err := strconv.Atoi(line[i+1:])
-		if err != nil {
-			return nil, fmt.Errorf("%s: %q has no count", path, line)
+		x.entry = line[:i]
+		if x.count, err = strconv.Atoi(line[i+1:]); err != nil {
+			return nil, nil, fmt.Errorf("%s: %q has no count", path, line)
 		}
-		d.add(section, line[:i], n)
+		if section == "accepted" {
+			accepted = append(accepted, x)
+		} else {
+			d.add(section, x.entry, x.count)
+		}
 	}
-	return d, sc.Err()
+	return d, accepted, sc.Err()
 }

@@ -13,6 +13,7 @@ The root is `internal/daemon` itself. A part is a package below it.
 |---|---|
 | **One job per package.** A part says its job in its package comment and stands in the [architecture page](../../docs/docs/internals/architecture.md)'s table. | `doc` |
 | **Dependencies point one way.** A part never imports the root. It imports another part, or a broker client, only where the list's `[edge]` section says so. That section is the design and changes by hand. | `edge` |
+| **A part exports only what someone uses.** A function, constant or variable no other package names is not exported. | `surface` |
 | **The root connects things.** Code that needs nothing of the running daemon lives in a part. A file of the root may keep up to 150 lines of small helpers beside their caller. | `misplaced` |
 | **Shared state has one owner.** What a type with a lock guards is touched by its methods, its constructors and its own file. Everyone else calls a method. | `state` |
 | **No package variable changes** after it is declared. | `global` |
@@ -20,9 +21,40 @@ The root is `internal/daemon` itself. A part is a package below it.
 | **Only the root sends orders.** A part calls no method that places, cancels, stages or previews one. | `write` |
 | **No pass-through code.** A move leaves no alias, constant or function behind that only repeats what a part exports. | `forward` |
 
-A move changes no behaviour. It is a commit of its own, its tests move with it
-and keep their assertions, and a defect found on the way is fixed in a separate
-commit. A move on the order path also passes `make test-sim`.
+A move is a commit of its own, its tests move with it and keep their
+assertions, and a defect found on the way is fixed in a separate commit. A move
+on the order path also passes `make test-sim`.
+
+A breach that is right as it is moves to the list's `[accepted]` section with
+its reason: a validator beside the broker write it guards, a test seam, a path
+set once at start, a bounded fan-out its own function waits for. An empty list
+is worth nothing if the code got worse on the way. So do not add a `Server`
+parameter, split a file or hide a lock to satisfy the check.
+
+## What stays in the root
+
+- The connection to the broker, its reconnect and the daemon's start and stop.
+- Every step that sends, changes, cancels, stages or previews an order: the
+  preview and submit path, the executors, the grants and the signature, and
+  the checks that run beside the write.
+- The request handlers, and the code that hands each part what it needs.
+
+The order side gives up its vocabulary and its arithmetic: what was ordered and
+what became of it, how a proposal is sized, what cash a sweep may use. It keeps
+its authority.
+
+## What a change must prove
+
+A move of code changes no behaviour, and the two trees compare equal
+declaration by declaration, names apart. A change of ownership (who holds a
+lock, who runs a loop) is a commit of its own and needs more:
+
+- the race detector over the touched package and the root tests that use it, in
+  both builds;
+- the same locks taken in the same order, with the read, the check and the
+  write still under one lock;
+- for background work, a test that shutdown completes while the work is
+  blocked, and that nothing starts after it.
 
 The rules set no size for a package or a function. A long function on the
 order path is rewritten when it is hard to follow, not to meet a number.
