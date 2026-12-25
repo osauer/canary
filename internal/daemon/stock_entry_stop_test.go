@@ -59,7 +59,7 @@ func TestStockEntryStopLifecycleRequiresFullFillAndLaterChildEvidence(t *testing
 	events := []orderJournalEvent{entry, child, parentAck, childAck}
 	check := func(want string) {
 		t.Helper()
-		views := buildOrderViews(events)
+		views := everyReadOf(t, events)
 		for _, v := range views {
 			if v.OrderRef == "child" {
 				if v.EntryState != want {

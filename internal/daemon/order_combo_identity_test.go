@@ -64,7 +64,7 @@ func TestComboLegExecutionDoesNotBecomeTheOrder(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 6, 15, 40, 0, 0, time.UTC)
 	_, sent, ack := comboCloseEvents(now)
-	before := buildOrderViews([]orderJournalEvent{sent, ack})[0]
+	before := everyReadOf(t, []orderJournalEvent{sent, ack})[0]
 	assertComboIdentity(t, "before any fill", before)
 
 	// As the daemon takes it in: the journal event, then the row's identity.
@@ -79,7 +79,7 @@ func TestComboLegExecutionDoesNotBecomeTheOrder(t *testing.T) {
 		t.Fatalf("the leg's cumulative quantity completed the order at intake: status %s, send state %s", exec.Status, exec.SendState)
 	}
 
-	view := buildOrderViews([]orderJournalEvent{sent, ack, exec})[0]
+	view := everyReadOf(t, []orderJournalEvent{sent, ack, exec})[0]
 	assertComboIdentity(t, "after a leg execution", view)
 	if !view.Open || view.Filled != 0 || view.AvgFillPrice != 0 || view.LastFillPrice != 0 || view.Status != "Submitted" {
 		t.Fatalf("after a leg execution the order reads open %t, filled %g, average %g, last %g, status %s; want open, nothing filled, Submitted",
@@ -91,7 +91,7 @@ func TestComboLegExecutionDoesNotBecomeTheOrder(t *testing.T) {
 		ClientIDPresent: true, Status: "Submitted", Filled: 1, Remaining: 1, AvgFillPrice: 3.10, LastFillPrice: 3.10}, now.Add(3*time.Second))
 	status.Endpoint, status.Mode, status.Account = before.Endpoint, before.Mode, before.Account
 	copyOrderJournalIdentityFromView(&status, view)
-	view = buildOrderViews([]orderJournalEvent{sent, ack, exec, status})[0]
+	view = everyReadOf(t, []orderJournalEvent{sent, ack, exec, status})[0]
 	assertComboIdentity(t, "after the broker's status", view)
 	if !view.Open || view.Filled != 1 || view.Remaining != 1 || view.AvgFillPrice != 3.10 {
 		t.Fatalf("after the broker's status the order reads open %t, filled %g, remaining %g, average %g; want open, 1 of 2 at 3.10",
@@ -117,7 +117,7 @@ func TestComboOrderReadsRightFromAJournalWrittenBeforeTheFix(t *testing.T) {
 	exec.Status, exec.SendState, exec.Filled, exec.Remaining = "Filled", orderSendStateTerminal, 2, 0
 	exec.ExecID, exec.ExecShares, exec.ExecSide, exec.LastFillPrice, exec.AvgFillPrice = "0001.01", 2, "BOT", 1.20, 1.20
 
-	view := buildOrderViews([]orderJournalEvent{sent, ack, exec})[0]
+	view := everyReadOf(t, []orderJournalEvent{sent, ack, exec})[0]
 	assertComboIdentity(t, "replaying the old leg execution", view)
 	if !view.Open || view.Filled != 0 {
 		t.Fatalf("the old journal's leg execution still completes the order: open %t, filled %g", view.Open, view.Filled)
@@ -132,7 +132,7 @@ func TestComboOrderReadsRightFromAJournalWrittenBeforeTheFix(t *testing.T) {
 	leg(&status)
 	status.At, status.Type, status.PermID = now.Add(4*time.Second), orderJournalEventStatusUpdated, 9001
 	status.Status, status.SendState, status.Filled, status.Remaining, status.AvgFillPrice = "Filled", orderSendStateTerminal, 2, 0, 3.10
-	view = buildOrderViews([]orderJournalEvent{sent, ack, exec, lateAck, status})[0]
+	view = everyReadOf(t, []orderJournalEvent{sent, ack, exec, lateAck, status})[0]
 	assertComboIdentity(t, "replaying the old acknowledgement and status", view)
 	if view.Open || view.Filled != 2 || view.AvgFillPrice != 3.10 {
 		t.Fatalf("the broker's Filled status did not complete the order: open %t, filled %g, average %g", view.Open, view.Filled, view.AvgFillPrice)
@@ -154,7 +154,7 @@ func TestRestingComboCloseIsJudgedOnItsLegs(t *testing.T) {
 			}}
 	}
 	check := func(pos *rpc.PositionsResult) rpc.OrderView {
-		views := buildOrderViews([]orderJournalEvent{sent, ack})
+		views := everyReadOf(t, []orderJournalEvent{sent, ack})
 		reconcileFlatPositionProtectiveOrders(views, pos, now)
 		return views[0]
 	}

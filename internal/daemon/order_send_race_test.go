@@ -36,7 +36,7 @@ func TestABrokerErrorBeforeTheSendReturnsIsNotHidden(t *testing.T) {
 					for i := range events {
 						events[i].At = base.Add(time.Duration(i) * time.Second)
 					}
-					views := buildOrderViews(events)
+					views := everyReadOf(t, events)
 					if len(views) != 1 {
 						t.Fatalf("%d orders, want 1", len(views))
 					}
@@ -77,7 +77,7 @@ func TestARefusedChangeDoesNotCloseTheWorkingOrder(t *testing.T) {
 		for i := range events {
 			events[i].At = base.Add(time.Duration(i) * time.Second)
 		}
-		views := buildOrderViews(events)
+		views := everyReadOf(t, events)
 		if len(views) != 1 {
 			t.Fatalf("%d orders, want 1", len(views))
 		}
@@ -191,7 +191,7 @@ func TestAChangeRefusedAfterItsEchoKeepsTheOrderOpen(t *testing.T) {
 				}
 				state = next
 			}
-			for how, views := range map[string][]rpc.OrderView{"whole": buildOrderViews(tc.events), "appended": state.views} {
+			for how, views := range map[string][]rpc.OrderView{"whole": everyReadOf(t, tc.events), "appended": state.views} {
 				if len(views) != 1 {
 					t.Fatalf("%s: %d orders, want 1", how, len(views))
 				}
@@ -226,7 +226,7 @@ func TestAFilledChangeIsNotUndoneByALateRejection(t *testing.T) {
 	for i := range events {
 		events[i].At = base.Add(time.Duration(i) * time.Second)
 	}
-	v := buildOrderViews(events)[0]
+	v := everyReadOf(t, events)[0]
 	if !v.Open || v.LifecycleStatus != rpc.OrderLifecycleUnknownReconcileRequired || v.LimitPrice != 60 || v.Filled != 20 || v.Remaining != 80 {
 		t.Fatalf("open=%v %s limit %g filled %g remaining %g; want open, to check, 60, 20, 80", v.Open, v.LifecycleStatus, v.LimitPrice, v.Filled, v.Remaining)
 	}

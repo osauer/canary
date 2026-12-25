@@ -132,7 +132,7 @@ func TestOCAMembershipSurvivesJournalReplay(t *testing.T) {
 	legacyAck.At, legacyAck.Type, legacyAck.SendState, legacyAck.Status = now.Add(time.Second), orderJournalEventBrokerAcknowledged, orderSendStateBrokerAcknowledged, "Submitted"
 	status := base
 	status.At, status.Type, status.Status, status.Remaining = now.Add(2*time.Second), orderJournalEventStatusUpdated, "Submitted", 70
-	views := buildOrderViews([]orderJournalEvent{sent, legacyAck, status})
+	views := everyReadOf(t, []orderJournalEvent{sent, legacyAck, status})
 	if len(views) != 1 || views[0].OCAGroup != "canary-oca-ord-prot" || views[0].OCAType != ibkrlib.OcaTypeReduceWithBlock || !views[0].Open {
 		t.Fatalf("views = %+v, want one open row still in canary-oca-ord-prot with type 2", views)
 	}

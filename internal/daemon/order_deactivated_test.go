@@ -23,7 +23,7 @@ func TestDeactivatedOrdersStayVisibleWithoutProtectionOrWriteEligibility(t *test
 	events := []orderJournalEvent{ack}
 	assertPaused := func() {
 		t.Helper()
-		views := buildOrderViews(events)
+		views := everyReadOf(t, events)
 		if len(views) != 1 {
 			t.Fatalf("%+v", views)
 		}
@@ -44,7 +44,7 @@ func TestDeactivatedOrdersStayVisibleWithoutProtectionOrWriteEligibility(t *test
 	missingFlag.Deactivated = nil
 	events = append(events, missingFlag)
 	assertPaused()
-	stale := buildOrderViews(events)[0]
+	stale := everyReadOf(t, events)[0]
 	stale.LifecycleStatus = rpc.OrderLifecycleSubmitted
 	if protectionCoverageOrderCounts(stale, rpc.PositionView{Quantity: 10}) {
 		t.Fatal("explicit deactivation lost to an older working status")
@@ -61,7 +61,7 @@ func TestDeactivatedOrdersStayVisibleWithoutProtectionOrWriteEligibility(t *test
 	broker.Status = "Submitted"
 	resumed, _ := orderJournalEventFromLifecycle(broker, now.Add(2*time.Second))
 	events = append(events, resumed)
-	v := buildOrderViews(events)[0]
+	v := everyReadOf(t, events)[0]
 	if !v.Open || v.LifecycleStatus != rpc.OrderLifecycleSubmitted || !v.ModifyEligible {
 		t.Fatalf("failed to resume: %+v", v)
 	}
@@ -70,7 +70,7 @@ func TestDeactivatedOrdersStayVisibleWithoutProtectionOrWriteEligibility(t *test
 			end := status
 			end.Status = terminal
 			seq := append(append([]orderJournalEvent{}, events...), end, status, ack)
-			v := buildOrderViews(seq)[0]
+			v := everyReadOf(t, seq)[0]
 			if v.Open || v.LifecycleStatus == rpc.OrderLifecycleDeactivated {
 				t.Fatalf("terminal order resurrected: %+v", v)
 			}
@@ -79,13 +79,13 @@ func TestDeactivatedOrdersStayVisibleWithoutProtectionOrWriteEligibility(t *test
 	brokerError := status
 	brokerError.Type = orderJournalEventBrokerError
 	brokerError.ErrorCode = 135
-	closed := buildOrderViews([]orderJournalEvent{ack, brokerError, status, ack})[0]
+	closed := everyReadOf(t, []orderJournalEvent{ack, brokerError, status, ack})[0]
 	if closed.Open {
 		t.Fatal("retention resurrected definitive broker error through a late Inactive callback")
 	}
 	// An older Inactive-only callback may be corrected by explicit retention,
 	// but it stays terminal in the absence of that new evidence.
-	if buildOrderViews([]orderJournalEvent{status})[0].Open {
+	if everyReadOf(t, []orderJournalEvent{status})[0].Open {
 		t.Fatal("changed ordinary Inactive semantics")
 	}
 	events = []orderJournalEvent{status, ack}
