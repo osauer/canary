@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package flexstore
 
 import (
 	"context"
@@ -17,7 +17,7 @@ import (
 // statement's sections.
 func writeReport(t *testing.T, name, account, whenGenerated, from, to, body string) {
 	t.Helper()
-	dir, err := flexStatementsDirPath()
+	dir, err := Dir()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,8 +64,8 @@ func fxReport() []byte {
 
 // parseEveryFile reads the selection without the cache: the plain parse the
 // cached statements are compared with.
-func parseEveryFile(ctx context.Context, selection flexEvidenceSelection) ([]flexstmt.Statement, []string, error) {
-	return loadRetainedFlexStatementsWith(ctx, nil, selection, nil, func(ctx context.Context, path string) ([]flexstmt.Statement, error) {
+func parseEveryFile(ctx context.Context, selection Selection) ([]flexstmt.Statement, []string, error) {
+	return loadStatements(ctx, nil, selection, nil, func(ctx context.Context, path string) ([]flexstmt.Statement, error) {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return nil, err
@@ -77,7 +77,7 @@ func parseEveryFile(ctx context.Context, selection flexEvidenceSelection) ([]fle
 // parse shares the same pure parser with readers that have already hashed the
 // files and checked them against the accepted SQLite inventory. Those callers
 // still recheck inventory, query and account authority before serving evidence.
-func (c *retainedFlexCache) parse(ctx context.Context, files []statementProjectionFile) ([]flexstmt.Statement, error) {
+func (c *Cache) parse(ctx context.Context, files []reportFile) ([]flexstmt.Statement, error) {
 	if err := c.lock(ctx); err != nil {
 		return nil, err
 	}

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -21,7 +22,8 @@ import (
 const fxMethod = "closing_native_book_v1"
 
 // errFXAuthorityChanged: the authority moved during the read. The backfill
-// worker tells it and errFlexInventoryChanged apart from other read failures.
+// worker tells it and flexstore.ErrInventoryChanged apart from other read
+// failures.
 var errFXAuthorityChanged = errors.New("reporting_authority_changed")
 
 // fxStatements binds reads to the accepted, active-query inventory and current
@@ -32,25 +34,25 @@ func (s *Server) fxStatements(ctx context.Context) ([]flexstmt.Statement, error)
 	}
 	scope := s.currentBrokerStateScope()
 	selection := s.flexEvidenceSelection()
-	if !brokerScopeConcrete(scope) || !validFlexQueryFingerprint(selection.ActiveQueryFingerprint) {
+	if !brokerScopeConcrete(scope) || !flexstore.ValidQueryFingerprint(selection.ActiveQueryFingerprint) {
 		return nil, fmt.Errorf("reporting_scope_unavailable")
 	}
-	accepted, err := s.flex.retainedFlex.accepted(ctx, s.coreStore, selection)
+	accepted, err := s.flex.retainedFlex.Accepted(ctx, s.coreStore, selection)
 	if err != nil {
 		return nil, err
 	}
-	defer accepted.close()
-	out, err := accepted.parse(ctx)
+	defer accepted.Close()
+	out, err := accepted.Parse(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 		return nil, fmt.Errorf("accepted_statement_invalid")
 	}
-	if !accepted.current(ctx) || selection != s.flexEvidenceSelection() || !sameBrokerScope(scope, s.currentBrokerStateScope()) {
+	if !accepted.Current(ctx) || selection != s.flexEvidenceSelection() || !sameBrokerScope(scope, s.currentBrokerStateScope()) {
 		return nil, errFXAuthorityChanged
 	}
-	out, _ = retainedStatementsForScope(out, scope)
+	out, _ = flexstore.ForAccount(out, scope)
 	return out, nil
 }
 
@@ -445,7 +447,7 @@ func (b *fxBackfill) start(ctx context.Context, d fxBackfillDeps) {
 				activeQuery = query
 			}
 			rows, err := d.Statements(ctx)
-			if errors.Is(err, errFlexInventoryChanged) || errors.Is(err, errFXAuthorityChanged) {
+			if errors.Is(err, flexstore.ErrInventoryChanged) || errors.Is(err, errFXAuthorityChanged) {
 				// The daily Flex check saves its report under the shared lane and
 				// refreshes the projection only after leaving it, so a read in
 				// between sees files the projection does not list yet. Reconcile
@@ -675,7 +677,7 @@ func (s *Server) fetchFXStatement(ctx context.Context, from, to time.Time) (flex
 				return &flexFetchFailure{reason: rpc.ReconReportReasonReportInvalid, detail: "historical FX report does not match requested range"}
 			}
 		}
-		outcome, err = retainFlexStatementAgainst(ctx, raw, flexEvidenceSelection{ActiveQueryFingerprint: flexQueryFingerprint(query)}, true, s.loadCachedRetainedFlexStatements)
+		outcome, err = retainFlexStatementAgainst(ctx, raw, flexstore.Selection{ActiveQueryFingerprint: flexstore.QueryFingerprint(query)}, true, s.loadCachedRetainedFlexStatements)
 		return err
 	})
 	return outcome, err

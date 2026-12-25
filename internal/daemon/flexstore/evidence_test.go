@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package flexstore
 
 import (
 	"crypto/sha256"
@@ -30,19 +30,19 @@ func TestEdgeProjectedEvidenceUsesTheSQLiteRestatementWinner(t *testing.T) {
 		}
 	}
 	lowDigest, highDigest := [sha256.Size]byte{1}, [sha256.Size]byte{2}
-	files := []statementProjectionFile{
+	files := []reportFile{
 		{name: "lexically-larger-payload.xml", size: 1, digest: lowDigest, statements: []flexstmt.Statement{statement(999)}},
 		{name: "authoritative-digest-winner.xml", size: 1, digest: highDigest, statements: []flexstmt.Statement{statement(1)}},
 	}
-	fileRows, days, records, versions, err := buildStatementProjection(files, generated, "")
+	fileRows, days, records, versions, err := buildProjection(files, generated, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.ReplaceStatementProjection(t.Context(), statementProjectionScope, fileRows, days, records, versions); err != nil {
+	if err := store.ReplaceStatementProjection(t.Context(), BaseScope, fileRows, days, records, versions); err != nil {
 		t.Fatal(err)
 	}
 	scope := stateio.BrokerScope{Account: "UEDGE1", Mode: rpc.AccountModeLive}
-	evidence, err := loadStatementEvidence(t.Context(), store, statementProjectionScope, scope, "scope_synthetic")
+	evidence, err := LoadEvidence(t.Context(), store, BaseScope, scope, "scope_synthetic")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,13 +57,13 @@ func TestEdgeProjectedEvidenceUsesTheSQLiteRestatementWinner(t *testing.T) {
 func TestInferEdgeBaseCurrencyUsesBrokerConversionEvidence(t *testing.T) {
 	one := 1.0
 	pointNine := .9
-	if got := inferEdgeBaseCurrency([]flexstmt.Statement{{FXRates: []*flexstmt.FXRate{{ToCurrency: "EUR", Rate: &pointNine}}}}); got != "EUR" {
+	if got := BaseCurrency([]flexstmt.Statement{{FXRates: []*flexstmt.FXRate{{ToCurrency: "EUR", Rate: &pointNine}}}}); got != "EUR" {
 		t.Fatalf("conversion target base=%q", got)
 	}
-	if got := inferEdgeBaseCurrency([]flexstmt.Statement{{Trades: []*flexstmt.Trade{{Currency: "USD", FXRateToBase: &one}}}}); got != "USD" {
+	if got := BaseCurrency([]flexstmt.Statement{{Trades: []*flexstmt.Trade{{Currency: "USD", FXRateToBase: &one}}}}); got != "USD" {
 		t.Fatalf("identity-rate base=%q", got)
 	}
-	if got := inferEdgeBaseCurrency([]flexstmt.Statement{{Trades: []*flexstmt.Trade{{Currency: "USD", FXRateToBase: &one}, {Currency: "CAD", FXRateToBase: &one}}}}); got != "" {
+	if got := BaseCurrency([]flexstmt.Statement{{Trades: []*flexstmt.Trade{{Currency: "USD", FXRateToBase: &one}, {Currency: "CAD", FXRateToBase: &one}}}}); got != "" {
 		t.Fatalf("ambiguous identity-rate base=%q", got)
 	}
 }

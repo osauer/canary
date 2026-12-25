@@ -17,6 +17,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -151,7 +152,7 @@ func TestFXPeriodsAndHistoricalExposure(t *testing.T) {
 // not published. A different, older generation is still refused.
 func TestFlexRetentionAcceptsAReservedHeldCopy(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	selection := flexEvidenceSelection{ActiveQueryFingerprint: flexQueryFingerprint("synthetic-query")}
+	selection := flexstore.Selection{ActiveQueryFingerprint: flexstore.QueryFingerprint("synthetic-query")}
 	daily := []byte(strings.ReplaceAll(string(reportingFlexFixture("20260720", "20260824")), "20260824;120000", "20260825;023400"))
 	first, err := retainFlexStatementWithGenerationPolicy(t.Context(), daily, selection, false)
 	if err != nil {
@@ -176,7 +177,7 @@ func TestFlexRetentionAcceptsAReservedHeldCopy(t *testing.T) {
 
 func TestFXHistoricalRetentionScopesGeneration(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	selection := flexEvidenceSelection{ActiveQueryFingerprint: flexQueryFingerprint("synthetic-query")}
+	selection := flexstore.Selection{ActiveQueryFingerprint: flexstore.QueryFingerprint("synthetic-query")}
 	annual := reportingFlexFixture("20260101", "20260824")
 	if _, err := retainFlexStatementWithGenerationPolicy(t.Context(), annual, selection, false); err != nil {
 		t.Fatal(err)
@@ -192,7 +193,7 @@ func TestFXHistoricalRetentionScopesGeneration(t *testing.T) {
 	if _, err := retainFlexStatementWithGenerationPolicy(t.Context(), older, selection, true); err == nil {
 		t.Fatal("older generation of same daily scope accepted")
 	}
-	otherQuery := flexEvidenceSelection{ActiveQueryFingerprint: flexQueryFingerprint("other-synthetic-query")}
+	otherQuery := flexstore.Selection{ActiveQueryFingerprint: flexstore.QueryFingerprint("other-synthetic-query")}
 	if _, err := retainFlexStatementWithGenerationPolicy(t.Context(), older, otherQuery, true); err != nil {
 		t.Fatal("other query's generation contaminated scope", err)
 	}
@@ -395,7 +396,7 @@ type fxWorkerHarness struct {
 func newFXWorkerHarness(t *testing.T) *fxWorkerHarness {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	dir, err := flexStatementsDirPath()
+	dir, err := flexstore.Dir()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -434,7 +435,7 @@ func newFXWorkerHarness(t *testing.T) *fxWorkerHarness {
 // refreshing the SQLite projection.
 func (h *fxWorkerHarness) save(t *testing.T, stamp string, raw []byte) {
 	t.Helper()
-	name := "flex-" + flexQueryFingerprint("123") + "-" + stamp + ".xml"
+	name := "flex-" + flexstore.QueryFingerprint("123") + "-" + stamp + ".xml"
 	if err := os.WriteFile(filepath.Join(h.dir, name), raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -557,7 +558,7 @@ func TestFXBackfillStopsWhereNoRetryCanHelp(t *testing.T) {
 			t.Errorf("code %s: parked %v, wait %s; want %v, %s", tc.code, parked, wait, tc.parked, tc.wait)
 		}
 	}
-	if parked, wait := fxFailureWait(errFlexInventoryChanged, delay); parked || wait != delay {
+	if parked, wait := fxFailureWait(flexstore.ErrInventoryChanged, delay); parked || wait != delay {
 		t.Errorf("a local read failure: parked %v, wait %s", parked, wait)
 	}
 }

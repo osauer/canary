@@ -11,6 +11,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -24,7 +25,7 @@ func TestFlexQueryRotationKeepsRetiredEvidenceOutOfActiveProjection(t *testing.T
 	}
 	t.Cleanup(func() { _ = store.Close() })
 
-	dir, err := flexStatementsDirPath()
+	dir, err := flexstore.Dir()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +45,7 @@ func TestFlexQueryRotationKeepsRetiredEvidenceOutOfActiveProjection(t *testing.T
 		t.Fatal(err)
 	}
 	oldSelection := srv.flexEvidenceSelection()
-	oldScope := statementProjectionScopeForSelection(oldSelection)
+	oldScope := flexstore.ScopeFor(oldSelection)
 	legacyRecords, err := store.LoadStatementRecords(t.Context(), oldScope, []string{corestore.StatementRecordMetadata}, 10)
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +78,7 @@ func TestFlexQueryRotationKeepsRetiredEvidenceOutOfActiveProjection(t *testing.T
 	}
 
 	srv.cfg.Flex.QueryID = "222"
-	newFingerprint := flexQueryFingerprint("222")
+	newFingerprint := flexstore.QueryFingerprint("222")
 	if _, err := srv.retainFlexStatementForQuery(t.Context(), flexGenerationFixture(false), newFingerprint, false); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +89,7 @@ func TestFlexQueryRotationKeepsRetiredEvidenceOutOfActiveProjection(t *testing.T
 	if newSelection.ActiveQueryFingerprint != newFingerprint {
 		t.Fatalf("query generation binding=%+v", newSelection)
 	}
-	newRecords, err := store.LoadStatementRecords(t.Context(), statementProjectionScopeForSelection(newSelection), []string{corestore.StatementRecordMetadata}, 10)
+	newRecords, err := store.LoadStatementRecords(t.Context(), flexstore.ScopeFor(newSelection), []string{corestore.StatementRecordMetadata}, 10)
 	if err != nil || len(newRecords) != 1 {
 		t.Fatalf("replacement active projection records=%d err=%v", len(newRecords), err)
 	}

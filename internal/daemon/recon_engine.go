@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/flexstmt"
@@ -116,7 +117,7 @@ func (s *Server) buildReconReportWithSnapshotContext(ctx context.Context) (*rpc.
 		res.InputHealth = append(health, rpc.SourceHealth{Source: "statements", Status: "unavailable"})
 		return res, nil, nil
 	}
-	statements, skipped := retainedStatementsForScope(statements, scope)
+	statements, skipped := flexstore.ForAccount(statements, scope)
 	res.Counts[reconSkippedSiblingStatementsCount] = skipped
 	if len(statements) == 0 {
 		res.Status = rpc.ReconStatusUnavailable
@@ -234,28 +235,8 @@ func (s *Server) buildReconReportWithSnapshotContext(ctx context.Context) (*rpc.
 	return res, snapshot, nil
 }
 
-// retainedStatementsForScope keeps statement truth on one concrete broker
-// account. A retained Flex response may contain several sibling statements;
-// those siblings remain broker evidence on disk, but they cannot participate
-// in this account's reconciliation or capital projection.
-func retainedStatementsForScope(statements []flexstmt.Statement, scope stateio.BrokerScope) ([]flexstmt.Statement, int) {
-	if !brokerScopeConcrete(scope) {
-		return nil, len(statements)
-	}
-	selected := make([]flexstmt.Statement, 0, len(statements))
-	skipped := 0
-	for _, statement := range statements {
-		if strings.EqualFold(strings.TrimSpace(statement.AccountID), strings.TrimSpace(scope.Account)) {
-			selected = append(selected, statement)
-			continue
-		}
-		skipped++
-	}
-	return selected, skipped
-}
-
 func reconScopeIdentity(scope stateio.BrokerScope) string {
-	if !brokerScopeConcrete(scope) {
+	if !scope.Concrete() {
 		return ""
 	}
 	return stateio.OpaqueIdentity("reconciliation-scope-v1", strings.ToUpper(strings.TrimSpace(scope.KeyAccount())), strings.ToLower(strings.TrimSpace(scope.Mode)))

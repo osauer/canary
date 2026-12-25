@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package flexstore
 
 import (
 	"context"
@@ -20,32 +20,26 @@ import (
 // capital events, account scope and time on every read. The cache belongs to
 // this daemon and retains at most the currently selected file set; changing
 // query generation or removing a file drops its parsed view on the next read.
-type retainedFlexCache struct {
+type Cache struct {
 	once sync.Once
 	gate chan struct{}
-	rows map[string]retainedFlexEntry
+	rows map[string]cacheEntry
 	// shared is nil until the next parse once a file has been dropped, so rows
 	// that only the dropped file stated are released with it.
-	shared *flexSharedRows
+	shared *sharedRows
 }
 
-type retainedFlexEntry struct {
+type cacheEntry struct {
 	digest     [sha256.Size]byte
 	statements []flexstmt.Statement
 }
 
-// loadActiveRetainedFlexStatementsContext returns the retained statements of
-// the configured query (retainedFlexCache.load).
-func (s *Server) loadActiveRetainedFlexStatementsContext(ctx context.Context, checkpoint func(string) error) ([]flexstmt.Statement, []string, error) {
-	return s.flex.retainedFlex.load(ctx, checkpoint, s.flexEvidenceSelection())
-}
-
-// load returns the retained statements of selection and names each file that
+// Load returns the retained statements of selection and names each file that
 // no longer parses. checkpoint, when set, may stop the read between files.
 // The returned outer slice is caller-owned. Nested statement evidence is
 // immutable and shared; all consumers filter, merge or project it without
 // editing the parsed records.
-func (c *retainedFlexCache) load(ctx context.Context, checkpoint func(string) error, selection flexEvidenceSelection) ([]flexstmt.Statement, []string, error) {
+func (c *Cache) Load(ctx context.Context, checkpoint func(string) error, selection Selection) ([]flexstmt.Statement, []string, error) {
 	if err := c.lock(ctx); err != nil {
 		return nil, nil, err
 	}
@@ -53,7 +47,7 @@ func (c *retainedFlexCache) load(ctx context.Context, checkpoint func(string) er
 	// Hash unchanged files with one reusable buffer, without allocating their
 	// complete XML or trusting names, size, modification time or broker dates.
 	buffer := make([]byte, 32*1024)
-	return loadRetainedFlexStatementsWith(ctx, checkpoint, selection, c.retainFiles, func(ctx context.Context, path string) ([]flexstmt.Statement, error) {
+	return loadStatements(ctx, checkpoint, selection, c.retainFiles, func(ctx context.Context, path string) ([]flexstmt.Statement, error) {
 		entry, err := c.read(ctx, path, buffer)
 		if err != nil {
 			return nil, err
@@ -65,9 +59,9 @@ func (c *retainedFlexCache) load(ctx context.Context, checkpoint func(string) er
 // Keep completed files even when a later parse is cancelled. Keying by the
 // selected filename bounds retained progress to one verified version per file.
 // The content digest, never the filename alone, determines whether it is reused.
-func (c *retainedFlexCache) retainFiles(names []string) {
+func (c *Cache) retainFiles(names []string) {
 	if c.rows == nil {
-		c.rows = make(map[string]retainedFlexEntry, len(names))
+		c.rows = make(map[string]cacheEntry, len(names))
 	}
 	selected := make(map[string]bool, len(names))
 	for _, name := range names {
@@ -80,27 +74,27 @@ func (c *retainedFlexCache) retainFiles(names []string) {
 	}
 }
 
-func (c *retainedFlexCache) drop(name string) {
+func (c *Cache) drop(name string) {
 	if _, ok := c.rows[name]; ok {
 		delete(c.rows, name)
 		c.shared = nil
 	}
 }
 
-func (c *retainedFlexCache) retain(name string, digest [sha256.Size]byte, statements []flexstmt.Statement) retainedFlexEntry {
+func (c *Cache) retain(name string, digest [sha256.Size]byte, statements []flexstmt.Statement) cacheEntry {
 	if c.shared == nil {
-		c.shared = newFlexSharedRows()
+		c.shared = newSharedRows()
 		for _, entry := range c.rows {
 			c.shared.share(entry.statements)
 		}
 	}
 	c.shared.share(statements)
-	entry := retainedFlexEntry{digest: digest, statements: statements}
+	entry := cacheEntry{digest: digest, statements: statements}
 	c.rows[name] = entry
 	return entry
 }
 
-func (c *retainedFlexCache) lock(ctx context.Context) error {
+func (c *Cache) lock(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -113,13 +107,13 @@ func (c *retainedFlexCache) lock(ctx context.Context) error {
 	}
 }
 
-func (c *retainedFlexCache) parseLocked(ctx context.Context, files []statementProjectionFile) ([]flexstmt.Statement, error) {
+func (c *Cache) parseLocked(ctx context.Context, files []reportFile) ([]flexstmt.Statement, error) {
 	names := make([]string, len(files))
 	for i, file := range files {
 		names[i] = file.name
 	}
 	c.retainFiles(names)
-	var missing []statementProjectionFile
+	var missing []reportFile
 	for _, file := range files {
 		if entry, ok := c.rows[file.name]; !ok || entry.digest != file.digest {
 			c.drop(file.name)
@@ -143,7 +137,7 @@ func (c *retainedFlexCache) parseLocked(ctx context.Context, files []statementPr
 // parseMissing parses and retains files, several at a time: the daemon serves
 // nothing until its start has read every report. It keeps what it parsed when
 // one fails, and returns the error of the first file that did.
-func (c *retainedFlexCache) parseMissing(ctx context.Context, files []statementProjectionFile) error {
+func (c *Cache) parseMissing(ctx context.Context, files []reportFile) error {
 	type parsed struct {
 		index      int
 		statements []flexstmt.Statement
@@ -190,8 +184,8 @@ func (c *retainedFlexCache) parseMissing(ctx context.Context, files []statementP
 	return first.err
 }
 
-func (c *retainedFlexCache) read(ctx context.Context, path string, buffer []byte) (retainedFlexEntry, error) {
-	var empty retainedFlexEntry
+func (c *Cache) read(ctx context.Context, path string, buffer []byte) (cacheEntry, error) {
+	var empty cacheEntry
 	info, err := os.Lstat(path)
 	if err != nil {
 		return empty, err

@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -181,7 +182,7 @@ func TestReportingCandidateValidationLeavesNoDurableOrProjectionSideEffects(t *t
 	core := openTestCoreStore(t, filepath.Join(privateTestDir(t), "daemon.db"))
 	t.Cleanup(func() { _ = core.Close() })
 	restartFlexCheckWith(t, srv, core, flexFetchStateV2{
-		QueryFingerprint: flexQueryFingerprint("222"), Stage: rpc.ReconReportStateRetryScheduled,
+		QueryFingerprint: flexstore.QueryFingerprint("222"), Stage: rpc.ReconReportStateRetryScheduled,
 		LastReason: rpc.ReconReportReasonResponseInvalid, LastBrokerCode: "1025", LastRetryable: true,
 	})
 	beforeState, beforeStatus := readFlexCheckState(t, core), srv.flexFetchStatusAt(srv.now())
@@ -213,7 +214,7 @@ func TestReportingCandidateValidationLeavesNoDurableOrProjectionSideEffects(t *t
 		t.Fatal("candidate validation scheduled an Edge rebuild")
 	default:
 	}
-	dir, err := flexStatementsDirPath()
+	dir, err := flexstore.Dir()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -281,14 +282,14 @@ func TestReportingStatusPublishesOnlyTypedBrokerAndManifestDiagnostics(t *testin
 	stateHome := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", stateHome)
 	tokenPath := writeReportingTestToken(t)
-	dir, err := flexStatementsDirPath()
+	dir, err := flexstore.Dir()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	fixtureName := "flex-" + flexQueryFingerprint("123") + "-fixture.xml"
+	fixtureName := "flex-" + flexstore.QueryFingerprint("123") + "-fixture.xml"
 	if err := os.WriteFile(filepath.Join(dir, fixtureName), reportingFlexFixture("20260801", "20260824"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -303,7 +304,7 @@ func TestReportingStatusPublishesOnlyTypedBrokerAndManifestDiagnostics(t *testin
 		t.Fatal(err)
 	}
 	restartFlexCheckWith(t, srv, store, flexFetchStateV2{
-		QueryFingerprint: flexQueryFingerprint("123"), Stage: rpc.ReconReportStateRetryScheduled,
+		QueryFingerprint: flexstore.QueryFingerprint("123"), Stage: rpc.ReconReportStateRetryScheduled,
 		LastAttempt: now.Add(-time.Minute), TargetDate: dateOnlyUTC(now),
 		LastReason: rpc.ReconReportReasonResponseInvalid, LastBrokerCode: "1025", LastRetryable: true,
 		NextAttempt: now.Add(flexRetryAfterFail),
@@ -472,14 +473,14 @@ func TestReportingStatusReadsSaturdayFlex1025AsMaintenance(t *testing.T) {
 	stateHome := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", stateHome)
 	tokenPath := writeReportingTestToken(t)
-	dir, err := flexStatementsDirPath()
+	dir, err := flexstore.Dir()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	fixtureName := "flex-" + flexQueryFingerprint("123") + "-fixture.xml"
+	fixtureName := "flex-" + flexstore.QueryFingerprint("123") + "-fixture.xml"
 	if err := os.WriteFile(filepath.Join(dir, fixtureName), reportingFlexFixture("20261101", "20261119"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -494,7 +495,7 @@ func TestReportingStatusReadsSaturdayFlex1025AsMaintenance(t *testing.T) {
 		t.Fatal(err)
 	}
 	restartFlexCheckWith(t, srv, store, flexFetchStateV2{
-		QueryFingerprint: flexQueryFingerprint("123"), Stage: rpc.ReconReportStateRetryScheduled,
+		QueryFingerprint: flexstore.QueryFingerprint("123"), Stage: rpc.ReconReportStateRetryScheduled,
 		LastAttempt: now.Add(-time.Minute), TargetDate: dateOnlyUTC(now),
 		LastReason: rpc.ReconReportReasonResponseInvalid, LastBrokerCode: "1025", LastRetryable: true,
 		NextAttempt: now.Add(flexRetryAfterFail),

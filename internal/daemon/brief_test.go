@@ -21,6 +21,7 @@ import (
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/daemon/gammastore"
 	"github.com/osauer/canary/v5/internal/daemon/gammazero"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
@@ -421,10 +422,10 @@ func TestRestartAfterRawRetentionResumesProjectionWithoutRedownload(t *testing.T
 	if err := first.flex.flexFetch.bindCore(t.Context(), firstCore); err != nil {
 		t.Fatal(err)
 	}
-	queryFingerprint := flexQueryFingerprint("daily-report")
+	queryFingerprint := flexstore.QueryFingerprint("daily-report")
 	fixtureName := "flex-" + queryFingerprint + "-crash.xml"
 	writeFlexFixture(t, fixtureName, "20260721;070000", "20260714", "20260720", "")
-	dir, _ := flexStatementsDirPath()
+	dir, _ := flexstore.Dir()
 	if err := os.Chtimes(filepath.Join(dir, fixtureName), now, now); err != nil {
 		t.Fatal(err)
 	}
@@ -511,7 +512,7 @@ func TestDrawdownLatchFlexRechecksBackOffUntilCoverage(t *testing.T) {
 	}
 
 	// Retained coverage reaching the latch day ends the rechecks.
-	writeFlexFixture(t, "flex-"+flexQueryFingerprint("daily-report")+"-latch-covered.xml", "20260810;170000", "20260810", "20260810", "")
+	writeFlexFixture(t, "flex-"+flexstore.QueryFingerprint("daily-report")+"-latch-covered.xml", "20260810;170000", "20260810", "20260810", "")
 	if err := s.refreshStatementProjection(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -537,7 +538,7 @@ func writeFlexFixture(t *testing.T, name, whenGenerated, from, to, body string) 
 
 func writeFlexFixtureForAccount(t *testing.T, name, account, whenGenerated, from, to, body string) {
 	t.Helper()
-	dir, err := flexStatementsDirPath()
+	dir, err := flexstore.Dir()
 	if err != nil {
 		t.Fatal(err)
 	}

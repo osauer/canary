@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package flexstore
 
 import (
 	"fmt"
@@ -39,7 +39,7 @@ func writeYearToDateReport(t *testing.T, name string, day, days int, price strin
 	writeReport(t, name, "U1234567", generated.Format("20060102;150405"), "20260101", generated.AddDate(0, 0, -1).Format("20060102"), yearToDateBody(days, price))
 }
 
-func retainedHeap() uint64 {
+func heapInUse() uint64 {
 	runtime.GC()
 	runtime.GC()
 	var stats runtime.MemStats
@@ -51,24 +51,24 @@ func retainedHeap() uint64 {
 // number of retained files times the length of the year.
 func TestRetainedFlexKeepsRepeatedRowsOnce(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	cache := &retainedFlexCache{}
+	cache := &Cache{}
 	load := func(want int) {
 		t.Helper()
-		got, problems, err := cache.load(t.Context(), nil, flexEvidenceSelection{})
+		got, problems, err := cache.Load(t.Context(), nil, Selection{})
 		if err != nil || len(problems) != 0 || len(got) != want {
 			t.Fatalf("statements=%d problems=%v err=%v", len(got), problems, err)
 		}
 	}
 	const files, days = 20, 60
-	empty := retainedHeap()
+	empty := heapInUse()
 	writeYearToDateReport(t, "flex-000.xml", 0, days, "10")
 	load(1)
-	one := retainedHeap() - empty
+	one := heapInUse() - empty
 	for i := 1; i < files; i++ {
 		writeYearToDateReport(t, fmt.Sprintf("flex-%03d.xml", i), i, days, "10")
 	}
 	load(files)
-	all := retainedHeap() - empty
+	all := heapInUse() - empty
 	if all > 4*one {
 		t.Fatalf("%d reports with the same rows keep %d KB, one keeps %d KB", files, all>>10, one>>10)
 	}
@@ -79,17 +79,17 @@ func TestRetainedFlexKeepsRepeatedRowsOnce(t *testing.T) {
 // of the same files, and a row a later report corrects keeps both versions.
 func TestRetainedFlexSharingKeepsEveryFilesOwnEvidence(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	cache := &retainedFlexCache{}
+	cache := &Cache{}
 	writeYearToDateReport(t, "flex-a.xml", 0, 3, "10")
 	writeYearToDateReport(t, "flex-b.xml", 1, 4, "10")
 	writeYearToDateReport(t, "flex-c.xml", 2, 4, "11")
 	check := func(want int) {
 		t.Helper()
-		got, problems, err := cache.load(t.Context(), nil, flexEvidenceSelection{})
+		got, problems, err := cache.Load(t.Context(), nil, Selection{})
 		if err != nil || len(problems) != 0 || len(got) != want {
 			t.Fatalf("statements=%d problems=%v err=%v", len(got), problems, err)
 		}
-		plain, _, err := parseEveryFile(t.Context(), flexEvidenceSelection{})
+		plain, _, err := parseEveryFile(t.Context(), Selection{})
 		if err != nil || !reflect.DeepEqual(got, plain) {
 			t.Fatalf("cached evidence differs from the files: err=%v", err)
 		}
@@ -101,7 +101,7 @@ func TestRetainedFlexSharingKeepsEveryFilesOwnEvidence(t *testing.T) {
 	}
 
 	// The corrected prices go with the only file that stated them.
-	dir, err := flexStatementsDirPath()
+	dir, err := Dir()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,14 +122,14 @@ func TestRetainedFlexSharingKeepsEveryFilesOwnEvidence(t *testing.T) {
 // file and parses another (run with -race).
 func TestRetainedFlexSharingLeavesServedStatementsAlone(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	cache := &retainedFlexCache{}
+	cache := &Cache{}
 	writeYearToDateReport(t, "flex-a.xml", 0, 4, "10")
 	writeYearToDateReport(t, "flex-b.xml", 1, 4, "10")
-	served, _, err := cache.load(t.Context(), nil, flexEvidenceSelection{})
+	served, _, err := cache.Load(t.Context(), nil, Selection{})
 	if err != nil || len(served) != 2 {
 		t.Fatalf("statements=%d err=%v", len(served), err)
 	}
-	dir, err := flexStatementsDirPath()
+	dir, err := Dir()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestRetainedFlexSharingLeavesServedStatementsAlone(t *testing.T) {
 		}
 		done <- total
 	}()
-	if _, _, err := cache.load(t.Context(), nil, flexEvidenceSelection{}); err != nil {
+	if _, _, err := cache.Load(t.Context(), nil, Selection{}); err != nil {
 		t.Fatal(err)
 	}
 	if total := <-done; total != 2*4*5*10 {

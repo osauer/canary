@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package flexstore
 
 import (
 	"fmt"
@@ -19,10 +19,10 @@ func TestStatementFilesAreLoadedWhenTheyAreParsed(t *testing.T) {
 	for i := range reports {
 		writeYearToDateReport(t, fmt.Sprintf("flex-%02d.xml", i), i, 2, "10")
 	}
-	cache := &retainedFlexCache{}
-	read := func() []statementProjectionFile {
+	cache := &Cache{}
+	read := func() []reportFile {
 		t.Helper()
-		files, err := readStatementProjectionFiles(t.Context(), flexEvidenceSelection{})
+		files, err := readFiles(t.Context(), Selection{})
 		if err != nil || len(files) != reports {
 			t.Fatalf("%d files, %v", len(files), err)
 		}
@@ -47,7 +47,7 @@ func TestStatementFilesAreLoadedWhenTheyAreParsed(t *testing.T) {
 
 	// A file replaced after it was fingerprinted is refused, not taken for the
 	// one that was accepted.
-	cache = &retainedFlexCache{}
+	cache = &Cache{}
 	files = read()
 	writeYearToDateReport(t, "flex-05.xml", 5, 2, "99")
 	if _, err := cache.parse(t.Context(), files); err == nil || !strings.Contains(err.Error(), `"flex-05.xml" changed while reading`) {
@@ -55,7 +55,7 @@ func TestStatementFilesAreLoadedWhenTheyAreParsed(t *testing.T) {
 	}
 
 	// Of several broken files the first in order is reported, every time.
-	dir, err := flexStatementsDirPath()
+	dir, err := Dir()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestStatementFilesAreLoadedWhenTheyAreParsed(t *testing.T) {
 		}
 	}
 	for range 20 {
-		cache = &retainedFlexCache{}
+		cache = &Cache{}
 		files = read()
 		_, err := cache.parse(t.Context(), files)
 		if err == nil || !strings.Contains(err.Error(), "flex service envelope") {

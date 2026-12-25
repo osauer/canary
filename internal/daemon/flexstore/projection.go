@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package flexstore
 
 import (
 	"bytes"
@@ -21,17 +21,20 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/flexstmt"
-	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 const (
-	statementProjectionScope   = "statements"
-	statementProjectionVersion = 9
-	statementProjectionStatus  = "parsed_v9"
-	statementProjectionMaxRows = 10000
+	// BaseScope is the store scope of reports without a query of their own.
+	BaseScope = "statements"
+	// ProjectionVersion is the version of the store's view of a report.
+	ProjectionVersion = 9
+	projectionStatus  = "parsed_v9"
+	// MaxRows bounds one read of the view; a read that returns this many is
+	// taken as cut off.
+	MaxRows = 10000
 )
 
-type statementProjectionFile struct {
+type reportFile struct {
 	name   string
 	size   int64
 	digest [sha256.Size]byte
@@ -42,7 +45,7 @@ type statementProjectionFile struct {
 	statements []flexstmt.Statement
 }
 
-func (f statementProjectionFile) load() ([]byte, error) {
+func (f reportFile) load() ([]byte, error) {
 	if f.data != nil {
 		return f.data, nil
 	}
@@ -56,13 +59,15 @@ func (f statementProjectionFile) load() ([]byte, error) {
 	return data, nil
 }
 
-type statementEquityProjectionPayload struct {
+type equityPayload struct {
 	Version    int    `json:"version"`
 	ReportDate string `json:"report_date"`
 	TotalBase  string `json:"total_base"`
 }
 
-type statementMetadataProjectionPayload struct {
+// Metadata is the store's record of one report: what it covers, which
+// sections it carried, its closing positions and its lending rows.
+type Metadata struct {
 	Version          int                          `json:"version"`
 	QueryFingerprint string                       `json:"query_fingerprint,omitempty"`
 	FromDate         time.Time                    `json:"from_date"`
@@ -74,7 +79,7 @@ type statementMetadataProjectionPayload struct {
 	Financing        *flexstmt.FinancingStatement `json:"financing,omitempty"`
 }
 
-// refresh fingerprints the complete retained Flex XML set,
+// Refresh fingerprints the complete retained Flex XML set,
 // parses every changed source before publishing anything, and transactionally
 // replaces only the current inventory/equity winners. The original XML remains
 // the broker evidence; SQLite is its typed derived view.
@@ -82,13 +87,13 @@ type statementMetadataProjectionPayload struct {
 // A read or parse failure leaves the last complete SQLite projection intact.
 // Same-name, same-size restatements are detected by SHA-256, and a removed file
 // retracts the rows that only that file supplied.
-func (c *retainedFlexCache) refresh(ctx context.Context, core *corestore.Store, selection flexEvidenceSelection, now func() time.Time) error {
-	projectionScope := statementProjectionScopeForSelection(selection)
+func (c *Cache) Refresh(ctx context.Context, core *corestore.Store, selection Selection, now func() time.Time) error {
+	projectionScope := ScopeFor(selection)
 	if err := c.lock(ctx); err != nil {
 		return err
 	}
 	defer func() { <-c.gate }()
-	files, err := readStatementProjectionFiles(ctx, selection)
+	files, err := readFiles(ctx, selection)
 	if err != nil {
 		return err
 	}
@@ -101,10 +106,10 @@ func (c *retainedFlexCache) refresh(ctx context.Context, core *corestore.Store, 
 	if _, err := c.parseLocked(ctx, files); err != nil {
 		return err
 	}
-	if statementProjectionInventoryMatches(recorded, files) {
+	if inventoryMatches(recorded, files) {
 		return nil
 	}
-	fileRecords, days, records, recordVersions, err := buildStatementProjection(files, now(), selection.ActiveQueryFingerprint)
+	fileRecords, days, records, recordVersions, err := buildProjection(files, now(), selection.ActiveQueryFingerprint)
 	if err != nil {
 		return err
 	}
@@ -114,28 +119,12 @@ func (c *retainedFlexCache) refresh(ctx context.Context, core *corestore.Store, 
 	return nil
 }
 
-// refreshStatementProjection brings the store's view of the statements up to
-// the retained files (retainedFlexCache.refresh).
-func (s *Server) refreshStatementProjection(ctx context.Context) error {
-	if s == nil || s.coreStore == nil {
-		return fmt.Errorf("statement SQLite authority is unavailable")
-	}
-	return s.flex.retainedFlex.refresh(ctx, s.coreStore, s.flexEvidenceSelection(), s.statementProjectionNow)
-}
-
-func (s *Server) statementProjectionNow() time.Time {
-	if s != nil && s.now != nil {
-		return s.now().UTC()
-	}
-	return time.Now().UTC()
-}
-
-// readStatementProjectionFiles fingerprints the selected regular, non-symlink
+// readFiles fingerprints the selected regular, non-symlink
 // files. Parsing reuses the cached entry of a file whose fingerprint it knows
 // and loads any other. All consumers, including ingestion, use this path so a
 // refresh cannot bypass warm reuse.
-func readStatementProjectionFiles(ctx context.Context, selection flexEvidenceSelection) ([]statementProjectionFile, error) {
-	dir, err := flexStatementsDirPath()
+func readFiles(ctx context.Context, selection Selection) ([]reportFile, error) {
+	dir, err := Dir()
 	if err != nil {
 		return nil, err
 	}
@@ -164,7 +153,7 @@ func readStatementProjectionFiles(ctx context.Context, selection flexEvidenceSel
 		if entry.Type()&os.ModeSymlink != 0 || entry.IsDir() {
 			return nil, fmt.Errorf("statement source %q is not a regular non-symlink file", entry.Name())
 		}
-		included, err := selection.includesRetainedFlexFile(entry.Name())
+		included, err := selection.Includes(entry.Name())
 		if err != nil {
 			return nil, err
 		}
@@ -174,7 +163,7 @@ func readStatementProjectionFiles(ctx context.Context, selection flexEvidenceSel
 	}
 	sort.Sort(sort.Reverse(sort.StringSlice(names)))
 
-	files := make([]statementProjectionFile, 0, len(names))
+	files := make([]reportFile, 0, len(names))
 	buffer := make([]byte, 32*1024)
 	for _, name := range names {
 		if err := ctx.Err(); err != nil {
@@ -217,7 +206,7 @@ func readStatementProjectionFiles(ctx context.Context, selection flexEvidenceSel
 			size != opened.Size() || afterRead.Size() != opened.Size() || !afterRead.ModTime().Equal(opened.ModTime()) {
 			return nil, fmt.Errorf("statement %q changed while reading", name)
 		}
-		files = append(files, statementProjectionFile{
+		files = append(files, reportFile{
 			name: name, size: size, digest: digest, path: path,
 		})
 	}
@@ -249,7 +238,7 @@ func fingerprintStatement(ctx context.Context, f *os.File, buffer []byte) (int64
 	return size, digest, nil
 }
 
-func statementProjectionInventoryMatches(recorded []corestore.StatementFileRecord, files []statementProjectionFile) bool {
+func inventoryMatches(recorded []corestore.StatementFileRecord, files []reportFile) bool {
 	if len(recorded) != len(files) {
 		return false
 	}
@@ -259,14 +248,14 @@ func statementProjectionInventoryMatches(recorded []corestore.StatementFileRecor
 	}
 	for _, file := range files {
 		record, ok := byName[file.name]
-		if !ok || record.SizeBytes != file.size || record.SHA256 != file.digest || record.Status != statementProjectionStatus {
+		if !ok || record.SizeBytes != file.size || record.SHA256 != file.digest || record.Status != projectionStatus {
 			return false
 		}
 	}
 	return true
 }
 
-func buildStatementProjection(files []statementProjectionFile, ingestedAt time.Time, queryFingerprint string) ([]corestore.StatementFileRecord, []corestore.StatementEquityDayRecord, []corestore.StatementRecord, []corestore.StatementRecord, error) {
+func buildProjection(files []reportFile, ingestedAt time.Time, queryFingerprint string) ([]corestore.StatementFileRecord, []corestore.StatementEquityDayRecord, []corestore.StatementRecord, []corestore.StatementRecord, error) {
 	fileRecords := make([]corestore.StatementFileRecord, 0, len(files))
 	dayCandidates := make(map[string][]corestore.StatementEquityDayRecord)
 	rows := newStatementRowVersions()
@@ -281,8 +270,8 @@ func buildStatementProjection(files []statementProjectionFile, ingestedAt time.T
 				day := row.ReportDate.UTC().Format("2006-01-02")
 				key := statement.AccountID + "\x00" + day
 				equityText := strconv.FormatFloat(row.TotalBase, 'g', -1, 64)
-				raw, err := json.Marshal(statementEquityProjectionPayload{
-					Version: statementProjectionVersion, ReportDate: day, TotalBase: equityText,
+				raw, err := json.Marshal(equityPayload{
+					Version: ProjectionVersion, ReportDate: day, TotalBase: equityText,
 				})
 				if err != nil {
 					return nil, nil, nil, nil, fmt.Errorf("encode statement equity projection: %w", err)
@@ -293,35 +282,35 @@ func buildStatementProjection(files []statementProjectionFile, ingestedAt time.T
 					GeneratedAt: generated, RawJSON: raw,
 				})
 			}
-			if err := addStatementTypedRecords(rows, file, statement, queryFingerprint); err != nil {
+			if err := addTypedRecords(rows, file, statement, queryFingerprint); err != nil {
 				return nil, nil, nil, nil, err
 			}
 		}
 		generated := latestGenerated
 		fileRecords = append(fileRecords, corestore.StatementFileRecord{
 			FileKey: file.name, SizeBytes: file.size, SHA256: file.digest,
-			Status: statementProjectionStatus, StatementGeneratedAt: &generated,
+			Status: projectionStatus, StatementGeneratedAt: &generated,
 			IngestedAt: &ingestedAt,
 		})
 	}
 	// Ties keep the first file in name-descending order, as before.
 	days := make([]corestore.StatementEquityDayRecord, 0, len(dayCandidates))
 	for _, key := range slices.Sorted(maps.Keys(dayCandidates)) {
-		days = append(days, statementCurrentSource(dayCandidates[key],
+		days = append(days, currentSource(dayCandidates[key],
 			func(a, b corestore.StatementEquityDayRecord) bool { return a.GeneratedAt.After(b.GeneratedAt) },
 			func(a, b corestore.StatementEquityDayRecord) bool { return bytes.Equal(a.RawJSON, b.RawJSON) }))
 	}
 	return fileRecords, days, rows.current(), rows.versions(), nil
 }
 
-// statementCurrentSource picks one key's current row. The newest generation
+// currentSource picks one key's current row. The newest generation
 // decides the content; the source is the oldest file in the unbroken run of
 // generations that reported exactly that content. A year-to-date file
 // repeating an unchanged row therefore leaves the row on the file that first
 // reported it, while a changed row moves to the newest file. Only retained
 // files are candidates, so removing that first file moves the row to the next
 // file in the run and never leaves it pointing at missing evidence.
-func statementCurrentSource[T any](candidates []T, newer func(a, b T) bool, same func(a, b T) bool) T {
+func currentSource[T any](candidates []T, newer func(a, b T) bool, same func(a, b T) bool) T {
 	ordered := slices.Clone(candidates)
 	slices.SortStableFunc(ordered, func(a, b T) int {
 		switch {
@@ -339,7 +328,7 @@ func statementCurrentSource[T any](candidates []T, newer func(a, b T) bool, same
 	return ordered[source]
 }
 
-func addStatementTypedRecords(rows *statementRowVersions, file statementProjectionFile, statement flexstmt.Statement, queryFingerprint string) error {
+func addTypedRecords(rows *statementRowVersions, file reportFile, statement flexstmt.Statement, queryFingerprint string) error {
 	account := statement.AccountID
 	report := &statementRowReport{generated: statement.WhenGenerated.UTC(), fileKey: file.name, fileDigest: file.digest}
 	add := func(kind, recordKey string, effectiveAt time.Time, payload any) error {
@@ -350,11 +339,11 @@ func addStatementTypedRecords(rows *statementRowVersions, file statementProjecti
 	}
 	metadataKey := "statement:" + statement.FromDate.UTC().Format(time.DateOnly) + ":" + statement.ToDate.UTC().Format(time.DateOnly)
 	positionSnapshot := []flexstmt.OpenPosition(nil)
-	if statementSectionPresent(statement.Coverage, "open_positions") {
+	if sectionPresent(statement.Coverage, "open_positions") {
 		positionSnapshot = append([]flexstmt.OpenPosition{}, statement.Positions...)
 	}
-	if err := add(corestore.StatementRecordMetadata, metadataKey, statement.ToDate, statementMetadataProjectionPayload{
-		Version: statementProjectionVersion, QueryFingerprint: queryFingerprint,
+	if err := add(corestore.StatementRecordMetadata, metadataKey, statement.ToDate, Metadata{
+		Version: ProjectionVersion, QueryFingerprint: queryFingerprint,
 		FromDate: statement.FromDate.UTC(), ToDate: statement.ToDate.UTC(),
 		ManifestVersion: statement.ManifestVersion, Coverage: append([]flexstmt.SectionCoverage(nil), statement.Coverage...),
 		OptionalCoverage: append([]flexstmt.SectionCoverage(nil), statement.OptionalCoverage...),
@@ -405,7 +394,7 @@ func addStatementTypedRecords(rows *statementRowVersions, file statementProjecti
 	return nil
 }
 
-func statementSectionPresent(coverage []flexstmt.SectionCoverage, key string) bool {
+func sectionPresent(coverage []flexstmt.SectionCoverage, key string) bool {
 	for _, section := range coverage {
 		if section.Key == key && section.Present {
 			return true
@@ -418,112 +407,7 @@ func hexDigest(value [sha256.Size]byte) string {
 	return fmt.Sprintf("%x", value[:])
 }
 
-func statementProjectionRecordKey(account, recordKey string) string {
+func projectionRecordKey(account, recordKey string) string {
 	digest := sha256.Sum256([]byte("canary.statement.record.v1\x00" + account + "\x00" + recordKey))
 	return fmt.Sprintf("rec_%x", digest[:16])
-}
-
-// sqliteStatementEquityDays is the SQLite replacement for history.db's
-// statement-equity query. Until is exclusive; returned rows are newest first.
-func (s *Server) sqliteStatementEquityDays(ctx context.Context, since, until time.Time, limit int) ([]rpc.EquityDayEntry, int, error) {
-	if s == nil || s.coreStore == nil {
-		return nil, 0, fmt.Errorf("statement SQLite authority is unavailable")
-	}
-	if limit <= 0 || limit > reconEquityMaxLimit {
-		return nil, 0, fmt.Errorf("statement equity limit is invalid")
-	}
-	fromDay := since.UTC().Format("2006-01-02")
-	toDay := until.UTC().Add(-time.Nanosecond).Format("2006-01-02")
-	projectionScope := s.activeStatementProjectionScope()
-	rows, err := s.coreStore.LoadStatementEquityDays(ctx, projectionScope, fromDay, toDay, statementProjectionMaxRows)
-	if err != nil {
-		return nil, 0, fmt.Errorf("load statement equity projection: %w", err)
-	}
-	if len(rows) == statementProjectionMaxRows {
-		return nil, 0, fmt.Errorf("statement equity projection exceeds supported query size")
-	}
-	sort.Slice(rows, func(i, j int) bool {
-		if rows[i].Day != rows[j].Day {
-			return rows[i].Day > rows[j].Day
-		}
-		return rows[i].AccountKey < rows[j].AccountKey
-	})
-	total := len(rows)
-	if len(rows) > limit {
-		rows = rows[:limit]
-	}
-	entries := make([]rpc.EquityDayEntry, 0, len(rows))
-	for _, row := range rows {
-		equity, err := strconv.ParseFloat(row.EquityBaseText, 64)
-		if err != nil {
-			return nil, 0, fmt.Errorf("decode statement equity for %s: %w", row.Day, err)
-		}
-		entries = append(entries, rpc.EquityDayEntry{
-			Day: row.Day, AccountID: row.AccountKey, EquityBase: equity,
-			SourceStmt: row.StatementFileKey, WhenGenerated: row.GeneratedAt,
-		})
-	}
-	return entries, total, nil
-}
-
-// sqliteStatementsHealth keeps the existing RPC health shape during the
-// authority migration: projected bytes versus the current retained XML set.
-func (s *Server) sqliteStatementsHealth(ctx context.Context) (rpc.HistoryIndexHealth, error) {
-	var health rpc.HistoryIndexHealth
-	if s == nil || s.coreStore == nil {
-		return health, fmt.Errorf("statement SQLite authority is unavailable")
-	}
-	selection := s.flexEvidenceSelection()
-	files, err := s.coreStore.LoadStatementFiles(ctx, statementProjectionScopeForSelection(selection))
-	if err != nil {
-		return health, fmt.Errorf("load statement projection health: %w", err)
-	}
-	for _, file := range files {
-		health.IngestedBytes += file.SizeBytes
-		if file.IngestedAt != nil && file.IngestedAt.After(health.LastIngestAt) {
-			health.LastIngestAt = *file.IngestedAt
-		}
-	}
-	dir, err := flexStatementsDirPath()
-	if err != nil {
-		return health, err
-	}
-	dirInfo, err := os.Lstat(dir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return health, nil
-		}
-		return health, fmt.Errorf("inspect statement health directory: %w", err)
-	}
-	if dirInfo.Mode()&os.ModeSymlink != 0 || !dirInfo.IsDir() {
-		return health, fmt.Errorf("statement health path is not a regular directory")
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return health, nil
-		}
-		return health, fmt.Errorf("read statement health sources: %w", err)
-	}
-	for _, entry := range entries {
-		if !strings.HasSuffix(entry.Name(), ".xml") {
-			continue
-		}
-		included, err := selection.includesRetainedFlexFile(entry.Name())
-		if err != nil {
-			return health, err
-		}
-		if !included {
-			continue
-		}
-		info, err := entry.Info()
-		if err != nil {
-			return health, fmt.Errorf("inspect statement health source %q: %w", entry.Name(), err)
-		}
-		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
-			return health, fmt.Errorf("statement health source %q is not a regular non-symlink file", entry.Name())
-		}
-		health.JournalBytes += info.Size()
-	}
-	return health, nil
 }

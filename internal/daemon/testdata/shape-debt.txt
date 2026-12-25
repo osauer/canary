@@ -15,6 +15,8 @@ coreupgrade -> corestore 1
 coreupgrade -> stateio 1
 earnings -> corestore 1
 earnings -> stateio 1
+flexstore -> corestore 1
+flexstore -> stateio 1
 gammastore -> corestore 1
 gammastore -> pkg/ibkr 1
 gammastore -> stateio 1
@@ -70,21 +72,19 @@ chain.go 1076
 core_rebalance.go 423
 coverage.go 241
 currency_leveling_orders.go 242
-daemon_statement_projection.go 313
 daily_pnl_close_capture.go 170
 daily_pnl_health.go 183
 data_health.go 391
 data_health_collect.go 235
 delta_reduction.go 337
 earnings_wsh.go 441
-edge_authority.go 958
+edge_authority.go 749
 edge_learning.go 159
 edge_levels.go 305
 edge_protection_context.go 171
 fill_quotes.go 697
-flex_fetch.go 641
-flex_retained_cache.go 186
-fx.go 393
+flex_fetch.go 771
+fx.go 536
 fx_cache.go 274
 handlers.go 196
 handlers_account.go 223
@@ -153,7 +153,7 @@ protective_exit.go 321
 protective_oca.go 163
 protective_stop_guard.go 192
 recon_backtest.go 153
-recon_engine.go 391
+recon_engine.go 376
 recon_valuation.go 223
 reduce.go 447
 reduce_portfolio.go 310
@@ -169,7 +169,7 @@ rulebook.go 1131
 rulebook_policy_manager.go 155
 rulebook_regime_stage.go 209
 scorecard_authority.go 367
-server_state.go 639
+server_state.go 634
 server_test_seams.go 161
 setup_coverage.go 293
 setup_markouts.go 247
@@ -283,9 +283,6 @@ engineRuntime in replay_history.go 1
 engineRuntime in risk_policy_handlers.go 4
 engineRuntime in server.go 2
 engineRuntime in strategy_target.go 2
-flexRuntime in flex_fetch.go 4
-flexRuntime in fx.go 32
-flexRuntime in reporting.go 2
 gammaComputation in gammazero/read.go 1
 gammaZeroCache in gammazero/service.go 6
 gatewayRuntime in broker_opend.go 4
@@ -410,8 +407,7 @@ earnings/releases.go 1
 edge_authority.go 1
 edge_flex_acquisition.go 1
 edge_levels.go 1
-flex_fetch.go 1
-flex_retained_cache.go 1
+flexstore/cache.go 1
 gateway_app_watch.go 1
 handlers_quote.go 1
 market_data.go 2

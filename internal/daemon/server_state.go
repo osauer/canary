@@ -13,6 +13,7 @@ import (
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -171,7 +172,7 @@ type flexRuntime struct {
 	// the broker; sanitized status only, never the token.
 	flexFetch flexFetchState
 	// retainedFlex reuses parsed, content-verified evidence for recurring reads.
-	retainedFlex retainedFlexCache
+	retainedFlex flexstore.Cache
 	// cashInterest keeps the broker's cash interest tiers read from the
 	// retained statements (cash_interest_rates.go).
 	cashInterest cashInterestTiersCache

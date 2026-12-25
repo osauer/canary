@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 )
 
@@ -83,21 +84,21 @@ func requireFlexLaneHeld(t *testing.T, s *Server, message string) {
 func seedStatements(t *testing.T, store *corestore.Store, query string, now time.Time, reports ...[]byte) {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", privateTestDir(t))
-	dir, err := flexStatementsDirPath()
+	dir, err := flexstore.Dir()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	selection := flexEvidenceSelection{ActiveQueryFingerprint: flexQueryFingerprint(query)}
+	selection := flexstore.Selection{ActiveQueryFingerprint: flexstore.QueryFingerprint(query)}
 	for i, raw := range reports {
 		name := fmt.Sprintf("flex-%s-%d.xml", selection.ActiveQueryFingerprint, i)
 		if err := os.WriteFile(filepath.Join(dir, name), raw, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := (&retainedFlexCache{}).refresh(t.Context(), store, selection, func() time.Time { return now }); err != nil {
+	if err := (&flexstore.Cache{}).Refresh(t.Context(), store, selection, func() time.Time { return now }); err != nil {
 		t.Fatal(err)
 	}
 }

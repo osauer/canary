@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/flexstmt"
@@ -399,11 +400,11 @@ func TestEdgeFlexAcquisitionMigratesV1AndRestartsWhenSameQuerySchemaChanged(t *t
 		coreStore: store,
 		now:       func() time.Time { return now },
 	}
-	queryFingerprint := flexQueryFingerprint(srv.cfg.Flex.QueryID)
+	queryFingerprint := flexstore.QueryFingerprint(srv.cfg.Flex.QueryID)
 	digest := sha256.Sum256([]byte("same-query-current-schema"))
 	file := corestore.StatementFileRecord{FileKey: "current.xml", SHA256: digest, Status: "parsed"}
-	payload, err := json.Marshal(statementMetadataProjectionPayload{
-		Version: statementProjectionVersion, QueryFingerprint: queryFingerprint,
+	payload, err := json.Marshal(flexstore.Metadata{
+		Version: flexstore.ProjectionVersion, QueryFingerprint: queryFingerprint,
 		FromDate: now.AddDate(0, 0, -34), ToDate: now.AddDate(0, 0, -1), ManifestVersion: flexstmt.ManifestVersion,
 		Coverage: []flexstmt.SectionCoverage{{Key: "equity", Present: true, RowCount: 1, ObservedFields: []string{"reportDate", "total"}}},
 	})
@@ -470,15 +471,15 @@ func TestEdgeFlexAcquisitionAdoptsRecentCompleteReceiptWhenSchemaBasisChanges(t 
 		coreStore: store,
 		now:       func() time.Time { return now },
 	}
-	queryFingerprint := flexQueryFingerprint(srv.cfg.Flex.QueryID)
+	queryFingerprint := flexstore.QueryFingerprint(srv.cfg.Flex.QueryID)
 	anchor := latestCompletedFlexDate(now)
 	ranges := edgeFlexRanges(anchor)
 	files := make([]corestore.StatementFileRecord, 0, len(ranges)+1)
 	records := make([]corestore.StatementRecord, 0, len(ranges)+1)
 	dailyGenerated := now.Add(-10 * time.Minute)
 	dailyDigest := sha256.Sum256([]byte("daily-schema-evidence"))
-	dailyRaw, err := json.Marshal(statementMetadataProjectionPayload{
-		Version: statementProjectionVersion, QueryFingerprint: queryFingerprint,
+	dailyRaw, err := json.Marshal(flexstore.Metadata{
+		Version: flexstore.ProjectionVersion, QueryFingerprint: queryFingerprint,
 		FromDate: anchor.AddDate(0, 0, -(edgeDailyLookbackDays - 1)), ToDate: anchor,
 		ManifestVersion: flexstmt.ManifestVersion,
 	})
@@ -498,8 +499,8 @@ func TestEdgeFlexAcquisitionAdoptsRecentCompleteReceiptWhenSchemaBasisChanges(t 
 		digest := sha256.Sum256([]byte(fmt.Sprintf("receipt-%d", i)))
 		fileKey := fmt.Sprintf("receipt-%d.xml", i)
 		files = append(files, corestore.StatementFileRecord{FileKey: fileKey, SHA256: digest, Status: "parsed"})
-		raw, marshalErr := json.Marshal(statementMetadataProjectionPayload{
-			Version: statementProjectionVersion, QueryFingerprint: queryFingerprint,
+		raw, marshalErr := json.Marshal(flexstore.Metadata{
+			Version: flexstore.ProjectionVersion, QueryFingerprint: queryFingerprint,
 			FromDate: item.From, ToDate: item.To, ManifestVersion: flexstmt.ManifestVersion,
 		})
 		if marshalErr != nil {

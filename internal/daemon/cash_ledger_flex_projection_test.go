@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -16,7 +17,7 @@ import (
 func syntheticFlexProjectionInputs() (flexCashBaseline, stateio.BrokerScope, cashSweepLedgerRow, cashSweepSettlement, cashSweepCommitments) {
 	scope := stateio.BrokerScope{Account: "U-SYNTHETIC", Mode: rpc.AccountModeLive}
 	day := time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)
-	baseline := flexCashBaseline{Scope: scope, QueryFingerprint: flexQueryFingerprint("synthetic-query"), ReportFingerprint: "synthetic-report",
+	baseline := flexCashBaseline{Scope: scope, QueryFingerprint: flexstore.QueryFingerprint("synthetic-query"), ReportFingerprint: "synthetic-report",
 		ToDate: day, ReportDate: day, AcceptedAt: day.Add(30 * time.Hour), ActivityFrom: day,
 		Currencies: map[string]flexCashBaselineCurrency{"EUR": {EndingCash: new(12000.0), EndingSettledCash: new(10000.0)}}}
 	current := cashSweepLedgerRow{Observed: true, TradeDate: 16000, ExchangeRate: 1}

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package flexstore
 
 import (
 	"bytes"
@@ -77,7 +77,7 @@ func (v *statementRowVersions) addShared(report *statementRowReport, kind, accou
 	if err := v.add(report, kind, account, recordKey, effectiveAt, row); err != nil {
 		return err
 	}
-	history := v.histories[statementRowKey(kind, statementProjectionRecordKey(account, recordKey))]
+	history := v.histories[statementRowKey(kind, projectionRecordKey(account, recordKey))]
 	v.known[key] = knownStatementRow{history: history, content: history.sightings[len(history.sightings)-1].content}
 	return nil
 }
@@ -87,7 +87,7 @@ func (v *statementRowVersions) add(report *statementRowReport, kind, account, re
 	if err != nil {
 		return fmt.Errorf("encode %s statement record: %w", kind, err)
 	}
-	projectionKey := statementProjectionRecordKey(account, recordKey)
+	projectionKey := projectionRecordKey(account, recordKey)
 	key := statementRowKey(kind, projectionKey)
 	history := v.histories[key]
 	if history == nil {
@@ -134,11 +134,11 @@ func (v *statementRowVersions) versions() []corestore.StatementRecord {
 	return out
 }
 
-// current returns each row's current record (statementCurrentSource).
+// current returns each row's current record (currentSource).
 func (v *statementRowVersions) current() []corestore.StatementRecord {
 	out := make([]corestore.StatementRecord, 0, len(v.histories))
 	for _, key := range slices.Sorted(maps.Keys(v.histories)) {
-		source := statementCurrentSource(v.histories[key].sightings,
+		source := currentSource(v.histories[key].sightings,
 			func(a, b statementRowSighting) bool {
 				return a.report.generated.After(b.report.generated) || (a.report.generated.Equal(b.report.generated) &&
 					strings.Compare(hexDigest(a.report.fileDigest), hexDigest(b.report.fileDigest)) > 0)

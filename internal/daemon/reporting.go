@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -125,11 +126,11 @@ func (s *Server) loadReportingStatements(ctx context.Context) ([]flexstmt.Statem
 	if s == nil || s.coreStore == nil {
 		return nil, fmt.Errorf("reporting projection authority unavailable")
 	}
-	records, err := s.coreStore.LoadStatementRecords(ctx, s.activeStatementProjectionScope(), []string{corestore.StatementRecordMetadata}, statementProjectionMaxRows)
+	records, err := s.coreStore.LoadStatementRecords(ctx, s.activeStatementProjectionScope(), []string{corestore.StatementRecordMetadata}, flexstore.MaxRows)
 	if err != nil {
 		return nil, err
 	}
-	if len(records) == statementProjectionMaxRows {
+	if len(records) == flexstore.MaxRows {
 		return nil, fmt.Errorf("reporting metadata projection exceeds supported size")
 	}
 	return reportingStatementsFromMetadata(records)
@@ -216,9 +217,9 @@ func reportingStatementsFromMetadata(records []corestore.StatementRecord) ([]fle
 			Coverage         []flexstmt.SectionCoverage `json:"coverage"`
 			OptionalCoverage []flexstmt.SectionCoverage `json:"optional_coverage,omitempty"`
 		}
-		if err := json.Unmarshal(record.RawJSON, &item); err != nil || item.Version != statementProjectionVersion ||
+		if err := json.Unmarshal(record.RawJSON, &item); err != nil || item.Version != flexstore.ProjectionVersion ||
 			item.FromDate.IsZero() || item.ToDate.IsZero() || item.FromDate.After(item.ToDate) ||
-			item.QueryFingerprint != "" && !validFlexQueryFingerprint(item.QueryFingerprint) {
+			item.QueryFingerprint != "" && !flexstore.ValidQueryFingerprint(item.QueryFingerprint) {
 			return nil, fmt.Errorf("decode reporting statement metadata projection")
 		}
 		statements = append(statements, flexstmt.Statement{

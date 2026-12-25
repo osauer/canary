@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 )
@@ -56,26 +57,26 @@ func (s *Server) flexSettledCashBaseline(scope stateio.BrokerScope, now time.Tim
 		return fail("Flex cash baseline requires a concrete current broker scope and accepted reporting authority")
 	}
 	selection := s.flexEvidenceSelection()
-	if !validFlexQueryFingerprint(selection.ActiveQueryFingerprint) {
+	if !flexstore.ValidQueryFingerprint(selection.ActiveQueryFingerprint) {
 		return fail("Flex cash baseline requires an active Activity Flex Query")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	accepted, err := s.flex.retainedFlex.accepted(ctx, s.coreStore, selection)
+	accepted, err := s.flex.retainedFlex.Accepted(ctx, s.coreStore, selection)
 	switch {
-	case errors.Is(err, errFlexInventoryUnavailable):
+	case errors.Is(err, flexstore.ErrInventoryUnavailable):
 		return fail("accepted Flex statement inventory is unavailable")
-	case errors.Is(err, errFlexInventoryChanged):
+	case errors.Is(err, flexstore.ErrInventoryChanged):
 		return fail("Flex statement bytes do not match accepted active-query evidence")
 	case err != nil:
 		return fail("Flex cash baseline read exceeded its budget")
 	}
-	defer accepted.close()
-	if _, err := accepted.parse(ctx); err != nil {
+	defer accepted.Close()
+	if _, err := accepted.Parse(ctx); err != nil {
 		return fail("accepted Flex statement could not be parsed")
 	}
 	statements := []flexCashSourceStatement{}
-	for _, report := range accepted.reports() {
+	for _, report := range accepted.Reports() {
 		if ctx.Err() != nil {
 			return fail("Flex cash baseline read exceeded its budget")
 		}
@@ -92,7 +93,7 @@ func (s *Server) flexSettledCashBaseline(scope stateio.BrokerScope, now time.Tim
 	}
 	// Scope, query rotation and accepted inventory can change while local files
 	// are read. Recheck all three before returning any historical cash values.
-	if !accepted.current(ctx) || s.flexEvidenceSelection() != selection || !sameBrokerScope(scope, s.currentBrokerStateScope()) {
+	if !accepted.Current(ctx) || s.flexEvidenceSelection() != selection || !sameBrokerScope(scope, s.currentBrokerStateScope()) {
 		return fail("Flex cash baseline authority changed during the read")
 	}
 	return baseline, nil
@@ -100,7 +101,7 @@ func (s *Server) flexSettledCashBaseline(scope stateio.BrokerScope, now time.Tim
 
 func selectFlexCashBaseline(query string, scope stateio.BrokerScope, statements []flexCashSourceStatement, now time.Time) (flexCashBaseline, error) {
 	fail := func(reason string) (flexCashBaseline, error) { return flexCashBaseline{}, fmt.Errorf("%s", reason) }
-	if !validFlexQueryFingerprint(query) || !brokerScopeConcrete(scope) || now.IsZero() {
+	if !flexstore.ValidQueryFingerprint(query) || !brokerScopeConcrete(scope) || now.IsZero() {
 		return fail("Flex cash baseline identity is unavailable")
 	}
 	metadata := make([]flexstmt.Statement, 0, len(statements))

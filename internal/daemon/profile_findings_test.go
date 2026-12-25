@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -23,7 +24,7 @@ func TestProjectionRefreshReusesVerifiedStatementBytes(t *testing.T) {
 	acceptSyntheticFlexCash(t, s, raw)
 	// Simulate startup with accepted SQLite evidence and an empty parse cache.
 	// One refresh must warm itself; no FX/cash read should be required first.
-	s.flex.retainedFlex = retainedFlexCache{}
+	s.flex.retainedFlex = flexstore.Cache{}
 	if err := s.refreshStatementProjection(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +43,7 @@ func TestProjectionRefreshReusesVerifiedStatementBytes(t *testing.T) {
 
 func TestReportingMetadataSkipsUnusedPositionAndFinancingArrays(t *testing.T) {
 	now := time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)
-	item := statementMetadataProjectionPayload{Version: statementProjectionVersion, FromDate: now, ToDate: now, ManifestVersion: flexstmt.ManifestVersion, Financing: &flexstmt.FinancingStatement{}}
+	item := flexstore.Metadata{Version: flexstore.ProjectionVersion, FromDate: now, ToDate: now, ManifestVersion: flexstmt.ManifestVersion, Financing: &flexstmt.FinancingStatement{}}
 	for range 8000 {
 		item.PositionSnapshot = append(item.PositionSnapshot, flexstmt.OpenPosition{})
 		item.Financing.Loans = append(item.Financing.Loans, flexstmt.LendingLoan{})

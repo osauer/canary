@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package flexstore
 
 import (
 	"context"
@@ -28,10 +28,10 @@ func TestRetainedFlexWarmReadsDoNotReparseUnchangedXML(t *testing.T) {
 	}
 	body.WriteString("</CashTransactions>")
 	writeReport(t, "flex-fixture.xml", "U1234567", "20260103;120000", "20260101", "20260102", body.String())
-	cache := &retainedFlexCache{}
+	cache := &Cache{}
 	read := func() []flexstmt.Statement {
 		t.Helper()
-		statements, problems, err := cache.load(t.Context(), nil, flexEvidenceSelection{})
+		statements, problems, err := cache.Load(t.Context(), nil, Selection{})
 		if err != nil || len(problems) != 0 || len(statements) != 1 || len(statements[0].Cash) != 1000 {
 			t.Fatalf("retained statements=%d problems=%v err=%v", len(statements), problems, err)
 		}
@@ -39,7 +39,7 @@ func TestRetainedFlexWarmReadsDoNotReparseUnchangedXML(t *testing.T) {
 	}
 	want := read()
 	cold := testing.AllocsPerRun(1, func() {
-		got, problems, err := parseEveryFile(t.Context(), flexEvidenceSelection{})
+		got, problems, err := parseEveryFile(t.Context(), Selection{})
 		if err != nil || len(problems) != 0 || !reflect.DeepEqual(got, want) {
 			t.Fatalf("uncached evidence differs: problems=%v err=%v", problems, err)
 		}
@@ -60,14 +60,14 @@ func TestRetainedFlexWarmReadsDoNotReparseUnchangedXML(t *testing.T) {
 
 func TestRetainedFlexCacheChecksContentAndCurrentFileSet(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	cache := &retainedFlexCache{}
+	cache := &Cache{}
 	write := func(name string, amount float64) {
 		t.Helper()
 		writeReport(t, name, "U1234567", "20260103;120000", "20260101", "20260102", dividendSection("fixture", amount, "20260102"))
 	}
 	read := func(want int, amount float64) {
 		t.Helper()
-		got, problems, err := cache.load(t.Context(), nil, flexEvidenceSelection{})
+		got, problems, err := cache.Load(t.Context(), nil, Selection{})
 		if err != nil || len(problems) != 0 || len(got) != want {
 			t.Fatalf("read: statements=%d problems=%v err=%v", len(got), problems, err)
 		}
@@ -82,7 +82,7 @@ func TestRetainedFlexCacheChecksContentAndCurrentFileSet(t *testing.T) {
 	write("flex-a.xml", 10)
 	read(1, 10)
 	read(1, 10)
-	dir, _ := flexStatementsDirPath()
+	dir, _ := Dir()
 	path := filepath.Join(dir, "flex-a.xml")
 	before, err := os.Stat(path)
 	if err != nil {
@@ -109,7 +109,7 @@ func TestRetainedFlexCacheChecksContentAndCurrentFileSet(t *testing.T) {
 	if err := os.WriteFile(path, []byte("malformed XML"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got, problems, err := cache.load(t.Context(), nil, flexEvidenceSelection{})
+	got, problems, err := cache.Load(t.Context(), nil, Selection{})
 	if err != nil || len(got) != 0 || len(problems) != 1 || len(cache.rows) != 0 {
 		t.Fatalf("corrupt replacement reused healthy evidence: statements=%d problems=%v err=%v", len(got), problems, err)
 	}
@@ -121,7 +121,7 @@ func TestRetainedFlexCacheChecksContentAndCurrentFileSet(t *testing.T) {
 	if err := os.Symlink(filepath.Join(dir, "missing.xml"), path); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := cache.load(t.Context(), nil, flexEvidenceSelection{}); err == nil {
+	if _, _, err := cache.Load(t.Context(), nil, Selection{}); err == nil {
 		t.Fatal("symlink replacement reused healthy evidence")
 	}
 	if err := os.Remove(path); err != nil {
@@ -132,16 +132,16 @@ func TestRetainedFlexCacheChecksContentAndCurrentFileSet(t *testing.T) {
 
 func TestRetainedFlexCacheQueryRotationAndConcurrentReads(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	cache := &retainedFlexCache{}
+	cache := &Cache{}
 	for _, query := range []string{"fixture-one", "fixture-two"} {
-		writeReport(t, "flex-"+flexQueryFingerprint(query)+"-fixture.xml", query, "20260103;120000", "20260101", "20260102", "")
+		writeReport(t, "flex-"+QueryFingerprint(query)+"-fixture.xml", query, "20260103;120000", "20260101", "20260102", "")
 	}
 	for _, query := range []string{"fixture-one", "fixture-two"} {
-		selection := flexEvidenceSelection{ActiveQueryFingerprint: flexQueryFingerprint(query)}
+		selection := Selection{ActiveQueryFingerprint: QueryFingerprint(query)}
 		var wg sync.WaitGroup
 		for range 12 {
 			wg.Go(func() {
-				got, problems, err := cache.load(t.Context(), nil, selection)
+				got, problems, err := cache.Load(t.Context(), nil, selection)
 				if err != nil || len(problems) != 0 || len(got) != 1 || got[0].AccountID != query {
 					t.Errorf("wrong query evidence: statements=%v problems=%v err=%v", got, problems, err)
 				}
@@ -157,25 +157,25 @@ func TestRetainedFlexCacheQueryRotationAndConcurrentReads(t *testing.T) {
 func TestRetainedFlexCacheWaitCanBeCancelled(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	writeReport(t, "flex-fixture.xml", "U1234567", "20260103;120000", "20260101", "20260102", "")
-	cache := &retainedFlexCache{}
+	cache := &Cache{}
 	entered, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	unblock := sync.OnceFunc(func() { close(release) })
 	defer unblock()
 	go func() {
 		defer close(done)
-		_, _, _ = cache.load(t.Context(), func(stage string) error {
+		_, _, _ = cache.Load(t.Context(), func(stage string) error {
 			if stage == "retained_statements_start" {
 				close(entered)
 				<-release
 			}
 			return nil
-		}, flexEvidenceSelection{})
+		}, Selection{})
 	}()
 	<-entered
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	result := make(chan error, 1)
-	go func() { _, _, err := cache.load(ctx, nil, flexEvidenceSelection{}); result <- err }()
+	go func() { _, _, err := cache.Load(ctx, nil, Selection{}); result <- err }()
 	select {
 	case err := <-result:
 		if !errors.Is(err, context.Canceled) {
@@ -186,7 +186,7 @@ func TestRetainedFlexCacheWaitCanBeCancelled(t *testing.T) {
 	}
 	unblock()
 	<-done
-	if got, _, err := cache.load(t.Context(), nil, flexEvidenceSelection{}); err != nil || len(got) != 1 {
+	if got, _, err := cache.Load(t.Context(), nil, Selection{}); err != nil || len(got) != 1 {
 		t.Fatalf("cancelled waiter poisoned the next read: %v", err)
 	}
 }
@@ -196,14 +196,14 @@ func TestRetainedFlexCancelledScanKeepsVerifiedParses(t *testing.T) {
 	for i := range 2 {
 		writeReport(t, fmt.Sprintf("flex-%d.xml", i), "U1234567", "20260103;120000", "20260101", "20260102", dividendSection(fmt.Sprint(i), float64(i), "20260102"))
 	}
-	cache := &retainedFlexCache{}
-	if _, _, err := cache.load(t.Context(), nil, flexEvidenceSelection{}); err != nil {
+	cache := &Cache{}
+	if _, _, err := cache.Load(t.Context(), nil, Selection{}); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	visited := 0
-	_, _, err := cache.load(ctx, func(stage string) error {
+	_, _, err := cache.Load(ctx, func(stage string) error {
 		if stage == "retained_statement_file" {
 			visited++
 			if visited == 2 {
@@ -211,7 +211,7 @@ func TestRetainedFlexCancelledScanKeepsVerifiedParses(t *testing.T) {
 			}
 		}
 		return ctx.Err()
-	}, flexEvidenceSelection{})
+	}, Selection{})
 	if !errors.Is(err, context.Canceled) || len(cache.rows) != 2 {
 		t.Fatalf("cancelled partial scan discarded verified parses: rows=%d err=%v", len(cache.rows), err)
 	}
@@ -222,11 +222,11 @@ func TestRetainedFlexColdCancelledScanPreservesCompletedFiles(t *testing.T) {
 	for i := range 2 {
 		writeReport(t, fmt.Sprintf("flex-%d.xml", i), "U1234567", "20260103;120000", "20260101", "20260102", dividendSection(fmt.Sprint(i), float64(i), "20260102"))
 	}
-	cache := &retainedFlexCache{}
+	cache := &Cache{}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	visited := 0
-	_, _, err := cache.load(ctx, func(stage string) error {
+	_, _, err := cache.Load(ctx, func(stage string) error {
 		if stage == "retained_statement_file" {
 			visited++
 			if visited == 2 {
@@ -234,26 +234,26 @@ func TestRetainedFlexColdCancelledScanPreservesCompletedFiles(t *testing.T) {
 			}
 		}
 		return ctx.Err()
-	}, flexEvidenceSelection{})
+	}, Selection{})
 	if !errors.Is(err, context.Canceled) || len(cache.rows) != 1 {
 		t.Fatalf("cold cancellation discarded a completed parse: rows=%d err=%v", len(cache.rows), err)
 	}
-	if got, problems, err := cache.load(t.Context(), nil, flexEvidenceSelection{}); err != nil || len(problems) != 0 || len(got) != 2 || len(cache.rows) != 2 {
+	if got, problems, err := cache.Load(t.Context(), nil, Selection{}); err != nil || len(problems) != 0 || len(got) != 2 || len(cache.rows) != 2 {
 		t.Fatalf("next scan could not finish: rows=%d problems=%v err=%v", len(got), problems, err)
 	}
 }
 
 func TestFXEvidenceCacheRestatementAndRetraction(t *testing.T) {
-	file := func(raw []byte) statementProjectionFile {
-		return statementProjectionFile{name: "flex-fixture.xml", data: raw, digest: sha256.Sum256(raw)}
+	file := func(raw []byte) reportFile {
+		return reportFile{name: "flex-fixture.xml", data: raw, digest: sha256.Sum256(raw)}
 	}
 	raw := fxReport()
-	cache := &retainedFlexCache{}
-	rows, err := cache.parse(t.Context(), []statementProjectionFile{file(raw)})
+	cache := &Cache{}
+	rows, err := cache.parse(t.Context(), []reportFile{file(raw)})
 	if err != nil || len(rows) != 1 || len(cache.rows) != 1 {
 		t.Fatal("initial evidence", err)
 	}
-	repeated, err := cache.parse(t.Context(), []statementProjectionFile{file(raw)})
+	repeated, err := cache.parse(t.Context(), []reportFile{file(raw)})
 	if err != nil || repeated[0].FX != rows[0].FX {
 		t.Fatal("exact bytes were reparsed", err)
 	}
@@ -262,7 +262,7 @@ func TestFXEvidenceCacheRestatementAndRetraction(t *testing.T) {
 	if string(restated) == string(raw) {
 		t.Fatal("fixture did not change")
 	}
-	updated, err := cache.parse(t.Context(), []statementProjectionFile{file(restated)})
+	updated, err := cache.parse(t.Context(), []reportFile{file(restated)})
 	if err != nil || updated[0].Equity[0].TotalBase == rows[0].Equity[0].TotalBase || len(cache.rows) != 1 {
 		t.Fatal("restatement reused old evidence", err)
 	}
@@ -272,7 +272,7 @@ func TestFXEvidenceCacheRestatementAndRetraction(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := cache.parse(ctx, []statementProjectionFile{file(raw)}); err != context.Canceled {
+	if _, err := cache.parse(ctx, []reportFile{file(raw)}); err != context.Canceled {
 		t.Fatal("cancelled read parsed evidence", err)
 	}
 }

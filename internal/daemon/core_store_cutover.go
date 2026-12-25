@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 )
@@ -67,7 +68,7 @@ func (s *Server) createAndPublishCoreStore(ctx context.Context) (*corestore.Stor
 	if err := initializeFreshTradingAuthority(ctx, store); err != nil {
 		return nil, fmt.Errorf("initialize fresh trading authority: %w", err)
 	}
-	if err := store.ReplaceStatementProjection(ctx, statementProjectionScope, nil, nil, nil, nil); err != nil {
+	if err := store.ReplaceStatementProjection(ctx, flexstore.BaseScope, nil, nil, nil, nil); err != nil {
 		return nil, fmt.Errorf("initialize fresh statement projection: %w", err)
 	}
 	if err := initializeCleanProposalOpportunityAuthority(ctx, store); err != nil {

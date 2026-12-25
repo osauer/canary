@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -108,11 +109,11 @@ func selectEdgeOptionOpenPositions(in []edgecore.OptionOpenPosition, limit int) 
 // file first. A file that no longer parses is reported, never skipped
 // silently.
 func loadRetainedFlexStatements() ([]flexstmt.Statement, []string, error) {
-	return loadRetainedFlexStatementsContextSelected(context.Background(), nil, flexEvidenceSelection{IncludeAll: true})
+	return loadRetainedFlexStatementsContextSelected(context.Background(), nil, flexstore.Selection{IncludeAll: true})
 }
 
-func loadRetainedFlexStatementsContextSelected(ctx context.Context, checkpoint func(string) error, selection flexEvidenceSelection) ([]flexstmt.Statement, []string, error) {
-	return (&retainedFlexCache{}).load(ctx, checkpoint, selection)
+func loadRetainedFlexStatementsContextSelected(ctx context.Context, checkpoint func(string) error, selection flexstore.Selection) ([]flexstmt.Statement, []string, error) {
+	return (&flexstore.Cache{}).Load(ctx, checkpoint, selection)
 }
 
 // retainFlexStatement accepts every complete, typed broker report, even when
@@ -122,10 +123,10 @@ func loadRetainedFlexStatementsContextSelected(ctx context.Context, checkpoint f
 // evidence; changed bytes at the same generation are retained as the latest
 // query result. Strictly older broker generations remain rejected.
 func retainFlexStatement(raw []byte) (flexFetchOutcome, error) {
-	return retainFlexStatementSelected(context.Background(), raw, flexEvidenceSelection{IncludeAll: true})
+	return retainFlexStatementSelected(context.Background(), raw, flexstore.Selection{IncludeAll: true})
 }
 
-func retainFlexStatementSelected(ctx context.Context, raw []byte, selection flexEvidenceSelection) (flexFetchOutcome, error) {
+func retainFlexStatementSelected(ctx context.Context, raw []byte, selection flexstore.Selection) (flexFetchOutcome, error) {
 	return retainFlexStatementWithGenerationPolicy(ctx, raw, selection, false)
 }
 
@@ -134,7 +135,7 @@ func retainFlexStatementSelected(ctx context.Context, raw []byte, selection flex
 // not the generation of an unrelated date range. Ordinary fetches retain the
 // global freshness guard. Historical FX acquisition and Edge's statement
 // chunks use this: IBKR can re-serve a range's earlier generation.
-func retainFlexStatementWithGenerationPolicy(ctx context.Context, raw []byte, selection flexEvidenceSelection, historical bool) (flexFetchOutcome, error) {
+func retainFlexStatementWithGenerationPolicy(ctx context.Context, raw []byte, selection flexstore.Selection, historical bool) (flexFetchOutcome, error) {
 	return retainFlexStatementAgainst(ctx, raw, selection, historical, func(ctx context.Context) ([]flexstmt.Statement, []string, error) {
 		return loadRetainedFlexStatementsContextSelected(ctx, nil, selection)
 	})

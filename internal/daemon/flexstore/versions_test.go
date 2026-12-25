@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package flexstore
 
 import (
 	"crypto/sha256"
@@ -24,7 +24,7 @@ func TestStatementProjectionOffersARepeatedRowOnce(t *testing.T) {
 	const reports, trades = 20, 30
 	// Files arrive newest first. Trade 7 is corrected in reports 5 to 9 and
 	// then restored.
-	var files []statementProjectionFile
+	var files []reportFile
 	for report := reports - 1; report >= 0; report-- {
 		statement := flexstmt.Statement{AccountID: "U", FromDate: start, ToDate: start.AddDate(0, 0, report), WhenGenerated: start.AddDate(0, 0, report+1), ManifestVersion: flexstmt.ManifestVersion}
 		for i := range trades {
@@ -35,9 +35,9 @@ func TestStatementProjectionOffersARepeatedRowOnce(t *testing.T) {
 			statement.Trades = append(statement.Trades, &flexstmt.Trade{RecordID: fmt.Sprintf("t%d", i), AccountID: "U", ConID: 1, ExecutedAt: start, Price: &price})
 		}
 		name := fmt.Sprintf("flex-%02d.xml", report)
-		files = append(files, statementProjectionFile{name: name, size: 1, digest: sha256.Sum256([]byte(name)), statements: []flexstmt.Statement{statement}})
+		files = append(files, reportFile{name: name, size: 1, digest: sha256.Sum256([]byte(name)), statements: []flexstmt.Statement{statement}})
 	}
-	_, _, current, versions, err := buildStatementProjection(files, start, "")
+	_, _, current, versions, err := buildProjection(files, start, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestStatementProjectionOffersARepeatedRowOnce(t *testing.T) {
 	if len(offered) != trades+1 {
 		t.Fatalf("%d reports of %d trades offer %d versions, want each content once (%d)", reports, trades, len(offered), trades+1)
 	}
-	corrected := statementProjectionRecordKey("U", "t7")
+	corrected := projectionRecordKey("U", "t7")
 	for _, version := range offered {
 		want := "flex-00.xml"
 		if version.RecordKey == corrected && version.StatementFileKey != want {
@@ -67,11 +67,11 @@ func TestStatementProjectionOffersARepeatedRowOnce(t *testing.T) {
 	}
 	// Two accounts state the same conversion rate row; each keeps its own.
 	rate := &flexstmt.FXRate{RecordID: "fx", Date: start, FromCurrency: "USD", ToCurrency: "EUR", Rate: new(0.9)}
-	pair := []statementProjectionFile{{name: "a.xml", size: 1, digest: sha256.Sum256([]byte("a")), statements: []flexstmt.Statement{
+	pair := []reportFile{{name: "a.xml", size: 1, digest: sha256.Sum256([]byte("a")), statements: []flexstmt.Statement{
 		{AccountID: "U", ToDate: start, WhenGenerated: start, FXRates: []*flexstmt.FXRate{rate}},
 		{AccountID: "V", ToDate: start, WhenGenerated: start, FXRates: []*flexstmt.FXRate{rate}},
 	}}}
-	_, _, current, _, err = buildStatementProjection(pair, start, "")
+	_, _, current, _, err = buildProjection(pair, start, "")
 	if err != nil || len(filterStatementRecords(current, corestore.StatementRecordFXRate)) != 2 {
 		t.Fatalf("a rate two accounts state left %d current rows, want one each (err %v)", len(filterStatementRecords(current, corestore.StatementRecordFXRate)), err)
 	}

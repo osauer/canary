@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package flexstore
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 
 // acceptedFlexFixture retains one synthetic report and brings the store's
 // view up to it.
-func acceptedFlexFixture(t *testing.T) (*retainedFlexCache, *corestore.Store, string) {
+func acceptedFlexFixture(t *testing.T) (*Cache, *corestore.Store, string) {
 	t.Helper()
 	state := t.TempDir()
 	if err := os.Chmod(state, 0o700); err != nil {
@@ -28,7 +28,7 @@ func acceptedFlexFixture(t *testing.T) (*retainedFlexCache, *corestore.Store, st
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = core.Close() })
-	dir, err := flexStatementsDirPath()
+	dir, err := Dir()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,8 +40,8 @@ func acceptedFlexFixture(t *testing.T) (*retainedFlexCache, *corestore.Store, st
 	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cache := &retainedFlexCache{}
-	if err := cache.refresh(t.Context(), core, flexEvidenceSelection{}, time.Now); err != nil {
+	cache := &Cache{}
+	if err := cache.Refresh(t.Context(), core, Selection{}, time.Now); err != nil {
 		t.Fatal(err)
 	}
 	return cache, core, path
@@ -51,28 +51,28 @@ func acceptedFlexFixture(t *testing.T) (*retainedFlexCache, *corestore.Store, st
 // opening check of an accepted read and its closing one.
 func TestAcceptedReportsKeepEveryOtherReaderOutUntilClosed(t *testing.T) {
 	cache, core, _ := acceptedFlexFixture(t)
-	accepted, err := cache.accepted(t.Context(), core, flexEvidenceSelection{})
+	accepted, err := cache.Accepted(t.Context(), core, Selection{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if statements, err := accepted.parse(t.Context()); err != nil || len(statements) != 1 {
+	if statements, err := accepted.Parse(t.Context()); err != nil || len(statements) != 1 {
 		t.Fatalf("statements=%d err=%v", len(statements), err)
 	}
-	if reports := accepted.reports(); len(reports) != 1 || reports[0].AcceptedAt == nil || len(reports[0].Statements) != 1 {
+	if reports := accepted.Reports(); len(reports) != 1 || reports[0].AcceptedAt == nil || len(reports[0].Statements) != 1 {
 		t.Fatalf("reports=%+v", reports)
 	}
 	others := map[string]func(context.Context) error{
 		"load": func(ctx context.Context) error {
-			_, _, err := cache.load(ctx, nil, flexEvidenceSelection{})
+			_, _, err := cache.Load(ctx, nil, Selection{})
 			return err
 		},
 		"refresh": func(ctx context.Context) error {
-			return cache.refresh(ctx, core, flexEvidenceSelection{}, time.Now)
+			return cache.Refresh(ctx, core, Selection{}, time.Now)
 		},
 		"accepted": func(ctx context.Context) error {
-			other, err := cache.accepted(ctx, core, flexEvidenceSelection{})
+			other, err := cache.Accepted(ctx, core, Selection{})
 			if err == nil {
-				other.close()
+				other.Close()
 			}
 			return err
 		},
@@ -84,10 +84,10 @@ func TestAcceptedReportsKeepEveryOtherReaderOutUntilClosed(t *testing.T) {
 		}
 		cancel()
 	}
-	if !accepted.current(t.Context()) {
+	if !accepted.Current(t.Context()) {
 		t.Fatal("the unchanged inventory is no longer accepted")
 	}
-	accepted.close()
+	accepted.Close()
 	for name, read := range others {
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		if err := read(ctx); err != nil {
@@ -106,7 +106,7 @@ func TestRefusedAcceptedReadReleasesTheCache(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	for range 2 {
-		if _, err := cache.accepted(ctx, core, flexEvidenceSelection{}); !errors.Is(err, errFlexInventoryChanged) {
+		if _, err := cache.Accepted(ctx, core, Selection{}); !errors.Is(err, ErrInventoryChanged) {
 			t.Fatalf("changed bytes: %v", err)
 		}
 	}

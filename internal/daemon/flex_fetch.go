@@ -4,7 +4,6 @@
 package daemon
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -16,12 +15,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -35,10 +34,10 @@ import (
 // request URLs in errors.
 
 const (
-	flexSendRequestURL    = "https://ndcdyn.interactivebrokers.com/AccountManagement/FlexWebService/SendRequest"
-	flexGetStatementURL   = "https://ndcdyn.interactivebrokers.com/AccountManagement/FlexWebService/GetStatement"
-	flexUserAgent         = "canary-flex-reconciliation/1"
-	flexStatementsDir     = "statements"
+	flexSendRequestURL  = "https://ndcdyn.interactivebrokers.com/AccountManagement/FlexWebService/SendRequest"
+	flexGetStatementURL = "https://ndcdyn.interactivebrokers.com/AccountManagement/FlexWebService/GetStatement"
+	flexUserAgent       = "canary-flex-reconciliation/1"
+
 	flexFetchStateVersion = 2
 	flexFetchStateKind    = "flex_fetch"
 	flexFetchProjecting   = "projecting"
@@ -125,10 +124,6 @@ type flexServiceEnvelope struct {
 	ErrorMessage  string   `xml:"ErrorMessage"`
 }
 
-func flexStatementsDirPath() (string, error) {
-	return stateio.DefaultTradingStatePath(flexStatementsDir)
-}
-
 func (st *flexFetchState) bindCore(ctx context.Context, core *corestore.Store) error {
 	if st == nil || core == nil {
 		return fmt.Errorf("flex fetch state SQLite authority is unavailable")
@@ -186,7 +181,7 @@ func (st *flexFetchState) bindCore(ctx context.Context, core *corestore.Store) e
 		state.LastBrokerCode = normalized
 		migrated = true
 	}
-	if state.QueryFingerprint != "" && !validFlexQueryFingerprint(state.QueryFingerprint) {
+	if state.QueryFingerprint != "" && !flexstore.ValidQueryFingerprint(state.QueryFingerprint) {
 		return fmt.Errorf("decode Flex fetch state: invalid query fingerprint")
 	}
 	// A daemon that stopped mid-request cannot still be checking after a
@@ -198,7 +193,7 @@ func (st *flexFetchState) bindCore(ctx context.Context, core *corestore.Store) e
 		state.Stage = rpc.ReconReportStateRetryScheduled
 		state.LastReason = rpc.ReconReportReasonNetworkUnavailable
 		state.LastBrokerCode = ""
-		if recoveredProjecting || retainedFlexEvidenceSince(ctx, state.LastAttempt) {
+		if recoveredProjecting || flexstore.HasReportSince(ctx, state.LastAttempt) {
 			state.LastReason = rpc.ReconReportReasonProjectionFailed
 		}
 		state.LastRetryable = true
@@ -407,7 +402,7 @@ func (s *Server) flexCheckRun() flexCheckRun {
 // flexCheckRun is what one statement check needs from the daemon.
 type flexCheckRun struct {
 	// Selection is the query the check is for.
-	Selection flexEvidenceSelection
+	Selection flexstore.Selection
 	Now       func() time.Time
 	// Committed reports whether the store holds an accepted statement of the
 	// query. It is called with the check's state locked.
@@ -639,7 +634,7 @@ func (s *Server) fetchFlexDateRangeWithPollAttempts(ctx context.Context, from, t
 			outcome, err = s.testSeams.flexRetainRawFn(raw)
 			return err
 		}
-		outcome, err = s.retainFlexStatementForQuery(ctx, raw, flexQueryFingerprint(queryID), historical)
+		outcome, err = s.retainFlexStatementForQuery(ctx, raw, flexstore.QueryFingerprint(queryID), historical)
 		return err
 	})
 	return outcome, err
@@ -714,7 +709,7 @@ func dateOnlyUTC(value time.Time) time.Time {
 
 func (s *Server) retainFlexStatementForQuery(ctx context.Context, raw []byte, queryFingerprint string, historical bool) (flexFetchOutcome, error) {
 	selection := s.flexEvidenceSelection()
-	if !validFlexQueryFingerprint(queryFingerprint) || selection.ActiveQueryFingerprint != queryFingerprint {
+	if !flexstore.ValidQueryFingerprint(queryFingerprint) || selection.ActiveQueryFingerprint != queryFingerprint {
 		return flexFetchOutcome{}, &flexFetchFailure{reason: rpc.ReconReportReasonAuthorityUnavailable, retryable: true, detail: "Flex query generation changed during retention"}
 	}
 	return retainFlexStatementAgainst(ctx, raw, selection, historical, s.loadCachedRetainedFlexStatements)
@@ -726,7 +721,7 @@ func (s *Server) retainFlexStatementForQuery(ctx context.Context, raw []byte, qu
 // cost a minute of CPU and tens of gigabytes of allocation on the live store
 // for each day the FX backfill asked for after a restart. The
 // daemon passes its content-verified cache (loadCachedRetainedFlexStatements).
-func retainFlexStatementAgainst(ctx context.Context, raw []byte, selection flexEvidenceSelection, historical bool, retained func(context.Context) ([]flexstmt.Statement, []string, error)) (flexFetchOutcome, error) {
+func retainFlexStatementAgainst(ctx context.Context, raw []byte, selection flexstore.Selection, historical bool, retained func(context.Context) ([]flexstmt.Statement, []string, error)) (flexFetchOutcome, error) {
 	statements, err := flexstmt.ParseContext(ctx, raw)
 	if err != nil {
 		return flexFetchOutcome{}, &flexFetchFailure{reason: rpc.ReconReportReasonReportInvalid, retryable: true, detail: "Flex report did not match the expected format"}
@@ -754,17 +749,17 @@ func retainFlexStatementAgainst(ctx context.Context, raw []byte, selection flexE
 	// after, and that copy is not stale evidence (otherwise a manual refresh
 	// is refused as older than reports of other ranges fetched since, and
 	// reports the statement as not yet published).
-	dir, err := flexStatementsDirPath()
+	dir, err := flexstore.Dir()
 	if err != nil {
 		return flexFetchOutcome{}, &flexFetchFailure{reason: rpc.ReconReportReasonStorageFailed, retryable: true, detail: "Flex report storage is unavailable"}
 	}
-	if retainedPath, duplicate, err := findRetainedFlexReportSelected(dir, raw, selection); err != nil {
+	if retainedPath, duplicate, err := flexstore.FindReport(dir, raw, selection); err != nil {
 		return flexFetchOutcome{}, &flexFetchFailure{reason: rpc.ReconReportReasonStorageFailed, retryable: true, detail: "retained Flex reports could not be verified"}
 	} else if duplicate {
 		return flexFetchOutcome{Path: retainedPath, CoverageFrom: coverageFrom, CoverageTo: coverageTo, WhenGenerated: generated}, nil
 	}
 	held, problems, heldErr := retained(ctx)
-	_, latestGenerated, evidenceOK := latestFlexEvidenceOf(held, problems, heldErr)
+	_, latestGenerated, evidenceOK := flexstore.Latest(held, problems, heldErr)
 	if historical {
 		if heldErr != nil {
 			return flexFetchOutcome{}, &flexFetchFailure{reason: rpc.ReconReportReasonStorageFailed, retryable: true, detail: "historical daily generations could not be verified"}
@@ -783,7 +778,7 @@ func retainFlexStatementAgainst(ctx context.Context, raw []byte, selection flexE
 	}
 	digest := sha256.Sum256(raw)
 	prefix := "flex-"
-	if validFlexQueryFingerprint(selection.ActiveQueryFingerprint) {
+	if flexstore.ValidQueryFingerprint(selection.ActiveQueryFingerprint) {
 		prefix += selection.ActiveQueryFingerprint + "-"
 	}
 	path := filepath.Join(dir, fmt.Sprintf("%s%s-%x.xml", prefix, time.Now().UTC().Format("20060102-150405.000000000"), digest[:6]))
@@ -791,79 +786,6 @@ func retainFlexStatementAgainst(ctx context.Context, raw []byte, selection flexE
 		return flexFetchOutcome{}, &flexFetchFailure{reason: rpc.ReconReportReasonStorageFailed, retryable: true, detail: "Flex report could not be retained"}
 	}
 	return flexFetchOutcome{Path: path, CoverageFrom: coverageFrom, CoverageTo: coverageTo, WhenGenerated: generated}, nil
-}
-
-func findRetainedFlexReportSelected(dir string, raw []byte, selection flexEvidenceSelection) (string, bool, error) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return "", false, nil
-		}
-		return "", false, err
-	}
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".xml") {
-			continue
-		}
-		if entry.Type()&os.ModeSymlink != 0 {
-			return "", false, fmt.Errorf("retained report is a symlink")
-		}
-		included, err := selection.includesRetainedFlexFile(entry.Name())
-		if err != nil {
-			return "", false, err
-		}
-		if !included {
-			continue
-		}
-		// A report of another length cannot be this one; reading it whole
-		// only to compare cost the size of the store on every fetch.
-		if info, err := entry.Info(); err != nil {
-			return "", false, err
-		} else if info.Size() != int64(len(raw)) {
-			continue
-		}
-		path := filepath.Join(dir, entry.Name())
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return "", false, err
-		}
-		if bytes.Equal(data, raw) {
-			return path, true, nil
-		}
-	}
-	return "", false, nil
-}
-
-func retainedFlexEvidenceSince(ctx context.Context, at time.Time) bool {
-	if at.IsZero() {
-		return false
-	}
-	dir, err := flexStatementsDirPath()
-	if err != nil {
-		return false
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return false
-	}
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".xml") || entry.Type()&os.ModeSymlink != 0 {
-			continue
-		}
-		path := filepath.Join(dir, entry.Name())
-		info, err := os.Lstat(path)
-		if err != nil || !info.Mode().IsRegular() || info.ModTime().Before(at.Add(-time.Second)) {
-			continue
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			continue
-		}
-		if statements, err := flexstmt.ParseContext(ctx, data); err == nil && len(statements) > 0 {
-			return true
-		}
-	}
-	return false
 }
 
 // flexServiceCall performs one envelope-returning call. IBKR requires query
@@ -997,29 +919,13 @@ func flexFailureBrokerCode(err error) string {
 }
 
 func (s *Server) latestFlexEvidence(ctx context.Context) (coverage, generated time.Time, valid bool) {
-	return latestFlexEvidenceOf(s.loadCachedRetainedFlexStatements(ctx))
+	return flexstore.Latest(s.loadCachedRetainedFlexStatements(ctx))
 }
 
 // loadCachedRetainedFlexStatements is the active query's retained statements
 // from the daemon's parsed cache; every file is still hashed on each call.
 func (s *Server) loadCachedRetainedFlexStatements(ctx context.Context) ([]flexstmt.Statement, []string, error) {
 	return s.loadActiveRetainedFlexStatementsContext(ctx, nil)
-}
-
-func latestFlexEvidenceOf(statements []flexstmt.Statement, problems []string, err error) (coverage, generated time.Time, valid bool) {
-	if err != nil || len(problems) > 0 || len(statements) == 0 {
-		return time.Time{}, time.Time{}, false
-	}
-	for _, statement := range statements {
-		if statement.ToDate.After(coverage) {
-			coverage = statement.ToDate
-		}
-		if statement.WhenGenerated.After(generated) {
-			generated = statement.WhenGenerated
-		}
-	}
-	coverage, generated = coverage.UTC(), generated.UTC()
-	return coverage, generated, !coverage.IsZero() && !generated.IsZero()
 }
 
 func (s *Server) flexFetchStatusAt(now time.Time) rpc.ReconFetchStatus {
@@ -1053,7 +959,7 @@ func (s *Server) flexFetchStatusAt(now time.Time) rpc.ReconFetchStatus {
 
 // status completes the status of a configured check: status carries what the
 // store covers, evidenceOK whether it holds an accepted statement at all.
-func (st *flexFetchState) status(status rpc.ReconFetchStatus, evidenceOK bool, selection flexEvidenceSelection, now time.Time) rpc.ReconFetchStatus {
+func (st *flexFetchState) status(status rpc.ReconFetchStatus, evidenceOK bool, selection flexstore.Selection, now time.Time) rpc.ReconFetchStatus {
 	targetDate, firstAttempt := flexDailyWindow(now)
 	coverage := status.CoverageTo
 	st.mu.Lock()
@@ -1136,7 +1042,7 @@ func (s *Server) hasCommittedFlexEvidence() bool {
 	return evidenceOK
 }
 
-func flexFetchStateMatchesSelection(state flexFetchStateV2, selection flexEvidenceSelection) bool {
+func flexFetchStateMatchesSelection(state flexFetchStateV2, selection flexstore.Selection) bool {
 	return state.QueryFingerprint == selection.ActiveQueryFingerprint
 }
 
@@ -1165,72 +1071,6 @@ func flexReasonMessage(reason string) string {
 	default:
 		return ""
 	}
-}
-
-func loadRetainedFlexStatementsWith(ctx context.Context, checkpoint func(string) error, selection flexEvidenceSelection, prepare func([]string), read func(context.Context, string) ([]flexstmt.Statement, error)) ([]flexstmt.Statement, []string, error) {
-	check := func(stage string) error {
-		if checkpoint != nil {
-			return checkpoint(stage)
-		}
-		return ctx.Err()
-	}
-	if err := check("retained_statements_start"); err != nil {
-		return nil, nil, err
-	}
-	dir, err := flexStatementsDirPath()
-	if err != nil {
-		return nil, nil, err
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			if prepare != nil {
-				prepare(nil)
-			}
-			return nil, nil, nil
-		}
-		return nil, nil, err
-	}
-	names := make([]string, 0, len(entries))
-	for _, e := range entries {
-		if err := check("retained_statements_entries"); err != nil {
-			return nil, nil, err
-		}
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".xml") {
-			continue
-		}
-		if e.Type()&os.ModeSymlink != 0 {
-			return nil, nil, fmt.Errorf("retained statement %q is not a regular non-symlink file", e.Name())
-		}
-		included, err := selection.includesRetainedFlexFile(e.Name())
-		if err != nil {
-			return nil, nil, err
-		}
-		if included {
-			names = append(names, e.Name())
-		}
-	}
-	sort.Sort(sort.Reverse(sort.StringSlice(names))) // timestamped names: newest first
-	if prepare != nil {
-		prepare(names)
-	}
-	var out []flexstmt.Statement
-	var problems []string
-	for _, name := range names {
-		if err := check("retained_statement_file"); err != nil {
-			return nil, nil, err
-		}
-		sts, err := read(ctx, filepath.Join(dir, name))
-		if err != nil {
-			problems = append(problems, fmt.Sprintf("%s: %v", name, err))
-			continue
-		}
-		out = append(out, sts...)
-	}
-	if err := check("retained_statements_complete"); err != nil {
-		return nil, nil, err
-	}
-	return out, problems, nil
 }
 
 // flexLane is the one request lane to IBKR's Flex service. IBKR applies the

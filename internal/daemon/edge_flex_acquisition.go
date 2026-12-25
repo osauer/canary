@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -62,7 +63,7 @@ func (s *Server) advanceEdgeFlexAcquisition(ctx context.Context, scopeFingerprin
 	now := s.edgeNow()
 	queryFingerprint := ""
 	if s.cfg != nil {
-		queryFingerprint = flexQueryFingerprint(s.cfg.Flex.QueryID)
+		queryFingerprint = flexstore.QueryFingerprint(s.cfg.Flex.QueryID)
 	}
 	schemaFingerprint, schemaObservedAt, err := s.latestReportingSchemaEvidence(ctx)
 	if err != nil {
@@ -295,18 +296,18 @@ func (s *Server) recentCompletedEdgeFlexReceipt(ctx context.Context, queryFinger
 	if s == nil || s.coreStore == nil || queryFingerprint == "" || schemaObservedAt.IsZero() {
 		return time.Time{}, false, nil
 	}
-	records, err := s.coreStore.LoadStatementRecords(ctx, s.activeStatementProjectionScope(), []string{corestore.StatementRecordMetadata}, statementProjectionMaxRows)
+	records, err := s.coreStore.LoadStatementRecords(ctx, s.activeStatementProjectionScope(), []string{corestore.StatementRecordMetadata}, flexstore.MaxRows)
 	if err != nil {
 		return time.Time{}, false, err
 	}
-	if len(records) == statementProjectionMaxRows {
+	if len(records) == flexstore.MaxRows {
 		return time.Time{}, false, fmt.Errorf("edge Flex receipt projection exceeds supported size")
 	}
 	want := edgeFlexRanges(latestCompletedFlexDate(now))
 	generations := make([]time.Time, len(want))
 	for _, record := range records {
-		var item statementMetadataProjectionPayload
-		if err := json.Unmarshal(record.RawJSON, &item); err != nil || item.Version != statementProjectionVersion {
+		var item flexstore.Metadata
+		if err := json.Unmarshal(record.RawJSON, &item); err != nil || item.Version != flexstore.ProjectionVersion {
 			return time.Time{}, false, fmt.Errorf("decode edge Flex receipt metadata projection")
 		}
 		if item.QueryFingerprint != queryFingerprint {

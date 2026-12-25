@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -30,14 +31,14 @@ type exerciseEvidence struct {
 }
 
 func (s *Server) exerciseEvidenceSnapshot(ctx context.Context) (corestore.StatementProjectionSnapshot, error) {
-	if s.coreStore == nil || !validFlexQueryFingerprint(s.configuredFlexQueryFingerprint()) {
+	if s.coreStore == nil || !flexstore.ValidQueryFingerprint(s.configuredFlexQueryFingerprint()) {
 		return corestore.StatementProjectionSnapshot{}, fmt.Errorf("authenticated active-query IBKR Flex evidence is unavailable")
 	}
-	snapshot, err := s.coreStore.LoadStatementProjectionSnapshot(ctx, s.activeStatementProjectionScope(), statementProjectionMaxRows*25, statementProjectionMaxRows)
+	snapshot, err := s.coreStore.LoadStatementProjectionSnapshot(ctx, s.activeStatementProjectionScope(), flexstore.MaxRows*25, flexstore.MaxRows)
 	if err != nil {
 		return snapshot, err
 	}
-	if len(snapshot.Records) >= statementProjectionMaxRows*25 {
+	if len(snapshot.Records) >= flexstore.MaxRows*25 {
 		return snapshot, fmt.Errorf("exercise evidence inventory is incomplete")
 	}
 	return snapshot, nil

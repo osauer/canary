@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/financing"
 	"github.com/osauer/canary/v5/internal/flexstmt"
@@ -29,9 +30,9 @@ func (s *Server) loadFinancingStatements(ctx context.Context, scope stateio.Brok
 		return nil, fmt.Errorf("financing authority unavailable")
 	}
 	selection := s.flexEvidenceSelection()
-	projectionScope := statementProjectionScopeForSelection(selection)
-	records, err := s.coreStore.LoadStatementRecords(ctx, projectionScope, []string{corestore.StatementRecordMetadata}, statementProjectionMaxRows)
-	if err != nil || len(records) == statementProjectionMaxRows {
+	projectionScope := flexstore.ScopeFor(selection)
+	records, err := s.coreStore.LoadStatementRecords(ctx, projectionScope, []string{corestore.StatementRecordMetadata}, flexstore.MaxRows)
+	if err != nil || len(records) == flexstore.MaxRows {
 		return nil, fmt.Errorf("financing projection unavailable")
 	}
 	statements := []flexstmt.Statement{}
@@ -39,8 +40,8 @@ func (s *Server) loadFinancingStatements(ctx context.Context, scope stateio.Brok
 		if record.AccountKey != scope.Account {
 			continue
 		}
-		var item statementMetadataProjectionPayload
-		if err := json.Unmarshal(record.RawJSON, &item); err != nil || item.Version != statementProjectionVersion || item.QueryFingerprint != selection.ActiveQueryFingerprint || item.FromDate.IsZero() || item.ToDate.Before(item.FromDate) {
+		var item flexstore.Metadata
+		if err := json.Unmarshal(record.RawJSON, &item); err != nil || item.Version != flexstore.ProjectionVersion || item.QueryFingerprint != selection.ActiveQueryFingerprint || item.FromDate.IsZero() || item.ToDate.Before(item.FromDate) {
 			return nil, fmt.Errorf("financing projection metadata invalid")
 		}
 		statements = append(statements, flexstmt.Statement{AccountID: record.AccountKey, FromDate: item.FromDate, ToDate: item.ToDate,

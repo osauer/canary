@@ -226,3 +226,11 @@ func TestOrderChecksDoNotReadAnInferredExpiry(t *testing.T) {
 		t.Fatalf("the inventory reads %+v; want the order still open", inventory.views)
 	}
 }
+
+func retainedHeap() uint64 {
+	runtime.GC()
+	runtime.GC()
+	var stats runtime.MemStats
+	runtime.ReadMemStats(&stats)
+	return stats.HeapAlloc
+}

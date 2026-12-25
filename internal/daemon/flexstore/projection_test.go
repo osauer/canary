@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package flexstore
 
 import (
 	"bytes"
@@ -33,11 +33,11 @@ func TestBuildStatementProjectionKeepsLosingTypedVersions(t *testing.T) {
 			}},
 		}
 	}
-	files := []statementProjectionFile{
+	files := []reportFile{
 		{name: "old.xml", digest: sha256.Sum256([]byte("old")), statements: []flexstmt.Statement{statement(oldGenerated, &oldPrice)}},
 		{name: "new.xml", digest: sha256.Sum256([]byte("new")), statements: []flexstmt.Statement{statement(newGenerated, &newPrice)}},
 	}
-	_, _, current, versions, err := buildStatementProjection(files, newGenerated, "")
+	_, _, current, versions, err := buildProjection(files, newGenerated, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,15 +83,15 @@ func TestProjectedEmptyOpenPositionsSnapshotRetractsOlderAnchor(t *testing.T) {
 		Trades:    []*flexstmt.Trade{new(trade("buy", "BUY", buyAt)), new(trade("sell", "SELL", sellAt))},
 		Positions: []flexstmt.OpenPosition{},
 	}
-	files := []statementProjectionFile{
+	files := []reportFile{
 		{name: "old.xml", size: 1, digest: sha256.Sum256([]byte("old")), statements: []flexstmt.Statement{old}},
 		{name: "new.xml", size: 1, digest: sha256.Sum256([]byte("new")), statements: []flexstmt.Statement{current}},
 	}
-	_, days, records, _, err := buildStatementProjection(files, newTo, flexQueryFingerprint("123"))
+	_, days, records, _, err := buildProjection(files, newTo, QueryFingerprint("123"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	statements, err := edgeStatementsFromProjection(corestore.StatementProjectionSnapshot{Records: records, EquityDays: days}, stateio.BrokerScope{Account: account})
+	statements, err := statementsFromProjection(corestore.StatementProjectionSnapshot{Records: records, EquityDays: days}, stateio.BrokerScope{Account: account})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestStatementProjectionKeepsUnchangedRowsOnTheirFirstFile(t *testing.T) {
 	t.Parallel()
 	account, ytd := "U", time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
 	price := func(v float64) *float64 { return &v }
-	daily := func(name string, to time.Time, changing float64, equity ...float64) statementProjectionFile {
+	daily := func(name string, to time.Time, changing float64, equity ...float64) reportFile {
 		statement := flexstmt.Statement{
 			AccountID: account, FromDate: ytd, ToDate: to, WhenGenerated: to.Add(30 * time.Hour),
 			ManifestVersion: flexstmt.ManifestVersion,
@@ -139,16 +139,16 @@ func TestStatementProjectionKeepsUnchangedRowsOnTheirFirstFile(t *testing.T) {
 		for i, total := range equity {
 			statement.Equity = append(statement.Equity, flexstmt.EquityRow{ReportDate: ytd.AddDate(0, 0, i), TotalBase: total})
 		}
-		return statementProjectionFile{name: name, size: 1, digest: sha256.Sum256([]byte(name)), statements: []flexstmt.Statement{statement}}
+		return reportFile{name: name, size: 1, digest: sha256.Sum256([]byte(name)), statements: []flexstmt.Statement{statement}}
 	}
 	day := func(n int) time.Time { return time.Date(2026, time.October, n, 0, 0, 0, 0, time.UTC) }
 	f27 := daily("flex-20261027.xml", day(27), 100, 1000)
 	f28 := daily("flex-20261028.xml", day(28), 101, 1000, 1010)
 	f29 := daily("flex-20261029.xml", day(29), 100, 1000, 1010)
 	// The retained set reads name-descending, newest first.
-	sources := func(files ...statementProjectionFile) (map[string]string, []corestore.StatementEquityDayRecord, []corestore.StatementRecord) {
+	sources := func(files ...reportFile) (map[string]string, []corestore.StatementEquityDayRecord, []corestore.StatementRecord) {
 		t.Helper()
-		_, days, records, _, err := buildStatementProjection(files, day(30), "")
+		_, days, records, _, err := buildProjection(files, day(30), "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -192,17 +192,17 @@ func TestStatementProjectionKeepsUnchangedRowsOnTheirFirstFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	scope := statementProjectionScopeForSelection(flexEvidenceSelection{})
-	refresh := func(files ...statementProjectionFile) corestore.StatementProjectionSnapshot {
+	scope := ScopeFor(Selection{})
+	refresh := func(files ...reportFile) corestore.StatementProjectionSnapshot {
 		t.Helper()
-		inventory, days, records, versions, err := buildStatementProjection(files, day(30), "")
+		inventory, days, records, versions, err := buildProjection(files, day(30), "")
 		if err != nil {
 			t.Fatal(err)
 		}
 		if err := store.ReplaceStatementProjection(t.Context(), scope, inventory, days, records, versions); err != nil {
 			t.Fatal(err)
 		}
-		snapshot, err := store.LoadStatementProjectionSnapshot(t.Context(), scope, statementProjectionMaxRows, statementProjectionMaxRows)
+		snapshot, err := store.LoadStatementProjectionSnapshot(t.Context(), scope, MaxRows, MaxRows)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -239,13 +239,13 @@ func TestStatementProjectionKeepsUnchangedRowsOnTheirFirstFile(t *testing.T) {
 func TestStatementProjectionMetadataFollowsNewestGeneration(t *testing.T) {
 	t.Parallel()
 	from, to := time.Date(2025, time.October, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, time.September, 30, 0, 0, 0, 0, time.UTC)
-	file := func(name string, generated time.Time) statementProjectionFile {
-		return statementProjectionFile{name: name, size: 1, digest: sha256.Sum256([]byte(name)), statements: []flexstmt.Statement{{
+	file := func(name string, generated time.Time) reportFile {
+		return reportFile{name: name, size: 1, digest: sha256.Sum256([]byte(name)), statements: []flexstmt.Statement{{
 			AccountID: "U", FromDate: from, ToDate: to, WhenGenerated: generated, ManifestVersion: flexstmt.ManifestVersion,
 		}}}
 	}
 	older, newer := file("flex-a.xml", to.AddDate(0, 0, 1)), file("flex-b.xml", to.AddDate(0, 1, 0))
-	_, _, records, _, err := buildStatementProjection([]statementProjectionFile{newer, older}, to.AddDate(0, 1, 0), "")
+	_, _, records, _, err := buildProjection([]reportFile{newer, older}, to.AddDate(0, 1, 0), "")
 	if err != nil {
 		t.Fatal(err)
 	}
