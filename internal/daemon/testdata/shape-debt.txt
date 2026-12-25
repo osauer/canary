@@ -158,7 +158,6 @@ cash_policy_handlers.go 178
 cash_policy_presets.go 177
 cash_policy_settings.go 773
 cash_sweep_orders.go 225
-chain.go 164
 core_rebalance.go 220
 coverage.go 241
 currency_leveling_orders.go 242
@@ -274,8 +273,8 @@ simulation.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 40847
-methods of Server and functions that take it 1744
+lines that need nothing of Server 40636
+methods of Server and functions that take it 1742
 
 [lock]
 Server.mu -> gatewayAppWatch.mu 1

@@ -23,9 +23,9 @@ type Spot struct {
 	AsOf     time.Time
 }
 
-// SpotFromTicks resolves a brief look to a spot: last, mid, bid, ask, mark, then
+// spotFromTicks resolves a brief look to a spot: last, mid, bid, ask, mark, then
 // the previous close.
-func SpotFromTicks(t quotes.Ticks, asOf time.Time) Spot {
+func spotFromTicks(t quotes.Ticks, asOf time.Time) Spot {
 	dataType := t.DataType
 	if dataType == "" {
 		dataType = rpc.MarketDataLive
@@ -48,8 +48,8 @@ func SpotFromTicks(t quotes.Ticks, asOf time.Time) Spot {
 	}
 }
 
-// SpotFromQuote takes the price a quote selected, with its label.
-func SpotFromQuote(q *rpc.Quote) Spot {
+// spotFromQuote takes the price a quote selected, with its label.
+func spotFromQuote(q *rpc.Quote) Spot {
 	if q == nil || q.Price == nil || *q.Price <= 0 {
 		return Spot{}
 	}
@@ -80,8 +80,8 @@ func SpotFromQuote(q *rpc.Quote) Spot {
 	return spot
 }
 
-// HistoricalSpot is the last daily close, read only while the market is closed.
-func HistoricalSpot(ctx context.Context, c *ibkrlib.Connector, symbol string, timeout time.Duration) (float64, string) {
+// historicalSpot is the last daily close, read only while the market is closed.
+func historicalSpot(ctx context.Context, c *ibkrlib.Connector, symbol string, timeout time.Duration) (float64, string) {
 	if c == nil || !marketClosedAt(marketcal.MarketUSEquity, time.Now()) {
 		return 0, ""
 	}
@@ -114,8 +114,8 @@ func lastClose(bars []ibkrlib.HistoricalBar) (float64, string) {
 	return 0, ""
 }
 
-// SpotWarning says when the chain is laid out around a price that is not live.
-func SpotWarning(symbol string, spot Spot) []rpc.DataWarning {
+// spotWarning says when the chain is laid out around a price that is not live.
+func spotWarning(symbol string, spot Spot) []rpc.DataWarning {
 	if spot.Price <= 0 {
 		return nil
 	}

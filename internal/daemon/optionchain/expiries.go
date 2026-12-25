@@ -14,15 +14,15 @@ import (
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
-// ExpiriesByDTE keeps the expiries inside a range of calendar days, or the one
+// expiriesByDTE keeps the expiries inside a range of calendar days, or the one
 // nearest a target.
-func ExpiriesByDTE(expiries []string, today time.Time, minDTE, maxDTE, targetDTE int) []string {
+func expiriesByDTE(expiries []string, today time.Time, minDTE, maxDTE, targetDTE int) []string {
 	if minDTE <= 0 && maxDTE <= 0 && targetDTE <= 0 {
 		return expiries
 	}
 	filtered := make([]string, 0, len(expiries))
 	for _, expiry := range expiries {
-		dte := DaysTo(today, expiry)
+		dte := daysTo(today, expiry)
 		if minDTE > 0 && dte < minDTE {
 			continue
 		}
@@ -35,9 +35,9 @@ func ExpiriesByDTE(expiries []string, today time.Time, minDTE, maxDTE, targetDTE
 		return filtered
 	}
 	best := filtered[0]
-	bestDistance := absDays(DaysTo(today, best) - targetDTE)
+	bestDistance := absDays(daysTo(today, best) - targetDTE)
 	for _, expiry := range filtered[1:] {
-		distance := absDays(DaysTo(today, expiry) - targetDTE)
+		distance := absDays(daysTo(today, expiry) - targetDTE)
 		if distance < bestDistance {
 			best = expiry
 			bestDistance = distance
@@ -53,8 +53,8 @@ func absDays(v int) int {
 	return v
 }
 
-// ExpiryIVWarnings warns when no expiry has a usable volatility.
-func ExpiryIVWarnings(symbol string, rows []rpc.ChainExpiry, requireLive bool) []rpc.DataWarning {
+// expiryIVWarnings warns when no expiry has a usable volatility.
+func expiryIVWarnings(symbol string, rows []rpc.ChainExpiry, requireLive bool) []rpc.DataWarning {
 	if len(rows) == 0 {
 		return nil
 	}
@@ -81,20 +81,20 @@ func ExpiryIVWarnings(symbol string, rows []rpc.ChainExpiry, requireLive bool) [
 	}}
 }
 
-// Today returns today's date at midnight local time. Surfaced as a
-// helper so DaysTo and the no-IV / AllExpiries-tail paths agree on
+// todayLocal returns today's date at midnight local time. Surfaced as a
+// helper so daysTo and the no-IV / AllExpiries-tail paths agree on
 // the reference instant — they all read the same wall clock at handler
 // entry.
-func Today() time.Time {
+func todayLocal() time.Time {
 	now := time.Now()
 	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 }
 
-// DaysTo returns the calendar day count from today's local date to
+// daysTo returns the calendar day count from today's local date to
 // the YYYY-MM-DD expiry. Same-day returns 0; one calendar day out returns
 // 1. Returns 0 on parse failure or expired dates — callers treat 0 as
 // "intraday" and downstream math (sqrt(DTE/365)) safely yields 0 too.
-func DaysTo(today time.Time, expiry string) int {
+func daysTo(today time.Time, expiry string) int {
 	t, err := time.ParseInLocation("2006-01-02", expiry, today.Location())
 	if err != nil {
 		return 0
@@ -106,7 +106,7 @@ func DaysTo(today time.Time, expiry string) int {
 	return days
 }
 
-// ImpliedMove returns the 1-σ expected dollar move by expiration,
+// impliedMove returns the 1-σ expected dollar move by expiration,
 // computed from spot × IV × √(DTE/365). Industry-standard "expected move
 // by expiry" formula — same shape the CBOE option calculator uses.
 //
@@ -114,7 +114,7 @@ func DaysTo(today time.Time, expiry string) int {
 // and DTE >= 0. The percent value is `move / spot` (a fraction, so 0.042
 // means 4.2%). A DTE of 0 yields a zero move, which is correct: at expiry
 // the option's time value collapses to intrinsic.
-func ImpliedMove(spot float64, iv *float64, dte int) (float64, float64, bool) {
+func impliedMove(spot float64, iv *float64, dte int) (float64, float64, bool) {
 	if spot <= 0 || iv == nil || *iv <= 0 || dte < 0 {
 		return 0, 0, false
 	}
@@ -122,7 +122,7 @@ func ImpliedMove(spot float64, iv *float64, dte int) (float64, float64, bool) {
 	return mv, mv / spot, true
 }
 
-// ExpiriesError turns the low-level pkg/ibkr errors that surface from
+// expiriesError turns the low-level pkg/ibkr errors that surface from
 // the chain-expiries fetch into something a user can act on. The big one:
 // ErrContractDetailsTimeout, which happens when the IBKR security-definition
 // data farm is degraded (often pre-market or just after gateway start). The
@@ -130,7 +130,7 @@ func ImpliedMove(spot float64, iv *float64, dte int) (float64, float64, bool) {
 // path is a separate gateway request that depends on contract resolution.
 // Surfacing a generic "internal: timeout" leaves the user guessing whether
 // it's a bug, a bad symbol, or a transient gateway condition.
-func ExpiriesError(symbol string, err error) error {
+func expiriesError(symbol string, err error) error {
 	if err == nil {
 		return nil
 	}
@@ -155,10 +155,10 @@ func (e *ContractTimeoutError) Error() string {
 
 func (e *ContractTimeoutError) Unwrap() error { return e.cause }
 
-// ClosestStrike picks the strike closest to spot. For ties (which only happens
+// closestStrike picks the strike closest to spot. For ties (which only happens
 // when strikes straddle spot equidistantly) the lower strike wins for
 // determinism — IBKR's IV surface is symmetric enough that this rarely matters.
-func ClosestStrike(strikes []float64, spot float64) float64 {
+func closestStrike(strikes []float64, spot float64) float64 {
 	best := strikes[0]
 	bestDist := math.Abs(best - spot)
 	for _, k := range strikes[1:] {
@@ -170,9 +170,9 @@ func ClosestStrike(strikes []float64, spot float64) float64 {
 	return best
 }
 
-// ExpiryIV is one expiry's at-the-money volatility, or the status that says why
+// expiryIV is one expiry's at-the-money volatility, or the status that says why
 // there is none.
-type ExpiryIV struct {
+type expiryIV struct {
 	IV      *float64
 	Status  string
 	Source  string
@@ -180,12 +180,12 @@ type ExpiryIV struct {
 	AsOf    time.Time
 }
 
-// UnavailableIV is the observation of a volatility that was not read.
-func UnavailableIV(status string) ExpiryIV {
+// unavailableIV is the observation of a volatility that was not read.
+func unavailableIV(status string) expiryIV {
 	if status == "" {
 		status = "unavailable"
 	}
-	return ExpiryIV{
+	return expiryIV{
 		Status:  status,
 		Source:  "unavailable",
 		Quality: "unavailable",
@@ -193,19 +193,19 @@ func UnavailableIV(status string) ExpiryIV {
 	}
 }
 
-// ReadExpiryIV subscribes to the ATM option for one expiry, polls the
+// readExpiryIV subscribes to the ATM option for one expiry, polls the
 // connector's IV cache for up to perStrikeTimeout, then unsubscribes. The IV is
 // routed through a per-contract key so concurrent expiry fan-out for the same
 // underlying cannot overwrite a sibling expiry's model tick.
-func ReadExpiryIV(ctx context.Context, c *ibkrlib.Connector, ticket *LineTicket, symbol, expiryYMD string, strike float64, perStrikeTimeout time.Duration) ExpiryIV {
+func readExpiryIV(ctx context.Context, c *ibkrlib.Connector, ticket *lineTicket, symbol, expiryYMD string, strike float64, perStrikeTimeout time.Duration) expiryIV {
 	expiryT, err := time.Parse("20060102", expiryYMD)
 	if err != nil {
-		return UnavailableIV("unavailable")
+		return unavailableIV("unavailable")
 	}
 	reqID, key, err := c.SubscribeOptionIVKeyed(ctx, symbol, expiryT, strike, "C")
 	ticket.opened()
 	if err != nil {
-		return UnavailableIV("unavailable")
+		return unavailableIV("unavailable")
 	}
 	// reqID-scoped cancel: sibling expiries of the same underlying run
 	// concurrently and must not cancel each other's lines.
@@ -217,7 +217,7 @@ func ReadExpiryIV(ctx context.Context, c *ibkrlib.Connector, ticket *LineTicket,
 	for {
 		if iv, ok := c.OptionIV(key); ok && iv > 0 {
 			v := iv
-			return ExpiryIV{
+			return expiryIV{
 				IV:      &v,
 				Status:  "ok",
 				Source:  "live_model",
@@ -226,17 +226,17 @@ func ReadExpiryIV(ctx context.Context, c *ibkrlib.Connector, ticket *LineTicket,
 			}
 		}
 		if time.Now().After(deadline) {
-			return UnavailableIV("timeout")
+			return unavailableIV("timeout")
 		}
 		select {
 		case <-ctx.Done():
-			return UnavailableIV("timeout")
+			return unavailableIV("timeout")
 		case <-poll.C:
 		}
 	}
 }
 
-func FlagRepeatedIV(symbol string, rows []rpc.ChainExpiry) []rpc.DataWarning {
+func flagRepeatedIV(symbol string, rows []rpc.ChainExpiry) []rpc.DataWarning {
 	type bucket struct {
 		count int
 		iv    float64

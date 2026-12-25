@@ -96,7 +96,7 @@ say what belongs in a part and what stays in the daemon itself.
 | `marketevents` | Borrow availability and fees, the threshold list and trading halts. |
 | `marketlines` | The broker's market-data lines, one per instrument however many read it: their ticks, their release and their end with the session. |
 | `markettape` | The session archive. |
-| `optionchain` | The live option chain: its legs, its lines and what it is fit for. |
+| `optionchain` | The live option chain a person looks at: the expiries with their volatility, or one expiry's strikes and legs, read under one ceiling of lines. |
 | `orderbook` | The record of orders: the journal of what was ordered and the fold that says what became of it. |
 | `policyfiles` | The policy files: types, parsing, templates, migration, the effective view and the plausibility check. |
 | `quotes` | What a contract trades at, how far to trust it, and the broker's answers kept while they stay usable. |

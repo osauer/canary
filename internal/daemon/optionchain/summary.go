@@ -10,8 +10,8 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-// Summaries counts what of the chain is quoted, modelled and liquid.
-func Summaries(res *rpc.ChainResult, wantCalls, wantPuts bool) (*rpc.ChainTradableSummary, *rpc.ChainLiquiditySummary) {
+// summaries counts what of the chain is quoted, modelled and liquid.
+func summaries(res *rpc.ChainResult, wantCalls, wantPuts bool) (*rpc.ChainTradableSummary, *rpc.ChainLiquiditySummary) {
 	if res == nil {
 		return nil, nil
 	}
@@ -38,7 +38,7 @@ func Summaries(res *rpc.ChainResult, wantCalls, wantPuts bool) (*rpc.ChainTradab
 			tradable.ModelOnlyLegs++
 		case "subscribe_error":
 			tradable.SubscribeErrorLegs++
-		case "no_quote", "unavailable", StatusLineBusy:
+		case "no_quote", "unavailable", statusLineBusy:
 			tradable.NoQuoteLegs++
 		}
 
@@ -142,12 +142,12 @@ func Summaries(res *rpc.ChainResult, wantCalls, wantPuts bool) (*rpc.ChainTradab
 	return tradable, liquidity
 }
 
-// Warnings says in words what the chain is not fit for.
-func Warnings(res *rpc.ChainResult, wantCalls, wantPuts bool) []rpc.DataWarning {
+// warnings says in words what the chain is not fit for.
+func warnings(res *rpc.ChainResult, wantCalls, wantPuts bool) []rpc.DataWarning {
 	if res == nil {
 		return nil
 	}
-	out := SpotWarning(res.Symbol, Spot{
+	out := spotWarning(res.Symbol, Spot{
 		Price:  res.Spot,
 		Source: res.SpotSource,
 		AsOf:   res.SpotAsOf,

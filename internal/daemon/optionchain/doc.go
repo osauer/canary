@@ -1,8 +1,9 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-// Package optionchain reads an option chain for a person to look at: it admits
+// Package optionchain reads an option chain for a person to look at: the
+// expiries with their volatility, or one expiry's strikes with every leg. It
+// finds the spot, picks the trading class and the strikes around it, admits
 // each leg to a market-data line under one shared ceiling, keeps what the legs
-// delivered, places the strikes around the spot and says what the chain is fit
-// for.
+// delivered and says what the chain is fit for.
 package optionchain

@@ -507,7 +507,7 @@ type marketCacheRuntime struct {
 	// own pointer for the connector lookup).
 	subs *marketlines.Manager
 	// quotes.ExpiryIVCache memoises per-(symbol, expiry) ATM IV so a fresh
-	// chain read for SYM (chain.go) reuses results from earlier calls
+	// chain read for SYM (optionchain) reuses results from earlier calls
 	// within the TTL window. The first call pays the per-expiry
 	// subscribe cost; subsequent calls are near-instant.
 	expiryIVs *quotes.ExpiryIVCache
