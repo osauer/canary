@@ -12,9 +12,8 @@ import (
 	"testing"
 )
 
-// The fixture breaks every rule once and keeps each of them somewhere too: a
-// constructor and a method may touch what a lock guards, and calling an owner
-// is no breach.
+// The fixture breaks every rule once and keeps each of them somewhere too:
+// work its starter or a WaitGroup field waits for is no breach.
 func TestAnalyseFindsEachBreach(t *testing.T) {
 	root := filepath.Join("testdata", "fixture")
 	pkgs, err := load(root, "")
@@ -31,8 +30,7 @@ func TestAnalyseFindsEachBreach(t *testing.T) {
 		"edge":      {"mute -> good": 1, "mute -> pkg/ibkr": 1},
 		"doc":       {"mute has no package comment": 1},
 		"misplaced": {"long.go": 164},
-		"state":     {"cacheRuntime in locks.go": 1, "cacheRuntime in reach.go": 1},
-		"total":     {"lines that need nothing of Server": 206, "methods of Server and functions that take it": 3},
+		"total":     {"lines that need nothing of Server": 201, "methods of Server and functions that take it": 3},
 		"lock":      {"pair.a -> pair.b": 1},
 		"global":    {"last in mute/mute.go": 1},
 		"goroutine": {"reach.go": 1},
@@ -48,11 +46,11 @@ func TestAnalyseFindsEachBreach(t *testing.T) {
 }
 
 func TestTheListOnlyShrinks(t *testing.T) {
-	now := debt{"state": {"a": 2, "b": 1}}
+	now := debt{"global": {"a": 2, "b": 1}}
 	if p := append(grown(now, now), stale(now, now)...); len(p) != 0 {
 		t.Errorf("unchanged list refused: %v", p)
 	}
-	recorded := debt{"state": {"a": 1, "b": 2, "gone": 1}}
+	recorded := debt{"global": {"a": 1, "b": 2, "gone": 1}}
 	if p := grown(now, recorded); len(p) != 1 || !strings.Contains(p[0], "a 2, allowed 1") {
 		t.Errorf("grown = %v", p)
 	}
@@ -64,13 +62,13 @@ func TestTheListOnlyShrinks(t *testing.T) {
 // An accepted breach leaves the count and nothing else does. One that grew or
 // is gone has to be looked at again.
 func TestAcceptedCasesHoldTheirBound(t *testing.T) {
-	x := exceptions{{"state", "a", 2, "set once"}}
-	now := debt{"state": {"a": 2, "b": 1}}
-	if err := x.apply(now); err != nil || len(now["state"]) != 1 {
+	x := exceptions{{"global", "a", 2, "set once"}}
+	now := debt{"global": {"a": 2, "b": 1}}
+	if err := x.apply(now); err != nil || len(now["global"]) != 1 {
 		t.Errorf("err %v, left %v", err, now)
 	}
 	for _, n := range []int{0, 3} {
-		if err := x.apply(debt{"state": {"a": n}}); err == nil {
+		if err := x.apply(debt{"global": {"a": n}}); err == nil {
 			t.Errorf("accepted 2 and passed %d", n)
 		}
 	}

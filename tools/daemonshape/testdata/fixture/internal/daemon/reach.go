@@ -8,11 +8,13 @@ func (s *Server) reach() int {
 	return s.cache.rows["x"] + len(long())
 }
 
-// allowed uses the same group without a breach, and starts work that the
-// group's WaitGroup waits for.
+// allowed starts work that a WaitGroup field waits for, and work whose end it
+// waits for itself.
 func (s *Server) allowed() int {
-	s.cache.hits.Add(1)
 	s.cache.wg.Add(1)
 	go func() { defer s.cache.wg.Done() }()
-	return s.cache.own["x"]
+	done := make(chan struct{})
+	go func() { defer close(done) }()
+	<-done
+	return 0
 }

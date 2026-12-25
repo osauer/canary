@@ -15,17 +15,11 @@
 //	            debt, and changes by hand
 //	misplaced   a file of the root holds more than maxFree lines of
 //	            declarations that never reach Server
-//	state       what a type with a lock guards is read or written outside its
-//	            methods, its constructors and its own file; a field that is
-//	            itself an owner with methods may be reached to call it. Of
-//	            Server and the groups it holds by value only mutexes, maps
-//	            and channels count, and only those that more than one file
-//	            touches: the rest is set once at start, guards itself, or has
-//	            one file for its owner
 //	global      a package variable changes after it is declared
 //	goroutine   a go statement starts work nobody waits for by construction;
 //	            one whose function calls Done on a WaitGroup field is waited
-//	            for by whoever holds that field
+//	            for by whoever holds that field, and one that closes or sends
+//	            on a channel its starter receives from is waited for there
 //	write       a part calls a method that sends the broker an order
 //	forward     a declaration only renames or passes on what a part exports
 //	surface     a part exports a function, constant or variable that no other
@@ -81,7 +75,7 @@ const (
 )
 
 // sections are the list's sections in the order they are written.
-var sections = []string{"edge", "doc", "misplaced", "state", "global", "goroutine", "write", "forward", "surface", "total", "lock"}
+var sections = []string{"edge", "doc", "misplaced", "global", "goroutine", "write", "forward", "surface", "total", "lock"}
 
 // brokerWrite matches the connector methods that place, cancel, stage or
 // preview an order; scripts/test-sim-scope.sh uses the same names.
@@ -307,7 +301,6 @@ func analyse(root string, pkgs []*packages.Package, used map[export]bool) (debt,
 			misplaced(p, d)
 			forwards(p, d)
 		}
-		state(p, d)
 		globals(p, d)
 		goroutines(p, d)
 	}
@@ -464,130 +457,6 @@ func guarded(s *types.Struct) bool {
 		}
 	}
 	return false
-}
-
-// service reports whether t is a type of this module with methods of its own
-// behind a pointer: reaching such a field is how its owner is called.
-func service(t types.Type) bool {
-	n := named(t)
-	if n == nil || n.Pkg() == nil || !strings.HasPrefix(n.Pkg().Path(), module) {
-		return false
-	}
-	if types.IsInterface(n.Type()) {
-		return true
-	}
-	nt, ok := n.Type().(*types.Named)
-	if !ok {
-		return false
-	}
-	for m := range nt.Methods() {
-		if _, ptr := m.Type().(*types.Signature).Recv().Type().(*types.Pointer); ptr {
-			return true
-		}
-	}
-	return false
-}
-
-// groups are Server and the structs it holds by value.
-func groups(p *packages.Package) map[*types.TypeName]bool {
-	g := map[*types.TypeName]bool{}
-	t, ok := p.Types.Scope().Lookup("Server").(*types.TypeName)
-	if !ok {
-		return g
-	}
-	g[t] = true
-	for f := range t.Type().Underlying().(*types.Struct).Fields() {
-		if n, ok := types.Unalias(f.Type()).(*types.Named); ok && n.Obj().Pkg() == p.Types {
-			g[n.Obj()] = true
-		}
-	}
-	return g
-}
-
-// shared reports whether a field is a mutex, a map or a channel: what needs a
-// discipline between its users. An atomic, a WaitGroup or a sync.Map keeps
-// its own.
-func shared(t types.Type) bool {
-	switch t.Underlying().(type) {
-	case *types.Map, *types.Chan:
-		return true
-	}
-	return isMutex(t)
-}
-
-// builds reports whether a function makes a value of t: T{…} or new(T). Only
-// then does returning one make it a constructor.
-func builds(p *packages.Package, fd *ast.FuncDecl, t *types.TypeName) bool {
-	found := false
-	ast.Inspect(fd, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.CompositeLit:
-			found = found || named(p.TypesInfo.Types[n].Type) == t
-		case *ast.CallExpr:
-			if id, ok := n.Fun.(*ast.Ident); ok && id.Name == "new" && len(n.Args) == 1 {
-				found = found || named(p.TypesInfo.Types[n.Args[0]].Type) == t
-			}
-		}
-		return !found
-	})
-	return found
-}
-
-// state counts, per guarded type and file, the uses of what it guards from
-// outside: neither its methods, nor its constructors, nor its file.
-func state(p *packages.Package, d debt) {
-	owner := map[types.Object]*types.TypeName{}
-	group := groups(p)
-	users := map[types.Object]map[string]bool{} // field -> files that touch it
-	for id, o := range p.TypesInfo.Uses {
-		if v, ok := o.(*types.Var); ok && v.IsField() {
-			if users[v.Origin()] == nil {
-				users[v.Origin()] = map[string]bool{}
-			}
-			users[v.Origin()][where(p, id.Pos())] = true
-		}
-	}
-	for _, n := range p.Types.Scope().Names() {
-		t, ok := p.Types.Scope().Lookup(n).(*types.TypeName)
-		if !ok || t.IsAlias() {
-			continue
-		}
-		if s, ok := t.Type().Underlying().(*types.Struct); ok && guarded(s) {
-			for f := range s.Fields() {
-				if !service(f.Type()) && (!group[t] || shared(f.Type()) && len(users[f]) > 1) {
-					owner[f] = t
-				}
-			}
-		}
-	}
-	for _, dd := range decls(p) {
-		fd, ok := dd.node.(*ast.FuncDecl)
-		if !ok {
-			continue
-		}
-		mine := map[*types.TypeName]bool{recvNamed(dd.objs[0]): true}
-		for v := range dd.objs[0].Type().(*types.Signature).Results().Variables() {
-			if t := named(v.Type()); t != nil && builds(p, fd, t) {
-				mine[t] = true
-			}
-		}
-		inner := map[ast.Expr]bool{} // reached through on the way to a counted field
-		ast.Inspect(fd, func(n ast.Node) bool {
-			sel, ok := n.(*ast.SelectorExpr)
-			if !ok || inner[sel] {
-				return true
-			}
-			v, ok := p.TypesInfo.Uses[sel.Sel].(*types.Var)
-			if !ok {
-				return true
-			}
-			if t := owner[v.Origin()]; t != nil && !mine[t] && where(p, t.Pos()) != where(p, sel.Pos()) {
-				d.add("state", t.Name()+" in "+where(p, sel.Pos()), 1)
-				inner[ast.Unparen(sel.X)] = true
-			}
-			return true
-		})
-	}
 }
 
 // globals finds package variables that change after their declaration: an
@@ -810,10 +679,53 @@ func waited(p *packages.Package, g *ast.GoStmt) bool {
 	return found
 }
 
+// collected reports whether the function that starts a goroutine receives from
+// a channel the goroutine closes or sends on, itself or in a function it
+// returns. in is the outermost function around the go statement.
+func collected(p *packages.Package, in ast.Node, g *ast.GoStmt) bool {
+	lit, ok := g.Call.Fun.(*ast.FuncLit)
+	if !ok {
+		return false
+	}
+	variable := func(e ast.Expr) types.Object {
+		if id, ok := ast.Unparen(e).(*ast.Ident); ok {
+			return p.TypesInfo.Uses[id]
+		}
+		return nil
+	}
+	gives := map[types.Object]bool{}
+	ast.Inspect(lit.Body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.SendStmt:
+			gives[variable(n.Chan)] = true
+		case *ast.CallExpr:
+			if id, ok := n.Fun.(*ast.Ident); ok && id.Name == "close" && len(n.Args) == 1 {
+				gives[variable(n.Args[0])] = true
+			}
+		}
+		return true
+	})
+	delete(gives, nil)
+	found := false
+	ast.Inspect(in, func(n ast.Node) bool {
+		if n == g {
+			return false
+		}
+		switch n := n.(type) {
+		case *ast.UnaryExpr:
+			found = found || n.Op == token.ARROW && gives[variable(n.X)]
+		case *ast.RangeStmt:
+			found = found || gives[variable(n.X)]
+		}
+		return true
+	})
+	return found
+}
+
 func goroutines(p *packages.Package, d debt) {
-	for _, f := range p.Syntax {
-		ast.Inspect(f, func(n ast.Node) bool {
-			if g, ok := n.(*ast.GoStmt); ok && !waited(p, g) {
+	for _, dd := range decls(p) {
+		ast.Inspect(dd.node, func(n ast.Node) bool {
+			if g, ok := n.(*ast.GoStmt); ok && !waited(p, g) && !collected(p, dd.node, g) {
 				d.add("goroutine", where(p, g.Pos()), 1)
 			}
 			return true

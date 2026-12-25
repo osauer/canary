@@ -208,108 +208,29 @@ strategy_target.go 267
 stress_decisions.go 152
 subs.go 472
 
-[state]
-Server in broker_evidence.go 2
-Server in proposal_cash_sweep.go 4
-Server in proposal_currency_leveling.go 2
-alertRuntime in gateway_schedule.go 2
-alertRuntime in protection_order_snapshot.go 7
-brokerWriteRuntime in answer_path.go 6
-brokerWriteRuntime in desk_authority.go 8
-brokerWriteRuntime in desk_authority_fence.go 4
-brokerWriteRuntime in desk_authority_standing.go 3
-brokerWriteRuntime in desk_execution_submit.go 4
-brokerWriteRuntime in exercise_reconcile.go 2
-brokerWriteRuntime in holding_locks.go 2
-brokerWriteRuntime in mandate_cut_step_trading.go 2
-brokerWriteRuntime in opportunity_engine.go 2
-brokerWriteRuntime in order_place_trading.go 4
-brokerWriteRuntime in order_staging.go 2
-brokerWriteRuntime in owner_exit_plan_executor.go 4
-brokerWriteRuntime in proposal_automatic_submit.go 2
-brokerWriteRuntime in proposal_currency_leveling_bundle.go 2
-brokerWriteRuntime in proposal_engine.go 2
-brokerWriteRuntime in proposal_queue_executor.go 2
-brokerWriteRuntime in protective_stop_guard_trading.go 2
-brokerWriteRuntime in reduce.go 2
-brokerWriteRuntime in reduce_portfolio.go 2
-brokerWriteRuntime in stock_entry_stop_trading.go 2
-brokerWriteRuntime in tws_order_control.go 2
-cashSweepBonds in bond_evidence.go 2
-cashSweepBonds in bond_facts.go 2
-cashSweepBonds in cash_sweep_bills.go 2
-cashSweepBonds in cash_sweep_universe.go 2
-chainRecorderRuntime in server_transport.go 1
-coreTargetStore in core_resolve.go 33
-dataHealthState in data_health_check.go 24
-dataHealthState in data_health_collect.go 28
-dataHealthState in data_health_feeds.go 11
-dataHealthState in data_health_history.go 25
-dataHealthState in regime_authority_integration.go 1
-engineRuntime in recon_auto_extend.go 2
-engineRuntime in risk_policy_handlers.go 4
-gammaComputation in gammazero/read.go 1
-gammaZeroCache in gammazero/service.go 6
-gatewaySchedule in regime_authority_integration.go 1
-gatewaySchedule in server_connect.go 1
-lendingMarketCache in lending_contract_verdicts.go 17
-mandateEpisodeClock in proposal_snapshot_state.go 2
-mandateHistoryStore in mandate_history_identity.go 3
-mandateHistoryStore in replay_history.go 3
-marketDataCache in lending_market.go 1
-marketDataCache in mandate_history.go 1
-marketDataCache in market_history_refresh.go 38
-marketDataCache in market_history_store.go 11
-marketDataCache in market_read.go 2
-marketDataCache in market_tape_collect.go 1
-marketDataCache in regime_authority_integration.go 1
-marketDataCache in short_interest.go 1
-orderStagingStore in daemon_state_sqlite.go 3
-platformSettingsStore in cash_sweep_preferences.go 17
-platformSettingsStore in tws_order_control.go 3
-proposalOutcomeStore in daemon_state_sqlite.go 3
-proposalStore in cash_sweep_trace.go 2
-protectionPolicyManager in cash_policy_handlers.go 6
-regimeDecisionJournal in regime_projection_recovery.go 4
-riskPolicyManager in cash_policy_handlers.go 7
-rulesRuntime in regime_authority_integration.go 9
-rulesRuntime in rulebook.go 17
-rulesRuntime in rulebook_concentration.go 2
-rulesRuntime in rulebook_refresh_scheduler.go 2
-rulesRuntime in rulebook_regime_stage.go 12
-rulesRuntime in simulation.go 2
-setupMarkoutRuntime in setup_markouts_capture.go 5
-setupProfileCache in setup_current.go 15
-
 [global]
 
 [goroutine]
 account_authority.go 1
 alert_shadow_integration.go 1
-bondline/directory.go 2
+bondline/directory.go 1
 bondsource/evidence.go 1
 cash_interest_rates.go 1
 core_store_logging.go 1
-display.go 2
 earnings/refresh.go 2
 earnings/releases.go 1
 edge_flex_acquisition.go 1
 edge_levels.go 1
-flexstatements/cache.go 1
 gateway_app_watch.go 1
 handlers_quote.go 1
 market_data.go 2
-market_read.go 3
+market_read.go 2
 order_lifecycle.go 1
-peer_close.go 1
 protection_order_snapshot.go 1
-regime.go 9
 regime_fetch_macro.go 2
-regime_fetch_market.go 1
 regime_gate.go 1
 regimecore/snapshot_cache.go 1
 replay_history.go 1
-revisions.go 1
 rulebook_concentration.go 1
 rulebook_regime_stage.go 1
 server.go 1

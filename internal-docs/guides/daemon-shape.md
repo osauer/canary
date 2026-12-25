@@ -15,7 +15,7 @@ The root is `internal/daemon` itself. A part is a package below it.
 | **Dependencies point one way.** A part never imports the root. It imports another part, or a broker client, only where the list's `[edge]` section says so. That section is the design and changes by hand. | `edge` |
 | **A part exports only what someone uses.** A function, constant or variable no other package names, tests included, is not exported, and an exported signature names no hidden type. | `surface` |
 | **The root connects things.** Code that needs nothing of the running daemon lives in a part. A file of the root may keep up to 150 lines of small helpers beside their caller. | `misplaced` |
-| **Shared state has one owner.** What a type with a lock guards is touched by its methods, its constructors and its own file. Everyone else calls a method. | `state` |
+| **Shared state has one owner.** What a type with a lock guards is touched by its methods, its constructors and its own file. Everyone else calls a method. | not checked: a reviewer asks |
 | **No package variable changes** after it is declared. | `global` |
 | **Locks are taken in one order.** Which lock is taken while another is held stands in the list. A new pair is read before it is accepted, and a circle always fails. | `lock` |
 | **Background work has an owner** that can stop it and that waits for it at shutdown. Start it with the owner's `sync.WaitGroup.Go`, never with a bare `go` statement. | `goroutine` |
@@ -32,9 +32,10 @@ Neither may grow.
 
 A breach that is right as it is moves to the list's `[accepted]` section with
 its reason: a validator beside the broker write it guards, a test seam, a path
-set once at start, a bounded fan-out its own function waits for. The check is a first reader, not a judge: it finds code in the
-wrong place well, shared state and background work less well, and it cannot
-tell whether a part has one job. An empty list is worth nothing if the code got worse on the way. So do not add a `Server`
+set once at start, a bounded fan-out its own function waits for. The check is a first reader, not a judge. A rule may fail a build
+only when at least four of five of its findings are right, judged by readers
+who do not know what it says; a rule that misses that bar is taken out and
+left to review, as the one about shared state was. An empty list is worth nothing if the code got worse on the way. So do not add a `Server`
 parameter, split a file or hide a lock to satisfy the check.
 
 ## What stays in the root

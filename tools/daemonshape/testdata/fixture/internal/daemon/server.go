@@ -6,7 +6,6 @@ package daemon
 
 import (
 	"sync"
-	"sync/atomic"
 
 	"github.com/osauer/canary/v5/internal/daemon/good"
 )
@@ -20,12 +19,7 @@ type Server struct {
 type cacheRuntime struct {
 	mu   sync.Mutex
 	rows map[string]int
-
-	// None of these is a breach where reach.go uses it: the first two keep
-	// their own discipline, and no other file touches the third.
-	hits atomic.Int64
 	wg   sync.WaitGroup
-	own  map[string]int
 }
 
 func (c *cacheRuntime) get(k string) int {
