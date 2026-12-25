@@ -54,10 +54,10 @@ type HaltsEntry struct {
 	FetchedAt time.Time    `json:"fetched_at"`
 	AsOf      time.Time    `json:"as_of"`
 	SourceURL string       `json:"source_url"`
-	Records   []HaltRecord `json:"records"`
+	Records   []haltRecord `json:"records"`
 }
 
-type HaltRecord struct {
+type haltRecord struct {
 	Symbol              string    `json:"symbol"`
 	IssueName           string    `json:"issue_name,omitempty"`
 	Market              string    `json:"market,omitempty"`
@@ -351,7 +351,7 @@ func parseNasdaqTradeHalts(r io.Reader) (HaltsEntry, error) {
 		if sym == "" {
 			continue
 		}
-		rec := HaltRecord{
+		rec := haltRecord{
 			Symbol:              sym,
 			IssueName:           strings.TrimSpace(item.IssueName),
 			Market:              strings.TrimSpace(item.Market),
@@ -402,7 +402,7 @@ func regSHOFlag(sym string, rec RegSHORecord, source RegSHOEntry, now time.Time)
 	}
 }
 
-func haltFlag(sym string, rec HaltRecord, source HaltsEntry, now time.Time) (rpc.MarketEventFlag, bool) {
+func haltFlag(sym string, rec haltRecord, source HaltsEntry, now time.Time) (rpc.MarketEventFlag, bool) {
 	status := rpc.MarketEventStatusActive
 	if !rec.ResumptionTradeAt.IsZero() {
 		if now.Sub(rec.ResumptionTradeAt) > recentHaltWindow {

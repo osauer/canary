@@ -18,7 +18,7 @@ import (
 // Seven source dates, each with the latest rate and minimum rate actually
 // observed on that date. A dip followed by a recovery resets older high dates;
 // repeating the same provider timestamp cannot manufacture persistence.
-type BorrowFeeDate struct {
+type borrowFeeDate struct {
 	Date string                  `json:"date"`
 	AsOf time.Time               `json:"as_of"`
 	Rows map[string]borrowFeeDay `json:"rows"`
@@ -31,7 +31,7 @@ type borrowFeeDay struct {
 	Broken  bool    `json:"broken,omitempty"`
 }
 
-func cloneBorrowFeeDates(in []BorrowFeeDate) []BorrowFeeDate {
+func cloneBorrowFeeDates(in []borrowFeeDate) []borrowFeeDate {
 	out := slices.Clone(in)
 	for i := range out {
 		out[i].Rows = maps.Clone(out[i].Rows)
@@ -39,17 +39,17 @@ func cloneBorrowFeeDates(in []BorrowFeeDate) []BorrowFeeDate {
 	return out
 }
 
-func mergeBorrowFeeDates(in []BorrowFeeDate, entry BorrowFeeEntry) []BorrowFeeDate {
+func mergeBorrowFeeDates(in []borrowFeeDate, entry BorrowFeeEntry) []borrowFeeDate {
 	out := cloneBorrowFeeDates(in)
 	if entry.AsOf.IsZero() || entry.AsOf.After(entry.FetchedAt) {
 		return out
 	}
 	date := entry.AsOf.UTC().Format(time.DateOnly)
 	cutoff := entry.AsOf.UTC().AddDate(0, 0, -6).Format(time.DateOnly)
-	out = slices.DeleteFunc(out, func(d BorrowFeeDate) bool { return d.Date < cutoff })
-	idx := slices.IndexFunc(out, func(d BorrowFeeDate) bool { return d.Date == date })
+	out = slices.DeleteFunc(out, func(d borrowFeeDate) bool { return d.Date < cutoff })
+	idx := slices.IndexFunc(out, func(d borrowFeeDate) bool { return d.Date == date })
 	if idx < 0 {
-		out = append(out, BorrowFeeDate{Date: date, Rows: map[string]borrowFeeDay{}})
+		out = append(out, borrowFeeDate{Date: date, Rows: map[string]borrowFeeDay{}})
 		idx = len(out) - 1
 	}
 	d := &out[idx]
@@ -75,7 +75,7 @@ func mergeBorrowFeeDates(in []BorrowFeeDate, entry BorrowFeeEntry) []BorrowFeeDa
 		d.Rows[symbol] = next
 	}
 	d.AsOf = entry.AsOf
-	slices.SortFunc(out, func(a, b BorrowFeeDate) int { return strings.Compare(a.Date, b.Date) })
+	slices.SortFunc(out, func(a, b borrowFeeDate) int { return strings.Compare(a.Date, b.Date) })
 	if len(out) > 7 {
 		out = out[len(out)-7:]
 	}
@@ -84,13 +84,13 @@ func mergeBorrowFeeDates(in []BorrowFeeDate, entry BorrowFeeEntry) []BorrowFeeDa
 
 // BorrowFeeDates returns the retained source dates with a just-read file merged
 // in.
-func (c *Cache) BorrowFeeDates(entry BorrowFeeEntry) []BorrowFeeDate {
+func (c *Cache) BorrowFeeDates(entry BorrowFeeEntry) []borrowFeeDate {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return mergeBorrowFeeDates(c.borrowingDates, entry)
 }
 
-func HighFeeDates(dates []BorrowFeeDate, symbol, conID string, minRate float64, now time.Time) int {
+func HighFeeDates(dates []borrowFeeDate, symbol, conID string, minRate float64, now time.Time) int {
 	if id, _ := strconv.Atoi(conID); id <= 0 {
 		return 0
 	}
@@ -115,7 +115,7 @@ func HighFeeDates(dates []BorrowFeeDate, symbol, conID string, minRate float64, 
 	return count
 }
 
-func validateBorrowFeeDates(dates []BorrowFeeDate) error {
+func validateBorrowFeeDates(dates []borrowFeeDate) error {
 	bad := func() error { return errors.New("invalid borrowing source-date history") }
 	if len(dates) > 7 {
 		return bad()
@@ -133,7 +133,7 @@ func validateBorrowFeeDates(dates []BorrowFeeDate) error {
 	return nil
 }
 
-func FeeHistory(dates []BorrowFeeDate, symbol, conID string, now time.Time) []rpc.LendingFeeSample {
+func FeeHistory(dates []borrowFeeDate, symbol, conID string, now time.Time) []rpc.LendingFeeSample {
 	out := []rpc.LendingFeeSample{}
 	if id, _ := strconv.Atoi(conID); id <= 0 {
 		return out

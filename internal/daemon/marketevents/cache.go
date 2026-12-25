@@ -113,7 +113,7 @@ type Cache struct {
 	borrowFees                BorrowFeeEntry
 	borrowFeesLastAttempt     *borrowFeeAttempt
 	borrowFeesRevision        int64
-	borrowingDates            []BorrowFeeDate
+	borrowingDates            []borrowFeeDate
 	borrowFeeFallback         feeRateState
 	borrowFeeFallbackRevision int64
 	borrowFeeFallbackLoadedAt time.Time

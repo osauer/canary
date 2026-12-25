@@ -70,7 +70,7 @@ type borrowFeesStateV1 struct {
 }
 
 type borrowFeesState struct {
-	Dates       []BorrowFeeDate   `json:"dates,omitempty"`
+	Dates       []borrowFeeDate   `json:"dates,omitempty"`
 	Version     int               `json:"version"`
 	LastGood    *BorrowFeeEntry   `json:"last_good,omitempty"`
 	LastAttempt *borrowFeeAttempt `json:"last_attempt,omitempty"`
@@ -555,7 +555,7 @@ func validateBorrowInventoryState(state borrowInventoryState) error {
 
 func normalizeHaltsEntry(entry HaltsEntry) HaltsEntry {
 	entry = cloneHaltsEntry(entry)
-	slices.SortFunc(entry.Records, func(a, b HaltRecord) int {
+	slices.SortFunc(entry.Records, func(a, b haltRecord) int {
 		if c := strings.Compare(a.Symbol, b.Symbol); c != 0 {
 			return c
 		}
