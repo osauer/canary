@@ -17,6 +17,7 @@ import (
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
@@ -264,30 +265,30 @@ func priceSpreads(out *rpc.StrategySpreadsResult, shorts []rpc.AddCallCandidate)
 		longDelta, longIV = math.Abs(*q.Delta), *q.IV
 	}
 	if out.Spot != nil && positiveFinite(*out.Spot) && longIV > 0 && out.DTE > 0 {
-		out.ExpectedMove = new(roundPrice(*out.Spot * longIV * math.Sqrt(float64(out.DTE)/365)))
+		out.ExpectedMove = new(orderprice.Round(*out.Spot * longIV * math.Sqrt(float64(out.DTE)/365)))
 	}
 	call := long.Contract != nil && long.Contract.Right == "C"
 	for _, short := range shorts {
 		if short.Contract == nil || long.Contract == nil {
 			continue
 		}
-		row := rpc.StrategySpreadCandidate{Short: short, Width: roundPrice(math.Abs(short.Contract.Strike - long.Contract.Strike))}
+		row := rpc.StrategySpreadCandidate{Short: short, Width: orderprice.Round(math.Abs(short.Contract.Strike - long.Contract.Strike))}
 		mult := float64(orderbook.ContractMultiplier(*long.Contract))
 		if shortMid, ok := spreadLegMid(short); ok && longOK {
-			net := roundPrice(longMid - shortMid)
+			net := orderprice.Round(longMid - shortMid)
 			row.NetMid = &net
 			row.Saving = new(math.Round(shortMid/longMid*1000) / 1000)
 			if net > 0 && net < row.Width {
 				row.MaxLossPerUnit = new(math.Round(net*mult*100) / 100)
 				row.MaxGainPerUnit = new(math.Round((row.Width-net)*mult*100) / 100)
 				if call {
-					row.Breakeven = new(roundPrice(long.Contract.Strike + net))
+					row.Breakeven = new(orderprice.Round(long.Contract.Strike + net))
 				} else {
-					row.Breakeven = new(roundPrice(long.Contract.Strike - net))
+					row.Breakeven = new(orderprice.Round(long.Contract.Strike - net))
 				}
 			}
 			lq, sq := long.Quote, short.Quote
-			row.NetBid, row.NetAsk = new(roundPrice(*lq.Bid-*sq.Ask)), new(roundPrice(*lq.Ask-*sq.Bid))
+			row.NetBid, row.NetAsk = new(orderprice.Round(*lq.Bid-*sq.Ask)), new(orderprice.Round(*lq.Ask-*sq.Bid))
 		}
 		if out.ExpectedMove != nil && out.Spot != nil {
 			distance := short.Contract.Strike - *out.Spot

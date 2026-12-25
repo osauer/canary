@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -611,7 +612,7 @@ func TestBoundedLimitPriceNeverPassesTheWorstPrice(t *testing.T) {
 		if limit < bid-1e-9 || limit > ask+1e-9 {
 			t.Fatalf("limit %v outside the spread %v–%v", limit, bid, ask)
 		}
-		tick := patientLimitTick(contract, quote, mid)
+		tick := orderprice.LimitTick(contract, quote, mid)
 		if steps := limit / tick; math.Abs(steps-math.Round(steps)) > 1e-6 && limit != ask && limit != bid {
 			t.Fatalf("limit %v is off the %v grid", limit, tick)
 		}

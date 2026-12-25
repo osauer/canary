@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package orderprice
 
 import (
 	"testing"
@@ -13,7 +13,7 @@ import (
 // the penny grid.
 func TestPriceTickChangesAtOneDollar(t *testing.T) {
 	for _, c := range []struct{ price, want float64 }{{0, 0.0001}, {0.9999, 0.0001}, {1, 0.01}, {250, 0.01}} {
-		if got := priceTick(c.price); got != c.want {
+		if got := tick(c.price); got != c.want {
 			t.Errorf("priceTick(%v) = %v, want %v", c.price, got, c.want)
 		}
 	}
@@ -44,7 +44,7 @@ func TestPatientLimitTickBandEdge(t *testing.T) {
 		{"a stock keeps the static grid whatever its venue tick", rpc.ContractParams{SecType: "STK", MinTick: 0.2}, nickel, 5, 0.01},
 		{"a stock under a dollar", rpc.ContractParams{SecType: "STK"}, nickel, 0.5, 0.0001},
 	} {
-		if got := patientLimitTick(c.contract, c.quote, c.mid); got != c.want {
+		if got := LimitTick(c.contract, c.quote, c.mid); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
@@ -64,7 +64,7 @@ func TestTrailMinimumTickPrefersTheVenue(t *testing.T) {
 		{"an option under a dollar", rpc.ContractParams{SecType: "OPT"}, 0.9999, 0.0001},
 		{"an option at a dollar", rpc.ContractParams{SecType: "OPT"}, 1, 0.01},
 	} {
-		if got := trailMinimumTick(c.contract, c.price); got != c.want {
+		if got := StopTick(c.contract, c.price); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
@@ -90,10 +90,10 @@ func TestPriceToTickRoundsOneWay(t *testing.T) {
 		{1.00006, 0, 1.0001, 1.0001},
 		{1.00006, -1, 1.0001, 1.0001},
 	} {
-		if got := ceilPriceToTick(c.price, c.tick); got != c.up {
+		if got := CeilToTick(c.price, c.tick); got != c.up {
 			t.Errorf("ceilPriceToTick(%v, %v) = %v, want %v", c.price, c.tick, got, c.up)
 		}
-		if got := floorPriceToTick(c.price, c.tick); got != c.down {
+		if got := FloorToTick(c.price, c.tick); got != c.down {
 			t.Errorf("floorPriceToTick(%v, %v) = %v, want %v", c.price, c.tick, got, c.down)
 		}
 	}
@@ -101,7 +101,7 @@ func TestPriceToTickRoundsOneWay(t *testing.T) {
 
 func TestRoundPriceKeepsFourDecimals(t *testing.T) {
 	for _, c := range []struct{ price, want float64 }{{1.23454, 1.2345}, {1.23456, 1.2346}, {-1.23456, -1.2346}, {0.00004, 0}, {0.5, 0.5}} {
-		if got := roundPrice(c.price); got != c.want {
+		if got := Round(c.price); got != c.want {
 			t.Errorf("roundPrice(%v) = %v, want %v", c.price, got, c.want)
 		}
 	}
@@ -115,10 +115,10 @@ func TestStopPriceRoundsAwayFromTheMarket(t *testing.T) {
 		action string
 		want   float64
 	}{{rpc.OrderActionBuy, 4.1}, {"buy", 4.1}, {rpc.OrderActionSell, 4.05}, {"sell", 4.05}, {"", 4.05}} {
-		if got := roundStopPriceForContract(c.action, 4.07, nickel); got != c.want {
+		if got := RoundStop(c.action, 4.07, nickel); got != c.want {
 			t.Errorf("roundStopPriceForContract(%q) = %v, want %v", c.action, got, c.want)
 		}
-		if got := roundStopPriceForContract(c.action, 4.05, nickel); got != 4.05 {
+		if got := RoundStop(c.action, 4.05, nickel); got != 4.05 {
 			t.Errorf("roundStopPriceForContract(%q) moved a price on the grid to %v", c.action, got)
 		}
 	}
@@ -143,7 +143,7 @@ func TestTrailingStopStartsOneTrailFromTheReference(t *testing.T) {
 		{"no trail", rpc.OrderActionBuy, 100, 0, stock, 0},
 		{"a negative trail", rpc.OrderActionSell, 100, -1, stock, 0},
 	} {
-		if got := trailingStopInitialPriceForContract(c.action, c.reference, c.trail, c.contract); got != c.want {
+		if got := TrailStart(c.action, c.reference, c.trail, c.contract); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
@@ -166,7 +166,7 @@ func TestQueuedPriceTickBeforeAQuote(t *testing.T) {
 		{"a stock under a dollar", rpc.ContractParams{SecType: "STK"}, 0.5, 0.0001},
 		{"a stock on a coarser venue tick", rpc.ContractParams{SecType: "STK", MinTick: 0.2}, 50, 0.2},
 	} {
-		if got := queuedPriceTick(c.contract, c.price); got != c.want {
+		if got := TickBeforeQuote(c.contract, c.price); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}

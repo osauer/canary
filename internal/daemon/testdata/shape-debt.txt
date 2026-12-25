@@ -188,7 +188,7 @@ option_exit_evidence.go 432
 option_exit_units.go 374
 order_lifecycle.go 302
 order_place_trading.go 164
-order_preview.go 1222
+order_preview.go 1143
 order_read_model.go 398
 order_risk_authority.go 354
 order_staging_store.go 186
@@ -203,7 +203,7 @@ proposal_budget.go 999
 proposal_generate.go 1126
 proposal_opportunity_store.go 523
 proposal_outcomes.go 281
-proposal_queue.go 567
+proposal_queue.go 557
 proposal_queue_executor.go 159
 proposal_safety_clone.go 451
 proposal_same_contract.go 313
@@ -347,7 +347,7 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 35125
+lines that need nothing of Server 35036
 methods of Server and functions that take it 1729
 
 [lock]

@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -733,24 +734,10 @@ func (e *proposalEngine) queuedStressOpen(t rpc.QueuedAuthTerms) bool {
 func queuedDefaultWorstPrice(action string, mark float64, contract rpc.ContractParams) float64 {
 	if action == rpc.OrderActionBuy {
 		worst := mark * (1 + queuedWorstMove)
-		return floorPriceToTick(worst, queuedPriceTick(contract, worst))
+		return orderprice.FloorToTick(worst, orderprice.TickBeforeQuote(contract, worst))
 	}
 	worst := mark * (1 - queuedWorstMove)
-	return ceilPriceToTick(worst, queuedPriceTick(contract, worst))
-}
-
-// queuedPriceTick is the grid a queued price lands on before a live quote
-// exists: an option's nickel grid from $3.00, else the patient-limit grid,
-// never finer than the broker's minimum tick.
-func queuedPriceTick(contract rpc.ContractParams, price float64) float64 {
-	tick := priceTick(price)
-	if strings.EqualFold(strings.TrimSpace(contract.SecType), "OPT") {
-		tick = 0.01
-		if price >= optionPennyBandCeiling {
-			tick = optionCoarseTick
-		}
-	}
-	return max(tick, contract.MinTick)
+	return orderprice.CeilToTick(worst, orderprice.TickBeforeQuote(contract, worst))
 }
 
 // queuedSpreadLimit is the policy's spread limit for the row: theta

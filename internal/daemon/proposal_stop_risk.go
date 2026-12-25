@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -234,8 +235,8 @@ func protectiveStopDistance(action string, reference, stop float64) float64 {
 }
 
 func protectiveStopPriceForPct(action string, reference, pct float64, contract rpc.ContractParams) float64 {
-	amount := ceilPriceToTick(reference*pct/100, trailMinimumTick(contract, reference))
-	return trailingStopInitialPriceForContract(action, reference, amount, contract)
+	amount := orderprice.CeilToTick(reference*pct/100, orderprice.StopTick(contract, reference))
+	return orderprice.TrailStart(action, reference, amount, contract)
 }
 
 func protectiveStopGapExecutionPrice(action string, stop, pct float64) float64 {

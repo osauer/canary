@@ -17,6 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/dailybars"
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/marketevents"
+	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -968,7 +969,7 @@ func optionExitProposal(policy policyfiles.Protection, status rpc.ProtectionPoli
 	if !positiveFinite(trailRef) {
 		trailRef = decision.ReferencePrice
 	}
-	trailAmount := ceilPriceToTick(decision.TrailAmount, trailMinimumTick(p.Contract, trailRef))
+	trailAmount := orderprice.CeilToTick(decision.TrailAmount, orderprice.StopTick(p.Contract, trailRef))
 	chosenPct := 0.0
 	if trailRef > 0 {
 		chosenPct = trailAmount / trailRef * 100
@@ -1033,7 +1034,7 @@ func applyNativeTrailPercentToProposal(p *rpc.TradeProposal, orderType string, p
 		Basis:            rpc.OrderTrailBasisInstrumentPrice,
 		OffsetType:       rpc.OrderTrailOffsetPercent,
 		TrailingPercent:  cloneFloat64Ptr(&pct),
-		InitialStopPrice: trailingStopInitialPriceForContract(action, reference, initialAmount, p.Contract),
+		InitialStopPrice: orderprice.TrailStart(action, reference, initialAmount, p.Contract),
 	}
 	if strings.EqualFold(p.OrderType, rpc.OrderTypeTRAILLIMIT) && limitOffset > 0 {
 		p.Trail.LimitOffset = cloneFloat64Ptr(&limitOffset)
@@ -1054,10 +1055,10 @@ func applyTrailToProposal(p *rpc.TradeProposal, orderType string, pct, reference
 		OffsetType: rpc.OrderTrailOffsetPercent,
 	}
 	if reference > 0 {
-		amount := ceilPriceToTick(reference*pct/100, trailMinimumTick(p.Contract, reference))
+		amount := orderprice.CeilToTick(reference*pct/100, orderprice.StopTick(p.Contract, reference))
 		trail.OffsetType = rpc.OrderTrailOffsetAmount
 		trail.TrailingAmount = cloneFloat64Ptr(&amount)
-		trail.InitialStopPrice = trailingStopInitialPriceForContract(action, reference, amount, p.Contract)
+		trail.InitialStopPrice = orderprice.TrailStart(action, reference, amount, p.Contract)
 	} else {
 		trail.TrailingPercent = cloneFloat64Ptr(&pct)
 	}

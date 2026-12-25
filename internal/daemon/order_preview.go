@@ -22,6 +22,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/marketlines"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -967,7 +968,7 @@ func previewTrailSpec(action, orderType string, raw *rpc.OrderTrailSpec, contrac
 		if out.OffsetType != rpc.OrderTrailOffsetAmount {
 			return nil, errBadRequest("trail offset_type must match trailing_amount")
 		}
-		amount := ceilPriceToTick(*out.TrailingAmount, trailMinimumTick(contract, *out.TrailingAmount))
+		amount := orderprice.CeilToTick(*out.TrailingAmount, orderprice.StopTick(contract, *out.TrailingAmount))
 		out.TrailingAmount = &amount
 	}
 	switch strings.ToUpper(strings.TrimSpace(orderType)) {
@@ -979,7 +980,7 @@ func previewTrailSpec(action, orderType string, raw *rpc.OrderTrailSpec, contrac
 		if out.LimitOffset == nil || !positiveFinite(*out.LimitOffset) {
 			return nil, errBadRequest("TRAIL LIMIT order preview requires positive limit_offset")
 		}
-		offset := ceilPriceToTick(*out.LimitOffset, trailMinimumTick(contract, *out.LimitOffset))
+		offset := orderprice.CeilToTick(*out.LimitOffset, orderprice.StopTick(contract, *out.LimitOffset))
 		out.LimitOffset = &offset
 	}
 	if out.InitialStopPrice <= 0 {
@@ -992,11 +993,11 @@ func previewTrailSpec(action, orderType string, raw *rpc.OrderTrailSpec, contrac
 			return nil, fmt.Errorf("%w; provide initial_stop_price explicitly or retry with live bid/ask", err)
 		}
 		offset := trailOffsetAmount(out, reference)
-		out.InitialStopPrice = trailingStopInitialPriceForContract(action, reference, offset, contract)
+		out.InitialStopPrice = orderprice.TrailStart(action, reference, offset, contract)
 	} else if !positiveFinite(out.InitialStopPrice) {
 		return nil, errBadRequest("initial_stop_price must be positive")
 	} else {
-		out.InitialStopPrice = roundStopPriceForContract(action, out.InitialStopPrice, contract)
+		out.InitialStopPrice = orderprice.RoundStop(action, out.InitialStopPrice, contract)
 	}
 	return out, nil
 }
@@ -1313,7 +1314,7 @@ func previewLimitPrice(action, strategy string, explicit *float64, contract rpc.
 		if *explicit <= 0 || math.IsNaN(*explicit) || math.IsInf(*explicit, 0) {
 			return 0, errBadRequest("limit price must be positive")
 		}
-		return roundPrice(*explicit), nil
+		return orderprice.Round(*explicit), nil
 	case rpc.OrderStrategyPatientLimit:
 		if explicit != nil {
 			return 0, errBadRequest("--limit uses explicit-limit strategy; omit --strategy or set --strategy explicit-limit")
@@ -1328,12 +1329,12 @@ func previewLimitPrice(action, strategy string, explicit *float64, contract rpc.
 			return 0, refusePreviewCode(previewQuoteNotTwoSidedCode, errBadRequest("patient-limit requires a positive two-sided bid/ask"))
 		}
 		mid := (*quote.Bid + *quote.Ask) / 2
-		tick := patientLimitTick(contract, quote, mid)
+		tick := orderprice.LimitTick(contract, quote, mid)
 		switch action {
 		case rpc.OrderActionBuy:
-			return roundPrice(max(floorPriceToTick(mid, tick), *quote.Bid)), nil
+			return orderprice.Round(max(orderprice.FloorToTick(mid, tick), *quote.Bid)), nil
 		case rpc.OrderActionSell:
-			return roundPrice(min(ceilPriceToTick(mid, tick), *quote.Ask)), nil
+			return orderprice.Round(min(orderprice.CeilToTick(mid, tick), *quote.Ask)), nil
 		default:
 			return 0, errBadRequest("action must be buy or sell")
 		}
@@ -1378,30 +1379,30 @@ func boundedLimitPrice(action string, bound *rpc.OrderBoundedLimit, explicit *fl
 		}
 		wide = true
 	}
-	tick := patientLimitTick(contract, quote, mid)
+	tick := orderprice.LimitTick(contract, quote, mid)
 	var limit float64
 	switch action {
 	case rpc.OrderActionSell:
-		limit = roundPrice(min(ceilPriceToTick(mid-bound.Concession*(mid-bid), tick), ask))
+		limit = orderprice.Round(min(orderprice.CeilToTick(mid-bound.Concession*(mid-bid), tick), ask))
 		if wide {
-			limit = max(limit, roundPrice(min(ceilPriceToTick(mid-give, tick), ask)))
+			limit = max(limit, orderprice.Round(min(orderprice.CeilToTick(mid-give, tick), ask)))
 		}
 		if !bound.NoWorstPrice && limit+1e-9 < bound.WorstPrice {
 			if !bound.ClampToWorst {
 				return 0, refusePreviewCode(previewBoundedWorstCode, errBadRequest(fmt.Sprintf("bounded-limit price %.4f would be below the worst price %.4f", limit, bound.WorstPrice)))
 			}
-			limit = roundPrice(ceilPriceToTick(bound.WorstPrice, tick))
+			limit = orderprice.Round(orderprice.CeilToTick(bound.WorstPrice, tick))
 		}
 	case rpc.OrderActionBuy:
-		limit = roundPrice(max(floorPriceToTick(mid+bound.Concession*(ask-mid), tick), bid))
+		limit = orderprice.Round(max(orderprice.FloorToTick(mid+bound.Concession*(ask-mid), tick), bid))
 		if wide {
-			limit = min(limit, roundPrice(max(floorPriceToTick(mid+give, tick), bid)))
+			limit = min(limit, orderprice.Round(max(orderprice.FloorToTick(mid+give, tick), bid)))
 		}
 		if !bound.NoWorstPrice && limit > bound.WorstPrice+1e-9 {
 			if !bound.ClampToWorst {
 				return 0, refusePreviewCode(previewBoundedWorstCode, errBadRequest(fmt.Sprintf("bounded-limit price %.4f would be above the worst price %.4f", limit, bound.WorstPrice)))
 			}
-			limit = roundPrice(floorPriceToTick(bound.WorstPrice, tick))
+			limit = orderprice.Round(orderprice.FloorToTick(bound.WorstPrice, tick))
 		}
 	default:
 		return 0, errBadRequest("action must be buy or sell")
@@ -1457,26 +1458,26 @@ func allowanceLimitPrice(action string, allowance *rpc.OrderAllowanceLimit, expl
 			return 0, 0, refusePreviewCode(previewQuoteNotTwoSidedCode, errBadRequest("allowance-limit requires a live bid to sell into"))
 		}
 		bid := *quote.Bid
-		tick := max(patientLimitTick(contract, quote, bid), contract.MinTick)
-		limit := min(ceilPriceToTick(bid*(1-allowance.Pct/100), tick), bid)
+		tick := max(orderprice.LimitTick(contract, quote, bid), contract.MinTick)
+		limit := min(orderprice.CeilToTick(bid*(1-allowance.Pct/100), tick), bid)
 		if option {
-			limit = min(limit, floorPriceToTick(bid-tick, tick))
+			limit = min(limit, orderprice.FloorToTick(bid-tick, tick))
 		}
 		if !positiveFinite(limit) {
 			return 0, 0, refusePreviewCode(previewQuoteNotTwoSidedCode, errBadRequest(fmt.Sprintf("allowance-limit leaves no positive price %.2f%% below the bid %.4f", allowance.Pct, bid)))
 		}
-		return roundPrice(limit), bid, nil
+		return orderprice.Round(limit), bid, nil
 	case rpc.OrderActionBuy:
 		if quote.Ask == nil || !positiveFinite(*quote.Ask) || (quote.Bid != nil && *quote.Ask <= *quote.Bid) {
 			return 0, 0, refusePreviewCode(previewQuoteNotTwoSidedCode, errBadRequest("allowance-limit requires a live ask to buy from"))
 		}
 		ask := *quote.Ask
-		tick := max(patientLimitTick(contract, quote, ask), contract.MinTick)
-		limit := max(floorPriceToTick(ask*(1+allowance.Pct/100), tick), ask)
+		tick := max(orderprice.LimitTick(contract, quote, ask), contract.MinTick)
+		limit := max(orderprice.FloorToTick(ask*(1+allowance.Pct/100), tick), ask)
 		if option {
-			limit = max(limit, ceilPriceToTick(ask+tick, tick))
+			limit = max(limit, orderprice.CeilToTick(ask+tick, tick))
 		}
-		return roundPrice(limit), ask, nil
+		return orderprice.Round(limit), ask, nil
 	default:
 		return 0, 0, errBadRequest("action must be buy or sell")
 	}
@@ -1498,114 +1499,6 @@ func requireFreshPreviewQuote(quote rpc.OrderQuoteSnapshot, useCase string) erro
 		return refusePreviewCode(previewMarketClosedCode, errBadRequest(fmt.Sprintf("%s requires an open market session: %s", useCase, label)))
 	}
 	return nil
-}
-
-func priceTick(price float64) float64 {
-	if price < 1 {
-		return 0.0001
-	}
-	return 0.01
-}
-
-// US option exchanges enforce minimum price variations in bands: $0.01 below
-// $3.00 and $0.05 at/above for penny-program classes, coarser for the rest.
-// Contract-details MinTick is the cross-venue minimum (the penny grid), so it
-// alone under-rounds above the band boundary — broker error 110 at WhatIf.
-const (
-	optionPennyBandCeiling = 3.00
-	optionCoarseTick       = 0.05
-)
-
-// patientLimitTick returns the price grid a patient-limit draft must land on.
-// Stocks keep the static grid. Options step on the banded MPV grid above:
-// $0.05 at/above $3.00 unless the live tape proves the class quotes pennies
-// there, never finer than $0.01, and never finer than the broker-reported
-// MinTick. The broker's per-route market rule (Connector.OrderPriceIncrements,
-// read by the add and setup paths) would be the precise per-class source;
-// this function does not read it, so this conservative band keeps drafts on
-// the enforceable grid and broker WhatIf stays the fail-closed backstop.
-func patientLimitTick(contract rpc.ContractParams, quote rpc.OrderQuoteSnapshot, mid float64) float64 {
-	if strings.ToUpper(strings.TrimSpace(contract.SecType)) != "OPT" {
-		return priceTick(mid)
-	}
-	tick := 0.01
-	if mid >= optionPennyBandCeiling && !quoteProvesPennyIncrements(quote) {
-		tick = optionCoarseTick
-	}
-	return max(tick, contract.MinTick)
-}
-
-// quoteProvesPennyIncrements reports whether the live tape shows the venue
-// accepting penny option prices at/above the band boundary: a bid or ask
-// at/above $3.00 sitting off the nickel grid can only print for a class
-// quoting pennies at that level. Quote sides below $3.00 prove nothing —
-// penny-program classes quote pennies there yet still step $0.05 above.
-func quoteProvesPennyIncrements(quote rpc.OrderQuoteSnapshot) bool {
-	for _, side := range []*float64{quote.Bid, quote.Ask} {
-		if side == nil || *side < optionPennyBandCeiling {
-			continue
-		}
-		// Wire quotes arrive float32-truncated (19.05 reads back as
-		// 19.049999...): snap to the penny grid before testing nickel
-		// alignment, or the noise itself reads as penny proof.
-		cents := math.Round(*side * 100)
-		if math.Mod(cents, 5) != 0 {
-			return true
-		}
-	}
-	return false
-}
-
-func roundPrice(price float64) float64 {
-	return math.Round(price*10000) / 10000
-}
-
-func trailMinimumTick(contract rpc.ContractParams, price float64) float64 {
-	// Prefer the broker-reported venue increment (MiFID-banded grids on
-	// Xetra make the static 0.01 wrong for e.g. EUR names above €100 —
-	// broker error 110 at WhatIf/place). Zero means unresolved: fall back
-	// to the static US-style grid and let WhatIf fail closed.
-	if contract.MinTick > 0 {
-		return contract.MinTick
-	}
-	switch strings.ToUpper(strings.TrimSpace(contract.SecType)) {
-	case "STK", "ETF":
-		return 0.01
-	default:
-		return priceTick(price)
-	}
-}
-
-func ceilPriceToTick(price, tick float64) float64 {
-	if tick <= 0 {
-		return roundPrice(price)
-	}
-	return roundPrice(math.Ceil((price-1e-9)/tick) * tick)
-}
-
-func floorPriceToTick(price, tick float64) float64 {
-	if tick <= 0 {
-		return roundPrice(price)
-	}
-	return roundPrice(math.Floor((price+1e-9)/tick) * tick)
-}
-
-func roundStopPriceForContract(action string, price float64, contract rpc.ContractParams) float64 {
-	tick := trailMinimumTick(contract, price)
-	if strings.EqualFold(action, rpc.OrderActionBuy) {
-		return ceilPriceToTick(price, tick)
-	}
-	return floorPriceToTick(price, tick)
-}
-
-func trailingStopInitialPriceForContract(action string, reference, trailAbs float64, contract rpc.ContractParams) float64 {
-	if reference <= 0 || trailAbs <= 0 {
-		return 0
-	}
-	if strings.EqualFold(action, rpc.OrderActionBuy) {
-		return roundStopPriceForContract(action, reference+trailAbs, contract)
-	}
-	return roundStopPriceForContract(action, max(reference-trailAbs, 0.0001), contract)
 }
 
 func classifyPositionEffect(before, after float64) string {

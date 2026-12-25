@@ -15,6 +15,7 @@ import (
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -245,7 +246,7 @@ func (s *Server) strategyPreviewResolveAndQuoteLegs(ctx context.Context, sp *str
 			return err
 		}
 		if sp.opening && quote.Bid != nil && quote.Ask != nil && positiveFinite(*quote.Bid) && positiveFinite(*quote.Ask) {
-			sp.draftGroup.Legs[len(sp.draftGroup.Legs)-1].Mark = roundPrice((*quote.Bid + *quote.Ask) / 2)
+			sp.draftGroup.Legs[len(sp.draftGroup.Legs)-1].Mark = orderprice.Round((*quote.Bid + *quote.Ask) / 2)
 		}
 		quotes = append(quotes, quote)
 	}
@@ -442,16 +443,16 @@ func strategyPriceQuote(symbol string, legs []rpc.StrategyOrderLeg, quotes []rpc
 	if !positiveFinite(grossNotional) {
 		return rpc.OrderQuoteSnapshot{}, 0, 0, errBadRequest("strategy has incomplete executable leg evidence")
 	}
-	limit := roundPrice((aggregateBid + aggregateAsk) / 2)
+	limit := orderprice.Round((aggregateBid + aggregateAsk) / 2)
 	if explicit != nil {
 		if math.IsNaN(*explicit) || math.IsInf(*explicit, 0) {
 			return rpc.OrderQuoteSnapshot{}, 0, 0, errBadRequest("strategy limit price must be finite")
 		}
-		limit = roundPrice(*explicit)
+		limit = orderprice.Round(*explicit)
 	}
-	midpoint := roundPrice((aggregateBid + aggregateAsk) / 2)
+	midpoint := orderprice.Round((aggregateBid + aggregateAsk) / 2)
 	aggregate.StaleReason = strings.Join(staleReasons, "; ")
-	aggregate.Bid, aggregate.Ask, aggregate.Midpoint = new(roundPrice(aggregateBid)), new(roundPrice(aggregateAsk)), &midpoint
+	aggregate.Bid, aggregate.Ask, aggregate.Midpoint = new(orderprice.Round(aggregateBid)), new(orderprice.Round(aggregateAsk)), &midpoint
 	return aggregate, limit, grossNotional, nil
 }
 

@@ -19,6 +19,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
 	"github.com/osauer/canary/v5/internal/dial"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -271,7 +272,7 @@ func TestSimulatedTWSExitPlanRallyThenGiveBack(t *testing.T) { forEachPlanBook(t
 
 func rallyThenGiveBack(t *testing.T, d *simDesk, opt rpc.ContractParams) {
 	start := planStartIn(t, 8*time.Second, 0)
-	minPrice := roundPrice(d.optionPrice(opt.ConID) * 0.9)
+	minPrice := orderprice.Round(d.optionPrice(opt.ConID) * 0.9)
 	ids := d.queuePlan(rpc.QueuedExitPlanParams{Contract: opt, WaitMinutes: planWait, FirstSale: &rpc.QueuedPlanFirstSale{Quantity: 10, MinPrice: minPrice}, Trail: planTrail(48.50)})
 	first, trail := ids[0], ids[1]
 	if w := d.planWatchView(trail); w.State != rpc.QueuedWatchWaiting || w.StopPrice != 48.50 {
@@ -412,7 +413,7 @@ func TestSimulatedTWSExitPlanCancelsTheRestingFirstSale(t *testing.T) {
 func TestSimulatedTWSExitPlanFirstSaleMinimumNeverMet(t *testing.T) {
 	d, opt := planDesk(t, 50, 20)
 	planStartIn(t, 6*time.Second, 0)
-	high := roundPrice(d.optionPrice(opt.ConID) * 3)
+	high := orderprice.Round(d.optionPrice(opt.ConID) * 3)
 	ids := d.queuePlan(rpc.QueuedExitPlanParams{Contract: opt, WaitMinutes: planWait, FirstSale: &rpc.QueuedPlanFirstSale{Quantity: 10, MinPrice: high}, Trail: planTrail(48.50)})
 	first, trail := ids[0], ids[1]
 	d.planDrive("the first sale to wait for its minimum", first, 60*time.Second, func(r queuedAuthRecord) bool { return r.HoldCode == queuedHoldWorstPrice })
@@ -750,7 +751,7 @@ func TestSimulatedTWSExitPlanOwnerCancels(t *testing.T) {
 func TestSimulatedTWSExitPlanHandOrderHolds(t *testing.T) {
 	d, opt := planDesk(t, 50, 20)
 	planStartIn(t, -10*time.Minute, 0)
-	high := roundPrice(d.optionPrice(opt.ConID) * 3)
+	high := orderprice.Round(d.optionPrice(opt.ConID) * 3)
 	prev, rerr := dispatchJSON[rpc.OrderPreviewResult](t, d.srv, rpc.MethodOrderPreview, rpc.OrderPreviewParams{Action: "SELL", Contract: opt, Quantity: 5, OrderType: "LMT", LimitPrice: &high, Strategy: "explicit-limit", TIF: "DAY"})
 	if rerr != nil || !prev.SubmitEligible {
 		t.Fatalf("hand preview: %+v %+v", rerr, prev)

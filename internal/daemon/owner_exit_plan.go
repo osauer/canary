@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -414,7 +415,7 @@ func trailLineCap(r queuedAuthRecord) int {
 // less the trail percent once the stock has risen far enough, to four
 // decimals as prices are.
 func trailStop(initial, high, trailPercent float64) float64 {
-	return max(initial, roundPrice(high*(1-trailPercent/100)))
+	return max(initial, orderprice.Round(high*(1-trailPercent/100)))
 }
 
 // trailAdvance folds one usable stock price into the durable watch: the
@@ -556,7 +557,7 @@ func (e *proposalEngine) exitPlanReferencePrice(ctx context.Context, underlying 
 	}
 	for _, v := range []*float64{q.Midpoint, q.Last, q.Mark} {
 		if v != nil && positiveFinite(*v) {
-			return roundPrice(*v), at.UTC()
+			return orderprice.Round(*v), at.UTC()
 		}
 	}
 	return 0, at.UTC()
@@ -745,7 +746,7 @@ func (e *proposalEngine) queuedView(r queuedAuthRecord) rpc.QueuedAuth {
 			mid := (*q.Bid + *q.Ask) / 2
 			w.SaleSpreadPct, w.SaleFloor = *q.SpreadPct, trailWideFloor(mid, r.Terms.MaxSpreadPctOfMid)
 			w.ReasonCode, w.Reason = queuedTrailSaleWideSpread, fmt.Sprintf("the option is quoted %.1f%% wide, beyond the %g%% limit; the sale rests at %g and steps down no further than %g, re-priced from the current mid until it fills or the quote narrows",
-				*q.SpreadPct, r.Terms.MaxSpreadPctOfMid, r.LimitPrice, roundPrice(w.SaleFloor))
+				*q.SpreadPct, r.Terms.MaxSpreadPctOfMid, r.LimitPrice, orderprice.Round(w.SaleFloor))
 		case r.State == rpc.QueuedAuthSent && r.Watch.SaleCancelAt.After(r.SentAt):
 			w.ReasonCode, w.Reason = queuedTrailSaleCancelling, "the sale did not fill at its limit; it is being cancelled at the broker to send again at the bid once it has ended"
 		case r.State == rpc.QueuedAuthSent:

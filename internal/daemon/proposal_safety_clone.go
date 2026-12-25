@@ -11,6 +11,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -299,10 +300,10 @@ func optionExitPreviewDecisionBlockers(prop rpc.TradeProposal, preview *rpc.Orde
 	}
 	// The trail is measured from its high water, as at generation.
 	trailRef := decision.HighWater
-	tick := trailMinimumTick(preview.Draft.Contract, trailRef)
-	expectedAmount := ceilPriceToTick(decision.TrailAmount, tick)
+	tick := orderprice.StopTick(preview.Draft.Contract, trailRef)
+	expectedAmount := orderprice.CeilToTick(decision.TrailAmount, tick)
 	expectedPct := expectedAmount / trailRef * 100
-	expectedStop := trailingStopInitialPriceForContract(prop.Action, trailRef, expectedAmount, preview.Draft.Contract)
+	expectedStop := orderprice.TrailStart(prop.Action, trailRef, expectedAmount, preview.Draft.Contract)
 	if !risk.OptionExitTrailPctWithinBounds(trailRef, expectedAmount, exit.MinTrailPct, exit.MaxTrailPct) {
 		add("option_trail_outside_policy_bounds", "fresh rounded broker trail is outside the approved percentage range")
 	}
