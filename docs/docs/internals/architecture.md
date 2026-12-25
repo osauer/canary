@@ -89,6 +89,7 @@ say what belongs in a part and what stays in the daemon itself.
 | `decisioncloses` | The daily closes past decisions are judged on: which are due, read and kept. |
 | `earnings` | Earnings dates, and the evidence for them. |
 | `edgeview` | An Edge analysis as the reply a reader gets. |
+| `fillquotes` | What the market showed at each fill: the retained quotes, what the spread cost and how far back the executions are known. |
 | `flexfetch` | One request at a time to IBKR's Flex Web Service, and why one failed. |
 | `flexstatements` | The broker's Flex statements: when the day's report is due, whether the query gives what Canary needs, the files and the store's view of them. |
 | `fxcontrib` | The year's currency contribution and the backfill of the daily statements it lacks. |

@@ -17,6 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/closeseries"
 	"github.com/osauer/canary/v5/internal/daemon/datahealth"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/fillquotes"
 	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/fxcontrib"
@@ -585,7 +586,7 @@ type accountRuntime struct {
 	dailyPnLObservations accountday.Feed
 	// fillQuotes retains the quote at every fill Canary places or observes and
 	// polls the account's executions; nil until daemon.db is bound.
-	fillQuotes *fillQuoteRuntime[*orderPreviewBrokerAuthority]
+	fillQuotes *fillquotes.Store[*orderPreviewBrokerAuthority]
 	// dailyPnLCloseCaptures pins each scope's account Daily P&L at the
 	// official close, the only figure that may serve as the last completed
 	// session's result.

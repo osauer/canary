@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/fillquotes"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/policyedit"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
@@ -153,7 +154,7 @@ type serverTestSeams struct {
 	reduceHedgeFutureForTest func(context.Context) (rpc.ContractParams, *rpc.Quote, error)
 	// fillQuoteForTest and fillQuoteFXForTest replace the quote and the rate
 	// read for a captured fill.
-	fillQuoteForTest   func(context.Context, rpc.ContractParams, time.Duration) (fillQuoteRead, error)
+	fillQuoteForTest   func(context.Context, rpc.ContractParams, time.Duration) (fillquotes.Read, error)
 	fillQuoteFXForTest func(context.Context, string) (base string, rate *float64, source, reason string)
 	// reduceLegQuoteForTest replaces the exact-contract quote a reduce plan
 	// reads for a leg whose position row has no two-sided quote

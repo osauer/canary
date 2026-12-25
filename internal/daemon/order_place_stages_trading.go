@@ -11,6 +11,7 @@ import (
 	"fmt"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/fillquotes"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -115,7 +116,7 @@ func (s *Server) placeReserveLinkAndStage(ctx context.Context, pl *orderPlaceRun
 	confirm.AddWarningsAccepted = pl.p.AcceptAddWarnings && pl.draft.Add != nil && len(pl.draft.Add.Plan.Warnings) > 0
 	attempt := orderJournalEventForDraft(pl.draft, orderbook.OrderJournalEventSendAttempted, pl.status, pl.payload.TokenID, pl.reservedOrderID, now)
 	attachOrderFeeBound(&attempt, pl.payload.WhatIf)
-	attempt.Quote = fillQuoteAtEvent(pl.payload.Quote, now)
+	attempt.Quote = fillquotes.QuoteAtEvent(pl.payload.Quote, now)
 	attempt.AttemptID = pl.attemptID
 	attempt.ActionKind = corestore.ActionPlace
 	attempt.SendState = orderbook.OrderSendStateSendAttempted

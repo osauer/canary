@@ -111,7 +111,7 @@ primary horizon.
     (`closed_before_next_close`), or where nothing values the end
     (`mark_unavailable`).
 - **Slippage.** The half-spread paid, taken from the quote retained at the fill
-  (`internal/daemon/fill_quotes.go`). The quote is matched by execution id,
+  (`internal/daemon/fillquotes`). The quote is matched by execution id,
   then by contract and time within five minutes. One record never counts for
   two decisions. A fill before `scorecard.FillQuoteCaptureSince` has no quote
   and never will.

@@ -9,6 +9,7 @@ import (
 	"fmt"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/fillquotes"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
@@ -91,7 +92,7 @@ func (s *Server) bindAuthoritativeDaemonState(ctx context.Context, core *coresto
 		return err
 	}
 	s.setups.setupMarkouts = newSetupMarkoutRuntime(markouts)
-	fillQuotes, err := bindFillQuoteRuntime[*orderPreviewBrokerAuthority](ctx, core)
+	fillQuotes, err := fillquotes.Open[*orderPreviewBrokerAuthority](ctx, core)
 	if err != nil {
 		return err
 	}

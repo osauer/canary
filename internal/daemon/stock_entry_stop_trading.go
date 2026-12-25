@@ -12,6 +12,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/fillquotes"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -55,7 +56,7 @@ func (s *Server) placeProtectedStockAdd(ctx context.Context, p rpc.OrderPlacePar
 		ev.Message = "paired stock entry/stop transmit attempted"
 		if i == 0 {
 			attachOrderFeeBound(&ev, payload.WhatIf)
-			ev.Quote = fillQuoteAtEvent(payload.Quote, now)
+			ev.Quote = fillquotes.QuoteAtEvent(payload.Quote, now)
 		}
 		events = append(events, ev)
 	}
