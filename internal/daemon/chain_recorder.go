@@ -276,7 +276,7 @@ func (b *chainRecorderBroker) Spot(ctx context.Context, symbol string) (chainrec
 	if err != nil {
 		return chainrec.Spot{}, err
 	}
-	spot := b.s.chains().Spot(ibkrlib.WithRequestPriority(ctx, ibkrlib.PriorityBackground), c, symbol, 5*time.Second)
+	spot := b.s.marketCaches.chains.Spot(ibkrlib.WithRequestPriority(ctx, ibkrlib.PriorityBackground), c, symbol, 5*time.Second)
 	if spot.Price <= 0 {
 		return chainrec.Spot{}, fmt.Errorf("no %s price", symbol)
 	}

@@ -229,6 +229,7 @@ func New(opts Options) *Server {
 	}
 	s.gateway.attempterFactory = s.buildAttempter
 	s.installSubs()
+	s.installChains()
 	s.installBreadthEngine()
 	s.installMembersRefresher()
 	s.installContractStore()

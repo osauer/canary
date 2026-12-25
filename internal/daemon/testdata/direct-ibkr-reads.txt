@@ -75,7 +75,6 @@ trade_proposals.veto_window
 (*Server).capturePreviewOrderPositionAuthority
 (*Server).cashSweepCommonReadSession
 (*Server).cashSweepReadSession
-(*Server).chains$1
 (*Server).coreListings
 (*Server).currentProtectionOrderSnapshotBinding
 (*Server).currentRulebookBinding
@@ -97,6 +96,7 @@ trade_proposals.veto_window
 (*Server).handleTechnical
 (*Server).heldGermanBinding
 (*Server).historyReadiness
+(*Server).installChains$1
 (*Server).keepMandateVerdict
 (*Server).kickRulebookLiquidityWarm$1
 (*Server).marketEventsForSymbols
