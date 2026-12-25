@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/shortinterest"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/xdgcache"
 )
@@ -20,7 +21,7 @@ func TestShortInterestCachedSourceAndFullUniverse(t *testing.T) {
 	now := time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
 	s := &Server{now: func() time.Time { return now }}
 	s.marketCaches.marketEvents = offlineMarketEventCache(&now)
-	pub := shortInterestPublication{URL: "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20260915.csv", SettlementDate: "2026-09-15", FetchedAt: now.Add(-time.Hour), Rows: []rpc.ShortInterestRow{
+	pub := shortinterest.Publication{URL: "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20260915.csv", SettlementDate: "2026-09-15", FetchedAt: now.Add(-time.Hour), Rows: []rpc.ShortInterestRow{
 		{Symbol: "AAA", Market: "NYSE", Name: "Synthetic Alpha", ShortInterestShares: 100, PreviousShortInterestShares: 50, AverageDailyVolume: 10, DaysToCover: new(10.0), SettlementDate: "2026-09-15"},
 		{Symbol: "BBB", Market: "OTC", Name: "Synthetic Beta", ShortInterestShares: 900, AverageDailyVolume: 300, DaysToCover: new(3.0), SettlementDate: "2026-09-15"},
 	}}
@@ -74,8 +75,8 @@ func TestShortInterestDurableCacheAndShutdown(t *testing.T) {
 	now := time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
 	dir := t.TempDir()
 	s := &Server{socketPath: filepath.Join(dir, "canary.sock"), now: func() time.Time { return now }}
-	p := shortInterestPublication{URL: "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20260915.csv", SettlementDate: "2026-09-15", FetchedAt: now, Rows: []rpc.ShortInterestRow{{Symbol: "AAA", Market: "NYSE", ShortInterestShares: 100, SettlementDate: "2026-09-15"}}}
-	if !validShortInterestPublication(p, now) {
+	p := shortinterest.Publication{URL: "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20260915.csv", SettlementDate: "2026-09-15", FetchedAt: now, Rows: []rpc.ShortInterestRow{{Symbol: "AAA", Market: "NYSE", ShortInterestShares: 100, SettlementDate: "2026-09-15"}}}
+	if !shortinterest.Valid(p, now) {
 		t.Fatal("valid cache rejected")
 	}
 	if err := xdgcache.WriteJSONAtomic(filepath.Join(dir, "short-interest.json"), p); err != nil {
@@ -97,12 +98,12 @@ func TestShortInterestDurableCacheAndShutdown(t *testing.T) {
 	} {
 		bad := p
 		bad.URL = url
-		if validShortInterestPublication(bad, now) {
+		if shortinterest.Valid(bad, now) {
 			t.Fatalf("accepted invalid cached source URL %q", url)
 		}
 	}
 	p.FetchedAt = now.Add(time.Hour)
-	if validShortInterestPublication(p, now) {
+	if shortinterest.Valid(p, now) {
 		t.Fatal("future cache accepted")
 	}
 }
@@ -115,13 +116,13 @@ func TestShortInterestFirstReadAfterQuietSpellWaitsForRefresh(t *testing.T) {
 	dir := t.TempDir()
 	s := &Server{socketPath: filepath.Join(dir, "canary.sock"), now: func() time.Time { return now }}
 	s.marketCaches.marketEvents = offlineMarketEventCache(&now)
-	saved := shortInterestPublication{URL: "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20261030.csv", SettlementDate: "2026-10-30", FetchedAt: now.Add(-30 * 24 * time.Hour), Rows: []rpc.ShortInterestRow{{Symbol: "AAA", Market: "NYSE", ShortInterestShares: 100, SettlementDate: "2026-10-30"}}}
+	saved := shortinterest.Publication{URL: "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20261030.csv", SettlementDate: "2026-10-30", FetchedAt: now.Add(-30 * 24 * time.Hour), Rows: []rpc.ShortInterestRow{{Symbol: "AAA", Market: "NYSE", ShortInterestShares: 100, SettlementDate: "2026-10-30"}}}
 	if err := xdgcache.WriteJSONAtomic(filepath.Join(dir, "short-interest.json"), saved); err != nil {
 		t.Fatal(err)
 	}
-	fresh := shortInterestPublication{URL: "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20261113.csv", SettlementDate: "2026-11-13", Rows: []rpc.ShortInterestRow{{Symbol: "BBB", Market: "NYSE", ShortInterestShares: 200, SettlementDate: "2026-11-13"}}}
+	fresh := shortinterest.Publication{URL: "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20261113.csv", SettlementDate: "2026-11-13", Rows: []rpc.ShortInterestRow{{Symbol: "BBB", Market: "NYSE", ShortInterestShares: 200, SettlementDate: "2026-11-13"}}}
 	var fetchErr error
-	s.marketCaches.shortInterest.fetch = func(_ context.Context, at time.Time) (shortInterestPublication, error) {
+	s.marketCaches.shortInterest.fetch = func(_ context.Context, at time.Time) (shortinterest.Publication, error) {
 		p := fresh
 		p.FetchedAt = at
 		return p, fetchErr
@@ -174,8 +175,8 @@ func TestShortInterestFirstReadAfterQuietSpellWaitsForRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	fetchErr = errors.New("synthetic FINRA outage")
-	s.marketCaches.shortInterest.fetch = func(context.Context, time.Time) (shortInterestPublication, error) {
-		return shortInterestPublication{}, fetchErr
+	s.marketCaches.shortInterest.fetch = func(context.Context, time.Time) (shortinterest.Publication, error) {
+		return shortinterest.Publication{}, fetchErr
 	}
 	s.startShortInterestRefresh(ctx)
 	s.marketCaches.marketData.loopWG.Wait()
@@ -210,7 +211,7 @@ func TestShortInterestFirstReadAfterQuietSpellWaitsForRefresh(t *testing.T) {
 	// A fresh fetch of an old FINRA report is stale by FINRA's own date,
 	// with no failure named.
 	s.marketCaches.shortInterest.failed = false
-	s.marketCaches.shortInterest.publication = shortInterestPublication{URL: "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20261015.csv", SettlementDate: "2026-10-15", FetchedAt: now.Add(-time.Hour), Rows: []rpc.ShortInterestRow{{Symbol: "AAA", Market: "NYSE", ShortInterestShares: 100, SettlementDate: "2026-10-15"}}}
+	s.marketCaches.shortInterest.publication = shortinterest.Publication{URL: "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20261015.csv", SettlementDate: "2026-10-15", FetchedAt: now.Add(-time.Hour), Rows: []rpc.ShortInterestRow{{Symbol: "AAA", Market: "NYSE", ShortInterestShares: 100, SettlementDate: "2026-10-15"}}}
 	s.marketCaches.shortInterest.retry = now.Add(5 * time.Hour)
 	if r := read(); r.Status != "stale" || strings.Contains(r.Detail, "refresh failed") || r.SettlementDate != "2026-10-15" {
 		t.Fatalf("old FINRA report: %s %q", r.Status, r.Detail)

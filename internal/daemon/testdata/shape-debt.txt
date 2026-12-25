@@ -177,7 +177,6 @@ setup_coverage.go 293
 setup_markouts.go 247
 setup_markouts_store.go 230
 setup_profiles.go 231
-short_interest_source.go 202
 snapshot.go 175
 status_quality.go 621
 stock_add.go 339

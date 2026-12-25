@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/marketevents"
+	"github.com/osauer/canary/v5/internal/daemon/shortinterest"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -165,7 +166,7 @@ func TestShortInterestFinalMarketRankingOwnsDisplayedPriority(t *testing.T) {
 	s.marketCaches.marketEvents = m.cache()
 	friday := time.Date(2026, 10, 2, 19, 55, 0, 0, time.UTC)
 	file := marketevents.BorrowFeeEntry{AsOf: friday, SourceURL: "ftp://synthetic.invalid/usa.txt", Symbols: map[string]marketevents.BorrowFeeRecord{}}
-	s.marketCaches.shortInterest.publication = shortInterestPublication{URL: "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20260915.csv", SettlementDate: "2026-09-15", FetchedAt: now}
+	s.marketCaches.shortInterest.publication = shortinterest.Publication{URL: "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20260915.csv", SettlementDate: "2026-09-15", FetchedAt: now}
 	s.marketCaches.lendingMarket.entries = map[string]lendingMarketEntry{}
 	for i, symbol := range []string{"AAA", "BBB"} {
 		c := rpc.ContractParams{Symbol: symbol, SecType: "STK", Currency: "USD", ConID: 91001 + i, Exchange: "SMART"}
@@ -200,7 +201,7 @@ func TestShortInterestFilteredKnownMatchRetainsProvisionalIdentity(t *testing.T)
 	s.marketCaches.marketEvents = m.cache()
 	friday := time.Date(2026, 10, 2, 19, 55, 0, 0, time.UTC)
 	m.deliver(t, s.marketCaches.marketEvents, friday, marketevents.BorrowFeeEntry{AsOf: friday, SourceURL: "ftp://synthetic.invalid/usa.txt", Symbols: map[string]marketevents.BorrowFeeRecord{"BBB": {Symbol: "BBB", ConID: "91002", Currency: "USD", FeeRate: 60}}})
-	s.marketCaches.shortInterest.publication = shortInterestPublication{URL: "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20260915.csv", SettlementDate: "2026-09-15", FetchedAt: now, Rows: []rpc.ShortInterestRow{
+	s.marketCaches.shortInterest.publication = shortinterest.Publication{URL: "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20260915.csv", SettlementDate: "2026-09-15", FetchedAt: now, Rows: []rpc.ShortInterestRow{
 		{Symbol: "AAA", Name: "Synthetic Alpha", Market: "NYSE", ShortInterestShares: 200, AverageDailyVolume: 50, SettlementDate: "2026-09-15"},
 		{Symbol: "BBB", Name: "Synthetic Beta", Market: "NYSE", ShortInterestShares: 100, AverageDailyVolume: 50, SettlementDate: "2026-09-15"},
 	}}
