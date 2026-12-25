@@ -138,6 +138,7 @@ func startSim(t testing.TB, opts twssim.Options) *twssim.Server {
 	}
 	sim := twssim.Start(t, opts)
 	t.Cleanup(func() { requireJudgedTraffic(t, sim.Recorder()) })
+	keepOrderTranscript(t, sim.Recorder())
 	return sim
 }
 

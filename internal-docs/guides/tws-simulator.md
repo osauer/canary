@@ -373,6 +373,9 @@ and can fill.
 - The order path is listed once, in `scripts/test-sim-scope.sh`. `make check`
   also fails when a file that sends the broker an order, a cancel, a staging
   or a WhatIf lies outside it.
+- `scripts/test-sim-orders.sh <old tree> <new tree>` compares every order and
+  cancel the scenarios send in two source trees. Run it for a change that
+  must not alter the order path.
 - `scripts/test-sim.sh` runs `TEST_SIM_JOBS` copies of one test binary (32 by
   default) side by side. Each scenario, or each subtest that starts its own
   daemon, runs in the first copy that claims it (`requireSimTier`). A

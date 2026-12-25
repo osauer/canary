@@ -219,6 +219,7 @@ type Frame struct {
 	Proto    bool
 	Fields   []string    // text fields after the id; nil for protocol buffers
 	Order    *PlaceOrder // set for placeOrder
+	CancelID int         // the order a cancelOrder names
 	// IgnoredByBroker names the protocol-buffer fields the broker's parser
 	// drops (see PlaceOrder.IgnoredByBroker).
 	IgnoredByBroker []string
@@ -310,7 +311,7 @@ func decodeFrame(body []byte, session, clientID int, at time.Time) Frame {
 				f.IgnoredByBroker = []string{"placeOrder: " + err.Error()}
 			}
 		case cancelOrder:
-			_, f.IgnoredByBroker = cancelOrderID(payload)
+			f.CancelID, f.IgnoredByBroker = cancelOrderID(payload)
 		}
 	} else {
 		f.MsgID = id

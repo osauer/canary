@@ -58,6 +58,8 @@ lock, who runs a loop) is a commit of its own and needs more:
   both builds;
 - the same locks taken in the same order, with the read, the check and the
   write still under one lock;
+- on the order path, `scripts/test-sim-orders.sh`: the simulator scenarios
+  send the same orders and cancels before and after;
 - for background work, a test that shutdown completes while the work is
   blocked, and that nothing starts after it.
 
