@@ -557,7 +557,7 @@ func CoreOrderOrigin(origin string) corestore.TransmitOrigin {
 	if strings.TrimSpace(origin) == "" {
 		return corestore.OriginDaemon
 	}
-	switch orderOriginForRead(origin) {
+	switch KnownOrigin(origin) {
 	case rpc.OrderOriginHumanTTY, rpc.OrderOriginPairedDevice:
 		return corestore.OriginHumanCLI
 	case rpc.OrderOriginAgent, "": // an origin nobody declared is an agent's
@@ -718,11 +718,11 @@ func orderJournalEventLabel(ev OrderJournalEvent) string {
 	return "unknown-order"
 }
 
-// orderOriginForRead passes a journaled request origin to read surfaces only
-// when it is one the write path journals (normalizedWriteOrigin). Anything
-// else reads as none instead of being guessed; read surfaces never infer an
-// origin a request did not record.
-func orderOriginForRead(origin string) string {
+// KnownOrigin returns a request origin the journal keeps, and nothing for any
+// other. This is the one list: the write path journals an origin outside it as
+// an agent's (normalizedWriteOrigin), and a read surface shows none instead of
+// guessing.
+func KnownOrigin(origin string) string {
 	switch origin {
 	case rpc.OrderOriginAgent, rpc.OrderOriginHumanTTY, rpc.OrderOriginPairedDevice, rpc.OrderOriginDaemonPreAuthorised, rpc.OrderOriginDaemonOwnerQueued,
 		rpc.OrderOriginDaemonProtectiveGuard, rpc.OrderOriginDeskAutomatic:

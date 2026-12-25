@@ -222,6 +222,9 @@ func grown(now, recorded debt) []string {
 func stale(now, recorded debt) []string {
 	var p []string
 	for _, s := range sections {
+		if s == "total" {
+			continue // every small edit moves it; -write takes it down
+		}
 		for _, e := range slices.Sorted(maps.Keys(recorded[s])) {
 			if n, r := now[s][e], recorded[s][e]; n < r {
 				p = append(p, fmt.Sprintf("%s: %s is down to %d from %d: shrink the list (edge by hand, lock with -locks, the rest with go -C tools run ./daemonshape -write)", s, e, n, r))

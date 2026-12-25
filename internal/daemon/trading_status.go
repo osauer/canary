@@ -389,9 +389,8 @@ func (s *Server) brokerAuthorization(status rpc.TradingStatus, includeControls, 
 // the same trading gates, preview tokens, freeze state, and broker checks for
 // every origin.
 func normalizedWriteOrigin(origin string) string {
-	if originIsHuman(origin) || origin == rpc.OrderOriginDaemonPreAuthorised || origin == rpc.OrderOriginDaemonOwnerQueued ||
-		origin == rpc.OrderOriginDaemonProtectiveGuard || origin == rpc.OrderOriginDeskAutomatic {
-		return origin
+	if known := orderbook.KnownOrigin(origin); known != "" {
+		return known
 	}
 	return rpc.OrderOriginAgent
 }

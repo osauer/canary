@@ -595,7 +595,7 @@ func mergeOrderJournalIdentityIntoView(view *rpc.OrderView, ev OrderJournalEvent
 		view.Source = ev.Source
 	}
 	if view.Origin == "" && orderJournalEventPlacesWithOrigin(ev) {
-		view.Origin = orderOriginForRead(ev.Origin)
+		view.Origin = KnownOrigin(ev.Origin)
 	}
 	if ev.PurgeID != "" {
 		view.PurgeID = ev.PurgeID
@@ -777,7 +777,7 @@ func orderEventFromJournal(ev OrderJournalEvent) rpc.OrderEvent {
 		ErrorCode:        ev.ErrorCode,
 		SendState:        ev.SendState,
 		Message:          ev.Message,
-		Origin:           orderOriginForRead(ev.Origin),
+		Origin:           KnownOrigin(ev.Origin),
 	}
 }
 
