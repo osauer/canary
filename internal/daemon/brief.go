@@ -17,6 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 func (s *Server) handleBriefSnapshot(ctx context.Context, req *rpc.Request) (*rpc.BriefResult, error) {
@@ -325,7 +326,7 @@ func (s *Server) composeBriefPortfolio(acct *rpc.AccountResult, pos *rpc.Positio
 	if acctErr != nil || acct == nil || !briefAccountDataCurrent(acct.Authority) {
 		detail := "account summary unavailable"
 		if acctErr != nil {
-			detail += ": " + briefview.ErrorText(acctErr)
+			detail += ": " + wording.ErrorText(acctErr)
 		} else if acct != nil {
 			detail += ": current account data is not proven"
 		}
@@ -350,7 +351,7 @@ func (s *Server) composeBriefPortfolio(acct *rpc.AccountResult, pos *rpc.Positio
 	if posErr != nil || pos == nil || !briefAccountDataCurrent(pos.Authority) {
 		detail := "positions unavailable"
 		if posErr != nil {
-			detail += ": " + briefview.ErrorText(posErr)
+			detail += ": " + wording.ErrorText(posErr)
 		} else if pos != nil {
 			detail += ": current position data is not proven"
 		}
@@ -368,7 +369,7 @@ func (s *Server) composeBriefPortfolio(acct *rpc.AccountResult, pos *rpc.Positio
 		if out.HedgeCost.ExcludedLegs > 0 && out.PremiumAtRisk.Status == rpc.BriefStatusOK {
 			out.PremiumAtRisk.BriefRowState = briefview.DegradedState(fmt.Sprintf(
 				"long-option market value in base currency; %d hedge-candidate %s cannot be classified, so the protective share of this premium is unknown",
-				out.HedgeCost.ExcludedLegs, briefview.PluralNoun(out.HedgeCost.ExcludedLegs, "leg")))
+				out.HedgeCost.ExcludedLegs, wording.PluralNoun(out.HedgeCost.ExcludedLegs, "leg")))
 		}
 	}
 	out.WorkingOrders = s.briefWorkingOrders()

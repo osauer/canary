@@ -15,12 +15,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/leveling"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 // Currency leveling (internal-docs/design/currency-leveling.md).
@@ -283,7 +283,7 @@ func currencyLevelingRow(policy policyfiles.Protection, status rpc.ProtectionPol
 			leveling.Money(b.CushionBase/b.ExchangeRate, b.Currency, true), leveling.Money(b.CushionBase, base, false)),
 		funding + fmt.Sprintf("; this conversion may spend at most %s of it and leaves it about %s", leveling.Money(b.Allotment, b.FundingCurrency, false), leveling.Money(b.FundingCash-b.Spent, b.FundingCurrency, true)),
 		fmt.Sprintf("%s %s %s on IDEALPRO (contract %d), sized at %s from the ledger rates; the preview reads a live bid and ask and sends a limit at most %s bp from the mid, which can bring in no more than this conversion's share of the target",
-			leg.Action, briefview.Thousands(float64(leg.Quantity), 0), b.Pair, leg.Contract.ConID, strconv.FormatFloat(b.PlanningPrice, 'f', 5, 64), strconv.FormatFloat(b.MaxSlippageBP, 'f', -1, 64)),
+			leg.Action, wording.Thousands(float64(leg.Quantity), 0), b.Pair, leg.Contract.ConID, strconv.FormatFloat(b.PlanningPrice, 'f', 5, 64), strconv.FormatFloat(b.MaxSlippageBP, 'f', -1, 64)),
 		currencyLevelingRatesLine(b, base),
 		fmt.Sprintf("the loan's conversions together are held to the order cap in force, %s; FX spot settles in two days and the margin interest stops on the settled balance", leveling.Money(b.OrderCapBase, base, false)),
 	}

@@ -9,9 +9,9 @@ import (
 	"math"
 	"strings"
 
-	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 func rpcEdgeDecisionPattern(in edgecore.DecisionPattern) rpc.EdgeDecisionPattern {
@@ -118,7 +118,7 @@ func populateEdgeLearningSummary(out *rpc.EdgeResult) {
 			out.MarketContextMissing = append(out.MarketContextMissing, b.Key)
 		}
 	}
-	out.Headline = fmt.Sprintf("%s %s: %+.2f %s price impact across %d of %d changes at %d %s; median %+.2f %s.", strings.ToUpper(selected.Direction[:1])+selected.Direction[1:], edgeActionPlural(selected.Action), *lens.TotalBase, out.Account.BaseCurrency, lens.SampleCount, selected.EligibleChanges, lens.Sessions, briefview.PluralNoun(lens.Sessions, "session"), *lens.MedianBase, out.Account.BaseCurrency)
+	out.Headline = fmt.Sprintf("%s %s: %+.2f %s price impact across %d of %d changes at %d %s; median %+.2f %s.", strings.ToUpper(selected.Direction[:1])+selected.Direction[1:], edgeActionPlural(selected.Action), *lens.TotalBase, out.Account.BaseCurrency, lens.SampleCount, selected.EligibleChanges, lens.Sessions, wording.PluralNoun(lens.Sessions, "session"), *lens.MedianBase, out.Account.BaseCurrency)
 	positive, negative := 0, 0
 	for _, m := range lens.Months {
 		if m.TotalBase > 0 {
@@ -127,7 +127,7 @@ func populateEdgeLearningSummary(out *rpc.EdgeResult) {
 			negative++
 		}
 	}
-	out.ReviewNote = fmt.Sprintf("The covered decisions span %d %s and %d execution %s: %d positive %s, %d negative. This is a price outcome, not proof of skill or risk-management quality.", len(lens.Months), briefview.PluralNoun(len(lens.Months), "month"), lens.DistinctDates, briefview.PluralNoun(lens.DistinctDates, "date"), positive, briefview.PluralNoun(positive, "month"), negative)
+	out.ReviewNote = fmt.Sprintf("The covered decisions span %d %s and %d execution %s: %d positive %s, %d negative. This is a price outcome, not proof of skill or risk-management quality.", len(lens.Months), wording.PluralNoun(len(lens.Months), "month"), lens.DistinctDates, wording.PluralNoun(lens.DistinctDates, "date"), positive, wording.PluralNoun(positive, "month"), negative)
 }
 
 func rpcEdgeProtectionContext(in edgecore.ProtectionContext) rpc.EdgeProtectionContext {

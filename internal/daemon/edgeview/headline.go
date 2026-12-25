@@ -8,9 +8,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 // SelectHorizon picks the longest horizon with an adequate sample, else the
@@ -105,7 +105,7 @@ func edgeUnselectedHeadline(result *rpc.EdgeResult) string {
 		largest = selection.LargestActionSample
 	}
 	if largest < edgecore.MinimumPatternSample {
-		return fmt.Sprintf("No repeated %d-session pattern clears the evidence gates: %s, but the largest action and direction group has %d %s; at least %d is required.", result.HorizonSessions, scored, largest, briefview.PluralNoun(largest, "observation"), edgecore.MinimumPatternSample)
+		return fmt.Sprintf("No repeated %d-session pattern clears the evidence gates: %s, but the largest action and direction group has %d %s; at least %d is required.", result.HorizonSessions, scored, largest, wording.PluralNoun(largest, "observation"), edgecore.MinimumPatternSample)
 	}
 	return fmt.Sprintf("No repeated %d-session pattern clears the account-materiality gates: %s and the largest action and direction group has %d observations, but no group reaches %.2f%% of starting equity in total impact and %.2f%% in median impact.", result.HorizonSessions, scored, largest, edgecore.MinimumPatternTotalImpactEquityPct, edgecore.MinimumFindingImpactEquityPct)
 }

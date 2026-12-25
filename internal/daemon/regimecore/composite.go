@@ -13,6 +13,7 @@ import (
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/regime"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 // Composite building: the tally every wire consumer reads instead of
@@ -191,16 +192,16 @@ func regimeEvidenceBalance(c rpc.RegimeComposite) string {
 func regimeClusterEvidenceBalance(c rpc.RegimeComposite) string {
 	var parts []string
 	if c.ClusterGreenCount > 0 {
-		parts = append(parts, fmt.Sprintf("%d green %s", c.ClusterGreenCount, Plural(c.ClusterGreenCount, "cluster", "clusters")))
+		parts = append(parts, fmt.Sprintf("%d green %s", c.ClusterGreenCount, wording.Plural(c.ClusterGreenCount, "cluster", "clusters")))
 	}
 	if c.ClusterYellowCount > 0 {
-		parts = append(parts, fmt.Sprintf("%d yellow %s", c.ClusterYellowCount, Plural(c.ClusterYellowCount, "cluster", "clusters")))
+		parts = append(parts, fmt.Sprintf("%d yellow %s", c.ClusterYellowCount, wording.Plural(c.ClusterYellowCount, "cluster", "clusters")))
 	}
 	if c.ClusterRedCount > 0 {
-		parts = append(parts, fmt.Sprintf("%d red %s", c.ClusterRedCount, Plural(c.ClusterRedCount, "cluster", "clusters")))
+		parts = append(parts, fmt.Sprintf("%d red %s", c.ClusterRedCount, wording.Plural(c.ClusterRedCount, "cluster", "clusters")))
 	}
 	if c.ClusterUnrankedCount > 0 {
-		parts = append(parts, fmt.Sprintf("%d unranked %s", c.ClusterUnrankedCount, Plural(c.ClusterUnrankedCount, "cluster", "clusters")))
+		parts = append(parts, fmt.Sprintf("%d unranked %s", c.ClusterUnrankedCount, wording.Plural(c.ClusterUnrankedCount, "cluster", "clusters")))
 	}
 	if len(parts) == 0 {
 		return "0 ranked clusters"
@@ -556,14 +557,6 @@ func ifEmpty(s, fallback string) string {
 		return fallback
 	}
 	return s
-}
-
-// Exported helpers & functions.
-func Plural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
 }
 
 // BandForVIX classifies the VIX/VIX3M row. Mirrors the rowVIXTerm path

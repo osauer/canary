@@ -13,7 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
@@ -21,6 +20,7 @@ import (
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
+	"github.com/osauer/canary/v5/internal/wording"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -305,7 +305,7 @@ func (s *Server) evaluateMandate(ctx context.Context, refreshAccount bool) *rpc.
 	pos, err := s.mandatePositions(ctx)
 	switch {
 	case err != nil:
-		in.Reasons = append(in.Reasons, "positions could not be read: "+briefview.ErrorText(err))
+		in.Reasons = append(in.Reasons, "positions could not be read: "+wording.ErrorText(err))
 	case pos == nil || !stateio.AccountDataCurrent(pos.Authority):
 		in.Reasons = append(in.Reasons, "the positions read is not current for the selected account")
 	case brokerScopeConcrete(scope) && !strings.EqualFold(strings.TrimSpace(pos.Authority.Scope.AccountID), strings.TrimSpace(scope.Account)):

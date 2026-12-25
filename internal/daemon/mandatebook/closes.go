@@ -15,10 +15,10 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/broker"
-	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
+	"github.com/osauer/canary/v5/internal/wording"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -254,7 +254,7 @@ func (st *CloseStore) Fail(ctx context.Context, a StoreAccess, need SeriesNeed, 
 	if st.failures == nil {
 		st.failures = map[string]readFailure{}
 	}
-	st.failures[need.Key] = readFailure{at: now, err: briefview.ErrorText(err)}
+	st.failures[need.Key] = readFailure{at: now, err: wording.ErrorText(err)}
 	st.mu.Unlock()
 	if ibkrlib.HistoricalNotEntitled(err) {
 		st.refuse(ctx, a, need, now, err)
@@ -284,7 +284,7 @@ func (st *CloseStore) refuse(ctx context.Context, a StoreAccess, need SeriesNeed
 	}
 	completed, _, _ := settledSessions(now, market)
 	_, known := st.Refusal(ctx, a, need.Key)
-	st.setRefusal(ctx, a, need.Key, &SeriesRefusal{At: now, Error: briefview.ErrorText(err), Session: completed, Market: market})
+	st.setRefusal(ctx, a, need.Key, &SeriesRefusal{At: now, Error: wording.ErrorText(err), Session: completed, Market: market})
 	if known {
 		a.Infof("mandate history %s: still no market data permission at IBKR (%v); asked again at the next trading session", need.Key, err)
 		return

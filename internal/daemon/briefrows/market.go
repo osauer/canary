@@ -13,6 +13,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/stress"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 // Market stays pure: it also returns the computed stress
@@ -24,7 +25,7 @@ func Market(now time.Time, acct *rpc.AccountResult, pos *rpc.PositionsResult,
 	acctErr, posErr, regimeErr, breadthErr, eventsErr error, sessionOpen bool) (rpc.BriefMarketSection, rpc.StressResult) {
 	out := rpc.BriefMarketSection{}
 	if regimeErr != nil || regime == nil {
-		out.Regime.BriefRowState = briefview.UnavailableState("regime snapshot unavailable: " + briefview.ErrorText(regimeErr))
+		out.Regime.BriefRowState = briefview.UnavailableState("regime snapshot unavailable: " + wording.ErrorText(regimeErr))
 	} else {
 		out.Regime.BriefRowState = briefview.OKState("daemon regime lifecycle and composite verdict")
 		out.Regime.Stage = regime.Posture.Stage
@@ -51,7 +52,7 @@ func Market(now time.Time, acct *rpc.AccountResult, pos *rpc.PositionsResult,
 		}
 	}
 	if breadthErr != nil || breadth == nil {
-		out.Breadth.BriefRowState = briefview.UnavailableState("breadth snapshot unavailable: " + briefview.ErrorText(breadthErr))
+		out.Breadth.BriefRowState = briefview.UnavailableState("breadth snapshot unavailable: " + wording.ErrorText(breadthErr))
 	} else if breadth.State != rpc.BreadthStateReady {
 		out.Breadth.BriefRowState = briefview.DegradedState("breadth source is " + string(breadth.State))
 	} else {

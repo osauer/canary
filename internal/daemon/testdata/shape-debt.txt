@@ -36,7 +36,6 @@ briefrows -> gammazero 1
 briefrows -> regimecore 1
 cashplan -> bondline 1
 cashplan -> bondsource 1
-cashplan -> briefview 1
 cashplan -> corestore 1
 cashplan -> ibkrpoll 1
 cashplan -> orderbook 1
@@ -55,7 +54,6 @@ decisioncloses -> regimecore 1
 earnings -> corestore 1
 earnings -> pkg/ibkr 1
 earnings -> stateio 1
-edgeview -> briefview 1
 flexfetch -> stateio 1
 flexstatements -> corestore 1
 flexstatements -> flexfetch 1
@@ -68,7 +66,6 @@ fxrates -> stateio 1
 gammastore -> corestore 1
 gammastore -> pkg/ibkr 1
 gammastore -> stateio 1
-gammazero -> briefview 1
 gammazero -> corestore 1
 gammazero -> gammastore 1
 gammazero -> ibkrpoll 1
@@ -81,7 +78,6 @@ ibkrpoll -> pkg/ibkr 1
 internal/breadth/spx -> corestore 1
 internal/cli -> policyfiles 1
 lendingmarket -> markettape 1
-leveling -> briefview 1
 leveling -> cashplan 1
 leveling -> fxrates 1
 leveling -> orderbook 1
@@ -89,7 +85,6 @@ leveling -> pkg/ibkr 1
 leveling -> policyfiles 1
 leveling -> stateio 1
 mandatebook -> bookdelta 1
-mandatebook -> briefview 1
 mandatebook -> corestore 1
 mandatebook -> holdings 1
 mandatebook -> markettape 1
@@ -113,7 +108,6 @@ orderbook -> corestore 1
 orderbook -> pkg/ibkr 1
 orderbook -> stateio 1
 policyfiles -> bookdelta 1
-policyfiles -> briefview 1
 policyfiles -> pkg/ibkr 1
 policyfiles -> riskcapital 1
 policyfiles -> stateio 1

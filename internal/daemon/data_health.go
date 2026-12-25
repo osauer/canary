@@ -18,8 +18,8 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
-	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -423,7 +423,7 @@ func dataHealthSummaryLabel(s rpc.DataHealthSummary) string {
 	if s.Problems == 0 && s.ExpectedDelays == 0 && s.Unverified == 0 {
 		return "Required sources are available"
 	}
-	return fmt.Sprintf("%d source %s · %d expected %s · %d unknown coverage", s.Problems, regimecore.Plural(s.Problems, "concern", "concerns"), s.ExpectedDelays, regimecore.Plural(s.ExpectedDelays, "delay", "delays"), s.Unverified)
+	return fmt.Sprintf("%d source %s · %d expected %s · %d unknown coverage", s.Problems, wording.Plural(s.Problems, "concern", "concerns"), s.ExpectedDelays, wording.Plural(s.ExpectedDelays, "delay", "delays"), s.Unverified)
 }
 
 // Bound the actual JSON envelope, including concern labels and histories.

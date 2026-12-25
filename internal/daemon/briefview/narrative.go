@@ -10,6 +10,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 // The narrative Briefing.
@@ -62,14 +63,6 @@ func UnavailableState(detail string) rpc.BriefRowState {
 		detail = "unavailable"
 	}
 	return rpc.BriefRowState{Status: rpc.BriefStatusUnavailable, Detail: detail}
-}
-
-// PluralNoun returns noun, with an s unless count is one.
-func PluralNoun(count int, noun string) string {
-	if count == 1 {
-		return noun
-	}
-	return noun + "s"
 }
 
 type briefProse struct {
@@ -356,7 +349,7 @@ func briefNarrativeLead(res *rpc.BriefResult, topics []Topic) []rpc.BriefRun {
 	case len(flagged) == 0:
 		p.text("Nothing across Review and Ready needs a decision.")
 	default:
-		p.text(briefCountPhrase(len(flagged), "row", "rows") + " " + Verb(len(flagged), "needs", "need") + " a decision: ")
+		p.text(briefCountPhrase(len(flagged), "row", "rows") + " " + wording.Plural(len(flagged), "needs", "need") + " a decision: ")
 		for i, topic := range flagged {
 			if i > 0 {
 				p.text(", ")
@@ -367,7 +360,7 @@ func briefNarrativeLead(res *rpc.BriefResult, topics []Topic) []rpc.BriefRun {
 	}
 	if len(unread) > 0 {
 		p.sentence()
-		p.text(briefCountPhrase(len(unread), "input", "inputs") + " could not be read and " + Verb(len(unread), "is", "are") + " named below: " + strings.Join(briefTopicLabels(unread), ", ") + ".")
+		p.text(briefCountPhrase(len(unread), "input", "inputs") + " could not be read and " + wording.Plural(len(unread), "is", "are") + " named below: " + strings.Join(briefTopicLabels(unread), ", ") + ".")
 	}
 	return briefMergeRuns(p.runs)
 }
@@ -573,7 +566,7 @@ func briefReviewDeskEvents(p *briefProse, review rpc.BriefReviewSection) {
 			controls = append(controls, row.Control)
 		}
 		p.tinted(overrideRole, briefUpperFirst(briefCountPhrase(len(overrides.Rows), "active override", "active overrides"))+" "+
-			Verb(len(overrides.Rows), "widens", "widen")+" policy controls: "+strings.Join(controls, ", ")+".")
+			wording.Plural(len(overrides.Rows), "widens", "widen")+" policy controls: "+strings.Join(controls, ", ")+".")
 	}
 
 	p.sentence()
@@ -609,7 +602,7 @@ func briefRulesSentence(p *briefProse, row rpc.BriefRulesRow) {
 	case row.Status == rpc.BriefStatusUnavailable:
 		p.text("Current policy adherence is unavailable.")
 	case row.Status == rpc.BriefStatusAttention:
-		p.tinted(rpc.BriefRunRoleAct, briefUpperFirst(briefCountPhrase(row.Act, "current policy check", "current policy checks"))+" "+Verb(row.Act, "requires", "require")+" action.")
+		p.tinted(rpc.BriefRunRoleAct, briefUpperFirst(briefCountPhrase(row.Act, "current policy check", "current policy checks"))+" "+wording.Plural(row.Act, "requires", "require")+" action.")
 	case row.Status == rpc.BriefStatusDegraded:
 		p.text("Current policy adherence has " + briefCountPhrase(row.Watch, "watch", "watches") + ", " + briefCountPhrase(row.Unknown, "unknown", "unknowns") + ", and " + briefCountPhrase(row.NotEvaluated, "not evaluated", "not evaluated") + ".")
 	case row.NotEvaluated > 0:
@@ -693,7 +686,7 @@ func briefWorkingOrdersClause(row rpc.BriefCountRow) string {
 	if *row.Count == 0 {
 		return "no orders are working"
 	}
-	return briefCountPhrase(*row.Count, "order", "orders") + " " + Verb(*row.Count, "is", "are") + " working"
+	return briefCountPhrase(*row.Count, "order", "orders") + " " + wording.Plural(*row.Count, "is", "are") + " working"
 }
 
 // briefProposalsClause names the day the journal actually covers: the last
@@ -707,7 +700,7 @@ func briefProposalsClause(row rpc.BriefProposalsRow) string {
 		return "no protection proposals are recorded yet"
 	default:
 		return briefCountPhrase(row.Offered, "protection proposal", "protection proposals") + " " +
-			Verb(row.Offered, "was", "were") + " offered and " + strconv.Itoa(row.Acted) +
+			wording.Plural(row.Offered, "was", "were") + " offered and " + strconv.Itoa(row.Acted) +
 			" acted in the last recorded session (" + row.Day + ")"
 	}
 }
@@ -960,7 +953,7 @@ func briefReadyProposalsSentence(p *briefProse, row rpc.BriefReadyProposalsRow) 
 		p.text("The protection proposal snapshot is unavailable, so staged work cannot be stated.")
 	case row.Actionable > 0:
 		p.tinted(role, briefUpperFirst(briefCountPhrase(row.Actionable, "protection proposal", "protection proposals"))+" "+
-			Verb(row.Actionable, "is", "are")+" staged for review")
+			wording.Plural(row.Actionable, "is", "are")+" staged for review")
 		if row.Blocked > 0 {
 			p.tinted(role, ", with "+briefCountPhrase(row.Blocked, "more blocked", "more blocked"))
 		}
@@ -1015,7 +1008,7 @@ func briefReadyProcess(p *briefProse, ready rpc.BriefReadySection) {
 			names = append(names, row.Policy+" "+row.Status)
 		}
 		p.text(briefUpperFirst(briefCountPhrase(len(drift.Rows), "sibling-policy approval pin", "sibling-policy approval pins")) + " " +
-			Verb(len(drift.Rows), "does", "do") + " not match: " + strings.Join(names, ", ") + ".")
+			wording.Plural(len(drift.Rows), "does", "do") + " not match: " + strings.Join(names, ", ") + ".")
 	case drift.SignoffRequired:
 		p.text("Policy pins match.")
 	}
@@ -1066,7 +1059,7 @@ func briefMarketEventsSentences(p *briefProse, events []rpc.BriefMarketEventRow)
 		case event.Count > 0:
 			flagged = true
 			p.tinted(role, briefUpperFirst(briefCountPhrase(event.Count, "held name", "held names"))+" "+
-				Verb(event.Count, "carries", "carry")+" "+kind+" context")
+				wording.Plural(event.Count, "carries", "carry")+" "+kind+" context")
 			if len(event.Symbols) > 0 {
 				p.tinted(role, ": "+strings.Join(event.Symbols, ", "))
 			}
@@ -1083,7 +1076,7 @@ func briefMarketEventsSentences(p *briefProse, events []rpc.BriefMarketEventRow)
 	case clean > 0:
 		// The unflagged kinds were checked and are clean; saying so keeps the
 		// paragraph from leaving their silence ambiguous.
-		p.text("The remaining held-name event " + PluralNoun(clean, "source") + " " + Verb(clean, "is", "are") + " clean.")
+		p.text("The remaining held-name event " + wording.PluralNoun(clean, "source") + " " + wording.Plural(clean, "is", "are") + " clean.")
 	}
 }
 
@@ -1150,14 +1143,6 @@ func briefCountPhrase(count int, singular, plural string) string {
 	return strconv.Itoa(count) + " " + plural
 }
 
-// Verb selects singular or plural verb based on count.
-func Verb(count int, singular, plural string) string {
-	if count == 1 {
-		return singular
-	}
-	return plural
-}
-
 // briefJoinClauses renders a clause list as "a, b, and c".
 func briefJoinClauses(parts []string) string {
 	switch len(parts) {
@@ -1189,7 +1174,7 @@ func briefMoney(amount float64, currency string, signed bool) string {
 	figure := briefFigure(amount, signed)
 	if rpc.CurrencyDecimals(currency) == 0 {
 		// Yen and won carry no minor units at any size.
-		figure = Thousands(amount, 0)
+		figure = wording.Thousands(amount, 0)
 		if signed && amount > 0 {
 			figure = "+" + figure
 		}
@@ -1207,7 +1192,7 @@ func briefFigure(amount float64, signed bool) string {
 	if amount > -1000 && amount < 1000 {
 		decimals = 2
 	}
-	figure := Thousands(amount, decimals)
+	figure := wording.Thousands(amount, decimals)
 	if signed && amount > 0 {
 		figure = "+" + figure
 	}
@@ -1223,29 +1208,5 @@ func briefPercent(value float64, signed bool) string {
 }
 
 func briefPrice(value float64) string {
-	return Thousands(value, 2)
-}
-
-// Thousands formats a float with grouped thousands. Go has no locale
-// formatter and the brief is deliberately locale-free: one grouping, one
-// decimal point, everywhere.
-func Thousands(value float64, decimals int) string {
-	text := strconv.FormatFloat(value, 'f', decimals, 64)
-	sign := ""
-	if strings.HasPrefix(text, "-") {
-		sign, text = "-", text[1:]
-	}
-	whole, fraction, hasFraction := strings.Cut(text, ".")
-	var grouped strings.Builder
-	for i, digit := range whole {
-		if i > 0 && (len(whole)-i)%3 == 0 {
-			grouped.WriteByte(',')
-		}
-		grouped.WriteRune(digit)
-	}
-	out := sign + grouped.String()
-	if hasFraction {
-		out += "." + fraction
-	}
-	return out
+	return wording.Thousands(value, 2)
 }

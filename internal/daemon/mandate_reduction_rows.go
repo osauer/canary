@@ -13,13 +13,13 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
-	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 // mandateMoneyOrderLimit is the most units one order may carry under the
@@ -111,7 +111,7 @@ func (e *proposalEngine) mandateReductionRow(policy policyfiles.Protection, stat
 	}
 	unit := "shares"
 	if c.Leg.Kind == mandate.KindOption {
-		unit = briefview.PluralNoun(c.Full, "contract")
+		unit = wording.PluralNoun(c.Full, "contract")
 	}
 	verb := "sell"
 	if action == rpc.OrderActionBuy {
@@ -130,7 +130,7 @@ func (e *proposalEngine) mandateReductionRow(policy policyfiles.Protection, stat
 		if c.Sessions != nil {
 			sessions = *c.Sessions
 		}
-		why = fmt.Sprintf("in the money %d %s before expiry; exercised, the delivered shares would push the reduced book's volatility over its budget, so it goes first", sessions, briefview.PluralNoun(sessions, "session"))
+		why = fmt.Sprintf("in the money %d %s before expiry; exercised, the delivered shares would push the reduced book's volatility over its budget, so it goes first", sessions, wording.PluralNoun(sessions, "session"))
 	case c.Phase == rpc.MandatePhaseGap:
 		loss, capBase := 0.0, 0.0
 		if c.GapLoss != nil {

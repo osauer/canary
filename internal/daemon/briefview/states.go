@@ -32,12 +32,3 @@ func DegradedState(detail string) rpc.BriefRowState {
 	}
 	return rpc.BriefRowState{Status: rpc.BriefStatusDegraded, Detail: detail}
 }
-
-// ErrorText is what a row says about a read that failed; without an error the
-// value is simply unavailable.
-func ErrorText(err error) string {
-	if err == nil {
-		return "unavailable"
-	}
-	return err.Error()
-}

@@ -11,6 +11,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 // CapitalEvents frames the current latch and adjusted-peak provenance as
@@ -107,7 +108,7 @@ func Risk(policy *rpc.RiskPolicyResult, constitution *risk.Constitution, now tim
 			verb = "widens"
 		}
 		out.Overrides.BriefRowState = briefview.AttentionState(fmt.Sprintf("%d active %s temporarily %s policy controls",
-			len(out.Overrides.Rows), briefview.PluralNoun(len(out.Overrides.Rows), "override"), verb))
+			len(out.Overrides.Rows), wording.PluralNoun(len(out.Overrides.Rows), "override"), verb))
 	}
 	out.PolicyDrift.SignoffRequired = policy.SignoffRequired
 	out.PolicyDrift.PolicyID, out.PolicyDrift.PolicyVersion = policy.PolicyID, policy.PolicyVersion

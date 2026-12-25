@@ -15,7 +15,6 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
-	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
 	"github.com/osauer/canary/v5/internal/daemon/rulefacts"
 	"github.com/osauer/canary/v5/internal/daemon/ruleresult"
@@ -24,6 +23,7 @@ import (
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
+	"github.com/osauer/canary/v5/internal/wording"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -394,7 +394,7 @@ func (s *Server) evaluateRulesModeLocked(ctx context.Context, includeTape, allow
 	accountCompletedAt := time.Now().UTC()
 	if acctErr != nil || acct == nil {
 		in.Account = risk.SourceState{Healthy: false, Reason: "account_unavailable"}
-		health = append(health, rpc.SourceHealth{Source: "account", Status: "unavailable", Notes: []string{briefview.ErrorText(acctErr)}})
+		health = append(health, rpc.SourceHealth{Source: "account", Status: "unavailable", Notes: []string{wording.ErrorText(acctErr)}})
 	} else {
 		accountState, accountHealth := rulebookAccountSourceHealth(brokerScope, acct, accountAuthority, dailyPnLDue, accountCompletedAt)
 		in.Account = accountState
@@ -424,7 +424,7 @@ func (s *Server) evaluateRulesModeLocked(ctx context.Context, includeTape, allow
 	switch {
 	case posErr != nil || pos == nil:
 		in.Positions = risk.SourceState{Healthy: false, Reason: "positions_unavailable"}
-		health = append(health, rpc.SourceHealth{Source: "positions", Status: "unavailable", Notes: []string{briefview.ErrorText(posErr)}})
+		health = append(health, rpc.SourceHealth{Source: "positions", Status: "unavailable", Notes: []string{wording.ErrorText(posErr)}})
 	case proposalPositionsUnprimed(pos, acct, portfolioHealth):
 		in.Positions = risk.SourceState{Healthy: false, Reason: "positions_pending"}
 		health = append(health, rpc.SourceHealth{Source: "positions", Status: "pending",

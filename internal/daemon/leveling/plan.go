@@ -10,13 +10,13 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/fxrates"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -253,7 +253,7 @@ func (p *planner) run() []Bundle {
 	for _, ccy := range slices.Sorted(maps.Keys(pays)) {
 		c := p.cur(ccy)
 		c.State = rpc.CurrencyLevelingStatePays
-		c.Reason = fmt.Sprintf("%s pays about %s of the %s %s, earning %s a year", ccy, Money(c.PaysBase, p.base, false), strings.Join(pays[ccy], " and "), briefview.PluralNoun(len(pays[ccy]), "loan"), Percent(*c.CashRate))
+		c.Reason = fmt.Sprintf("%s pays about %s of the %s %s, earning %s a year", ccy, Money(c.PaysBase, p.base, false), strings.Join(pays[ccy], " and "), wording.PluralNoun(len(pays[ccy]), "loan"), Percent(*c.CashRate))
 	}
 	for _, ccy := range slices.Sorted(maps.Keys(spendable)) {
 		if c := p.cur(ccy); c.State != rpc.CurrencyLevelingStatePays && c.CashRate != nil {
