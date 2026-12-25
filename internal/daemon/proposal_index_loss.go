@@ -110,7 +110,7 @@ func proposalCarriesEquityRisk(p rpc.TradeProposal) bool {
 }
 
 // proposalIndexLossLeg prices a row as a leg of the kept book, through the
-// same pricing the order gate uses (mandateOrderLeg); the string says why
+// same pricing the order gate uses (mandatebook.OrderLeg); the string says why
 // it cannot be.
 func proposalIndexLossLeg(p rpc.TradeProposal, in *mandate.Input) (mandate.Leg, string) {
 	if !proposalFillsNow(p) {
@@ -126,7 +126,7 @@ func proposalIndexLossLeg(p rpc.TradeProposal, in *mandate.Input) (mandate.Leg, 
 	if p.LimitPrice != nil {
 		draft.LimitPrice = *p.LimitPrice
 	}
-	leg, ok := mandateOrderLeg(draft, in)
+	leg, ok := mandatebook.OrderLeg(draft, in)
 	if !ok {
 		return mandate.Leg{}, "the mandate cannot price this order without a guess"
 	}

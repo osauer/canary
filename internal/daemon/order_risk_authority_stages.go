@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -231,7 +232,7 @@ func (s *Server) bindRiskSpecialAuthorities(ctx context.Context, ra *riskAuthori
 		ra.binding.stockAddOrdersGeneration = addEvidence.ordersGeneration
 		ra.binding.stockAddAccount = addEvidence.account
 	}
-	if ra.draft.Source == hedgeOrderSource && isIndexFutureContract(ra.draft.Contract) {
+	if ra.draft.Source == hedgeOrderSource && bookdelta.IsIndexFutureContract(ra.draft.Contract) {
 		ra.binding.riskBaseCurrency = ra.current.BaseCurrency
 		hedge, err := s.prepareIndexHedgeAuthority(ctx, *ra.binding, ra.draft, ra.current.Generation)
 		if err != nil {

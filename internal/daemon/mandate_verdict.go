@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/closeseries"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
@@ -320,7 +321,7 @@ func (s *Server) evaluateMandate(ctx context.Context, refreshAccount bool) *rpc.
 		in.Legs, in.NotModelled, in.FXNow, reasons = mandatebook.Legs(pos, base, now)
 		rulebook := s.rulebookPolicy()
 		mandatebook.MarkProtection(in.Legs, rulebook)
-		// The same list for the legs an order adds later (mandateOrderLeg),
+		// The same list for the legs an order adds later (mandatebook.OrderLeg),
 		// which carry no mark: a previewed hedge put stays out of the up-gap.
 		in.ProtectionUnderlyings = rulebook.HedgeSymbols
 		// Protection the book has outgrown counts in the measure: the
@@ -500,7 +501,7 @@ func (s *Server) riskAddingOrder(draft rpc.OrderDraft, position rpc.OrderPositio
 		(s.rulebookPolicy().IsHedgeSymbol(draft.Contract.Symbol) || s.protectivePut(draft)) {
 		return false
 	}
-	if strings.EqualFold(draft.Action, rpc.OrderActionSell) && isIndexFutureContract(draft.Contract) {
+	if strings.EqualFold(draft.Action, rpc.OrderActionSell) && bookdelta.IsIndexFutureContract(draft.Contract) {
 		return !s.indexHedgeReduces(draft)
 	}
 	return true
@@ -553,7 +554,7 @@ func (s *Server) indexHedgeReduces(draft rpc.OrderDraft) bool {
 	if input == nil {
 		return false
 	}
-	leg, ok := mandateOrderLeg(draft, input)
+	leg, ok := mandatebook.OrderLeg(draft, input)
 	if !ok {
 		return false
 	}
@@ -658,7 +659,7 @@ func (s *Server) mandateBudgetJudgement(draft rpc.OrderDraft, position rpc.Order
 	}
 	// A covered strategy add can lose its net premium and no more, so it is
 	// judged as an option buy is (strategy_add.go).
-	option := mandateOptionAddition(draft) || strategyAddCovered(strategyAdd(draft))
+	option := mandateOptionAddition(draft) || mandatebook.Covered(strategyAdd(draft))
 	// Any other add that buys options also meets the premium limits, on its
 	// bought contracts, beside the loss gate below: once held they count in
 	// the name's and the book's premium at risk in full.
@@ -730,12 +731,12 @@ func (s *Server) mandateVolatilityGate(draft rpc.OrderDraft, position rpc.OrderP
 		// the book, and never passed unmeasured: a leg the kept book cannot
 		// price refuses the order.
 		var why string
-		if legs, why = mandateStrategyAddLegs(draft, &book); why != "" {
+		if legs, why = mandatebook.StrategyLegs(strategyAdd(draft), draft.Contract.Currency, strategyAddNetPremium(draft), &book); why != "" {
 			return &rpc.TradingBlocker{Code: mandateBudgetCode, Message: "Mandate budget: this order cannot be measured: " + why + "." + open,
 				Action: "Retry once every leg of the strategy carries a volatility; `canary mandate` has the measurement."}
 		}
 	} else {
-		leg, ok := mandateOrderLeg(draft, &book)
+		leg, ok := mandatebook.OrderLeg(draft, &book)
 		if !ok {
 			// Fail closed: an order the evaluator cannot price is never passed
 			// unmeasured.
@@ -792,7 +793,7 @@ func (s *Server) mandateVolatilityGate(draft rpc.OrderDraft, position rpc.OrderP
 // price. A stock or ETF without a price is refused. An option sale is
 // refused: a short option's loss has no bound without the volatility its
 // limit did not give. An option buy is judged by a volatility-free bound
-// (mandateLongOptionBound) and refused without a limit, which gives no
+// (mandatebook.LongOptionBound) and refused without a limit, which gives no
 // premium to bound it; its sleeve's own risk plus that bound must fit its
 // allocation (a sleeve's use is at most its own risk, which the leg can raise by
 // at most the bound). Any other security type is left as it was: this check
@@ -816,131 +817,27 @@ func mandateUnpricedOrderGate(draft rpc.OrderDraft, standing *mandate.Verdict, b
 	if !(draft.LimitPrice > 0) {
 		return refuse("this option buy cannot be measured: without a limit there is no premium to bound its loss.", "Buy at a limit; `canary mandate` has the measurement.")
 	}
-	b, why := mandateLongOptionBound(draft, book, standing)
+	b, why := mandatebook.LongOptionBound(draft, book, standing)
 	if why != "" {
 		return refuse("this option buy cannot be measured: "+why+".", action)
 	}
 	budget := standing.Capital.BudgetAnnualSD
-	if !overBudget && b.riskAnnual > budget {
+	if !overBudget && b.RiskAnnual > budget {
 		return refuse(fmt.Sprintf("with this order the risk could reach %s a year, over the budget %s: the option's limit gives no volatility, so it is bounded by %s's full daily moves.",
-			riskcapital.FormatMoney(b.riskAnnual, ccy), riskcapital.FormatMoney(budget, ccy), sym), "Size it smaller, or buy at a limit the volatility can be solved from; `canary mandate` has the measurement.")
+			riskcapital.FormatMoney(b.RiskAnnual, ccy), riskcapital.FormatMoney(budget, ccy), sym), "Size it smaller, or buy at a limit the volatility can be solved from; `canary mandate` has the measurement.")
 	}
-	if b.gapLoss > b.gapCap || b.breached {
-		return refuse(fmt.Sprintf("with this order a gap in %s could lose %s (its premium at most on top of the book's %s), over the gap cap %s.", sym, riskcapital.FormatMoney(b.gapLoss, ccy), riskcapital.FormatMoney(b.gapLoss-b.premium, ccy), riskcapital.FormatMoney(b.gapCap, ccy)),
+	if b.GapLoss > b.GapCap || b.Breached {
+		return refuse(fmt.Sprintf("with this order a gap in %s could lose %s (its premium at most on top of the book's %s), over the gap cap %s.", sym, riskcapital.FormatMoney(b.GapLoss, ccy), riskcapital.FormatMoney(b.GapLoss-b.Premium, ccy), riskcapital.FormatMoney(b.GapCap, ccy)),
 			"Size it smaller; `canary mandate` has each name's gap against its cap.")
 	}
 	if allocation, ok := standing.Allocation(sleeve); ok {
-		if worst := allocation.StandaloneBase + (b.riskAnnual - standing.Risk.SDAnnualBase); worst > allocation.AllocationBase+mandatebook.Epsilon {
+		if worst := allocation.StandaloneBase + (b.RiskAnnual - standing.Risk.SDAnnualBase); worst > allocation.AllocationBase+mandatebook.Epsilon {
 			return refuse("with this order "+mandatebook.AllocationOverSentence(sleeve, allocation, mandatebook.MachineAllocations(*standing), "could", worst, false, ccy)+
 				": the option's limit gives no volatility, so the allocation is bounded by its own risk plus "+sym+"'s full daily moves.",
 				"Size it smaller, or buy at a limit the volatility can be solved from; `canary mandate` has each allocation.")
 		}
 	}
 	return nil
-}
-
-// mandateLongBound is a volatility-free bound on a long option the
-// evaluator cannot price.
-type mandateLongBound struct {
-	premium    float64
-	riskAnnual float64
-	gapLoss    float64
-	gapCap     float64
-	breached   bool
-}
-
-// mandateLongOptionBound bounds a long option the evaluator cannot price
-// (a limit below intrinsic value, an expiry reached, an implied volatility
-// that does not solve) without a volatility, in the evaluator's own terms.
-//
-// Risk: the leg's one-day P&L in scenario k is V(S_k)·fx_k − V(S)·fx, and
-// its spread over the scenarios is the spread of V(S_k)·fx_k: the decay is
-// the same shift in every scenario. A vanilla option's price moves at most
-// as much as its underlying (1-Lipschitz in spot) and is worth at most the
-// spot (a call) or the strike (a put), so the spread is at most
-// units × the largest rate × the root mean square of the underlying's
-// daily moves, plus that largest value × the root mean square of the
-// rate's daily relative moves. By the triangle inequality the book's
-// annualised risk grows by at most √252 times that.
-//
-// Gap: an option bought at a limit loses at most what is paid for it, its
-// premium at the limit, so the underlying's gap loss grows by at most that
-// premium.
-//
-// Coarse, and only ever above the truth.
-func mandateLongOptionBound(draft rpc.OrderDraft, book mandate.Input, standing *mandate.Verdict) (mandateLongBound, string) {
-	var b mandateLongBound
-	if standing == nil || standing.Risk == nil || standing.Stresses == nil {
-		return b, "the standing verdict carries no risk to add the bound to"
-	}
-	sym := normSym(draft.Contract.Symbol)
-	ccy := normCcy(draft.Contract.Currency)
-	spot := 0.0
-	for _, l := range book.Legs {
-		if l.Underlying == sym && l.Spot > 0 {
-			spot = l.Spot
-			if ccy == "" {
-				ccy = normCcy(l.Currency)
-			}
-		}
-	}
-	returnsKey := mandate.ReturnsSeries(sym, ccy)
-	series, ok := book.Series[returnsKey]
-	if !ok || len(series.Closes) < mandate.Closes {
-		return b, "no decision-grade daily history for " + sym
-	}
-	if spot <= 0 && returnsKey == sym {
-		spot = series.Closes[len(series.Closes)-1]
-	}
-	if spot <= 0 {
-		return b, "no price for " + sym
-	}
-	// rms of the relative daily moves over the last mandate.Scenarios
-	// returns, and the largest factor a move reached.
-	moves := func(closes []float64) (rms, maxFactor float64) {
-		closes = closes[len(closes)-mandate.Closes:]
-		maxFactor, ss := 1.0, 0.0
-		for i := 1; i < len(closes); i++ {
-			r := closes[i]/closes[i-1] - 1
-			ss += r * r
-			maxFactor = math.Max(maxFactor, 1+r)
-		}
-		return math.Sqrt(ss / float64(len(closes)-1)), maxFactor
-	}
-	priceRMS, _ := moves(series.Closes)
-	fx, fxRMS, fxMax := 1.0, 0.0, 1.0
-	if ccy != "" && ccy != normCcy(book.BaseCurrency) {
-		rate, ok := book.FXNow[ccy]
-		fxSeries, okSeries := book.FX[ccy]
-		if !ok || !(rate > 0) || !okSeries || len(fxSeries.Closes) < mandate.Closes {
-			return b, "no " + book.BaseCurrency + "/" + ccy + " exchange rate with its history"
-		}
-		fx = rate
-		fxRMS, fxMax = moves(fxSeries.Closes)
-	}
-	mult := float64(draft.Contract.Multiplier)
-	if mult <= 0 {
-		mult = 100
-	}
-	units := float64(draft.Quantity) * mult
-	worth := spot // a call is worth at most the spot
-	if strings.EqualFold(strings.TrimSpace(draft.Contract.Right), "P") {
-		worth = draft.Contract.Strike // a put at most the strike
-	}
-	if !(worth > 0) {
-		return b, "incomplete option terms"
-	}
-	spread1D := units*fx*fxMax*spot*priceRMS + units*worth*fx*fxMax*fxRMS
-	b.premium = units * draft.LimitPrice * fx
-	b.riskAnnual = standing.Risk.SDAnnualBase + math.Sqrt(mandate.Scenarios)*spread1D
-	b.gapCap = standing.Stresses.GapCapBase
-	for _, u := range standing.Underlyings {
-		if u.Underlying == sym {
-			b.gapLoss, b.gapCap, b.breached = u.GapLossBase, u.GapCapBase, u.GapBreach
-		}
-	}
-	b.gapLoss += b.premium
-	return b, ""
 }
 
 // mandateGapPct names a gap shock in a refusal: "−25%".
@@ -982,7 +879,7 @@ func (s *Server) mandateOrderBook(draft rpc.OrderDraft, in *mandate.Input, now t
 	if book.FXNow == nil {
 		book.FXNow = map[string]float64{}
 	}
-	sym := mandateOrderUnderlying(draft)
+	sym := mandatebook.OrderUnderlying(draft)
 	ccy := normCcy(draft.Contract.Currency)
 	for _, l := range in.Legs {
 		if l.Underlying == sym && ccy == "" {
@@ -1071,172 +968,4 @@ func (s *Server) mandateOrderBook(draft rpc.OrderDraft, in *mandate.Input, now t
 		}
 	}
 	return book, missing
-}
-
-// mandateOrderLeg prices an order as a leg of the kept book: a stock at the
-// held line's spot (else, for a name not held, its last decision-grade
-// close, else the order's limit), an option at the held contract's terms
-// and IV, or, for a contract not held, at the volatility its limit price
-// implies on the underlying's spot (held, else its last decision-grade
-// close). False when the addition cannot be priced without a guess.
-func mandateOrderLeg(draft rpc.OrderDraft, in *mandate.Input) (mandate.Leg, bool) {
-	qty := float64(draft.Quantity)
-	if strings.EqualFold(draft.Action, rpc.OrderActionSell) {
-		qty = -qty
-	}
-	sym := mandateOrderUnderlying(draft)
-	ccy := normCcy(draft.Contract.Currency)
-	id := ""
-	if draft.Contract.ConID > 0 {
-		id = fmt.Sprintf("con:%d", draft.Contract.ConID)
-	}
-	var held *mandate.Leg
-	var underlyingSpot float64
-	for i := range in.Legs {
-		l := &in.Legs[i]
-		if id != "" && l.ID == id {
-			held = l
-		}
-		if l.Underlying == sym && l.Spot > 0 {
-			underlyingSpot = l.Spot
-			if ccy == "" {
-				ccy = l.Currency
-			}
-		}
-	}
-	if ccy != "" && ccy != strings.ToUpper(in.BaseCurrency) {
-		if _, ok := in.FXNow[ccy]; !ok {
-			return mandate.Leg{}, false
-		}
-	}
-	if underlyingSpot <= 0 {
-		// A name the book does not hold: its last decision-grade close.
-		if series, ok := in.Series[sym]; ok && len(series.Closes) > 0 {
-			underlyingSpot = series.Closes[len(series.Closes)-1]
-		}
-	}
-	line := mandateOrderLine{id: id, sym: sym, ccy: ccy, qty: qty, held: held, underlyingSpot: underlyingSpot}
-	switch strings.ToUpper(draft.Contract.SecType) {
-	case "STK", "ETF":
-		return line.stockLeg(draft)
-	case "OPT":
-		return line.optionLeg(draft, in)
-	case "FUT":
-		return line.indexFutureLeg(draft)
-	}
-	return mandate.Leg{}, false
-}
-
-// mandateOrderLine is an order's place in the kept book: its leg id (empty
-// without a contract id), its signed quantity, the held leg of the same
-// contract and the underlying's spot, zero when neither is known.
-type mandateOrderLine struct {
-	id, sym, ccy   string
-	qty            float64
-	held           *mandate.Leg
-	underlyingSpot float64
-}
-
-// stockLeg prices a stock or ETF order at the held line's spot, else the
-// underlying's, else the order's limit.
-func (o mandateOrderLine) stockLeg(draft rpc.OrderDraft) (mandate.Leg, bool) {
-	spot := o.underlyingSpot
-	if o.held != nil && o.held.Kind == mandate.KindStock {
-		spot = o.held.Spot
-	}
-	if spot <= 0 {
-		spot = draft.LimitPrice
-	}
-	if spot <= 0 || o.qty == 0 {
-		return mandate.Leg{}, false
-	}
-	id := o.id
-	if id == "" {
-		id = "order:" + o.sym
-	}
-	if o.held != nil {
-		id = o.held.ID
-	}
-	return mandate.Leg{ID: id, Symbol: o.sym, Underlying: o.sym, Kind: mandate.KindStock, Quantity: o.qty, Multiplier: 1, Currency: o.ccy, Spot: spot}, true
-}
-
-// optionLeg prices an option order at the held contract's terms and IV, else
-// at the volatility its limit implies on the underlying's spot.
-func (o mandateOrderLine) optionLeg(draft rpc.OrderDraft, in *mandate.Input) (mandate.Leg, bool) {
-	premium := o.premiumPerUnitBase(draft, in)
-	if o.held != nil && o.held.Kind == mandate.KindOption && o.held.IV != nil {
-		leg := *o.held
-		leg.Quantity, leg.LossPerUnitBase, leg.LossUnknown = o.qty, premium, ""
-		return leg, true
-	}
-	right := strings.ToUpper(strings.TrimSpace(draft.Contract.Right))
-	mult := float64(draft.Contract.Multiplier)
-	if mult <= 0 {
-		mult = 100
-	}
-	t := mandatebook.YearsToExpiry(draft.Contract.Expiry, in.Now)
-	if o.underlyingSpot <= 0 || draft.Contract.Strike <= 0 || (right != "C" && right != "P") || draft.LimitPrice <= 0 || t <= 0 || o.qty == 0 {
-		return mandate.Leg{}, false
-	}
-	iv, ok := mandate.ImpliedVolatility(right == "C", draft.LimitPrice, o.underlyingSpot, draft.Contract.Strike, t)
-	if !ok {
-		return mandate.Leg{}, false
-	}
-	id := o.id
-	if id == "" {
-		id = fmt.Sprintf("order:%s:%s:%g:%s", o.sym, draft.Contract.Expiry, draft.Contract.Strike, right)
-	}
-	return mandate.Leg{ID: id, Symbol: fmt.Sprintf("%s %s %g %s", o.sym, draft.Contract.Expiry, draft.Contract.Strike, right), Underlying: o.sym, Kind: mandate.KindOption,
-		Quantity: o.qty, Multiplier: mult, Currency: o.ccy, Spot: o.underlyingSpot, Right: right, Strike: draft.Contract.Strike, TimeToExpiryYears: t, IV: &iv, LossPerUnitBase: premium}, true
-}
-
-// premiumPerUnitBase is a buy's premium at its limit, the loss each contract
-// adds (multiplier × limit, in base currency); a sale adds none.
-func (o mandateOrderLine) premiumPerUnitBase(draft rpc.OrderDraft, in *mandate.Input) float64 {
-	premium := 0.0
-	if o.qty > 0 && draft.LimitPrice > 0 {
-		mult := float64(draft.Contract.Multiplier)
-		if mult <= 0 {
-			mult = 100
-		}
-		fx := 1.0
-		if o.ccy != "" && o.ccy != strings.ToUpper(in.BaseCurrency) {
-			fx = in.FXNow[o.ccy]
-		}
-		premium = draft.LimitPrice * mult * fx
-	}
-	return premium
-}
-
-// indexFutureLeg prices the mandate's own linear index line (MES FUT) at its
-// multiplier and the held contract's mark, else the order's limit; no other
-// future is priced.
-func (o mandateOrderLine) indexFutureLeg(draft rpc.OrderDraft) (mandate.Leg, bool) {
-	mult := float64(draft.Contract.Multiplier)
-	spot := draft.LimitPrice
-	if o.held != nil && mandate.IsIndexFuture(*o.held) && o.held.Spot > 0 {
-		spot = o.held.Spot
-	}
-	if !isIndexFutureContract(draft.Contract) || mult <= 0 || spot <= 0 || o.qty == 0 {
-		return mandate.Leg{}, false
-	}
-	id := o.id
-	if id == "" {
-		id = "order:" + mandate.MicroSP500Future
-	}
-	if o.held != nil {
-		id = o.held.ID
-	}
-	return mandate.Leg{ID: id, Symbol: nonEmptyString(draft.Contract.LocalSymbol, "MES "+draft.Contract.Expiry), Underlying: mandate.MicroSP500Future, Kind: mandate.KindStock,
-		Quantity: o.qty, Multiplier: mult, Currency: o.ccy, Spot: spot}, true
-}
-
-// mandateOrderUnderlying is the mandate's underlying key of an order's
-// contract: the index future's own key (moved by SPY's returns), else its
-// symbol.
-func mandateOrderUnderlying(draft rpc.OrderDraft) string {
-	if isIndexFutureContract(draft.Contract) {
-		return mandate.MicroSP500Future
-	}
-	return normSym(draft.Contract.Symbol)
 }

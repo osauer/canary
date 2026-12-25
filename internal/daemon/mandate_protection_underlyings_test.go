@@ -13,7 +13,7 @@ import (
 )
 
 // The mandate's kept input carries the Rulebook's hedge list, so every later
-// evaluation of that book with an order's legs (mandateOrderLeg, which marks
+// evaluation of that book with an order's legs (mandatebook.OrderLeg, which marks
 // nothing) leaves a previewed hedge put out of the up-gap, as the held one is.
 func TestMandateInputCarriesTheHedgeListForOrderedPuts(t *testing.T) {
 	srv := coreTestServer(t, testCoreConstitution(), mandateTestPositions(100), 0.25)
@@ -31,7 +31,7 @@ func TestMandateInputCarriesTheHedgeListForOrderedPuts(t *testing.T) {
 }
 
 // The consumer's side: an order for a put becomes a leg through
-// mandateOrderLeg and is evaluated on the kept book, as the order gates do.
+// mandatebook.OrderLeg and is evaluated on the kept book, as the order gates do.
 // With its underlying on the list the name has no up-gap; off the list the
 // put is an upside loser. The fixture's hedge list names no synthetic symbol,
 // so the list is set on the kept input here; the test above ties it to the
@@ -51,7 +51,7 @@ func TestOrderedPutOnAListedUnderlyingHasNoUpGap(t *testing.T) {
 		t.Helper()
 		in := *kept
 		in.ProtectionUnderlyings = listed
-		leg, ok := mandateOrderLeg(draft, &in)
+		leg, ok := mandatebook.OrderLeg(draft, &in)
 		if !ok {
 			t.Fatal("fixture put unpriced")
 		}

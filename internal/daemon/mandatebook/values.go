@@ -3,7 +3,10 @@
 
 package mandatebook
 
-import "strings"
+import (
+	"math"
+	"strings"
+)
 
 func normSym(s string) string { return strings.ToUpper(strings.TrimSpace(s)) }
 
@@ -15,3 +18,5 @@ func nonEmptyString(v, fallback string) string {
 	}
 	return fallback
 }
+
+func positiveFinite(v float64) bool { return v > 0 && !math.IsNaN(v) && !math.IsInf(v, 0) }

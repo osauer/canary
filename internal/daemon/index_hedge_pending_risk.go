@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/mandate"
@@ -130,7 +131,7 @@ func indexHedgeProjectedRiskRefusal(input *mandate.Input, draft rpc.OrderDraft, 
 	if input == nil || !input.Capital.Known {
 		return unknown("the current mandate book or its capital is unavailable")
 	}
-	if !isIndexFutureContract(draft.Contract) || !strings.EqualFold(draft.Action, rpc.OrderActionSell) {
+	if !bookdelta.IsIndexFutureContract(draft.Contract) || !strings.EqualFold(draft.Action, rpc.OrderActionSell) {
 		return unknown("the reviewed order is not an index hedge sale")
 	}
 	for _, leg := range pending {
@@ -138,7 +139,7 @@ func indexHedgeProjectedRiskRefusal(input *mandate.Input, draft rpc.OrderDraft, 
 			return unknown("working hedge sales have incomplete terms")
 		}
 	}
-	leg, ok := mandateOrderLeg(draft, input)
+	leg, ok := mandatebook.OrderLeg(draft, input)
 	if !ok {
 		return unknown("the reviewed hedge sale has incomplete terms")
 	}

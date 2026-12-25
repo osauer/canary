@@ -177,7 +177,7 @@ func Legs(pos *rpc.PositionsResult, base string, now time.Time) (legs []mandate.
 		leg := mandate.Leg{ID: legID(row), Symbol: fmt.Sprintf("%s %s %g %s", normSym(row.Symbol), row.Expiry, row.Strike, strings.ToUpper(row.Right)),
 			Underlying: normSym(row.Symbol), Kind: mandate.KindOption, Quantity: row.Quantity, Multiplier: float64(bookdelta.OptionMultiplier(row)),
 			Currency: normCcy(row.Currency), Spot: spot, Right: strings.ToUpper(strings.TrimSpace(row.Right)), Strike: row.Strike,
-			TimeToExpiryYears: YearsToExpiry(row.Expiry, now), IV: row.IV}
+			TimeToExpiryYears: yearsToExpiry(row.Expiry, now), IV: row.IV}
 		optionLoss(&leg, row, base)
 		fallbackIV(&leg, row)
 		legs = append(legs, leg)
@@ -218,9 +218,9 @@ func LegID(row rpc.PositionView) string {
 	return "sym:" + normSym(row.Symbol) + ":" + normCcy(row.Currency) + ":" + row.Expiry + ":" + row.Right + ":" + fmt.Sprint(row.Strike)
 }
 
-// YearsToExpiry measures to the close of the expiry day in New York;
+// yearsToExpiry measures to the close of the expiry day in New York;
 // an unreadable expiry reads zero, so the leg prices at intrinsic.
-func YearsToExpiry(expiryYMD string, now time.Time) float64 {
+func yearsToExpiry(expiryYMD string, now time.Time) float64 {
 	ny := marketcal.NewYork()
 	day, err := time.ParseInLocation("20060102", strings.TrimSpace(expiryYMD), ny)
 	if err != nil {

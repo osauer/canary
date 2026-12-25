@@ -113,8 +113,8 @@ func TestIdealproSessionAt(t *testing.T) {
 		{time.Date(2026, 10, 10, 12, 0, 0, 0, ny), false, "2026-10-11T17:15:00-04:00"}, // Saturday
 		{time.Date(2026, 10, 11, 18, 0, 0, 0, ny), true, ""},                           // Sunday evening
 	} {
-		s, ok := idealproSessionAt(tc.at)
-		if !ok || s.IsOpen != tc.open || s.Market != idealproSessionMarket {
+		s, ok := leveling.SessionAt(tc.at)
+		if !ok || s.IsOpen != tc.open || s.Market != leveling.SessionMarket {
 			t.Fatalf("%s: session = %+v, want open %v", tc.at, s, tc.open)
 		}
 		if !tc.open && (s.NextOpen == nil || !s.NextOpen.Equal(mustTime(t, tc.nextOpen)) || s.State != marketcal.StateClosed) {
@@ -397,7 +397,7 @@ func TestCurrencyLevelingIsNeverPreAuthorised(t *testing.T) {
 		t.Fatal("pre_authorised accepted currency_leveling")
 	}
 	market, session, hasMarket, known := (&proposalEngine{}).proposalSessionAt(row, time.Date(2026, 10, 10, 16, 0, 0, 0, time.UTC), nil)
-	if market != idealproSessionMarket || !hasMarket || !known || session.IsOpen {
+	if market != leveling.SessionMarket || !hasMarket || !known || session.IsOpen {
 		t.Fatalf("Saturday readiness session = %s %+v", market, session)
 	}
 }

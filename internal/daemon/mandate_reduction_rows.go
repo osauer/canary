@@ -341,7 +341,7 @@ func (s *Server) mandateReductionView() *rpc.MandateReductionView {
 // shares, from the protection policy). Nil for any other row, or a row
 // without a mark; the cut then goes at the mid.
 func (e *proposalEngine) mandateReductionGive(prop rpc.TradeProposal) *rpc.OrderBoundedLimit {
-	if prop.Bucket != rpc.TradeProposalBucketMandateReduction || prop.LimitPrice == nil || !positiveFinite(*prop.LimitPrice) || isIndexFutureContract(prop.Contract) {
+	if prop.Bucket != rpc.TradeProposalBucketMandateReduction || prop.LimitPrice == nil || !positiveFinite(*prop.LimitPrice) || bookdelta.IsIndexFutureContract(prop.Contract) {
 		return nil
 	}
 	policy, ok := e.automaticPolicy()

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -76,11 +77,11 @@ func TestStrategyAddCoveredFollowsTheSpreadRule(t *testing.T) {
 	}
 	for _, tc := range cases {
 		draft := strategyAddTestDraft("SYNA", "USD", 1, 2, 1, tc.legs...)
-		if got := strategyAddCovered(draft.StrategyGroup); got != tc.want {
+		if got := mandatebook.Covered(draft.StrategyGroup); got != tc.want {
 			t.Errorf("%s: covered = %v, want %v", tc.name, got, tc.want)
 		}
 	}
-	if strategyAddCovered(nil) {
+	if mandatebook.Covered(nil) {
 		t.Error("no group read as covered")
 	}
 	// Two classes of one index settle on different prices (an AM-settled
@@ -89,7 +90,7 @@ func TestStrategyAddCoveredFollowsTheSpreadRule(t *testing.T) {
 	mixed := strategyAddTestDraft("SYNA", "USD", 1, 2, 1, addLeg{1, "P", 145, "", 1}, addLeg{2, "P", 135, "", -1})
 	mixed.StrategyGroup.Legs[0].Contract.TradingClass = "SYNAW"
 	mixed.StrategyGroup.Legs[1].Contract.TradingClass = "SYNA"
-	if strategyAddCovered(mixed.StrategyGroup) {
+	if mandatebook.Covered(mixed.StrategyGroup) {
 		t.Error("a sold leg of another trading class read as covered")
 	}
 }
@@ -332,7 +333,8 @@ func TestStrategyAddIsNeverPassedUnmeasured(t *testing.T) {
 		t.Fatalf("an add with a leg the book cannot price: %+v, want mandate_budget", blocker)
 	}
 	_, input, _, _ := srv.currentMandateVerdict()
-	legs, why := mandateStrategyAddLegs(strategyAddCreditSpread(3), input)
+	spread := strategyAddCreditSpread(3)
+	legs, why := mandatebook.StrategyLegs(spread.StrategyGroup, spread.Contract.Currency, strategyAddNetPremium(spread), input)
 	if why != "" || len(legs) != 2 || legs[0].Quantity != 3 || legs[1].Quantity != -3 || legs[0].IV == nil || legs[1].IV == nil {
 		t.Fatalf("legs %+v why %q", legs, why)
 	}

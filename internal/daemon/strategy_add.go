@@ -4,16 +4,12 @@
 package daemon
 
 import (
-	"cmp"
 	"fmt"
 	"math"
-	"slices"
 	"strings"
 
-	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
-	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -24,7 +20,7 @@ import (
 // The order is one guaranteed combination that opens every leg in the held
 // ratio, and every gate judges it once, as that order, never leg by leg:
 //
-//   - A covered combination (strategyAddCovered) can lose what is paid for
+//   - A covered combination (mandatebook.Covered) can lose what is paid for
 //     it and no more. The order cap reads the net premium at the limit, the
 //     sold legs need no sell-to-open permission, and the mandate judges it
 //     as it judges an option buy, on the net premium.
@@ -38,7 +34,7 @@ import (
 //     [order_limits].allow_option_sell_to_open, the brake applies, and the
 //     mandate measures the book once with every leg added and refuses what
 //     it cannot measure. Its bought contracts also meet the premium limits,
-//     at the held contract's value (strategyAddBoughtPremiumBase): once held
+//     at the held contract's value (mandatebook.BoughtPremiumBase): once held
 //     they count in the premium at risk in full.
 //
 // What still bounds a covered add now that its sold legs pass without the
@@ -137,84 +133,10 @@ func validateStrategyOpenVertical(g *rpc.StrategyOrderDraft, limit float64) erro
 	if limit >= width-1e-9 {
 		return fmt.Errorf("a debit of %.2f at or above the strike width of %.2f cannot make money; lower the limit or widen the spread", limit, width)
 	}
-	if !strategyAddCovered(g) {
+	if !mandatebook.Covered(g) {
 		return rpc.Defect(fmt.Errorf("a validated debit vertical is not covered"))
 	}
 	return nil
-}
-
-// strategyAddCovered reports a combination whose every sold contract is
-// capped by a bought contract of the same order, by the Rulebook's spread
-// rule (risk.PremiumAtRiskLegs): the same kind, expiry day, contract size
-// and trading class (two classes of one index settle on different prices),
-// the sold strike further out of the money, each bought contract
-// capping one sold contract. Such a combination can lose the premium paid
-// and no more, and once held its premium at risk is counted at the same net.
-// A calendar, a ratio's extra sold contract and a sold leg nearer the money
-// are not covered: the rule may refuse a bounded shape (a butterfly's second
-// sold contract), never pass an unbounded one.
-func strategyAddCovered(g *rpc.StrategyOrderDraft) bool {
-	if g == nil || len(g.Legs) < 2 {
-		return false
-	}
-	// room is what each bought leg can still cap, per unit of the strategy.
-	room := make([]int, len(g.Legs))
-	bought := false
-	for i, leg := range g.Legs {
-		right := strings.ToUpper(strings.TrimSpace(leg.Contract.Right))
-		if !strings.EqualFold(leg.Contract.SecType, "OPT") || (right != "P" && right != "C") || leg.Contract.Strike <= 0 || strings.TrimSpace(leg.Contract.Expiry) == "" || leg.Ratio == 0 {
-			return false
-		}
-		if leg.Ratio > 0 {
-			room[i], bought = leg.Ratio, true
-		}
-	}
-	if !bought {
-		return false
-	}
-	// The sold legs nearest the money are the hardest to cap, so they choose
-	// first; any bought leg that caps one of them caps every sold leg
-	// further out.
-	sold := make([]int, 0, len(g.Legs))
-	for i, leg := range g.Legs {
-		if leg.Ratio < 0 {
-			sold = append(sold, i)
-		}
-	}
-	slices.SortFunc(sold, func(a, b int) int {
-		la, lb := g.Legs[a].Contract, g.Legs[b].Contract
-		if c := cmp.Compare(strings.ToUpper(la.Right), strings.ToUpper(lb.Right)); c != 0 {
-			return c
-		}
-		if strings.EqualFold(la.Right, "P") {
-			return cmp.Compare(lb.Strike, la.Strike)
-		}
-		return cmp.Compare(la.Strike, lb.Strike)
-	})
-	for _, j := range sold {
-		s := g.Legs[j].Contract
-		need := -g.Legs[j].Ratio
-		for i, leg := range g.Legs {
-			if need == 0 {
-				break
-			}
-			l := leg.Contract
-			if room[i] <= 0 || !strings.EqualFold(l.Right, s.Right) || strings.TrimSpace(l.Expiry) != strings.TrimSpace(s.Expiry) || orderbook.ContractMultiplier(l) != orderbook.ContractMultiplier(s) ||
-				!strings.EqualFold(strings.TrimSpace(l.TradingClass), strings.TrimSpace(s.TradingClass)) {
-				continue
-			}
-			if strings.EqualFold(s.Right, "P") && !(s.Strike < l.Strike) || strings.EqualFold(s.Right, "C") && !(s.Strike > l.Strike) {
-				continue
-			}
-			take := min(room[i], need)
-			room[i] -= take
-			need -= take
-		}
-		if need > 0 {
-			return false
-		}
-	}
-	return true
 }
 
 // strategyAddNetPremium is what a strategy add pays at its limit, in the
@@ -235,7 +157,7 @@ func strategyAddNetPremium(draft rpc.OrderDraft) float64 {
 // a close or reduction, or the premium its limit can pay when that is more.
 func strategyAddCapNotional(draft rpc.OrderDraft, gross float64) float64 {
 	net := strategyAddNetPremium(draft)
-	if net > 0 && strategyAddCovered(strategyAdd(draft)) {
+	if net > 0 && mandatebook.Covered(strategyAdd(draft)) {
 		return net
 	}
 	return max(gross, net)
@@ -267,7 +189,7 @@ func strategyAddBoughtPuts(g *rpc.StrategyOrderDraft) (rpc.ContractParams, int) 
 // its reach; what it can lose is still the premium paid.
 func (s *Server) strategyAddHedgeEntry(draft rpc.OrderDraft) bool {
 	g := strategyAdd(draft)
-	if g == nil || !strategyAddCovered(g) {
+	if g == nil || !mandatebook.Covered(g) {
 		return false
 	}
 	put, quantity := strategyAddBoughtPuts(g)
@@ -316,7 +238,7 @@ func validateStrategyAddDraft(limits risk.OrderLimitsInForce, draft rpc.OrderDra
 			return rpc.Defect(fmt.Errorf("strategy leg %d has inconsistent before/after quantities", leg.Contract.ConID))
 		}
 	}
-	if strategyAddCovered(group) {
+	if mandatebook.Covered(group) {
 		if net := strategyAddNetPremium(draft); notional.QuoteNotional < net-max(1e-8, net*1e-9) {
 			return fmt.Errorf("strategy add notional is below the premium its limit can pay")
 		}
@@ -361,71 +283,6 @@ func validateStrategyOpenDraft(limits risk.OrderLimitsInForce, draft rpc.OrderDr
 	return nil
 }
 
-// mandateStrategyAddLegs prices a strategy add as legs of the kept book,
-// every leg at the held contract's terms and volatility, so the book is
-// measured once with the whole order. A covered add's bought contracts
-// share the net premium at the limit as the loss they add; any other add's
-// bought contracts keep the held line's value per contract. why names the
-// first leg the book cannot price.
-func mandateStrategyAddLegs(draft rpc.OrderDraft, in *mandate.Input) (legs []mandate.Leg, why string) {
-	g := strategyAdd(draft)
-	if g == nil {
-		return nil, "the order is no strategy add"
-	}
-	covered := strategyAddCovered(g)
-	boughtContracts := 0.0
-	for _, leg := range g.Legs {
-		if leg.Ratio > 0 {
-			boughtContracts += float64(leg.Quantity)
-		}
-	}
-	netBase := 0.0
-	if covered {
-		fx := 1.0
-		if ccy := normCcy(draft.Contract.Currency); ccy != "" && ccy != normCcy(in.BaseCurrency) {
-			fx = in.FXNow[ccy]
-			if !(fx > 0) {
-				return nil, "no " + in.BaseCurrency + "/" + ccy + " exchange rate for its premium"
-			}
-		}
-		netBase = strategyAddNetPremium(draft) * fx
-	}
-	for _, leg := range g.Legs {
-		id := mandatebook.ContractLegID(leg.Contract.ConID)
-		var held *mandate.Leg
-		for i := range in.Legs {
-			if in.Legs[i].ID == id && in.Legs[i].Kind == mandate.KindOption {
-				held = &in.Legs[i]
-			}
-		}
-		var add mandate.Leg
-		switch {
-		case held != nil && held.IV != nil && held.Quantity != 0:
-			add = *held
-		case g.Operation == rpc.StrategyOperationOpen && leg.Mark > 0:
-			// A leg the book does not hold yet is priced as a single option
-			// order is, at the volatility its preview midpoint implies.
-			priced, ok := mandateOrderLeg(rpc.OrderDraft{Action: leg.Action, Contract: leg.Contract, Quantity: leg.Quantity, LimitPrice: leg.Mark}, in)
-			if !ok {
-				return nil, "no volatility can be implied for " + bookdelta.ContractDesc(leg.Contract)
-			}
-			add = priced
-		default:
-			return nil, "the book carries no volatility for " + bookdelta.ContractDesc(leg.Contract)
-		}
-		add.Quantity = float64(leg.Quantity)
-		if leg.Ratio < 0 {
-			add.Quantity = -add.Quantity
-		}
-		add.LossUnknown = ""
-		if covered && leg.Ratio > 0 && boughtContracts > 0 {
-			add.LossPerUnitBase = netBase / boughtContracts
-		}
-		legs = append(legs, add)
-	}
-	return legs, ""
-}
-
 // strategyAddBuys reports an add with a bought leg.
 func strategyAddBuys(g *rpc.StrategyOrderDraft) bool {
 	if g == nil {
@@ -437,32 +294,4 @@ func strategyAddBuys(g *rpc.StrategyOrderDraft) bool {
 		}
 	}
 	return false
-}
-
-// strategyAddBoughtPremiumBase is the premium the bought contracts of an add
-// put at risk, in base currency: each at the held contract's value today,
-// the figure the kept book carries per contract. The premium limits read it
-// for an add that is not covered, whose net limit bounds nothing. why names
-// the first bought leg the book cannot value; such an order is refused, never
-// passed unmeasured.
-func strategyAddBoughtPremiumBase(g *rpc.StrategyOrderDraft, in *mandate.Input) (premium float64, why string) {
-	if g == nil || in == nil {
-		return 0, "the book carries no value for its legs"
-	}
-	for _, leg := range g.Legs {
-		if leg.Ratio <= 0 {
-			continue
-		}
-		id, value := mandatebook.ContractLegID(leg.Contract.ConID), 0.0
-		for i := range in.Legs {
-			if in.Legs[i].ID == id && in.Legs[i].Kind == mandate.KindOption && in.Legs[i].Quantity > 0 {
-				value = in.Legs[i].LossPerUnitBase
-			}
-		}
-		if !positiveFinite(value) || leg.Quantity <= 0 {
-			return 0, "the book carries no value for " + bookdelta.ContractDesc(leg.Contract)
-		}
-		premium += float64(leg.Quantity) * value
-	}
-	return premium, ""
 }

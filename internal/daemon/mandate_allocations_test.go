@@ -126,7 +126,7 @@ func TestMandateGateHoldsTheOwnerToTheOwnersAllocation(t *testing.T) {
 	over := 0
 	for q := 10; q <= 5000 && over == 0; q += 10 {
 		book, _ := srv.mandateOrderBook(mandateBuy(q), kept, mandateTestNow)
-		leg, _ := mandateOrderLeg(mandateBuy(q), &book)
+		leg, _ := mandatebook.OrderLeg(mandateBuy(q), &book)
 		book.Allocations = book.Allocations.WithPlaced(leg.ID, mandate.SleeveOwner)
 		with := mandate.Evaluate(mandate.WithLeg(book, leg))
 		if s, _ := with.Allocation(mandate.SleeveOwner); s.Over {
@@ -213,11 +213,11 @@ func TestMandateGateBoundsAnUnpricedOptionBuyByItsAllocation(t *testing.T) {
 	res := srv.evaluateMandate(t.Context(), false)
 	owner, _ := res.Verdict.Allocation(mandate.SleeveOwner)
 	_, kept, _, _ := srv.engines.mandateVerdicts.current()
-	b, why := mandateLongOptionBound(option, *kept, res.Verdict)
+	b, why := mandatebook.LongOptionBound(option, *kept, res.Verdict)
 	if why != "" {
 		t.Fatal(why)
 	}
-	if worst := owner.StandaloneBase + b.riskAnnual - res.Verdict.Risk.SDAnnualBase; worst <= owner.AllocationBase {
+	if worst := owner.StandaloneBase + b.RiskAnnual - res.Verdict.Risk.SDAnnualBase; worst <= owner.AllocationBase {
 		t.Fatalf("fixture: the allocation does not bind (%.0f of %.0f); the test proves nothing", worst, owner.AllocationBase)
 	}
 	// Twelve contracts at 40 USD: 43,200 EUR of premium, 14.4% of the

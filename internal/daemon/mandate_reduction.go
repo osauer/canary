@@ -637,7 +637,7 @@ func (e *proposalEngine) mandateHedgeCloseRow(policy policyfiles.Protection, sta
 func hedgeCloseAdmitted(prop rpc.TradeProposal, preview *rpc.OrderPreviewResult) bool {
 	return prop.Bucket == rpc.TradeProposalBucketMandateReduction && prop.Mandate != nil && prop.Mandate.Phase == rpc.MandatePhaseHedge &&
 		strings.EqualFold(prop.Action, rpc.OrderActionBuy) && strings.EqualFold(preview.Draft.Action, rpc.OrderActionBuy) &&
-		isIndexFutureContract(prop.Contract) && isIndexFutureContract(preview.Draft.Contract)
+		bookdelta.IsIndexFutureContract(prop.Contract) && bookdelta.IsIndexFutureContract(preview.Draft.Contract)
 }
 
 // mandateBreachSentence says what the batch answers: the loss measure over

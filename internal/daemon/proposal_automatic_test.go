@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/leveling"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -607,7 +608,7 @@ func TestAutomaticTrailingStopWaitsForTheCurrencySession(t *testing.T) {
 	revision := rig.install(prop)
 	rig.cycle()
 	rec := rig.record(prop.Key, revision)
-	fx, known := idealproSessionAt(rig.now)
+	fx, known := leveling.SessionAt(rig.now)
 	if !known || fx.IsOpen || fx.NextOpen == nil {
 		t.Fatalf("test expects a closed currency market with a next open: %+v", fx)
 	}

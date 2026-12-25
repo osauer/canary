@@ -29,6 +29,8 @@ bondsource -> bondline 1
 bondsource -> corestore 1
 bondsource -> pkg/ibkr 1
 bondsource -> stateio 1
+bookdelta -> pkg/ibkr 1
+bookdelta -> stateio 1
 briefrows -> bookdelta 1
 briefrows -> briefview 1
 briefrows -> earnings 1
@@ -95,6 +97,7 @@ leveling -> policyfiles 1
 leveling -> stateio 1
 mandatebook -> bookdelta 1
 mandatebook -> holdings 1
+mandatebook -> orderbook 1
 mandatebook -> riskcapital 1
 mandatebook -> ruledata 1
 mandatecut -> mandatebook 1
@@ -165,20 +168,20 @@ cash_sweep_orders.go 224
 chain.go 164
 core_rebalance.go 220
 coverage.go 241
-currency_leveling_orders.go 242
+currency_leveling_orders.go 213
 daily_pnl_close_capture.go 170
 daily_pnl_health.go 183
 data_health.go 391
 data_health_collect.go 235
-delta_reduction.go 337
+delta_reduction.go 235
 edge_protection_context.go 171
 fill_quotes.go 697
 handlers.go 196
 handlers_account.go 223
-index_hedge_order.go 348
+index_hedge_order.go 345
 lending_market.go 176
 mandate_options_gate.go 258
-mandate_verdict.go 384
+mandate_verdict.go 163
 market_data.go 195
 market_history_store.go 413
 market_read.go 476
@@ -234,7 +237,7 @@ rulebook_regime_stage.go 209
 setup_coverage.go 293
 setup_profiles.go 231
 stock_add.go 339
-strategy_add.go 312
+strategy_add.go 170
 strategy_orders.go 259
 subs.go 472
 
@@ -278,7 +281,7 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 41058
+lines that need nothing of Server 40561
 methods of Server and functions that take it 1741
 
 [lock]

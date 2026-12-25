@@ -21,6 +21,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bondsource"
 	"github.com/osauer/canary/v5/internal/daemon/closeseries"
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
@@ -931,7 +932,7 @@ func TestMandateGateRefusesAnAdditionThatBreachesAGapCap(t *testing.T) {
 	// The volatility alone would admit it.
 	_, kept, _, _ := srv.engines.mandateVerdicts.current()
 	book, missing := srv.mandateOrderBook(buy("SYNC", inside+20), kept, mandateTestNow)
-	leg, ok := mandateOrderLeg(buy("SYNC", inside+20), &book)
+	leg, ok := mandatebook.OrderLeg(buy("SYNC", inside+20), &book)
 	if len(missing) != 0 || !ok {
 		t.Fatalf("order book: %v %v", missing, ok)
 	}
@@ -1040,7 +1041,7 @@ func TestMandateGateFailsClosedOnUnpricedOptions(t *testing.T) {
 	}
 	// A buy below intrinsic (strike 50 with SYNA at 100, limit 40): the IV
 	// does not solve, so the bound judges it.
-	if _, ok := mandateOrderLeg(option(rpc.OrderActionBuy, "C", 1, 50, 40), func() *mandate.Input { _, in, _, _ := srv.engines.mandateVerdicts.current(); return in }()); ok {
+	if _, ok := mandatebook.OrderLeg(option(rpc.OrderActionBuy, "C", 1, 50, 40), func() *mandate.Input { _, in, _, _ := srv.engines.mandateVerdicts.current(); return in }()); ok {
 		t.Fatal("fixture: the evaluator priced a call bought below intrinsic")
 	}
 	if blocker, warning := srv.mandateBudgetJudgement(option(rpc.OrderActionBuy, "C", 1, 50, 40), mandateOpen); blocker != nil || warning != nil {
@@ -1068,15 +1069,15 @@ func TestMandateGateFailsClosedOnUnpricedOptions(t *testing.T) {
 	_, kept, _, _ := srv.engines.mandateVerdicts.current()
 	priced := option(rpc.OrderActionBuy, "C", 5, 100, 8)
 	book, _ := srv.mandateOrderBook(priced, kept, mandateTestNow)
-	leg, ok := mandateOrderLeg(priced, &book)
+	leg, ok := mandatebook.OrderLeg(priced, &book)
 	if !ok {
 		t.Fatal("fixture: a solvable call was not priced")
 	}
 	with := mandate.Evaluate(mandate.WithLeg(book, leg))
 	res, _, _, _ := srv.engines.mandateVerdicts.current()
-	b, why := mandateLongOptionBound(priced, book, res.Verdict)
-	if why != "" || b.riskAnnual < with.Risk.SDAnnualBase {
-		t.Fatalf("the bound %.0f (%s) is below the evaluator's %.0f", b.riskAnnual, why, with.Risk.SDAnnualBase)
+	b, why := mandatebook.LongOptionBound(priced, book, res.Verdict)
+	if why != "" || b.RiskAnnual < with.Risk.SDAnnualBase {
+		t.Fatalf("the bound %.0f (%s) is below the evaluator's %.0f", b.RiskAnnual, why, with.Risk.SDAnnualBase)
 	}
 	// A held contract with its IV is priced from the position for the
 	// volatility warning; its premium still needs a limit (the premium

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/mandate"
@@ -212,14 +213,14 @@ func TestStrategyOpenIsJudgedAsAnOptionBuy(t *testing.T) {
 		t.Fatalf("a bull call spread inside the mandate: blocker %+v warning %+v, want measured and passed", blocker, warning)
 	}
 	_, input, _, _ := srv.currentMandateVerdict()
-	legs, why := mandateStrategyAddLegs(calls, input)
+	legs, why := mandatebook.StrategyLegs(calls.StrategyGroup, calls.Contract.Currency, strategyAddNetPremium(calls), input)
 	fx := input.FXNow["USD"]
 	if why != "" || len(legs) != 2 || legs[0].IV == nil || legs[1].IV == nil || legs[0].Quantity != 1 || legs[1].Quantity != -1 ||
 		math.Abs(legs[0].LossPerUnitBase-400*fx) > 1e-6 || legs[1].LossPerUnitBase != 0 {
 		t.Fatalf("legs %+v why %q fx %v", legs, why, fx)
 	}
 	unmarked := strategyOpenTestDraft("SYNA", 1, 4, addLeg{9201, "C", 100, "", 1}, addLeg{9202, "C", 110, "", -1})
-	if _, why := mandateStrategyAddLegs(unmarked, input); why == "" {
+	if _, why := mandatebook.StrategyLegs(unmarked.StrategyGroup, unmarked.Contract.Currency, strategyAddNetPremium(unmarked), input); why == "" {
 		t.Fatal("an open without preview marks was priced")
 	}
 }

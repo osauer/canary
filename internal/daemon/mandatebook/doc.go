@@ -8,6 +8,8 @@
 // line that cannot be measured is named and leaves the verdict unknown; nothing
 // here fills it with a zero.
 //
-// It reads no broker and builds no order: whether an order may add to the book
-// is decided in the daemon itself.
+// OrderLeg and StrategyLegs price an order as legs of the same book, so one
+// evaluation measures it with the order in it; LongOptionBound bounds an option
+// that cannot be priced. They say what the book would lose. Whether an order may
+// add to it is decided in the daemon itself, and nothing here reads a broker.
 package mandatebook
