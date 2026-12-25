@@ -238,10 +238,7 @@ func TestFXAcquisitionRequiresRequestedRangeAndSharedLane(t *testing.T) {
 	day := time.Date(2026, 8, 20, 0, 0, 0, 0, time.UTC)
 	srv := &Server{cfg: &config.Resolved{Flex: config.Flex{Enabled: true, QueryID: "synthetic-query"}}}
 	srv.testSeams.flexRawDateRangeLockedFn = func(_ context.Context, from, to time.Time, _ int, query, token string) ([]byte, error) {
-		if srv.flex.flexBrokerMu.TryLock() {
-			srv.flex.flexBrokerMu.Unlock()
-			t.Fatal("historical fetch outside shared lane")
-		}
+		requireFlexLaneHeld(t, srv, "historical fetch outside shared lane")
 		return reportingFlexFixture("20260819", "20260819"), nil
 	}
 	if _, err := srv.fetchFXStatement(t.Context(), day, day); err == nil {
@@ -269,22 +266,22 @@ func TestFXLeapYearSeedStaysWithinBrokerBound(t *testing.T) {
 }
 
 func TestFXSharedPacingCancelsBeforeSending(t *testing.T) {
-	srv := &Server{flex: flexRuntime{flexNextRequest: time.Now().Add(time.Hour)}}
+	lane := flexLane{next: time.Now().Add(time.Hour)}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	before := srv.flex.flexNextRequest
-	if err := srv.paceFlexRequestLocked(ctx); err != context.Canceled {
+	before := lane.next
+	if err := lane.paceLocked(ctx); err != context.Canceled {
 		t.Fatal("pacing ignored lifecycle cancellation", err)
 	}
-	if srv.flex.flexNextRequest != before {
+	if lane.next != before {
 		t.Fatal("cancelled request consumed quota")
 	}
-	srv.flex.flexNextRequest = time.Time{}
+	lane.next = time.Time{}
 	start := time.Now()
-	if err := srv.paceFlexRequestLocked(t.Context()); err != nil {
+	if err := lane.paceLocked(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if srv.flex.flexNextRequest.Before(start.Add(10 * time.Second)) {
+	if lane.next.Before(start.Add(10 * time.Second)) {
 		t.Fatal("shared lane permits more than six requests per minute")
 	}
 }
@@ -485,19 +482,12 @@ func (h *fxWorkerHarness) firstTick(t *testing.T) (reachedFetch bool) {
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(func() {
 		cancel()
-		deadline := time.Now().Add(10 * time.Second)
-		for {
-			h.s.flex.fxMu.Lock()
-			running := h.s.flex.fxWorker
-			h.s.flex.fxMu.Unlock()
-			if !running {
-				return
-			}
-			if time.Now().After(deadline) {
-				t.Error("FX worker did not stop")
-				return
-			}
-			time.Sleep(5 * time.Millisecond)
+		stopped := make(chan struct{})
+		go func() { h.s.bgWG.Wait(); close(stopped) }()
+		select {
+		case <-stopped:
+		case <-time.After(10 * time.Second):
+			t.Error("FX worker did not stop")
 		}
 	})
 	h.s.startFXWorker(ctx)
@@ -509,10 +499,7 @@ func (h *fxWorkerHarness) firstTick(t *testing.T) (reachedFetch bool) {
 		case <-h.fetched:
 			return true
 		case <-poll.C:
-			h.s.flex.fxMu.Lock()
-			reason := h.s.flex.fxReason
-			h.s.flex.fxMu.Unlock()
-			if reason != "" {
+			if _, reason := h.s.flex.fxBackfill.progress(); reason != "" {
 				return false
 			}
 		case <-deadline:
@@ -521,7 +508,7 @@ func (h *fxWorkerHarness) firstTick(t *testing.T) (reachedFetch bool) {
 	}
 }
 
-// The daily Flex check saves its report under flexBrokerMu, releases the lane
+// The daily Flex check saves its report under the shared lane, releases it
 // and only then refreshes the SQLite projection. An FX tick in that window
 // sees saved files the projection does not list yet; that is the projection
 // catching up, not a backfill failure.

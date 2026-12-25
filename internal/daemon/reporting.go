@@ -254,31 +254,31 @@ func (s *Server) handleReportingValidate(ctx context.Context, req *rpc.Request) 
 	from := to.AddDate(0, 0, -(edgeDailyLookbackDays - 1))
 	result := newReportingValidationResult()
 
-	s.flex.flexBrokerMu.Lock()
-	defer s.flex.flexBrokerMu.Unlock()
-	var raw []byte
-	if s.testSeams.flexRawDateRangeLockedFn != nil {
-		raw, err = s.testSeams.flexRawDateRangeLockedFn(ctx, from, to, reportingValidationPollAttempts, queryID, tokenPath)
-	} else {
-		if err = s.paceFlexRequestLocked(ctx); err == nil {
-			raw, err = fetchFlexRawDateRangeWithCredentialsLocked(ctx, from, to, reportingValidationPollAttempts, queryID, tokenPath)
-		}
-	}
+	query := flexQuery{From: from, To: to, PollAttempts: reportingValidationPollAttempts, QueryID: queryID, TokenPath: tokenPath, Broker: s.testSeams.flexRawDateRangeLockedFn}
+	err = s.flex.lane.report(ctx, query, func(raw []byte) error {
+		defer clear(raw)
+		s.judgeReportingCandidate(result, raw)
+		return nil
+	})
 	if err != nil {
 		reason, _ := flexFailureStatus(err)
 		result.Outcome = rpc.ReportingValidationActionRequired
 		result.Reason = reason
 		result.BrokerCode = flexFailureBrokerCode(err)
 		result.Action = reportingValidationFailureAction(reason, result.BrokerCode, now)
-		return result, nil
 	}
-	defer clear(raw)
+	return result, nil
+}
+
+// judgeReportingCandidate writes on result whether the candidate's report is
+// one Canary can use for the selected account.
+func (s *Server) judgeReportingCandidate(result *rpc.ReportingValidationResult, raw []byte) {
 	statements, err := flexstmt.Parse(raw)
 	if err != nil {
 		result.Outcome = rpc.ReportingValidationActionRequired
 		result.Reason = rpc.ReconReportReasonReportInvalid
 		result.Action = flexstmt.DiagnoseInvalidCandidateReport(raw, err)
-		return result, nil
+		return
 	}
 	if reason := validateReportingCandidateAccountScope(statements, s.currentBrokerStateScope()); reason != "" {
 		result.Outcome = rpc.ReportingValidationActionRequired
@@ -288,10 +288,9 @@ func (s *Server) handleReportingValidate(ctx context.Context, req *rpc.Request) 
 		} else {
 			result.Action = "Keep the active query and select exactly one concrete account (using its real Account ID, not an alias or consolidated report) in the candidate query."
 		}
-		return result, nil
+		return
 	}
 	populateReportingValidationEvidence(result, statements)
-	return result, nil
 }
 
 func newReportingValidationResult() *rpc.ReportingValidationResult {

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
@@ -68,10 +69,7 @@ func (s *Server) handleFX(ctx context.Context) (*rpc.FXResult, error) {
 		result.Reason = err.Error()
 	}
 	if s != nil {
-		s.flex.fxMu.Lock()
-		result.Backfill.Running = s.flex.fxRunning
-		result.Backfill.Reason = s.flex.fxReason
-		s.flex.fxMu.Unlock()
+		result.Backfill.Running, result.Backfill.Reason = s.flex.fxBackfill.progress()
 	}
 	return &result, rpc.ValidateFXResult(result)
 }
@@ -350,71 +348,125 @@ func attributeFX(end, start *flexstmt.FXSnapshot) rpc.FXDay {
 	return d
 }
 
-// The worker resumes from accepted daily statements. It shares the existing
-// Flex request lane with ten seconds between SendRequests (at most six/minute).
-// A read never starts a job; startup and the owner's CLI backfill do. Only
-// the owner's backfill asks again for a day whose own report cannot be used.
+// startFXWorker starts the backfill worker, or wakes the running one.
 func (s *Server) startFXWorker(ctx context.Context) {
 	if s == nil || s.cfg == nil || !s.cfg.Flex.Enabled || ctx == nil {
 		return
 	}
-	s.flex.fxMu.Lock()
-	if s.flex.fxWorker {
+	s.flex.fxBackfill.start(ctx, fxBackfillDeps{
+		Go: s.bgWG.Go,
+		Now: func() time.Time {
+			if s.now != nil {
+				return s.now()
+			}
+			return time.Now()
+		},
+		Query:      func() string { return s.flexEvidenceSelection().ActiveQueryFingerprint },
+		Statements: s.fxStatements,
+		Refresh:    s.refreshStatementProjection,
+		Fetch: func(ctx context.Context, from, to time.Time) error {
+			_, err := s.fetchFXStatement(ctx, from, to)
+			return err
+		},
+		Warnf:  s.warnf,
+		Debugf: s.debugf,
+	})
+}
+
+// fxBackfill fetches the daily statements the year's attribution lacks. Its
+// zero value is ready; at most one worker runs.
+type fxBackfill struct {
+	mu sync.Mutex
+	// working is true while a worker exists, running while it has days left
+	// to fetch.
+	working, running bool
+	wake             chan struct{}
+	reason           string
+}
+
+// fxBackfillDeps is what the backfill worker needs from the daemon.
+type fxBackfillDeps struct {
+	// Go runs the worker on a wait group the daemon drains at shutdown.
+	Go  func(func())
+	Now func() time.Time
+	// Query is the fingerprint of the configured Flex query.
+	Query func() string
+	// Statements reads the accepted statements of the current account.
+	Statements func(ctx context.Context) ([]flexstmt.Statement, error)
+	// Refresh brings the store's view up to the retained files.
+	Refresh func(ctx context.Context) error
+	// Fetch retains the statement of one inclusive date range.
+	Fetch         func(ctx context.Context, from, to time.Time) error
+	Warnf, Debugf func(format string, args ...any)
+}
+
+// progress reports whether the worker still has days to fetch and why its
+// last attempt failed.
+func (b *fxBackfill) progress() (running bool, reason string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.running, b.reason
+}
+
+// The worker resumes from accepted daily statements. It shares the existing
+// Flex request lane with ten seconds between SendRequests (at most six/minute).
+// A read never starts a job; startup and the owner's CLI backfill do. Only
+// the owner's backfill asks again for a day whose own report cannot be used.
+func (b *fxBackfill) start(ctx context.Context, d fxBackfillDeps) {
+	b.mu.Lock()
+	if b.working {
 		select {
-		case s.flex.fxWake <- struct{}{}:
+		case b.wake <- struct{}{}:
 		default:
 		}
-		s.flex.fxMu.Unlock()
+		b.mu.Unlock()
 		return
 	}
-	s.flex.fxWorker = true
-	s.flex.fxRunning = true
-	s.flex.fxWake = make(chan struct{}, 1)
-	wake := s.flex.fxWake
-	s.flex.fxReason = ""
-	s.flex.fxMu.Unlock()
-	s.bgWG.Go(func() {
+	b.working = true
+	b.running = true
+	b.wake = make(chan struct{}, 1)
+	wake := b.wake
+	b.reason = ""
+	b.mu.Unlock()
+	d.Go(func() {
 		attempted := map[string]bool{}
 		// Set by the owner's backfill, until that round has nothing left.
 		retryUnusable := false
 		activeQuery := ""
 		var backoff fxBackoff
-		defer func() { s.flex.fxMu.Lock(); s.flex.fxRunning = false; s.flex.fxWorker = false; s.flex.fxMu.Unlock() }()
+		defer func() { b.mu.Lock(); b.running = false; b.working = false; b.mu.Unlock() }()
 		for ctx.Err() == nil {
 			delay := time.Duration(0)
 			parked := false
 			attemptedDay := ""
-			query := s.flexEvidenceSelection().ActiveQueryFingerprint
+			query := d.Query()
 			if query != activeQuery {
 				attempted = map[string]bool{}
 				activeQuery = query
 			}
-			rows, err := s.fxStatements(ctx)
+			rows, err := d.Statements(ctx)
 			if errors.Is(err, errFlexInventoryChanged) || errors.Is(err, errFXAuthorityChanged) {
-				// The daily Flex check saves its report under flexBrokerMu and
-				// refreshes the projection only after releasing it, so a read in
+				// The daily Flex check saves its report under the shared lane and
+				// refreshes the projection only after leaving it, so a read in
 				// between sees files the projection does not list yet. Reconcile
 				// (a no-op when current) and read once more; a mismatch that
 				// survives fails like any other read.
-				if err = fxProjectionFailure(s.refreshStatementProjection(ctx)); err == nil {
-					rows, err = s.fxStatements(ctx)
+				if err = fxProjectionFailure(d.Refresh(ctx)); err == nil {
+					rows, err = d.Statements(ctx)
 				}
 			}
 			if err == nil {
-				now := time.Now()
-				if s.now != nil {
-					now = s.now()
-				}
+				now := d.Now()
 				latest := latestCompletedFlexDate(now)
 				from := time.Date(now.Year(), 1, 1, 0, 0, 0, 0, time.UTC)
 				seedFrom, seedTo, seeded := fxNextSeed(rows, from, latest.Format(performanceDayFormat))
 				if !seeded {
-					_, err = s.fetchFXStatement(ctx, seedFrom, seedTo)
+					err = d.Fetch(ctx, seedFrom, seedTo)
 				} else {
 					dates := fxBackfillDates(rows, buildFX(rows, now), attempted, retryUnusable)
-					s.flex.fxMu.Lock()
-					s.flex.fxRunning = len(dates) > 0
-					s.flex.fxMu.Unlock()
+					b.mu.Lock()
+					b.running = len(dates) > 0
+					b.mu.Unlock()
 					if len(dates) == 0 {
 						delay = time.Minute
 						retryUnusable = false
@@ -422,41 +474,41 @@ func (s *Server) startFXWorker(ctx context.Context) {
 						attemptedDay = dates[0]
 						attempted[dates[0]] = true
 						day, _ := time.Parse(performanceDayFormat, dates[0])
-						_, err = s.fetchFXStatement(ctx, day, day)
+						err = d.Fetch(ctx, day, day)
 					}
 				}
 				if err == nil {
-					err = fxProjectionFailure(s.refreshStatementProjection(ctx))
+					err = fxProjectionFailure(d.Refresh(ctx))
 				}
 			}
-			s.flex.fxMu.Lock()
+			b.mu.Lock()
 			if err != nil {
 				if attemptedDay != "" {
 					delete(attempted, attemptedDay)
 				}
-				s.flex.fxReason = "backfill_fetch_or_acceptance_failed"
+				b.reason = "backfill_fetch_or_acceptance_failed"
 				if failure, ok := errors.AsType[*flexFetchFailure](err); ok {
-					s.flex.fxReason = "backfill_" + failure.reason
+					b.reason = "backfill_" + failure.reason
 				}
 				// err is a read code, a redacted Flex failure, a redacted
 				// projection failure or a context error: no broker values.
 				var changed bool
-				delay, changed = backoff.fail(s.flex.fxReason)
+				delay, changed = backoff.fail(b.reason)
 				parked, delay = fxFailureWait(err, delay)
 				if parked {
-					s.warnf("FX backfill: %s: %v; stopped until the reporting setup is fixed or the daemon restarts", s.flex.fxReason, err)
+					d.Warnf("FX backfill: %s: %v; stopped until the reporting setup is fixed or the daemon restarts", b.reason, err)
 				} else if changed {
-					s.warnf("FX backfill: %s: %v; retrying in %s, then less often while it lasts", s.flex.fxReason, err, delay)
+					d.Warnf("FX backfill: %s: %v; retrying in %s, then less often while it lasts", b.reason, err, delay)
 				} else {
-					s.debugf("FX backfill: %s: %v (failure %d; next in %s)", s.flex.fxReason, err, backoff.failures, delay)
+					d.Debugf("FX backfill: %s: %v (failure %d; next in %s)", b.reason, err, backoff.failures, delay)
 				}
 			} else {
 				if failures, reason := backoff.succeed(); failures > 0 {
-					s.warnf("FX backfill: recovered after %d failed attempts (%s)", failures, reason)
+					d.Warnf("FX backfill: recovered after %d failed attempts (%s)", failures, reason)
 				}
-				s.flex.fxReason = ""
+				b.reason = ""
 			}
-			s.flex.fxMu.Unlock()
+			b.mu.Unlock()
 			timer := time.NewTimer(delay)
 			due := timer.C
 			if parked {
@@ -611,31 +663,22 @@ func (s *Server) fetchFXStatement(ctx context.Context, from, to time.Time) (flex
 	if from.IsZero() || to.IsZero() || from.After(to) || int(to.Sub(from)/(24*time.Hour))+1 > 365 {
 		return flexFetchOutcome{}, &flexFetchFailure{reason: rpc.ReconReportReasonQueryInvalid, detail: "historical FX request range invalid"}
 	}
-	s.flex.flexBrokerMu.Lock()
-	defer s.flex.flexBrokerMu.Unlock()
 	query := s.cfg.Flex.QueryID
-	var raw []byte
-	var err error
-	if s.testSeams.flexRawDateRangeLockedFn != nil {
-		raw, err = s.testSeams.flexRawDateRangeLockedFn(ctx, from, to, flexPollAttempts, query, s.cfg.Flex.TokenPath)
-	} else {
-		if err = s.paceFlexRequestLocked(ctx); err == nil {
-			raw, err = fetchFlexRawDateRangeWithCredentialsLocked(ctx, from, to, flexPollAttempts, query, s.cfg.Flex.TokenPath)
+	var outcome flexFetchOutcome
+	err := s.flex.lane.report(ctx, flexQuery{From: from, To: to, PollAttempts: flexPollAttempts, QueryID: query, TokenPath: s.cfg.Flex.TokenPath, Broker: s.testSeams.flexRawDateRangeLockedFn}, func(raw []byte) error {
+		rows, err := flexstmt.Parse(raw)
+		if err != nil {
+			return &flexFetchFailure{reason: rpc.ReconReportReasonReportInvalid, detail: "daily FX report could not be parsed"}
 		}
-	}
-	if err != nil {
-		return flexFetchOutcome{}, err
-	}
-	rows, err := flexstmt.Parse(raw)
-	if err != nil {
-		return flexFetchOutcome{}, &flexFetchFailure{reason: rpc.ReconReportReasonReportInvalid, detail: "daily FX report could not be parsed"}
-	}
-	for _, row := range rows {
-		if !row.FromDate.Equal(from) || !row.ToDate.Equal(to) {
-			return flexFetchOutcome{}, &flexFetchFailure{reason: rpc.ReconReportReasonReportInvalid, detail: "historical FX report does not match requested range"}
+		for _, row := range rows {
+			if !row.FromDate.Equal(from) || !row.ToDate.Equal(to) {
+				return &flexFetchFailure{reason: rpc.ReconReportReasonReportInvalid, detail: "historical FX report does not match requested range"}
+			}
 		}
-	}
-	return retainFlexStatementAgainst(ctx, raw, flexEvidenceSelection{ActiveQueryFingerprint: flexQueryFingerprint(query)}, true, s.loadCachedRetainedFlexStatements)
+		outcome, err = retainFlexStatementAgainst(ctx, raw, flexEvidenceSelection{ActiveQueryFingerprint: flexQueryFingerprint(query)}, true, s.loadCachedRetainedFlexStatements)
+		return err
+	})
+	return outcome, err
 }
 
 func (s *Server) handleFXBackfill(ctx context.Context) (*rpc.FXResult, error) {

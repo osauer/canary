@@ -252,8 +252,11 @@ func (st *flexFetchState) stopAndWait() {
 	if cancel != nil {
 		cancel()
 	}
-	st.wg.Wait()
+	st.wait()
 }
+
+// wait returns once no check is running.
+func (st *flexFetchState) wait() { st.wg.Wait() }
 
 func (st *flexFetchState) isBusy() bool {
 	if st == nil {
@@ -301,12 +304,8 @@ func (s *Server) kickFlexFetch(ctx context.Context) bool {
 }
 
 // maybeFetchFlexForLatch schedules bounded statement rechecks while a
-// drawdown latch waits for the report covering its day. IBKR Flex is daily
-// statement truth, not intraday cash-flow telemetry, so attempts back off —
-// half-hourly at first, then two-hourly, then six-hourly — until coverage
-// reaches the latch day and the provisional latch can be decided. Failure
-// and pacing schedules recorded by the fetch state (IBKR error 1018 among
-// them) are honored, and startFlexFetch keeps the manual-retry floor.
+// drawdown latch waits for the report covering its day (flexLatchRecheckDue).
+// startFlexFetch keeps the manual-retry floor.
 func (s *Server) maybeFetchFlexForLatch(ctx context.Context, latchedAt time.Time) bool {
 	if s == nil || latchedAt.IsZero() {
 		return false
@@ -315,7 +314,20 @@ func (s *Server) maybeFetchFlexForLatch(ctx context.Context, latchedAt time.Time
 	if s.now != nil {
 		now = s.now()
 	}
-	status := s.flexFetchStatusAt(now)
+	if !flexLatchRecheckDue(s.flexFetchStatusAt(now), latchedAt, now) {
+		return false
+	}
+	return s.startFlexFetch(ctx, true)
+}
+
+// flexLatchRecheckDue reports whether a statement check is due for a drawdown
+// latch that waits for the report covering its day. IBKR Flex is daily
+// statement truth, not intraday cash-flow telemetry, so attempts back off
+// (half-hourly at first, then two-hourly, then six-hourly) until coverage
+// reaches the latch day and the provisional latch can be decided. Failure
+// and pacing schedules recorded by the fetch state (IBKR error 1018 among
+// them) are honored.
+func flexLatchRecheckDue(status rpc.ReconFetchStatus, latchedAt, now time.Time) bool {
 	if !status.CoverageTo.IsZero() {
 		coverageDay := status.CoverageTo.In(time.Local).Format(time.DateOnly)
 		latchDay := latchedAt.In(time.Local).Format(time.DateOnly)
@@ -330,7 +342,7 @@ func (s *Server) maybeFetchFlexForLatch(ctx context.Context, latchedAt time.Time
 		now.Before(status.LastAttempt.Add(latchFlexRecheckInterval(now.Sub(latchedAt)))) {
 		return false
 	}
-	return s.startFlexFetch(ctx, true)
+	return true
 }
 
 // latchFlexRecheckInterval widens the post-latch recheck spacing as the
@@ -350,19 +362,75 @@ func (s *Server) startFlexFetch(ctx context.Context, manual bool) bool {
 	if s == nil || s.cfg == nil || !s.cfg.Flex.Enabled || strings.TrimSpace(s.cfg.Flex.QueryID) == "" {
 		return false
 	}
-	now := time.Now()
-	if s.now != nil {
-		now = s.now()
-	}
-	targetDate, firstAttempt := flexDailyWindow(now)
 	parent := context.WithoutCancel(ctx)
 	s.mu.Lock()
 	if s.serverCtx != nil {
 		parent = s.serverCtx
 	}
 	s.mu.Unlock()
-	selection := s.flexEvidenceSelection()
-	st := &s.flex.flexFetch
+	return s.flex.flexFetch.start(ctx, parent, manual, s.flexCheckRun())
+}
+
+// flexCheckRun binds one statement check to this daemon.
+func (s *Server) flexCheckRun() flexCheckRun {
+	fetch := s.fetchFlexOnce
+	if s.testSeams.flexFetchOnceFn != nil {
+		fetch = s.testSeams.flexFetchOnceFn
+	}
+	return flexCheckRun{
+		Selection: s.flexEvidenceSelection(),
+		Now: func() time.Time {
+			if s.now != nil {
+				return s.now()
+			}
+			return time.Now()
+		},
+		Committed: s.hasCommittedFlexEvidence,
+		Retained: func(ctx context.Context) (time.Time, bool) {
+			coverage, _, ok := s.latestFlexEvidence(ctx)
+			return coverage, ok
+		},
+		Fetch: fetch,
+		Project: func(ctx context.Context) error {
+			return s.projectRetainedStatements(ctx, "statement projection refresh")
+		},
+		Accepted: func() {
+			s.flex.cashInterest.invalidate()
+			s.evaluateRiskPolicyV3Reconciliation()
+			s.kickEdgeRebuild()
+		},
+		Infof: s.infof,
+		Warnf: s.warnf,
+	}
+}
+
+// flexCheckRun is what one statement check needs from the daemon.
+type flexCheckRun struct {
+	// Selection is the query the check is for.
+	Selection flexEvidenceSelection
+	Now       func() time.Time
+	// Committed reports whether the store holds an accepted statement of the
+	// query. It is called with the check's state locked.
+	Committed func() bool
+	// Retained returns the last day the retained files cover, false when they
+	// hold no usable statement.
+	Retained func(ctx context.Context) (coverage time.Time, ok bool)
+	// Fetch downloads and retains the report for target.
+	Fetch func(ctx context.Context, target time.Time) (flexFetchOutcome, error)
+	// Project brings the store's view up to the retained files.
+	Project func(ctx context.Context) error
+	// Accepted is called once new statements are in the store.
+	Accepted     func()
+	Infof, Warnf func(format string, args ...any)
+}
+
+// start begins one check under parent, unless one is running, the daemon is
+// stopping, the morning window is not open or a manual check comes too soon.
+// It reports whether a check began.
+func (st *flexFetchState) start(ctx, parent context.Context, manual bool, run flexCheckRun) bool {
+	now := run.Now()
+	targetDate, firstAttempt := flexDailyWindow(now)
+	selection := run.Selection
 	st.mu.Lock()
 	if st.stopping || st.busy {
 		st.mu.Unlock()
@@ -371,7 +439,7 @@ func (s *Server) startFlexFetch(ctx context.Context, manual bool) bool {
 	if !flexFetchStateMatchesSelection(st.state, selection) {
 		st.state = flexFetchStateV2{Version: flexFetchStateVersion, QueryFingerprint: selection.ActiveQueryFingerprint}
 	}
-	if now.Before(firstAttempt) && !(st.state.LastSuccess.IsZero() && !s.hasCommittedFlexEvidence()) {
+	if now.Before(firstAttempt) && !(st.state.LastSuccess.IsZero() && !run.Committed()) {
 		st.mu.Unlock()
 		return false
 	}
@@ -402,21 +470,21 @@ func (s *Server) startFlexFetch(ctx context.Context, manual bool) bool {
 		st.cancel = nil
 		st.mu.Unlock()
 		operationCancel()
-		s.warnf("Flex fetch state start failed: %v", err)
+		run.Warnf("Flex fetch state start failed: %v", err)
 		return false
 	}
-	st.wg.Add(1)
+	st.wg.Go(func() {
+		defer operationCancel()
+		st.check(operationCtx, targetDate, failedTarget, run)
+	})
 	st.mu.Unlock()
-	go s.runFlexFetch(operationCtx, operationCancel, targetDate, failedTarget)
 	return true
 }
 
-func (s *Server) runFlexFetch(ctx context.Context, operationCancel context.CancelFunc, targetDate, failedTarget time.Time) {
-	st := &s.flex.flexFetch
-	defer st.wg.Done()
-	defer operationCancel()
-
-	coverage, _, evidenceOK := s.latestFlexEvidence(ctx)
+// check is one attempt: fetch the report, or take the one a failed projection
+// left on disk, project it and record how it ended.
+func (st *flexFetchState) check(ctx context.Context, targetDate, failedTarget time.Time, run flexCheckRun) {
+	coverage, evidenceOK := run.Retained(ctx)
 	var outcome flexFetchOutcome
 	var err error
 	// Projection failures are retried locally from retained broker evidence on
@@ -426,14 +494,10 @@ func (s *Server) runFlexFetch(ctx context.Context, operationCancel context.Cance
 		failedTarget.Equal(targetDate) && evidenceOK
 	st.mu.Unlock()
 	if !localRetry {
-		if s.testSeams.flexFetchOnceFn != nil {
-			outcome, err = s.testSeams.flexFetchOnceFn(ctx, targetDate)
-		} else {
-			outcome, err = s.fetchFlexOnce(ctx, targetDate)
-		}
+		outcome, err = run.Fetch(ctx, targetDate)
 		if err == nil {
 			coverage = outcome.CoverageTo
-			s.infof("Flex statement ingested: %s", filepath.Base(outcome.Path))
+			run.Infof("Flex statement ingested: %s", filepath.Base(outcome.Path))
 			st.mu.Lock()
 			st.state.Stage = flexFetchProjecting
 			st.state.CoverageTo = coverage.UTC()
@@ -445,18 +509,13 @@ func (s *Server) runFlexFetch(ctx context.Context, operationCancel context.Cance
 		}
 	}
 	if err == nil {
-		err = s.projectRetainedStatements(ctx, "statement projection refresh")
+		err = run.Project(ctx)
 	}
 	if err == nil {
-		s.flex.cashInterest.invalidate()
-		s.evaluateRiskPolicyV3Reconciliation()
-		s.kickEdgeRebuild()
+		run.Accepted()
 	}
 
-	finished := time.Now()
-	if s.now != nil {
-		finished = s.now()
-	}
+	finished := run.Now()
 	st.mu.Lock()
 	if err != nil {
 		reason, retryable := flexFailureStatus(err)
@@ -480,7 +539,7 @@ func (s *Server) runFlexFetch(ctx context.Context, operationCancel context.Cance
 		if failure, ok := errors.AsType[*flexFetchFailure](err); ok && failure.detail != "" {
 			detail = ": " + failure.detail
 		}
-		s.warnf("Flex report check failed: %s%s; next attempt %s", reason, detail, st.state.NextAttempt.Format(time.RFC3339))
+		run.Warnf("Flex report check failed: %s%s; next attempt %s", reason, detail, st.state.NextAttempt.Format(time.RFC3339))
 	} else {
 		st.state.Stage = rpc.ReconReportStateCurrent
 		st.state.LastReason, st.state.LastBrokerCode, st.state.LastRetryable = "", "", false
@@ -494,7 +553,7 @@ func (s *Server) runFlexFetch(ctx context.Context, operationCancel context.Cance
 		st.state.LastBrokerCode = ""
 		st.state.LastRetryable = false
 		st.state.NextAttempt = time.Time{}
-		s.warnf("Flex fetch state completion failed: %v", persistErr)
+		run.Warnf("Flex fetch state completion failed: %v", persistErr)
 	}
 	st.busy = false
 	st.cancel = nil
@@ -568,38 +627,27 @@ func (s *Server) fetchFlexDateRangeWithPollAttempts(ctx context.Context, from, t
 	if from.IsZero() || to.IsZero() || from.After(to) || int(to.Sub(from)/(24*time.Hour))+1 > 365 || pollAttempts < 1 {
 		return flexFetchOutcome{}, &flexFetchFailure{reason: rpc.ReconReportReasonQueryInvalid, detail: "Flex date range is invalid"}
 	}
-	s.flex.flexBrokerMu.Lock()
-	defer s.flex.flexBrokerMu.Unlock()
 	cfg := s.cfg.Flex
 	queryID := strings.TrimSpace(cfg.QueryID)
 	if queryID == "" {
 		return flexFetchOutcome{}, &flexFetchFailure{reason: rpc.ReconReportReasonQueryMissing, detail: "Flex query id is not configured"}
 	}
-	var (
-		raw []byte
-		err error
-	)
-	if s.testSeams.flexRawDateRangeLockedFn != nil {
-		raw, err = s.testSeams.flexRawDateRangeLockedFn(ctx, from, to, pollAttempts, queryID, cfg.TokenPath)
-	} else {
-		if err = s.paceFlexRequestLocked(ctx); err == nil {
-			raw, err = fetchFlexRawDateRangeWithCredentialsLocked(ctx, from, to, pollAttempts, queryID, cfg.TokenPath)
+	var outcome flexFetchOutcome
+	query := flexQuery{From: from, To: to, PollAttempts: pollAttempts, QueryID: queryID, TokenPath: cfg.TokenPath, Broker: s.testSeams.flexRawDateRangeLockedFn}
+	err := s.flex.lane.report(ctx, query, func(raw []byte) (err error) {
+		if s.testSeams.flexRetainRawFn != nil {
+			outcome, err = s.testSeams.flexRetainRawFn(raw)
+			return err
 		}
-	}
-	if err != nil {
-		return flexFetchOutcome{}, err
-	}
-	if s.testSeams.flexRetainRawFn != nil {
-		return s.testSeams.flexRetainRawFn(raw)
-	}
-	return s.retainFlexStatementForQuery(ctx, raw, flexQueryFingerprint(queryID), historical)
+		outcome, err = s.retainFlexStatementForQuery(ctx, raw, flexQueryFingerprint(queryID), historical)
+		return err
+	})
+	return outcome, err
 }
 
-// fetchFlexRawDateRangeWithCredentialsLocked performs only the broker
-// protocol and returns one complete report in memory. The caller must hold
-// flexBrokerMu through its consumer-specific parse/retain step so active and
-// candidate work cannot interleave on IBKR's shared pacing lane.
-func fetchFlexRawDateRangeWithCredentialsLocked(ctx context.Context, from, to time.Time, pollAttempts int, queryID, tokenPath string) ([]byte, error) {
+// fetchFlexRawDateRangeWithCredentials performs only the broker protocol and
+// returns one complete report in memory. The lane is held around it.
+func fetchFlexRawDateRangeWithCredentials(ctx context.Context, from, to time.Time, pollAttempts int, queryID, tokenPath string) ([]byte, error) {
 	tokenBytes, err := os.ReadFile(stateio.ExpandUserPath(tokenPath))
 	if err != nil {
 		return nil, &flexFetchFailure{reason: rpc.ReconReportReasonTokenMissing, detail: "Flex token is unavailable"}
@@ -975,7 +1023,6 @@ func latestFlexEvidenceOf(statements []flexstmt.Statement, problems []string, er
 }
 
 func (s *Server) flexFetchStatusAt(now time.Time) rpc.ReconFetchStatus {
-	targetDate, firstAttempt := flexDailyWindow(now)
 	// This is a status read, not ingestion. Re-reading all retained XML here
 	// lets ordinary health polling create unbounded, uncancellable parse work.
 	var coverage time.Time
@@ -985,7 +1032,6 @@ func (s *Server) flexFetchStatusAt(now time.Time) rpc.ReconFetchStatus {
 		defer cancel()
 		coverage, _, evidenceOK, _ = s.coreStore.StatementCoverage(ctx, s.activeStatementProjectionScope())
 	}
-	selection := s.flexEvidenceSelection()
 	status := rpc.ReconFetchStatus{
 		CoverageTo: coverage, RetryAutomatic: true,
 	}
@@ -1002,8 +1048,14 @@ func (s *Server) flexFetchStatusAt(now time.Time) rpc.ReconFetchStatus {
 		status.LastError = flexReasonMessage(status.Reason)
 		return status
 	}
+	return s.flex.flexFetch.status(status, evidenceOK, s.flexEvidenceSelection(), now)
+}
 
-	st := &s.flex.flexFetch
+// status completes the status of a configured check: status carries what the
+// store covers, evidenceOK whether it holds an accepted statement at all.
+func (st *flexFetchState) status(status rpc.ReconFetchStatus, evidenceOK bool, selection flexEvidenceSelection, now time.Time) rpc.ReconFetchStatus {
+	targetDate, firstAttempt := flexDailyWindow(now)
+	coverage := status.CoverageTo
 	st.mu.Lock()
 	persisted, busy := st.state, st.busy
 	st.mu.Unlock()
@@ -1181,11 +1233,49 @@ func loadRetainedFlexStatementsWith(ctx context.Context, checkpoint func(string)
 	return out, problems, nil
 }
 
-// paceFlexRequestLocked preserves the token's SendRequest budget across FX,
-// ordinary reporting and candidate validation. Caller holds flexBrokerMu.
-// Generation time counts toward the ten-second interval; shutdown cancels wait.
-func (s *Server) paceFlexRequestLocked(ctx context.Context) error {
-	if wait := time.Until(s.flex.flexNextRequest); wait > 0 {
+// flexLane is the one request lane to IBKR's Flex service. IBKR applies the
+// Flex Web Service limit above Canary's query identities, so separate workers
+// must still share it.
+type flexLane struct {
+	mu   sync.Mutex
+	next time.Time
+}
+
+// flexQuery asks for one inclusive date range of a saved query.
+type flexQuery struct {
+	From, To           time.Time
+	PollAttempts       int
+	QueryID, TokenPath string
+	// Broker replaces the pacing and the broker call in tests.
+	Broker func(ctx context.Context, from, to time.Time, pollAttempts int, queryID, tokenPath string) ([]byte, error)
+}
+
+// report fetches one complete report and hands it to use. It holds the lane
+// until use returns, so active and candidate work cannot interleave on IBKR's
+// shared pacing.
+func (l *flexLane) report(ctx context.Context, q flexQuery, use func(raw []byte) error) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var (
+		raw []byte
+		err error
+	)
+	if q.Broker != nil {
+		raw, err = q.Broker(ctx, q.From, q.To, q.PollAttempts, q.QueryID, q.TokenPath)
+	} else if err = l.paceLocked(ctx); err == nil {
+		raw, err = fetchFlexRawDateRangeWithCredentials(ctx, q.From, q.To, q.PollAttempts, q.QueryID, q.TokenPath)
+	}
+	if err != nil {
+		return err
+	}
+	return use(raw)
+}
+
+// paceLocked preserves the token's SendRequest budget across FX, ordinary
+// reporting and candidate validation. Generation time counts toward the
+// ten-second interval; shutdown cancels wait.
+func (l *flexLane) paceLocked(ctx context.Context) error {
+	if wait := time.Until(l.next); wait > 0 {
 		timer := time.NewTimer(wait)
 		defer timer.Stop()
 		select {
@@ -1197,6 +1287,6 @@ func (s *Server) paceFlexRequestLocked(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	s.flex.flexNextRequest = time.Now().Add(10 * time.Second)
+	l.next = time.Now().Add(10 * time.Second)
 	return nil
 }

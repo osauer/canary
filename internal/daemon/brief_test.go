@@ -429,16 +429,9 @@ func TestRestartAfterRawRetentionResumesProjectionWithoutRedownload(t *testing.T
 		t.Fatal(err)
 	}
 	target, _ := flexDailyWindow(now)
-	first.flex.flexFetch.mu.Lock()
-	first.flex.flexFetch.state.Stage = rpc.ReconReportStateChecking
-	first.flex.flexFetch.state.QueryFingerprint = queryFingerprint
-	first.flex.flexFetch.state.LastAttempt = now
-	first.flex.flexFetch.state.TargetDate = target
-	if err := first.flex.flexFetch.persistLocked(t.Context()); err != nil {
-		first.flex.flexFetch.mu.Unlock()
-		t.Fatal(err)
-	}
-	first.flex.flexFetch.mu.Unlock()
+	writeFlexCheckState(t, firstCore, flexFetchStateV2{
+		Stage: rpc.ReconReportStateChecking, QueryFingerprint: queryFingerprint, LastAttempt: now, TargetDate: target,
+	})
 	if err := firstCore.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -466,7 +459,7 @@ func TestRestartAfterRawRetentionResumesProjectionWithoutRedownload(t *testing.T
 	if !restarted.startFlexFetch(t.Context(), false) {
 		t.Fatal("projection recovery did not start")
 	}
-	restarted.flex.flexFetch.wg.Wait()
+	restarted.flex.flexFetch.wait()
 	if fetchCalls != 0 || projectionCalls != 1 || restarted.flexFetchStatusAt(now).State != rpc.ReconReportStateCurrent {
 		t.Fatalf("recovery fetch=%d projection=%d status=%+v", fetchCalls, projectionCalls, restarted.flexFetchStatusAt(now))
 	}
@@ -487,17 +480,8 @@ func TestDrawdownLatchFlexRechecksBackOffUntilCoverage(t *testing.T) {
 		cfg:       &config.Resolved{Flex: config.Flex{Enabled: true, QueryID: "daily-report"}},
 		logger:    NewLogger(&bytes.Buffer{}, "error"),
 	}
-	if err := s.flex.flexFetch.bindCore(t.Context(), core); err != nil {
-		t.Fatal(err)
-	}
 	latchAt := current.Add(-30 * time.Minute)
-	s.flex.flexFetch.mu.Lock()
-	s.flex.flexFetch.state.LastAttempt = latchAt.Add(-time.Hour)
-	if err := s.flex.flexFetch.persistLocked(t.Context()); err != nil {
-		s.flex.flexFetch.mu.Unlock()
-		t.Fatal(err)
-	}
-	s.flex.flexFetch.mu.Unlock()
+	restartFlexCheckWith(t, s, core, flexFetchStateV2{LastAttempt: latchAt.Add(-time.Hour)})
 	var fetchCalls int
 	s.testSeams.flexFetchOnceFn = func(context.Context, time.Time) (flexFetchOutcome, error) {
 		fetchCalls++
@@ -508,7 +492,7 @@ func TestDrawdownLatchFlexRechecksBackOffUntilCoverage(t *testing.T) {
 		if got := s.maybeFetchFlexForLatch(t.Context(), latchAt); got != want {
 			t.Fatalf("%s: recheck fired=%v, want %v (calls=%d)", note, got, want, fetchCalls)
 		}
-		s.flex.flexFetch.wg.Wait()
+		s.flex.flexFetch.wait()
 	}
 
 	fire(true, "first post-latch recheck")

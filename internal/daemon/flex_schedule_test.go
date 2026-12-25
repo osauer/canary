@@ -113,14 +113,8 @@ func persistFlexScheduleTestState(t *testing.T, s *Server, state flexFetchStateV
 	if err := s.refreshStatementProjection(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	state.Version = flexFetchStateVersion
 	state.QueryFingerprint = flexQueryFingerprint(s.cfg.Flex.QueryID)
-	s.flex.flexFetch.mu.Lock()
-	defer s.flex.flexFetch.mu.Unlock()
-	s.flex.flexFetch.state = state
-	if err := s.flex.flexFetch.persistLocked(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	restartFlexCheckWith(t, s, s.coreStore, state)
 }
 
 func TestFlexFetchStaysCurrentAcrossNonSessionDays(t *testing.T) {
@@ -142,7 +136,7 @@ func TestFlexFetchStaysCurrentAcrossNonSessionDays(t *testing.T) {
 			t.Fatalf("%s: status=%+v, want current with next attempt %s", note, status, tuesdayWindow)
 		}
 		s.maybeFetchFlex(t.Context())
-		s.flex.flexFetch.wg.Wait()
+		s.flex.flexFetch.wait()
 		if len(*targets) != 0 {
 			t.Fatalf("%s: scheduler fetched %v, want no broker call", note, *targets)
 		}
@@ -163,7 +157,7 @@ func TestFlexFetchStaysCurrentAcrossNonSessionDays(t *testing.T) {
 		t.Fatalf("tuesday in the window: status=%+v, want due", status)
 	}
 	s.maybeFetchFlex(t.Context())
-	s.flex.flexFetch.wg.Wait()
+	s.flex.flexFetch.wait()
 	if monday := utcDate(2026, 9, 21); len(*targets) != 1 || !(*targets)[0].Equal(monday) {
 		t.Fatalf("tuesday fetch targets=%v, want exactly %s", *targets, monday)
 	}
@@ -203,7 +197,7 @@ func TestFlexFetchRecoversFromAWeekendDatedTarget(t *testing.T) {
 		t.Fatalf("weekend-dated cursor status=%+v, want due for the session-day target", status)
 	}
 	s.maybeFetchFlex(t.Context())
-	s.flex.flexFetch.wg.Wait()
+	s.flex.flexFetch.wait()
 	if friday := utcDate(2026, 9, 18); len(*targets) != 1 || !(*targets)[0].Equal(friday) {
 		t.Fatalf("recovery fetch targets=%v, want exactly %s", *targets, friday)
 	}
@@ -221,7 +215,7 @@ func TestFlexFetchBootstrapsNewQueryBeforeMorningWindow(t *testing.T) {
 		t.Fatalf("new-query pre-window status = %+v, want due and checkable now", status)
 	}
 	s.maybeFetchFlex(t.Context())
-	s.flex.flexFetch.wg.Wait()
+	s.flex.flexFetch.wait()
 	if friday := utcDate(2026, 9, 18); len(*targets) != 1 || !(*targets)[0].Equal(friday) {
 		t.Fatalf("bootstrap targets = %v, want [%s]", *targets, friday)
 	}

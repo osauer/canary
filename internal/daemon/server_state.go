@@ -175,16 +175,11 @@ type flexRuntime struct {
 	// cashInterest keeps the broker's cash interest tiers read from the
 	// retained statements (cash_interest_rates.go).
 	cashInterest cashInterestTiersCache
-	// flexBrokerMu serializes the daily report and Edge's paced historical
-	// ranges. IBKR applies the Flex Web Service limit above Canary's query
-	// identities, so separate workers must still share one request lane.
-	flexBrokerMu    sync.Mutex
-	flexNextRequest time.Time
-	fxMu            sync.Mutex
-	fxRunning       bool
-	fxWorker        bool
-	fxWake          chan struct{}
-	fxReason        string
+	// lane serializes the daily report, Edge's paced historical ranges, the FX
+	// backfill and candidate validation.
+	lane flexLane
+	// fxBackfill fetches the daily statements the FX contribution lacks.
+	fxBackfill fxBackfill
 }
 
 type regimeRuntime struct {

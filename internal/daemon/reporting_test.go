@@ -29,10 +29,7 @@ func TestActiveFlexRetentionRemainsInsideBrokerLaneAndPreservesReturnedRange(t *
 		return slices.Clone(raw), nil
 	}
 	srv.testSeams.flexRetainRawFn = func(data []byte) (flexFetchOutcome, error) {
-		if srv.flex.flexBrokerMu.TryLock() {
-			srv.flex.flexBrokerMu.Unlock()
-			t.Fatal("active retention ran outside flexBrokerMu")
-		}
+		requireFlexLaneHeld(t, srv, "active retention ran outside the request lane")
 		retainInsideLane = true
 		return retainFlexStatement(data)
 	}
@@ -181,11 +178,16 @@ func TestReportingCandidateValidationLeavesNoDurableOrProjectionSideEffects(t *t
 			edgeWake: make(chan struct{}, 1),
 		},
 	}
-	srv.flex.flexFetch.state = flexFetchStateV2{
-		Version: flexFetchStateVersion, Stage: rpc.ReconReportStateRetryScheduled,
+	core := openTestCoreStore(t, filepath.Join(privateTestDir(t), "daemon.db"))
+	t.Cleanup(func() { _ = core.Close() })
+	restartFlexCheckWith(t, srv, core, flexFetchStateV2{
+		QueryFingerprint: flexQueryFingerprint("222"), Stage: rpc.ReconReportStateRetryScheduled,
 		LastReason: rpc.ReconReportReasonResponseInvalid, LastBrokerCode: "1025", LastRetryable: true,
+	})
+	beforeState, beforeStatus := readFlexCheckState(t, core), srv.flexFetchStatusAt(srv.now())
+	if beforeStatus.BrokerCode != "1025" {
+		t.Fatalf("setup: the check does not carry the stored state: %+v", beforeStatus)
 	}
-	beforeState := srv.flex.flexFetch.state
 	srv.testSeams.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
 		return slices.Clone(raw), nil
 	}
@@ -197,8 +199,11 @@ func TestReportingCandidateValidationLeavesNoDurableOrProjectionSideEffects(t *t
 	if !result.ReadyForRotation || result.Outcome != rpc.ReportingValidationReady || len(result.UnprovedSections) != 0 || len(result.MissingRequirements) != 0 {
 		t.Fatalf("candidate result = %+v", result)
 	}
-	if !reflect.DeepEqual(srv.flex.flexFetch.state, beforeState) {
-		t.Fatalf("fetch state changed: before %+v after %+v", beforeState, srv.flex.flexFetch.state)
+	if after := readFlexCheckState(t, core); !reflect.DeepEqual(after, beforeState) {
+		t.Fatalf("fetch state changed: before %+v after %+v", beforeState, after)
+	}
+	if after := srv.flexFetchStatusAt(srv.now()); !reflect.DeepEqual(after, beforeStatus) {
+		t.Fatalf("fetch status changed: before %+v after %+v", beforeStatus, after)
 	}
 	if projectionCalls != 0 {
 		t.Fatalf("projection calls = %d", projectionCalls)
@@ -297,12 +302,12 @@ func TestReportingStatusPublishesOnlyTypedBrokerAndManifestDiagnostics(t *testin
 	if err := srv.refreshStatementProjection(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	srv.flex.flexFetch.state = flexFetchStateV2{
-		Version: flexFetchStateVersion, QueryFingerprint: flexQueryFingerprint("123"), Stage: rpc.ReconReportStateRetryScheduled,
+	restartFlexCheckWith(t, srv, store, flexFetchStateV2{
+		QueryFingerprint: flexQueryFingerprint("123"), Stage: rpc.ReconReportStateRetryScheduled,
 		LastAttempt: now.Add(-time.Minute), TargetDate: dateOnlyUTC(now),
 		LastReason: rpc.ReconReportReasonResponseInvalid, LastBrokerCode: "1025", LastRetryable: true,
 		NextAttempt: now.Add(flexRetryAfterFail),
-	}
+	})
 	result, err := srv.handleReportingStatus(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -488,12 +493,12 @@ func TestReportingStatusReadsSaturdayFlex1025AsMaintenance(t *testing.T) {
 	if err := srv.refreshStatementProjection(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	srv.flex.flexFetch.state = flexFetchStateV2{
-		Version: flexFetchStateVersion, QueryFingerprint: flexQueryFingerprint("123"), Stage: rpc.ReconReportStateRetryScheduled,
+	restartFlexCheckWith(t, srv, store, flexFetchStateV2{
+		QueryFingerprint: flexQueryFingerprint("123"), Stage: rpc.ReconReportStateRetryScheduled,
 		LastAttempt: now.Add(-time.Minute), TargetDate: dateOnlyUTC(now),
 		LastReason: rpc.ReconReportReasonResponseInvalid, LastBrokerCode: "1025", LastRetryable: true,
 		NextAttempt: now.Add(flexRetryAfterFail),
-	}
+	})
 	result, err := srv.handleReportingStatus(t.Context())
 	if err != nil {
 		t.Fatal(err)

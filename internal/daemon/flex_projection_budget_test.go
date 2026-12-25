@@ -39,11 +39,11 @@ func TestStatementProjectionHasALocalBudgetAndAFailureIsSeen(t *testing.T) {
 	if !s.startFlexFetch(t.Context(), false) {
 		t.Fatal("setup: the statement check did not start")
 	}
-	s.flex.flexFetch.wg.Wait()
+	s.flex.flexFetch.wait()
 	if budget <= flexHTTPTimeout {
 		t.Fatalf("the projection ran under %s, no more than the HTTP timeout %s", budget, flexHTTPTimeout)
 	}
-	state := s.flex.flexFetch.state
+	state := readFlexCheckState(t, s.coreStore)
 	if state.LastReason != rpc.ReconReportReasonProjectionFailed || !state.LastRetryable {
 		t.Fatalf("state = %+v, want a retryable projection failure", state)
 	}
@@ -117,10 +117,8 @@ func TestFlexCheckWaitsOutALockout(t *testing.T) {
 			if !s.startFlexFetch(t.Context(), true) {
 				t.Fatal("the check did not start")
 			}
-			s.flex.flexFetch.wg.Wait()
-			s.flex.flexFetch.mu.Lock()
-			next := s.flex.flexFetch.state.NextAttempt
-			s.flex.flexFetch.mu.Unlock()
+			s.flex.flexFetch.wait()
+			next := readFlexCheckState(t, s.coreStore).NextAttempt
 			if got := next.Sub(tc.now); got != tc.wait {
 				t.Fatalf("next attempt after %s, want %s", got, tc.wait)
 			}
