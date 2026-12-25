@@ -118,6 +118,12 @@ optionchain -> gammastore 1
 optionchain -> ibkrpoll 1
 optionchain -> pkg/ibkr 1
 optionchain -> quotes 1
+optionexit -> holdings 1
+optionexit -> orderbook 1
+optionexit -> orderprice 1
+optionexit -> pkg/ibkr 1
+optionexit -> policyfiles 1
+optionexit -> proposalrow 1
 orderbook -> corestore 1
 orderbook -> pkg/ibkr 1
 orderbook -> stateio 1
@@ -194,8 +200,7 @@ lending_market.go 176
 nudges.go 467
 opportunity_engine.go 409
 opportunity_policy_manager.go 155
-option_exit_evidence.go 406
-option_exit_units.go 424
+option_exit_evidence.go 269
 order_lifecycle.go 302
 order_place_trading.go 164
 order_preview.go 1143
@@ -210,11 +215,9 @@ portfolio_plan.go 220
 proposal_automatic.go 369
 proposal_automatic_submit.go 229
 proposal_budget.go 1021
-proposal_generate.go 681
 proposal_queue.go 557
 proposal_queue_executor.go 159
 proposal_safety_clone.go 312
-proposal_strategy_legs.go 169
 protection_coverage.go 322
 protection_policy_manager.go 172
 protective_exit.go 312
@@ -352,8 +355,8 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 32565
-methods of Server and functions that take it 1729
+lines that need nothing of Server 31311
+methods of Server and functions that take it 1728
 
 [lock]
 Server.mu -> gatewayAppWatch.mu 1

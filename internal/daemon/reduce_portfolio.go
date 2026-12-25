@@ -12,6 +12,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
+	"github.com/osauer/canary/v5/internal/daemon/optionexit"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -163,7 +164,7 @@ func reduceSweepCandidates(pos, exposure *rpc.PositionsResult, percent int, cove
 		// not listed as a blocked leg: a held spread must never make the
 		// bulk reduction of the other lines read as refused. The review
 		// names it among the untouched positions.
-		if soldAgainstBlocker(pos, row) != nil {
+		if optionexit.SoldAgainstBlocker(pos, row) != nil {
 			continue
 		}
 		if bookdelta.IsStockType(row.SecType) {

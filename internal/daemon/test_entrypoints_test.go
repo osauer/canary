@@ -17,6 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/marketevents"
+	"github.com/osauer/canary/v5/internal/daemon/optionexit"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
@@ -256,9 +257,9 @@ func (s *platformSettingsStore) tradingControlGeneration() uint64 {
 // standard Rulebook expiry act level, with no underlying price or carried
 // high water.
 func evaluateOptionExit(cfg policyfiles.TrailOption, row rpc.PositionView, now time.Time, directionalIntent, standalone, roleAllowed bool, lossExitPct float64) risk.OptionExitDecision {
-	return evaluateOptionExitRow(cfg, row, now, optionExitRowContext{
-		directionalIntent: directionalIntent, standalone: standalone, roleAllowed: roleAllowed,
-		lossExitPct: lossExitPct, expiryCloseDTE: risk.DefaultRulebookPolicy().RunwayActDTE,
+	return optionexit.Evaluate(cfg, row, now, optionexit.RowContext{
+		DirectionalIntent: directionalIntent, Standalone: standalone, RoleAllowed: roleAllowed,
+		LossExitPct: lossExitPct, ExpiryCloseDTE: risk.DefaultRulebookPolicy().RunwayActDTE,
 	})
 }
 

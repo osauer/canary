@@ -10,6 +10,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
+	"github.com/osauer/canary/v5/internal/daemon/optionexit"
 	"github.com/osauer/canary/v5/internal/daemon/rulefacts"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
@@ -107,7 +108,7 @@ func TestReductionIncompleteLongBookLeavesTheIndexPutsAlone(t *testing.T) {
 	policy := budgetTestPolicy(rpc.BudgetReductionModeActive, 0, 0)
 	policy.Buckets.TrailingStop.Options.DefaultIndexPutsProtection = true
 	now := optionExitTestTime()
-	unitLegs, ambiguous := optionExitStrategyScope(pos, directionalOptionIntents(policy.Buckets.TrailingStop.Options), now)
+	unitLegs, ambiguous := optionexit.StrategyScope(pos, optionexit.DirectionalIntents(policy.Buckets.TrailingStop.Options), now)
 	if got := budgetLegRole(policy.Buckets.TrailingStop.Options, put, pos, unitLegs, ambiguous, pol, now); got != risk.IndexPutRoleUnclassified {
 		t.Fatalf("role on an incomplete long book = %q, want unclassified", got)
 	}

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/optionexit"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
@@ -50,7 +51,7 @@ func TestOptionExitProposalApprovedProfitTrail(t *testing.T) {
 	now := optionExitTestTime()
 	lossExitPct := risk.DefaultRulebookPolicy().ExitActLossPct
 	decision := evaluateOptionExit(pol.Buckets.TrailingStop.Options, row, now, true, true, true, lossExitPct)
-	proposal, ok := optionExitProposal(pol, rpc.ProtectionPolicyStatus{}, row, rpc.TradeProposalSourceFingerprints{}, now, decision, risk.IndexPutRoleDirectional, 0.05, risk.DefaultRulebookPolicy())
+	proposal, ok := optionexit.ExitRow(pol, rpc.ProtectionPolicyStatus{}, row, rpc.TradeProposalSourceFingerprints{}, now, decision, risk.IndexPutRoleDirectional, 0.05, risk.DefaultRulebookPolicy())
 	if !ok {
 		t.Fatal("expected profit-trail proposal")
 	}
@@ -78,7 +79,7 @@ func TestOptionExitFloorAdjustedNativeTrailSurvivesPreviewAndWireMapping(t *test
 	now := optionExitTestTime()
 	lossExitPct := risk.DefaultRulebookPolicy().ExitActLossPct
 	decision := evaluateOptionExit(pol.Buckets.TrailingStop.Options, row, now, true, true, true, lossExitPct)
-	proposal, ok := optionExitProposal(pol, rpc.ProtectionPolicyStatus{}, row, rpc.TradeProposalSourceFingerprints{}, now, decision, risk.IndexPutRoleDirectional, 0.05, risk.DefaultRulebookPolicy())
+	proposal, ok := optionexit.ExitRow(pol, rpc.ProtectionPolicyStatus{}, row, rpc.TradeProposalSourceFingerprints{}, now, decision, risk.IndexPutRoleDirectional, 0.05, risk.DefaultRulebookPolicy())
 	if !ok || proposal.Trail == nil || proposal.Trail.TrailingPercent == nil {
 		t.Fatalf("expected floor-adjusted native option trail: %+v", proposal)
 	}
@@ -112,7 +113,7 @@ func TestOptionExitPreviewBlocksNativeTrailFieldDrift(t *testing.T) {
 	now := optionExitTestTime()
 	lossExitPct := risk.DefaultRulebookPolicy().ExitActLossPct
 	decision := evaluateOptionExit(pol.Buckets.TrailingStop.Options, row, now, true, true, true, lossExitPct)
-	proposal, ok := optionExitProposal(pol, rpc.ProtectionPolicyStatus{}, row, rpc.TradeProposalSourceFingerprints{}, now, decision, risk.IndexPutRoleDirectional, 0.05, risk.DefaultRulebookPolicy())
+	proposal, ok := optionexit.ExitRow(pol, rpc.ProtectionPolicyStatus{}, row, rpc.TradeProposalSourceFingerprints{}, now, decision, risk.IndexPutRoleDirectional, 0.05, risk.DefaultRulebookPolicy())
 	if !ok {
 		t.Fatal("expected floor-adjusted option trail")
 	}
@@ -150,7 +151,7 @@ func TestOptionExitProposalApprovedLossIsPatientLimit(t *testing.T) {
 	now := optionExitTestTime()
 	lossExitPct := risk.DefaultRulebookPolicy().ExitActLossPct
 	decision := evaluateOptionExit(pol.Buckets.TrailingStop.Options, row, now, true, true, true, lossExitPct)
-	proposal, ok := optionExitProposal(pol, rpc.ProtectionPolicyStatus{}, row, rpc.TradeProposalSourceFingerprints{}, now, decision, risk.IndexPutRoleDirectional, 0.01, risk.DefaultRulebookPolicy())
+	proposal, ok := optionexit.ExitRow(pol, rpc.ProtectionPolicyStatus{}, row, rpc.TradeProposalSourceFingerprints{}, now, decision, risk.IndexPutRoleDirectional, 0.01, risk.DefaultRulebookPolicy())
 	if !ok {
 		t.Fatal("expected loss-exit proposal")
 	}
@@ -168,7 +169,7 @@ func TestOptionExitPreviewRequiresFullExactContractQuantity(t *testing.T) {
 	now := optionExitTestTime()
 	lossExitPct := risk.DefaultRulebookPolicy().ExitActLossPct
 	decision := evaluateOptionExit(pol.Buckets.TrailingStop.Options, row, now, true, true, true, lossExitPct)
-	proposal, ok := optionExitProposal(pol, rpc.ProtectionPolicyStatus{}, row, rpc.TradeProposalSourceFingerprints{}, now, decision, risk.IndexPutRoleDirectional, 0.05, risk.DefaultRulebookPolicy())
+	proposal, ok := optionexit.ExitRow(pol, rpc.ProtectionPolicyStatus{}, row, rpc.TradeProposalSourceFingerprints{}, now, decision, risk.IndexPutRoleDirectional, 0.05, risk.DefaultRulebookPolicy())
 	if !ok {
 		t.Fatal("expected option-exit proposal")
 	}
@@ -195,7 +196,7 @@ func TestOptionExitPreviewBlocksFreshPositionGrowth(t *testing.T) {
 	now := optionExitTestTime()
 	lossExitPct := risk.DefaultRulebookPolicy().ExitActLossPct
 	decision := evaluateOptionExit(pol.Buckets.TrailingStop.Options, row, now, true, true, true, lossExitPct)
-	proposal, ok := optionExitProposal(pol, rpc.ProtectionPolicyStatus{}, row, rpc.TradeProposalSourceFingerprints{}, now, decision, risk.IndexPutRoleDirectional, 0.05, risk.DefaultRulebookPolicy())
+	proposal, ok := optionexit.ExitRow(pol, rpc.ProtectionPolicyStatus{}, row, rpc.TradeProposalSourceFingerprints{}, now, decision, risk.IndexPutRoleDirectional, 0.05, risk.DefaultRulebookPolicy())
 	if !ok {
 		t.Fatal("expected option-exit proposal")
 	}
@@ -216,7 +217,7 @@ func TestOptionExitPreviewReevaluatesFreshThreshold(t *testing.T) {
 	now := optionExitTestTime()
 	lossExitPct := risk.DefaultRulebookPolicy().ExitActLossPct
 	decision := evaluateOptionExit(pol.Buckets.TrailingStop.Options, row, now, true, true, true, lossExitPct)
-	proposal, ok := optionExitProposal(pol, rpc.ProtectionPolicyStatus{}, row, rpc.TradeProposalSourceFingerprints{}, now, decision, risk.IndexPutRoleDirectional, 0.05, risk.DefaultRulebookPolicy())
+	proposal, ok := optionexit.ExitRow(pol, rpc.ProtectionPolicyStatus{}, row, rpc.TradeProposalSourceFingerprints{}, now, decision, risk.IndexPutRoleDirectional, 0.05, risk.DefaultRulebookPolicy())
 	if !ok || proposal.OptionExit.HighWaterPerShare == nil || *proposal.OptionExit.HighWaterPerShare != 1.50 {
 		t.Fatalf("expected an option profit trail from the 1.50 high water: %+v", proposal.OptionExit)
 	}
@@ -241,7 +242,7 @@ func TestOptionExitMissingQuoteEmitsBlockedReviewProposal(t *testing.T) {
 	now := optionExitTestTime()
 	lossExitPct := risk.DefaultRulebookPolicy().ExitActLossPct
 	decision := evaluateOptionExit(pol.Buckets.TrailingStop.Options, row, now, true, true, true, lossExitPct)
-	proposal, ok := optionExitProposal(pol, rpc.ProtectionPolicyStatus{}, row, rpc.TradeProposalSourceFingerprints{}, now, decision, risk.IndexPutRoleDirectional, 0, risk.DefaultRulebookPolicy())
+	proposal, ok := optionexit.ExitRow(pol, rpc.ProtectionPolicyStatus{}, row, rpc.TradeProposalSourceFingerprints{}, now, decision, risk.IndexPutRoleDirectional, 0, risk.DefaultRulebookPolicy())
 	if !ok || proposal.Bucket != rpc.TradeProposalBucketOptionExitReview || proposal.State != rpc.TradeProposalStateBlocked {
 		t.Fatalf("review proposal = %+v, ok=%t", proposal, ok)
 	}
@@ -262,7 +263,7 @@ func TestProposalKeySeparatesExactOptionContracts(t *testing.T) {
 func TestOptionExitHedgeListedPutFailsClosedOnIncompleteRoleEvidence(t *testing.T) {
 	row := optionExitTestRow()
 	row.Symbol, row.Right = "SPY", "P"
-	allowed, role := optionExitEconomicRole(row, risk.DefaultRulebookPolicy())
+	allowed, role := optionexit.EconomicRole(row, risk.DefaultRulebookPolicy())
 	if allowed || role != risk.IndexPutRoleUnclassified {
 		t.Fatalf("allowed=%t role=%q, want blocked unclassified", allowed, role)
 	}

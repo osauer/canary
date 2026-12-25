@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
-
+	"github.com/osauer/canary/v5/internal/daemon/optionexit"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -90,7 +90,7 @@ func TestOptionExitIndependentDeclarationOnlyResolvesCurrentInferredPair(t *test
 		t.Run(tc.name, func(t *testing.T) {
 			pol, pos := independentOptionExitFixture()
 			tc.edit(&pol, pos)
-			legs, ambiguous := optionExitStrategyScope(pos, directionalOptionIntents(pol.Buckets.TrailingStop.Options), optionExitTestTime())
+			legs, ambiguous := optionexit.StrategyScope(pos, optionexit.DirectionalIntents(pol.Buckets.TrailingStop.Options), optionExitTestTime())
 			for _, row := range pos.Options {
 				if !legs[row.ConID] && !ambiguous[row.Symbol] {
 					t.Fatalf("incomplete authority or confirmed grouping became independent: conid=%d", row.ConID)
@@ -184,7 +184,7 @@ func TestOptionExitIndependentManagementCannotUseCachedFastPath(t *testing.T) {
 	row := optionExitTestRow()
 	loss := risk.DefaultRulebookPolicy().ExitActLossPct
 	decision := evaluateOptionExit(pol.Buckets.TrailingStop.Options, row, now, true, true, true, loss)
-	p, ok := optionExitProposal(pol, rpc.ProtectionPolicyStatus{}, row, rpc.TradeProposalSourceFingerprints{}, now, decision, risk.IndexPutRoleDirectional, 0.05, risk.DefaultRulebookPolicy())
+	p, ok := optionexit.ExitRow(pol, rpc.ProtectionPolicyStatus{}, row, rpc.TradeProposalSourceFingerprints{}, now, decision, risk.IndexPutRoleDirectional, 0.05, risk.DefaultRulebookPolicy())
 	if !ok || p.State != rpc.TradeProposalStateGenerated {
 		t.Fatal("expected generated fixture")
 	}

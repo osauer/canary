@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
+	"github.com/osauer/canary/v5/internal/daemon/optionexit"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
@@ -420,8 +421,8 @@ func budgetMeasureLines(policy policyfiles.Protection, rulebook risk.RulebookPol
 	}
 	var lines []budgetLine
 	total := 0.0
-	intents := directionalOptionIntents(policy.Buckets.TrailingStop.Options)
-	strategyLegs, ambiguous := optionExitStrategyScope(pos, intents, now)
+	intents := optionexit.DirectionalIntents(policy.Buckets.TrailingStop.Options)
+	strategyLegs, ambiguous := optionexit.StrategyScope(pos, intents, now)
 	for _, row := range pos.Options {
 		if row.Quantity <= 0 || math.IsNaN(row.Quantity) || math.IsInf(row.Quantity, 0) || orderbook.WireSecType(row.SecType) != "OPT" {
 			continue
@@ -659,8 +660,8 @@ func budgetRulebookMeasureLines(policy policyfiles.Protection, rulebook risk.Rul
 
 	var lines []budgetLine
 	totalAtRisk := 0.0
-	intents := directionalOptionIntents(policy.Buckets.TrailingStop.Options)
-	strategyLegs, ambiguous := optionExitStrategyScope(pos, intents, now)
+	intents := optionexit.DirectionalIntents(policy.Buckets.TrailingStop.Options)
+	strategyLegs, ambiguous := optionexit.StrategyScope(pos, intents, now)
 	for _, row := range pos.Options {
 		if row.Quantity <= 0 || math.IsNaN(row.Quantity) || math.IsInf(row.Quantity, 0) || orderbook.WireSecType(row.SecType) != "OPT" {
 			continue
@@ -812,7 +813,7 @@ func budgetLegRole(cfg policyfiles.TrailOption, row rpc.PositionView, pos *rpc.P
 		}
 		return risk.IndexPutRoleUnclassified
 	}
-	if optionExitPurpose(cfg, row, pos, legs, ambiguous, pol, now) == "protection" || optionExitCallHedge(row, pos, pol) || optionExitPutHedge(row, pos, pol) {
+	if optionexit.Purpose(cfg, row, pos, legs, ambiguous, pol, now) == "protection" || optionexit.CallHedge(row, pos, pol) || optionexit.PutHedge(row, pos, pol) {
 		return risk.IndexPutRoleProtection
 	}
 	return risk.IndexPutRoleDirectional
@@ -899,7 +900,7 @@ func budgetRows(in proposalrow.Inputs, input budgetGovernorInput, gate budgetGat
 			proposalrow.BlockBy(&p, rpc.TradingBlocker{Code: "fresh_option_quote_required", Message: "the US options session is closed, so the option mark is not a fresh quote for order sizing", Action: "Refresh during the options session (09:30-16:15 ET) so the mark is current before acting."})
 		}
 		if line.unit {
-			proposalrow.BlockBy(&p, strategyLegBlocker(in.Pos, line.row.ConID))
+			proposalrow.BlockBy(&p, optionexit.StrategyLegBlocker(in.Pos, line.row.ConID))
 		}
 		proposalrow.AddPositionContext(&p, line.row, in.Acct)
 		proposalrow.ApplyMarketEvents(&p, in.MarketEvents)

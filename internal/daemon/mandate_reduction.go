@@ -16,6 +16,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/mandatecut"
+	"github.com/osauer/canary/v5/internal/daemon/optionexit"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
@@ -766,7 +767,7 @@ const mandateProtectionLeftOut = " (protection: the reduction never sells it)"
 func (e *proposalEngine) mandateCandidates(policy policyfiles.Protection, in mandateReductionInput, pos *rpc.PositionsResult, now time.Time) (map[string]*mandatecut.Cut, []string, []string) {
 	rows := mandatebook.Rows(pos)
 	cfg := policy.Buckets.TrailingStop.Options
-	unitLegs, ambiguous := optionExitStrategyScope(pos, directionalOptionIntents(cfg), now)
+	unitLegs, ambiguous := optionexit.StrategyScope(pos, optionexit.DirectionalIntents(cfg), now)
 	pol := e.rulebookPolicy()
 	legs := mandatebook.MergedLegs(in.Input.Legs)
 	// What each underlying's options hold of its shares, in shares.

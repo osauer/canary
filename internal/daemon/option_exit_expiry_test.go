@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/optionexit"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -327,7 +328,7 @@ func TestUnitExitHighWaterResetsOnChangedCost(t *testing.T) {
 	// Close 2.50 on 2.00 paid (+25%) sits below the carried stop of 2.80.
 	f.prices[42] = unitQuote(now, 2.72, 2.77)
 	proposals, _ := engine.generate(context.Background(), pol, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
-	if len(proposals) != 1 || proposals[0].OptionExit.Kind != optionExitUnitProfitTake {
+	if len(proposals) != 1 || proposals[0].OptionExit.Kind != optionexit.UnitProfitTake {
 		t.Fatalf("the carried unit high water was not applied: %+v", proposals)
 	}
 	unit.CostPerShare = 1.50 // recorded against another net premium paid

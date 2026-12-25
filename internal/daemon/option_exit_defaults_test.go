@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+	"github.com/osauer/canary/v5/internal/daemon/optionexit"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -66,8 +67,8 @@ func TestOptionExitStandingPurposePreservesExceptions(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			policy, pos := standingOptionExitPolicy(), &rpc.PositionsResult{Options: []rpc.PositionView{optionExitTestRow()}}
 			change(&policy, pos)
-			legs, ambiguous := optionExitStrategyScope(pos, directionalOptionIntents(policy.Buckets.TrailingStop.Options), optionExitTestTime())
-			if got := optionExitPurpose(policy.Buckets.TrailingStop.Options, pos.Options[0], pos, legs, ambiguous, risk.DefaultRulebookPolicy(), optionExitTestTime()); got != "unconfirmed" {
+			legs, ambiguous := optionexit.StrategyScope(pos, optionexit.DirectionalIntents(policy.Buckets.TrailingStop.Options), optionExitTestTime())
+			if got := optionexit.Purpose(policy.Buckets.TrailingStop.Options, pos.Options[0], pos, legs, ambiguous, risk.DefaultRulebookPolicy(), optionExitTestTime()); got != "unconfirmed" {
 				t.Fatalf("exception became %q", got)
 			}
 		})
@@ -97,8 +98,8 @@ func TestOptionExitStandingCallHedgesOnlyAShortItCanCover(t *testing.T) {
 			row := optionExitTestRow()
 			row.Symbol = tc.symbol
 			pos := &rpc.PositionsResult{Stocks: tc.stocks, Options: append([]rpc.PositionView{row}, tc.others...)}
-			legs, ambiguous := optionExitStrategyScope(pos, directionalOptionIntents(policy.Buckets.TrailingStop.Options), optionExitTestTime())
-			if got := optionExitPurpose(policy.Buckets.TrailingStop.Options, pos.Options[0], pos, legs, ambiguous, risk.DefaultRulebookPolicy(), optionExitTestTime()); got != tc.want {
+			legs, ambiguous := optionexit.StrategyScope(pos, optionexit.DirectionalIntents(policy.Buckets.TrailingStop.Options), optionExitTestTime())
+			if got := optionexit.Purpose(policy.Buckets.TrailingStop.Options, pos.Options[0], pos, legs, ambiguous, risk.DefaultRulebookPolicy(), optionExitTestTime()); got != tc.want {
 				t.Fatalf("purpose %q, want %q", got, tc.want)
 			}
 		})
@@ -133,8 +134,8 @@ func TestOptionExitStandingPutHedgesOnlyALongStockItCovers(t *testing.T) {
 			row := optionExitTestRow()
 			row.Symbol, row.Right = tc.symbol, "P"
 			pos := &rpc.PositionsResult{Stocks: tc.stocks, Options: []rpc.PositionView{row}}
-			legs, ambiguous := optionExitStrategyScope(pos, directionalOptionIntents(policy.Buckets.TrailingStop.Options), optionExitTestTime())
-			if got := optionExitPurpose(policy.Buckets.TrailingStop.Options, pos.Options[0], pos, legs, ambiguous, risk.DefaultRulebookPolicy(), optionExitTestTime()); got != tc.want {
+			legs, ambiguous := optionexit.StrategyScope(pos, optionexit.DirectionalIntents(policy.Buckets.TrailingStop.Options), optionExitTestTime())
+			if got := optionexit.Purpose(policy.Buckets.TrailingStop.Options, pos.Options[0], pos, legs, ambiguous, risk.DefaultRulebookPolicy(), optionExitTestTime()); got != tc.want {
 				t.Fatalf("purpose %q, want %q", got, tc.want)
 			}
 		})
@@ -228,7 +229,7 @@ func TestOptionExitStandingPolicyFingerprintAndExactOverride(t *testing.T) {
 	}
 	pos := &rpc.PositionsResult{Options: []rpc.PositionView{optionExitTestRow()}}
 	pos.Options[0].Symbol, pos.Options[0].Right = "SPY", "P"
-	if got := optionExitPurpose(p.Buckets.TrailingStop.Options, pos.Options[0], pos, nil, nil, risk.DefaultRulebookPolicy(), optionExitTestTime()); got != "directional" {
+	if got := optionexit.Purpose(p.Buckets.TrailingStop.Options, pos.Options[0], pos, nil, nil, risk.DefaultRulebookPolicy(), optionExitTestTime()); got != "directional" {
 		t.Fatal("standing hedge default replaced explicit current override")
 	}
 }

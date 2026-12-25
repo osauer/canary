@@ -32,7 +32,7 @@ const previewUncoveredShortCode = "uncovered_short_option"
 // path; this one is asked only for an order the owner places
 // by hand (handleOrderPreview), at preview and again when it is sent or
 // modified. The proposal book holds strategy legs itself
-// (holdStrategyLegs), and the mandate's forced reduction, the protective
+// (optionexit.HoldStrategyLegs), and the mandate's forced reduction, the protective
 // stops, the owner queue and the exit plans are not judged here.
 //
 // Cover is counted as the cap rule counts it (uncoveredShares): a long option

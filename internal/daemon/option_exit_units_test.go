@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/optionexit"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -117,7 +118,7 @@ func TestUnitExitProfitTrailArmsThenTakesFromHighWater(t *testing.T) {
 		t.Fatalf("expected one unit row: %+v", proposals)
 	}
 	take := proposals[0]
-	if take.State != rpc.TradeProposalStateGenerated || take.OptionExit.Kind != optionExitUnitProfitTake || len(take.Blockers) != 0 ||
+	if take.State != rpc.TradeProposalStateGenerated || take.OptionExit.Kind != optionexit.UnitProfitTake || len(take.Blockers) != 0 ||
 		take.Unit.HighWaterPerShare == nil || math.Abs(*take.Unit.HighWaterPerShare-hwm) > 1e-9 || take.Unit.ProfitTrailStop == nil || math.Abs(*take.Unit.ProfitTrailStop-stop) > 1e-6 {
 		t.Fatalf("retrace from the carried high water did not close the unit: %+v", take)
 	}
@@ -185,10 +186,10 @@ func TestUnitsFromBookSkipsPairsResolvedAsIndependent(t *testing.T) {
 	if len(pos.Strategies) != 1 {
 		t.Fatalf("fixture: %+v", pos.StrategyIssues)
 	}
-	if units := optionExitUnitsFromBook(pos, map[int]bool{}, map[string]bool{}); len(units) != 0 {
+	if units := optionexit.UnitsFromBook(pos, map[int]bool{}, map[string]bool{}); len(units) != 0 {
 		t.Fatalf("an independently exit-managed pair became a unit: %+v", units)
 	}
-	if units := optionExitUnitsFromBook(pos, map[int]bool{42: true, 43: true}, map[string]bool{}); len(units) != 1 || len(units[0].legs) != 2 || units[0].units != 2 {
+	if units := optionexit.UnitsFromBook(pos, map[int]bool{42: true, 43: true}, map[string]bool{}); len(units) != 1 || len(units[0].Legs) != 2 || units[0].Units != 2 {
 		t.Fatalf("a grouped pair was not a unit: %+v", units)
 	}
 }

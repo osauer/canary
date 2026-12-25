@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/cashinterest"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
+	"github.com/osauer/canary/v5/internal/daemon/optionexit"
 	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
@@ -31,7 +32,7 @@ const (
 
 type proposalEngine struct {
 	optionExitSource       optionExitEvidenceSource // in-process synthetic evidence seam
-	lastOptionExitEvidence optionExitBookEvidence
+	lastOptionExitEvidence optionexit.Evidence
 	mu                     sync.Mutex
 	server                 *Server
 	store                  *proposallog.Proposals
@@ -171,7 +172,6 @@ const (
 	stockTrailVolatilityDays     = 45
 	stockTrailVolatilityTimeout  = 4 * time.Second
 	stockTrailVolatilityCacheTTL = 4 * time.Hour
-	optionExitQuoteTimeout       = 4 * time.Second
 )
 
 func (s *Server) installProposalEngine() {

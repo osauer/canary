@@ -7,6 +7,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/optionexit"
 	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -51,15 +52,15 @@ func TestOptionHedgesAreRecordedBesideProposals(t *testing.T) {
 		t.Fatalf("generate changed: %+v", again)
 	}
 	// A measured protection role and a closed-market deferral name their evidence.
-	measured := optionHedgeRecord(spyPut, pos, risk.DefaultRulebookPolicy(), risk.IndexPutRoleProtection, optionExitBookEvidence{}, now)
+	measured := optionexit.HedgeRecord(spyPut, pos, risk.DefaultRulebookPolicy(), risk.IndexPutRoleProtection, optionexit.Evidence{}, now)
 	if measured.RoleEvidence != rpc.OptionHedgeEvidenceMeasured || measured.Role != risk.IndexPutRoleProtection {
 		t.Fatalf("measured role lost: %+v", measured)
 	}
-	deferred := optionHedgeRecord(spyPut, pos, risk.DefaultRulebookPolicy(), risk.IndexPutRoleUnclassified, optionExitBookEvidence{Closed: true}, now)
+	deferred := optionexit.HedgeRecord(spyPut, pos, risk.DefaultRulebookPolicy(), risk.IndexPutRoleUnclassified, optionexit.Evidence{Closed: true}, now)
 	if deferred.RoleEvidence != rpc.OptionHedgeEvidenceClosedMarket {
 		t.Fatalf("closed-market deferral lost: %+v", deferred)
 	}
-	failed := optionHedgeRecord(spyPut, pos, risk.DefaultRulebookPolicy(), risk.IndexPutRoleUnclassified, optionExitBookEvidence{Failure: "exact-contract Greeks unavailable"}, now)
+	failed := optionexit.HedgeRecord(spyPut, pos, risk.DefaultRulebookPolicy(), risk.IndexPutRoleUnclassified, optionexit.Evidence{Failure: "exact-contract Greeks unavailable"}, now)
 	if failed.RoleEvidence != rpc.OptionHedgeEvidenceUnmeasured || failed.Detail != "Standing policy holds this index put as portfolio protection. Canary's check of the whole book has not completed (exact-contract Greeks unavailable); the standing rule applies." {
 		t.Fatalf("measurement failure not named: %+v", failed)
 	}

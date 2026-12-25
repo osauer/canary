@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/optionexit"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/proposallog"
@@ -366,7 +367,7 @@ func (e *opportunityEngine) generate(policy policyfiles.Opportunity, status rpc.
 		}
 		// Exercising a long option held against a sold one leaves the sold
 		// option uncovered: it is listed, held, with the strategy route.
-		if b := soldAgainstBlocker(pos, row); b != nil {
+		if b := optionexit.SoldAgainstBlocker(pos, row); b != nil {
 			opp.Blockers = appendTradingBlockerOnce(opp.Blockers, *b)
 			opp.State = rpc.OpportunityStateBlocked
 			opp.Reason = "held: this option is one leg of a multi-leg position"

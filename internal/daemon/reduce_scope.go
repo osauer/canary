@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
+	"github.com/osauer/canary/v5/internal/daemon/optionexit"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -143,7 +144,7 @@ func reduceScopedCandidates(pos *rpc.PositionsResult, p rpc.TradeProposalReduceP
 		// A long option held against a sold one trades with it, as whole
 		// units of the strategy; left out as in the net sweep
 		// (reduceSweepCandidates).
-		if soldAgainstBlocker(pos, row) != nil {
+		if optionexit.SoldAgainstBlocker(pos, row) != nil {
 			continue
 		}
 		if bookdelta.IsStockType(row.SecType) {
