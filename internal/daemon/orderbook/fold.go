@@ -70,9 +70,9 @@ func (f *orderViewFold) merge(ev OrderJournalEvent) {
 	if f == nil {
 		return
 	}
-	if OrderEventIsComboLegExecution(ev, f.view) {
+	if orderEventIsComboLegExecution(ev, f.view) {
 		// Evidence about a leg, kept in the order's history. It is not the
-		// order's contract, count or end (OrderEventIsComboLegExecution),
+		// order's contract, count or end (orderEventIsComboLegExecution),
 		// in a journal written today or one written before the leg was told
 		// apart.
 		return

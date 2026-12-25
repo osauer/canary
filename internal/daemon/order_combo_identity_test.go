@@ -74,8 +74,8 @@ func TestComboLegExecutionDoesNotBecomeTheOrder(t *testing.T) {
 		t.Fatal("the leg execution made no journal event")
 	}
 	exec.Endpoint, exec.Mode = before.Endpoint, before.Mode
-	copyOrderJournalIdentityFromView(&exec, before)
-	normalizeOrderLifecycleJournalEvent(&exec)
+	orderbook.CopyOrderJournalIdentityFromView(&exec, before)
+	orderbook.NormalizeOrderLifecycleJournalEvent(&exec)
 	if exec.Status == "Filled" || exec.SendState == orderbook.OrderSendStateTerminal {
 		t.Fatalf("the leg's cumulative quantity completed the order at intake: status %s, send state %s", exec.Status, exec.SendState)
 	}
@@ -91,7 +91,7 @@ func TestComboLegExecutionDoesNotBecomeTheOrder(t *testing.T) {
 	status, _ := orderbook.OrderJournalEventFromLifecycle(ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventStatus, OrderID: 2001, PermID: 9001, ClientID: 31,
 		ClientIDPresent: true, Status: "Submitted", Filled: 1, Remaining: 1, AvgFillPrice: 3.10, LastFillPrice: 3.10}, now.Add(3*time.Second))
 	status.Endpoint, status.Mode, status.Account = before.Endpoint, before.Mode, before.Account
-	copyOrderJournalIdentityFromView(&status, view)
+	orderbook.CopyOrderJournalIdentityFromView(&status, view)
 	view = everyReadOf(t, []orderbook.OrderJournalEvent{sent, ack, exec, status})[0]
 	assertComboIdentity(t, "after the broker's status", view)
 	if !view.Open || view.Filled != 1 || view.Remaining != 1 || view.AvgFillPrice != 3.10 {

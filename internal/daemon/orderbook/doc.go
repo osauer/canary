@@ -11,6 +11,11 @@
 //
 // An order is on a contract, and often on one that is held. held.go says which
 // held row an order is on, how much of it the order would close and what an
-// order that closes it names.//
+// order that closes it names.
+//
+// A broker callback names its order by a reference, an order ID or a permanent
+// ID, not always by all of them. pairing.go says which stored order it is
+// about, and names none when that is not certain.
+//
 // The package judges no order and sends none.
 package orderbook

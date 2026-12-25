@@ -1,13 +1,12 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package orderbook
 
 import (
 	"reflect"
 	"testing"
 
-	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -21,7 +20,7 @@ func TestCallbackWithoutAPermanentIDPairsOnlyOnItsOwnSocket(t *testing.T) {
 	row := func(endpoint, ref string, orderID int, open bool) rpc.OrderView {
 		return rpc.OrderView{Endpoint: endpoint, ClientID: 31, Account: "DU1234567", Mode: "paper", OrderRef: ref, ReservedOrderID: orderID, Open: open}
 	}
-	base := orderbook.OrderJournalEvent{Type: orderbook.OrderJournalEventBrokerError, Endpoint: here, ClientID: 31, ClientIDPresent: true, Account: "DU1234567", Mode: "paper"}
+	base := OrderJournalEvent{Type: OrderJournalEventBrokerError, Endpoint: here, ClientID: 31, ClientIDPresent: true, Account: "DU1234567", Mode: "paper"}
 	for _, tc := range []struct {
 		name    string
 		ref     string
@@ -45,7 +44,7 @@ func TestCallbackWithoutAPermanentIDPairsOnlyOnItsOwnSocket(t *testing.T) {
 	} {
 		ev := base
 		ev.OrderRef, ev.ReservedOrderID, ev.ClientIDPresent = tc.ref, tc.orderID, tc.client
-		view, ok := orderJournalViewForLifecycleEvent(ev, tc.views)
+		view, ok := OrderJournalViewForLifecycleEvent(ev, tc.views)
 		if ok != (tc.want != "") || view.OrderRef != tc.want {
 			t.Errorf("%s: paired=%t with %q, want %q", tc.name, ok, view.OrderRef, tc.want)
 		}
@@ -57,24 +56,24 @@ func TestCallbackWithoutAPermanentIDPairsOnlyOnItsOwnSocket(t *testing.T) {
 func TestTheHolderOfAPermanentIDMustNotContradictTheCallback(t *testing.T) {
 	t.Parallel()
 	row := rpc.OrderView{Endpoint: "127.0.0.1:7497", ClientID: 31, Account: "DU1234567", Mode: "paper", OrderRef: "ord-a", ReservedOrderID: 7, PermID: 790001, Open: true}
-	base := orderbook.OrderJournalEvent{Type: orderbook.OrderJournalEventStatusUpdated, Endpoint: "127.0.0.1:4002", ClientID: 31, ClientIDPresent: true,
+	base := OrderJournalEvent{Type: OrderJournalEventStatusUpdated, Endpoint: "127.0.0.1:4002", ClientID: 31, ClientIDPresent: true,
 		Account: "DU1234567", Mode: "paper", ReservedOrderID: 7, PermID: 790001}
 	for name, tc := range map[string]struct {
-		change func(*orderbook.OrderJournalEvent)
+		change func(*OrderJournalEvent)
 		want   bool
 	}{
-		"nothing contradicts":       {func(*orderbook.OrderJournalEvent) {}, true},
-		"no client ID named":        {func(ev *orderbook.OrderJournalEvent) { ev.ClientIDPresent = false }, false},
-		"no client ID, same socket": {func(ev *orderbook.OrderJournalEvent) { ev.ClientIDPresent, ev.Endpoint = false, row.Endpoint }, true},
-		"another order ID":          {func(ev *orderbook.OrderJournalEvent) { ev.ReservedOrderID = 8 }, false},
-		"another reference":         {func(ev *orderbook.OrderJournalEvent) { ev.OrderRef = "ord-b" }, false},
-		"another account":           {func(ev *orderbook.OrderJournalEvent) { ev.Account = "DU7654321" }, false},
-		"another mode":              {func(ev *orderbook.OrderJournalEvent) { ev.Mode = "live" }, false},
-		"another client":            {func(ev *orderbook.OrderJournalEvent) { ev.ClientID = 32 }, false},
+		"nothing contradicts":       {func(*OrderJournalEvent) {}, true},
+		"no client ID named":        {func(ev *OrderJournalEvent) { ev.ClientIDPresent = false }, false},
+		"no client ID, same socket": {func(ev *OrderJournalEvent) { ev.ClientIDPresent, ev.Endpoint = false, row.Endpoint }, true},
+		"another order ID":          {func(ev *OrderJournalEvent) { ev.ReservedOrderID = 8 }, false},
+		"another reference":         {func(ev *OrderJournalEvent) { ev.OrderRef = "ord-b" }, false},
+		"another account":           {func(ev *OrderJournalEvent) { ev.Account = "DU7654321" }, false},
+		"another mode":              {func(ev *OrderJournalEvent) { ev.Mode = "live" }, false},
+		"another client":            {func(ev *OrderJournalEvent) { ev.ClientID = 32 }, false},
 	} {
 		ev := base
 		tc.change(&ev)
-		if _, ok := orderJournalViewForLifecycleEvent(ev, []rpc.OrderView{row}); ok != tc.want {
+		if _, ok := OrderJournalViewForLifecycleEvent(ev, []rpc.OrderView{row}); ok != tc.want {
 			t.Errorf("%s: paired=%t, want %t", name, ok, tc.want)
 		}
 	}
@@ -92,23 +91,23 @@ func TestAnOpenOrderTakesIdentityFromItsRowAndNeverTerms(t *testing.T) {
 		Action: rpc.OrderActionSell, OrderType: rpc.OrderTypeTRAIL, TIF: rpc.OrderTIFGTC, TriggerMethod: 2, OutsideRTH: true, Quantity: 5, LimitPrice: 1.25,
 		Trail: &rpc.OrderTrailSpec{InitialStopPrice: 20, TrailingPercent: new(8.0)}, OpenClose: "C", FixedStopPrice: 19,
 		EntryLink: &rpc.StockEntryLink{ParentID: 3}, AttachedStop: &rpc.AttachedStockStop{Price: 19}}
-	identity := orderbook.OrderJournalEvent{OrderRef: "ord-a", PreviewTokenID: "tok-a", Source: "src", PurgeID: "purge", LegID: "leg", BypassPreview: true,
+	identity := OrderJournalEvent{OrderRef: "ord-a", PreviewTokenID: "tok-a", Source: "src", PurgeID: "purge", LegID: "leg", BypassPreview: true,
 		Account: "DU1234567", Endpoint: "127.0.0.1:4002", Mode: "paper", ClientID: 31, ClientIDPresent: true, ConID: 42, OCAGroup: "group", OCAType: 2,
 		Symbol: "SYNA", SecType: "OPT", Exchange: "SMART", PrimaryExch: "ARCA", Currency: "USD", LocalSymbol: "SYNA L", TradingClass: "SYNA",
 		Expiry: "20270115", Strike: 30, Right: "C", Multiplier: 100, EntryLink: view.EntryLink, AttachedStop: view.AttachedStop}
 
-	acknowledged := orderbook.OrderJournalEvent{Type: orderbook.OrderJournalEventBrokerAcknowledged}
-	copyOrderJournalIdentityFromView(&acknowledged, view)
+	acknowledged := OrderJournalEvent{Type: OrderJournalEventBrokerAcknowledged}
+	CopyOrderJournalIdentityFromView(&acknowledged, view)
 	want := identity
-	want.Type = orderbook.OrderJournalEventBrokerAcknowledged
+	want.Type = OrderJournalEventBrokerAcknowledged
 	if !reflect.DeepEqual(acknowledged, want) {
 		t.Errorf("openOrder = %+v\nwant %+v", acknowledged, want)
 	}
 
-	status := orderbook.OrderJournalEvent{Type: orderbook.OrderJournalEventStatusUpdated}
-	copyOrderJournalIdentityFromView(&status, view)
+	status := OrderJournalEvent{Type: OrderJournalEventStatusUpdated}
+	CopyOrderJournalIdentityFromView(&status, view)
 	want = identity
-	want.Type = orderbook.OrderJournalEventStatusUpdated
+	want.Type = OrderJournalEventStatusUpdated
 	want.Action, want.OrderType, want.TIF, want.TriggerMethod, want.OutsideRTH = view.Action, view.OrderType, view.TIF, view.TriggerMethod, true
 	want.Quantity, want.LimitPrice, want.Trail, want.OpenClose, want.FixedStopPrice = view.Quantity, view.LimitPrice, view.Trail, view.OpenClose, view.FixedStopPrice
 	if !reflect.DeepEqual(status, want) {
@@ -118,9 +117,9 @@ func TestAnOpenOrderTakesIdentityFromItsRowAndNeverTerms(t *testing.T) {
 		t.Error("the event shares the row's trail")
 	}
 
-	said := orderbook.OrderJournalEvent{Type: orderbook.OrderJournalEventStatusUpdated, OrderRef: "own", ClientID: 9, ClientIDPresent: true, ConID: 7, OCAGroup: "own", OCAType: 1,
+	said := OrderJournalEvent{Type: OrderJournalEventStatusUpdated, OrderRef: "own", ClientID: 9, ClientIDPresent: true, ConID: 7, OCAGroup: "own", OCAType: 1,
 		Action: rpc.OrderActionBuy, Quantity: 2, LimitPrice: 3, TIF: rpc.OrderTIFDay}
-	copyOrderJournalIdentityFromView(&said, view)
+	CopyOrderJournalIdentityFromView(&said, view)
 	if said.OrderRef != "own" || said.ClientID != 9 || said.ConID != 7 || said.OCAGroup != "own" || said.OCAType != 1 || said.Action != rpc.OrderActionBuy ||
 		said.Quantity != 2 || said.LimitPrice != 3 || said.TIF != rpc.OrderTIFDay {
 		t.Errorf("the row replaced what the broker said: %+v", said)
@@ -131,7 +130,7 @@ func TestAnOpenOrderTakesIdentityFromItsRowAndNeverTerms(t *testing.T) {
 // some means the broker has the order. No other event is touched.
 func TestAnExecutionEndsAnOrderOnlyWhenItFillsAllOfIt(t *testing.T) {
 	t.Parallel()
-	normalizeOrderLifecycleJournalEvent(nil)
+	NormalizeOrderLifecycleJournalEvent(nil)
 	for _, tc := range []struct {
 		name                        string
 		typ, status                 string
@@ -139,14 +138,14 @@ func TestAnExecutionEndsAnOrderOnlyWhenItFillsAllOfIt(t *testing.T) {
 		wantStatus, wantSend        string
 		wantRemaining               float64
 	}{
-		{"filled whole", orderbook.OrderJournalEventStatusUpdated, "Execution", 5, 5, 1, "Filled", orderbook.OrderSendStateTerminal, 0},
-		{"filled in part", orderbook.OrderJournalEventStatusUpdated, "Execution", 5, 2, 3, "Execution", orderbook.OrderSendStateBrokerAcknowledged, 3},
-		{"nothing known", orderbook.OrderJournalEventStatusUpdated, "Execution", 0, 2, 0, "Execution", "", 0},
-		{"another status", orderbook.OrderJournalEventStatusUpdated, "Submitted", 5, 5, 0, "Submitted", "", 0},
-		{"another event", orderbook.OrderJournalEventBrokerAcknowledged, "Execution", 5, 5, 0, "Execution", "", 0},
+		{"filled whole", OrderJournalEventStatusUpdated, "Execution", 5, 5, 1, "Filled", OrderSendStateTerminal, 0},
+		{"filled in part", OrderJournalEventStatusUpdated, "Execution", 5, 2, 3, "Execution", OrderSendStateBrokerAcknowledged, 3},
+		{"nothing known", OrderJournalEventStatusUpdated, "Execution", 0, 2, 0, "Execution", "", 0},
+		{"another status", OrderJournalEventStatusUpdated, "Submitted", 5, 5, 0, "Submitted", "", 0},
+		{"another event", OrderJournalEventBrokerAcknowledged, "Execution", 5, 5, 0, "Execution", "", 0},
 	} {
-		ev := orderbook.OrderJournalEvent{Type: tc.typ, Status: tc.status, Quantity: tc.quantity, Filled: tc.filled, Remaining: tc.remaining}
-		normalizeOrderLifecycleJournalEvent(&ev)
+		ev := OrderJournalEvent{Type: tc.typ, Status: tc.status, Quantity: tc.quantity, Filled: tc.filled, Remaining: tc.remaining}
+		NormalizeOrderLifecycleJournalEvent(&ev)
 		if ev.Status != tc.wantStatus || ev.SendState != tc.wantSend || ev.Remaining != tc.wantRemaining {
 			t.Errorf("%s: status %q, send state %q, remaining %g; want %q, %q, %g", tc.name, ev.Status, ev.SendState, ev.Remaining, tc.wantStatus, tc.wantSend, tc.wantRemaining)
 		}
