@@ -18,6 +18,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstore"
+	"github.com/osauer/canary/v5/internal/daemon/reportsetup"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -291,7 +292,7 @@ func TestReportingStatusPublishesOnlyTypedBrokerAndManifestDiagnostics(t *testin
 	current := *result
 	current.Broker.State, current.Broker.BrokerCode = rpc.ReconReportStateCurrent, ""
 	current.Reason, current.Action = "", ""
-	setReportingOverallStatus(&current, false)
+	reportsetup.SetOverall(&current, false)
 	if current.State != rpc.ReportingStateCurrent || len(current.UnprovedSections) != 0 {
 		t.Fatalf("zero activity stalled current reporting: %+v", current)
 	}
@@ -303,44 +304,6 @@ func TestReportingStatusPublishesOnlyTypedBrokerAndManifestDiagnostics(t *testin
 		if strings.Contains(string(encoded), forbidden) {
 			t.Fatalf("reporting result exposed forbidden value %q", forbidden)
 		}
-	}
-}
-
-func TestReportingRetryDoesNotPromiseUnprovedSectionsWillArrive(t *testing.T) {
-	result := &rpc.ReportingStatusResult{
-		Local:            rpc.ReportingLocalStatus{Enabled: true, QueryConfigured: true, TokenFilePresent: true, TokenFilePrivate: true},
-		Broker:           rpc.ReportingBrokerStatus{State: rpc.ReconReportStateRetryScheduled, Reason: rpc.ReconReportReasonReportNotReady},
-		Evidence:         rpc.ReportingEvidenceStatus{State: rpc.ReportingEvidenceObserved},
-		Requirements:     []rpc.ReportingSectionRequirement{{Key: "trades", Status: flexstmt.QueryRequirementEmpty}},
-		UnprovedSections: []string{"trades"},
-	}
-	setReportingOverallStatus(result, false)
-	if result.State != rpc.ReportingStateBackfilling || strings.Contains(result.Action, "Empty sections remain unproved") {
-		t.Fatalf("reporting retry contract=%+v", result)
-	}
-}
-
-func TestReportingEmptySectionDoesNotBypassLaterFieldValidation(t *testing.T) {
-	var coverage []flexstmt.SectionCoverage
-	for _, section := range flexstmt.CanonicalQueryManifest() {
-		coverage = append(coverage, flexstmt.SectionCoverage{Key: section.Key, Present: true})
-	}
-	check := func() *rpc.ReportingValidationResult {
-		result := newReportingValidationResult()
-		populateReportingValidationEvidence(result, []flexstmt.Statement{{Coverage: coverage}})
-		return result
-	}
-	if result := check(); result.Outcome != rpc.ReportingValidationReady || len(result.UnprovedSections) != 0 {
-		t.Fatalf("empty activity requires intervention: %+v", result)
-	}
-	for i := range coverage {
-		if coverage[i].Key == "transfers" {
-			coverage[i].RowCount = 1
-			coverage[i].ObservedFields = []string{"date"}
-		}
-	}
-	if result := check(); result.Outcome != rpc.ReportingValidationActionRequired || result.ReadyForRotation || len(result.MissingRequirements) == 0 {
-		t.Fatalf("populated transfer escaped field validation: %+v", result)
 	}
 }
 

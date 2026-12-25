@@ -15,6 +15,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/edgebars"
 	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstore"
+	"github.com/osauer/canary/v5/internal/daemon/reportsetup"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -67,7 +68,7 @@ func (s *Server) handleReportingStatus(ctx context.Context) (*rpc.ReportingStatu
 
 	fetch := s.flexFetchStatusAt(now)
 	result.Broker = rpc.ReportingBrokerStatus{
-		State: fetch.State, Reason: fetch.Reason, Reachability: reportingBrokerReachability(fetch),
+		State: fetch.State, Reason: fetch.Reason, Reachability: reportsetup.Reachability(fetch),
 		BrokerCode: fetch.BrokerCode, LastSuccess: fetch.LastSuccess, LastAttempt: fetch.LastAttempt,
 		NextAttempt: fetch.NextAttempt, RetryAutomatic: fetch.RetryAutomatic, Busy: fetch.Busy,
 	}
@@ -100,7 +101,7 @@ func (s *Server) handleReportingStatus(ctx context.Context) (*rpc.ReportingStatu
 		}
 	}
 	result.MissingRequirements = flexstmt.MissingQueryRequirements(currentStatements)
-	result.OptionalSections = reportingOptionalSections(currentStatements)
+	result.OptionalSections = reportsetup.OptionalSections(currentStatements)
 	result.Evidence.SchemaFingerprint = flexstmt.QuerySchemaFingerprint(currentStatements)
 	for _, statement := range allStatements {
 		if statement.ToDate.After(result.Evidence.CoverageTo) {
@@ -116,7 +117,7 @@ func (s *Server) handleReportingStatus(ctx context.Context) (*rpc.ReportingStatu
 		result.Evidence.State = rpc.ReportingEvidenceObserved
 	}
 
-	setReportingOverallStatus(result, loadErr != nil)
+	reportsetup.SetOverall(result, loadErr != nil)
 	if err := rpc.ValidateReportingStatusResult(*result); err != nil {
 		return nil, err
 	}
@@ -222,7 +223,7 @@ func (s *Server) handleReportingValidate(ctx context.Context, req *rpc.Request) 
 	}
 	to := flexfetch.LatestCompletedDate(now)
 	from := to.AddDate(0, 0, -(edgebars.DailyLookbackDays - 1))
-	result := newReportingValidationResult()
+	result := reportsetup.NewValidation()
 
 	query := flexfetch.Query{From: from, To: to, PollAttempts: reportingValidationPollAttempts, QueryID: queryID, TokenPath: tokenPath, Broker: s.testSeams.flexRawDateRangeLockedFn}
 	err = s.flex.lane.Report(ctx, query, func(raw []byte) error {
@@ -235,7 +236,7 @@ func (s *Server) handleReportingValidate(ctx context.Context, req *rpc.Request) 
 		result.Outcome = rpc.ReportingValidationActionRequired
 		result.Reason = reason
 		result.BrokerCode = flexfetch.FailureBrokerCode(err)
-		result.Action = reportingValidationFailureAction(reason, result.BrokerCode, now)
+		result.Action = reportsetup.FailureAction(reason, result.BrokerCode, now)
 	}
 	return result, nil
 }
@@ -260,63 +261,7 @@ func (s *Server) judgeReportingCandidate(result *rpc.ReportingValidationResult, 
 		}
 		return
 	}
-	populateReportingValidationEvidence(result, statements)
-}
-
-func newReportingValidationResult() *rpc.ReportingValidationResult {
-	result := &rpc.ReportingValidationResult{
-		SchemaVersion: rpc.ReportingSchemaVersion, ManifestVersion: flexstmt.ManifestVersion,
-		Outcome: rpc.ReportingValidationActionRequired,
-	}
-	manifest := flexstmt.CanonicalQueryManifest()
-	result.Requirements = make([]rpc.ReportingSectionRequirement, 0, len(manifest))
-	for _, section := range manifest {
-		result.Requirements = append(result.Requirements, rpc.ReportingSectionRequirement{
-			Key: section.Key, Label: section.Label, Status: flexstmt.QueryRequirementNotReceived,
-			LevelOfDetail: section.LevelOfDetail, Fields: append([]string(nil), section.RequiredFields...),
-		})
-	}
-	return result
-}
-
-func populateReportingValidationEvidence(result *rpc.ReportingValidationResult, statements []flexstmt.Statement) {
-	manifest := flexstmt.CanonicalQueryManifest()
-	evidence := flexstmt.QueryRequirementEvidence(statements)
-	result.Requirements = result.Requirements[:0]
-	hasAbsent := false
-	for i, section := range manifest {
-		observed := evidence[i]
-		result.Requirements = append(result.Requirements, rpc.ReportingSectionRequirement{
-			Key: section.Key, Label: section.Label, Status: observed.Status,
-			LevelOfDetail: section.LevelOfDetail, Fields: append([]string(nil), section.RequiredFields...),
-			MissingFields: append([]string(nil), observed.MissingFields...),
-		})
-		switch observed.Status {
-		case flexstmt.QueryRequirementMissing:
-			for _, field := range observed.MissingFields {
-				result.MissingRequirements = append(result.MissingRequirements, section.Key+"."+field)
-			}
-		case flexstmt.QueryRequirementAbsent:
-			hasAbsent = true
-			result.UnprovedSections = append(result.UnprovedSections, section.Key)
-		}
-	}
-	result.SchemaFingerprint = flexstmt.QuerySchemaFingerprint(statements)
-	result.OptionalSections = reportingOptionalSections(statements)
-	switch {
-	case len(result.MissingRequirements) > 0:
-		result.Outcome = rpc.ReportingValidationActionRequired
-		result.Reason = rpc.ReportingReasonFlexQueryIncomplete
-		result.Action = "Keep the active query. In the saved candidate query, open each missing section, keep the named detail level, choose Select All, save, and validate again."
-	case hasAbsent:
-		result.Outcome = rpc.ReportingValidationUnproved
-		result.Reason = rpc.ReportingReasonAbsentSectionsUnproved
-		result.ReadyForRotation = true
-		result.Action = "Some required sections were not returned. Open each absent section in the saved query, choose its named detail level and Select All, save, then validate again. If there was truly no matching activity, IBKR may omit an enabled empty section."
-	default:
-		result.Outcome = rpc.ReportingValidationReady
-		result.ReadyForRotation = true
-	}
+	reportsetup.JudgeEvidence(result, statements)
 }
 
 func validateReportingCandidateAccountScope(statements []flexstmt.Statement, scope stateio.BrokerScope) string {
@@ -349,50 +294,6 @@ func validateReportingCandidateAccountScope(statements []flexstmt.Statement, sco
 	return ""
 }
 
-func reportingOptionalSections(statements []flexstmt.Statement) []rpc.ReportingOptionalSection {
-	evidence := flexstmt.OptionalSectionEvidence(statements)
-	if len(evidence) == 0 {
-		return nil
-	}
-	manifest := flexstmt.OptionalQueryManifest()
-	out := make([]rpc.ReportingOptionalSection, 0, len(manifest))
-	for i, section := range manifest {
-		out = append(out, rpc.ReportingOptionalSection{
-			Key: section.Key, Label: section.Label, Purpose: section.Purpose, Status: evidence[i].Status,
-		})
-	}
-	return out
-}
-
-func reportingValidationFailureAction(reason, brokerCode string, now time.Time) string {
-	if brokerCode == "1003" {
-		return "IBKR reports that no statement is available for the latest completed reporting date; retry after the next statement publication, or review the query/account selection if it persists."
-	}
-	if brokerCode == "1025" && flexfetch.SaturdayMaintenance(now) {
-		return "IBKR's Flex Web Service is in its scheduled Saturday maintenance window (code 1025). Keep the active query and run canary setup reporting again after maintenance."
-	}
-	if brokerCode == "1025" {
-		return "IBKR has paused Flex requests after too many failed attempts (code 1025). Your token and Query ID may be fine: wait a few hours without retrying, then test once more. IBKR does not say how long the pause lasts, and further attempts can prolong it."
-	}
-	switch reason {
-	case rpc.ReconReportReasonServiceInactive:
-		return "Flex Web Service is turned off in IBKR Client Portal (code 1011). Open Flex Queries -> Flex Web Service Configuration, enable Flex Web Service Status, set expiry to 1 Year, generate a token, and validate again."
-	case rpc.ReconReportReasonTokenInvalid:
-		return "IBKR rejected the Flex token (code 1015). Copy the Current Token from Flex Web Service Configuration (not the Query ID) and paste it cleanly without extra spaces."
-	case rpc.ReconReportReasonTokenExpired:
-		return "The Flex token has expired (code 1012). Open Flex Web Service Configuration in IBKR Client Portal, set expiry to 1 Year, generate a new token, and validate again."
-	case rpc.ReconReportReasonIPRestricted:
-		return "The Flex token's IP restriction blocked this machine (code 1013). Update or clear Valid IP Addresses in Flex Web Service Configuration, save, and validate again."
-	case rpc.ReconReportReasonQueryInvalid:
-		return "IBKR rejected the Query ID. Click the info (i) icon next to your saved Activity Flex Query in Client Portal and copy its numeric Query ID under the same account."
-	case rpc.ReconReportReasonReportNotReady, rpc.ReconReportReasonServiceBusy,
-		rpc.ReconReportReasonRateLimited, rpc.ReconReportReasonNetworkUnavailable:
-		return "Keep the active query and retry candidate validation after the broker service recovers."
-	default:
-		return "Keep the active query; IBKR did not return a candidate report Canary could validate."
-	}
-}
-
 func reportingTokenFileStatus(path string) (present, private bool) {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -403,96 +304,4 @@ func reportingTokenFileStatus(path string) (present, private bool) {
 		return false, false
 	}
 	return true, info.Mode().Perm() == 0o600
-}
-
-func reportingBrokerReachability(status rpc.ReconFetchStatus) string {
-	if status.Reason == rpc.ReconReportReasonNetworkUnavailable {
-		return rpc.ReportingReachabilityUnreachable
-	}
-	if status.BrokerCode != "" || !status.LastSuccess.IsZero() {
-		return rpc.ReportingReachabilityReachable
-	}
-	switch status.Reason {
-	case rpc.ReconReportReasonReportNotReady, rpc.ReconReportReasonServiceBusy,
-		rpc.ReconReportReasonRateLimited, rpc.ReconReportReasonTokenInvalid,
-		rpc.ReconReportReasonTokenExpired, rpc.ReconReportReasonQueryInvalid,
-		rpc.ReconReportReasonIPRestricted, rpc.ReconReportReasonServiceInactive,
-		rpc.ReconReportReasonResponseInvalid:
-		return rpc.ReportingReachabilityReachable
-	default:
-		return rpc.ReportingReachabilityUnknown
-	}
-}
-
-func setReportingOverallStatus(result *rpc.ReportingStatusResult, evidenceLoadFailed bool) {
-	hasAbsent := reportingHasRequirementStatus(result.Requirements, flexstmt.QueryRequirementAbsent)
-	switch {
-	case !result.Local.Enabled:
-		result.State, result.Reason = rpc.ReportingStateActionRequired, rpc.ReconReportReasonFlexDisabled
-		result.Action = "Run canary setup reporting to validate and activate your IBKR Activity Flex Query and token."
-		return
-	case !result.Local.QueryConfigured:
-		result.State, result.Reason = rpc.ReportingStateActionRequired, rpc.ReconReportReasonQueryMissing
-		result.Action = "Create the canonical Activity Flex Query and configure its Query ID."
-		return
-	case !result.Local.TokenFilePresent:
-		result.State, result.Reason = rpc.ReportingStateActionRequired, rpc.ReconReportReasonTokenMissing
-		result.Action = "Generate a Flex Web Service token and store it in the configured private token file."
-		return
-	case !result.Local.TokenFilePrivate:
-		result.State, result.Reason = rpc.ReportingStateActionRequired, rpc.ReportingReasonTokenPermissions
-		result.Action = "Change the Flex token file permissions to 0600."
-		return
-	case evidenceLoadFailed:
-		result.State, result.Reason = rpc.ReportingStateUnavailable, rpc.ReconReportReasonAuthorityUnavailable
-		result.Action = "Canary could not inspect retained broker evidence; check local reporting storage."
-		return
-	case result.Broker.BrokerCode == "1025" && flexfetch.SaturdayMaintenance(result.Broker.LastAttempt):
-		result.State, result.Reason = rpc.ReportingStateBackfilling, rpc.ReportingReasonBrokerMaintenance
-		result.Action = "IBKR's Flex service is in its Saturday maintenance; Canary retries automatically."
-		return
-	case result.Broker.BrokerCode == "1025":
-		result.State, result.Reason = rpc.ReportingStateActionRequired, rpc.ReportingReasonBrokerResponseUndocumented
-		result.Action = "IBKR has paused Flex requests after too many failed attempts (code 1025). Canary asks again by itself; do not repeat the setup meanwhile."
-		return
-	case len(result.MissingRequirements) > 0:
-		result.State, result.Reason = rpc.ReportingStateActionRequired, rpc.ReportingReasonFlexQueryIncomplete
-		result.Action = "Open the saved Activity Flex Query. For each missing section shown above, keep the named detail level and choose Select All fields, then save. Canary validates the next report automatically; run canary setup reporting only to check immediately."
-		return
-	case result.Evidence.State == rpc.ReportingEvidenceNotReceived:
-		result.State, result.Reason = rpc.ReportingStateBackfilling, rpc.ReportingReasonReportNotReceived
-		result.Action = "Wait for the first usable report or inspect the broker status below."
-		return
-	case result.Broker.State == rpc.ReconReportStateActionRequired:
-		result.State, result.Reason = rpc.ReportingStateActionRequired, result.Broker.Reason
-		result.Action = "Review the Flex Web Service and Activity Flex Query configuration."
-		return
-	case result.Broker.State == rpc.ReconReportStateUnavailable:
-		result.State, result.Reason = rpc.ReportingStateUnavailable, result.Broker.Reason
-		result.Action = "Restore reporting authority, then run reporting status again."
-		return
-	case result.Broker.State != rpc.ReconReportStateCurrent:
-		result.State, result.Reason = rpc.ReportingStateBackfilling, result.Broker.Reason
-		if hasAbsent {
-			result.Action = "Canary will retry automatically, but a retry cannot prove an absent section. If matching activity should exist, edit the saved query, choose the named detail level and Select All, then save."
-		} else {
-			result.Action = "Canary will retry automatically; use reporting status to follow the next broker check."
-		}
-		return
-	case hasAbsent:
-		result.State = rpc.ReportingStateConfigured
-		result.Reason = rpc.ReportingReasonAbsentSectionsUnproved
-		result.Action = "Open the saved Activity Flex Query. For each absent section shown above, choose the named detail level and Select All fields, then save. Canary validates the next report automatically. If no matching activity exists, IBKR may omit an enabled empty section."
-	default:
-		result.State = rpc.ReportingStateCurrent
-	}
-}
-
-func reportingHasRequirementStatus(requirements []rpc.ReportingSectionRequirement, status string) bool {
-	for _, requirement := range requirements {
-		if requirement.Status == status {
-			return true
-		}
-	}
-	return false
 }
