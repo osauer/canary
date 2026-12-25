@@ -40,7 +40,7 @@ type pushDeliveryProofAuthority struct {
 // witnessed", which is the safe side, and the next app report replaces it.
 var errPushDeliveryProofDiscarded = errors.New("retained push delivery proof discarded")
 
-// bindCore loads the retained proof before the daemon publishes its socket.
+// flexstatements.Bind loads the retained proof before the daemon publishes its socket.
 // A missing document means no app host has reported yet; nothing is written
 // until one does. An unreadable document is discarded, never fatal: a mirror
 // of app evidence must not keep the daemon from starting.

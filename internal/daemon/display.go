@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/fxrates"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
@@ -293,7 +294,7 @@ func (s *Server) displayPnLRates(snapshot ibkr.DisplaySnapshot, scope rpc.Accoun
 		if p.Account != scope.AccountID || ccy == "" || ccy == normCcy(a.BaseCurrency) {
 			continue
 		}
-		if rate, age, ok := s.marketCaches.fxRates.get(a.BaseCurrency, ccy, fxCacheFreshWindow); ok && age >= 0 && displayNumber(rate) != nil {
+		if rate, age, ok := s.marketCaches.fxRates.Get(a.BaseCurrency, ccy, fxrates.FreshWindow); ok && age >= 0 && displayNumber(rate) != nil {
 			rates[ccy] = rate
 		}
 	}

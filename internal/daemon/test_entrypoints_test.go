@@ -15,12 +15,13 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/reconcile"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
-	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -97,31 +98,15 @@ func edgeStatementsForScope(statements []flexstmt.Statement, scope stateio.Broke
 	return out
 }
 
-func selectEdgeOptionEpisodes(in []edgecore.OptionEpisode, limit int) []edgecore.OptionEpisode {
-	ranked := rankEdgeOptionEpisodes(in, limit)
-	return ranked[:min(len(ranked), max(limit, 0))]
-}
-
-func selectEdgeOptionOpenPositions(in []edgecore.OptionOpenPosition, limit int) []edgecore.OptionOpenPosition {
-	ranked := rankEdgeOptionOpenPositions(in, limit)
-	return ranked[:min(len(ranked), max(limit, 0))]
-}
-
 // loadRetainedFlexStatements parses every retained raw statement, newest
 // file first. A file that no longer parses is reported, never skipped
 // silently.
 func loadRetainedFlexStatements() ([]flexstmt.Statement, []string, error) {
-	return loadRetainedFlexStatementsContextSelected(context.Background(), nil, flexEvidenceSelection{IncludeAll: true})
+	return loadRetainedFlexStatementsContextSelected(context.Background(), nil, flexstatements.Selection{IncludeAll: true})
 }
 
-func loadRetainedFlexStatementsContextSelected(ctx context.Context, checkpoint func(string) error, selection flexEvidenceSelection) ([]flexstmt.Statement, []string, error) {
-	return loadRetainedFlexStatementsWith(ctx, checkpoint, selection, nil, func(ctx context.Context, path string) ([]flexstmt.Statement, error) {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return nil, err
-		}
-		return flexstmt.ParseContext(ctx, data)
-	})
+func loadRetainedFlexStatementsContextSelected(ctx context.Context, checkpoint func(string) error, selection flexstatements.Selection) ([]flexstmt.Statement, []string, error) {
+	return (&flexstatements.Cache{}).Load(ctx, checkpoint, selection)
 }
 
 // retainFlexStatement accepts every complete, typed broker report, even when
@@ -130,11 +115,11 @@ func loadRetainedFlexStatementsContextSelected(ctx context.Context, checkpoint f
 // IBKR keeps the same generation timestamp. Exact bytes reuse retained
 // evidence; changed bytes at the same generation are retained as the latest
 // query result. Strictly older broker generations remain rejected.
-func retainFlexStatement(raw []byte) (flexFetchOutcome, error) {
-	return retainFlexStatementSelected(context.Background(), raw, flexEvidenceSelection{IncludeAll: true})
+func retainFlexStatement(raw []byte) (flexstatements.Outcome, error) {
+	return retainFlexStatementSelected(context.Background(), raw, flexstatements.Selection{IncludeAll: true})
 }
 
-func retainFlexStatementSelected(ctx context.Context, raw []byte, selection flexEvidenceSelection) (flexFetchOutcome, error) {
+func retainFlexStatementSelected(ctx context.Context, raw []byte, selection flexstatements.Selection) (flexstatements.Outcome, error) {
 	return retainFlexStatementWithGenerationPolicy(ctx, raw, selection, false)
 }
 
@@ -143,21 +128,10 @@ func retainFlexStatementSelected(ctx context.Context, raw []byte, selection flex
 // not the generation of an unrelated date range. Ordinary fetches retain the
 // global freshness guard. Historical FX acquisition and Edge's statement
 // chunks use this: IBKR can re-serve a range's earlier generation.
-func retainFlexStatementWithGenerationPolicy(ctx context.Context, raw []byte, selection flexEvidenceSelection, historical bool) (flexFetchOutcome, error) {
-	return retainFlexStatementAgainst(ctx, raw, selection, historical, func(ctx context.Context) ([]flexstmt.Statement, []string, error) {
+func retainFlexStatementWithGenerationPolicy(ctx context.Context, raw []byte, selection flexstatements.Selection, historical bool) (flexstatements.Outcome, error) {
+	return flexstatements.Retain(ctx, raw, selection, historical, func(ctx context.Context) ([]flexstmt.Statement, []string, error) {
 		return loadRetainedFlexStatementsContextSelected(ctx, nil, selection)
 	})
-}
-
-// parse shares the same pure parser with readers that have already hashed the
-// files and checked them against the accepted SQLite inventory. Those callers
-// still recheck inventory, query and account authority before serving evidence.
-func (c *retainedFlexCache) parse(ctx context.Context, files []statementProjectionFile) ([]flexstmt.Statement, error) {
-	if err := c.lock(ctx); err != nil {
-		return nil, err
-	}
-	defer func() { <-c.gate }()
-	return c.parseLocked(ctx, files)
 }
 
 // polling reports whether the process-list poller is running.
@@ -331,7 +305,7 @@ func mergeSameContractProposals(proposals []rpc.TradeProposal, channel func(rpc.
 }
 
 func autoExtendEligible(policyStatus string, pol *risk.Constitution, rep *rpc.ReconResult, now time.Time) bool {
-	_, held := autoExtendHoldFor(policyStatus, pol, rep, now)
+	_, held := reconcile.HoldFor(policyStatus, pol, rep, now)
 	return !held
 }
 

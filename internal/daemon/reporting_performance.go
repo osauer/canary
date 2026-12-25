@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
+	"github.com/osauer/canary/v5/internal/daemon/reconcile"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -46,7 +48,7 @@ func (s *Server) handleReportingPerformance(ctx context.Context) (*rpc.Reporting
 		result.Evidence.Reason = rpc.ReconReportReasonStorageFailed
 		return &result, nil
 	}
-	statements, _ = retainedStatementsForScope(statements, scope)
+	statements, _ = flexstatements.ForAccount(statements, scope)
 	result = buildReportingPerformance(statements, now)
 	if err := rpc.ValidateReportingPerformanceResult(result); err != nil {
 		return nil, err
@@ -73,13 +75,13 @@ func buildReportingPerformance(statements []flexstmt.Statement, now time.Time) r
 	if len(statements) == 0 {
 		return result
 	}
-	merged := mergeRetainedStatements(statements)
-	result.BaseCurrency = inferEdgeBaseCurrency(statements)
-	for _, row := range merged.equityByDay {
+	merged := reconcile.Merge(statements)
+	result.BaseCurrency = flexstatements.BaseCurrency(statements)
+	for _, row := range merged.EquityByDay {
 		result.Days = append(result.Days, rpc.PerformanceDay{Day: row.ReportDate.UTC().Format(performanceDayFormat), EquityBase: row.TotalBase})
 	}
 	sort.Slice(result.Days, func(i, j int) bool { return result.Days[i].Day < result.Days[j].Day })
-	for _, flow := range merged.flows {
+	for _, flow := range merged.Flows {
 		if flow.AmountBase == 0 {
 			continue
 		}
@@ -88,17 +90,17 @@ func buildReportingPerformance(statements []flexstmt.Statement, now time.Time) r
 	sort.SliceStable(result.Flows, func(i, j int) bool { return result.Flows[i].Day < result.Flows[j].Day })
 	result.Evidence = rpc.ReportingPerformanceEvidence{
 		State:                rpc.ReportingEvidenceObserved,
-		StatementGeneratedAt: merged.statementAsOf.UTC(),
+		StatementGeneratedAt: merged.StatementAsOf.UTC(),
 		EquityDays:           len(result.Days),
-		UnclassifiedLines:    len(merged.exceptions),
+		UnclassifiedLines:    len(merged.Exceptions),
 	}
-	if !merged.coverageFrom.IsZero() {
-		result.Evidence.CoverageFrom = merged.coverageFrom.UTC().Format(performanceDayFormat)
+	if !merged.CoverageFrom.IsZero() {
+		result.Evidence.CoverageFrom = merged.CoverageFrom.UTC().Format(performanceDayFormat)
 	}
-	if !merged.coverageTo.IsZero() {
-		result.Evidence.CoverageTo = merged.coverageTo.UTC().Format(performanceDayFormat)
+	if !merged.CoverageTo.IsZero() {
+		result.Evidence.CoverageTo = merged.CoverageTo.UTC().Format(performanceDayFormat)
 	}
-	result.YearToDate = performanceYearToDate(statements, result.BaseCurrency, now, merged.coverageTo)
+	result.YearToDate = performanceYearToDate(statements, result.BaseCurrency, now, merged.CoverageTo)
 	return result
 }
 

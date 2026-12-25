@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -28,11 +29,8 @@ func TestActiveFlexRetentionRemainsInsideBrokerLaneAndPreservesReturnedRange(t *
 	srv.testSeams.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
 		return slices.Clone(raw), nil
 	}
-	srv.testSeams.flexRetainRawFn = func(data []byte) (flexFetchOutcome, error) {
-		if srv.flex.flexBrokerMu.TryLock() {
-			srv.flex.flexBrokerMu.Unlock()
-			t.Fatal("active retention ran outside flexBrokerMu")
-		}
+	srv.testSeams.flexRetainRawFn = func(data []byte) (flexstatements.Outcome, error) {
+		requireFlexLaneHeld(t, srv, "active retention ran outside the request lane")
 		retainInsideLane = true
 		return retainFlexStatement(data)
 	}
@@ -90,7 +88,7 @@ func TestReportingCandidateAndActiveFetchSerialize(t *testing.T) {
 	}()
 	select {
 	case <-activeEntered:
-		t.Fatal("active fetch entered while candidate owned flexBrokerMu")
+		t.Fatal("active fetch entered while candidate owned the lane")
 	case <-time.After(50 * time.Millisecond):
 	}
 	close(releaseCandidate)
@@ -100,7 +98,7 @@ func TestReportingCandidateAndActiveFetchSerialize(t *testing.T) {
 	select {
 	case <-activeEntered:
 	case <-time.After(time.Second):
-		t.Fatal("active fetch did not enter after candidate released flexBrokerMu")
+		t.Fatal("active fetch did not enter after candidate released the lane")
 	}
 	if err := <-activeDone; err != nil {
 		t.Fatal(err)
@@ -128,40 +126,6 @@ func TestReportingCandidateEndsAtLatestCompletedFlexDate(t *testing.T) {
 	}
 }
 
-func TestLatestCompletedFlexDateUsesNewYorkCalendar(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		now  time.Time
-		want time.Time
-	}{
-		{
-			name: "after eastern midnight",
-			now:  time.Date(2026, 8, 25, 5, 50, 0, 0, time.UTC),
-			want: time.Date(2026, 8, 24, 0, 0, 0, 0, time.UTC),
-		},
-		{
-			name: "before eastern midnight",
-			now:  time.Date(2026, 8, 26, 2, 0, 0, 0, time.UTC),
-			want: time.Date(2026, 8, 24, 0, 0, 0, 0, time.UTC),
-		},
-		{
-			name: "winter offset",
-			now:  time.Date(2026, 1, 6, 5, 30, 0, 0, time.UTC),
-			want: time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC),
-		},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
-			if got := latestCompletedFlexDate(test.now); !got.Equal(test.want) {
-				t.Fatalf("latest completed date = %s, want %s", got, test.want)
-			}
-		})
-	}
-}
-
 func TestReportingCandidateValidationLeavesNoDurableOrProjectionSideEffects(t *testing.T) {
 	stateHome := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", stateHome)
@@ -181,11 +145,16 @@ func TestReportingCandidateValidationLeavesNoDurableOrProjectionSideEffects(t *t
 			edgeWake: make(chan struct{}, 1),
 		},
 	}
-	srv.flex.flexFetch.state = flexFetchStateV2{
-		Version: flexFetchStateVersion, Stage: rpc.ReconReportStateRetryScheduled,
+	core := openTestCoreStore(t, filepath.Join(privateTestDir(t), "daemon.db"))
+	t.Cleanup(func() { _ = core.Close() })
+	restartFlexCheckWith(t, srv, core, flexCheckDocument{
+		QueryFingerprint: flexstatements.QueryFingerprint("222"), Stage: rpc.ReconReportStateRetryScheduled,
 		LastReason: rpc.ReconReportReasonResponseInvalid, LastBrokerCode: "1025", LastRetryable: true,
+	})
+	beforeState, beforeStatus := readFlexCheckState(t, core), srv.flexFetchStatusAt(srv.now())
+	if beforeStatus.BrokerCode != "1025" {
+		t.Fatalf("setup: the check does not carry the stored state: %+v", beforeStatus)
 	}
-	beforeState := srv.flex.flexFetch.state
 	srv.testSeams.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
 		return slices.Clone(raw), nil
 	}
@@ -197,8 +166,11 @@ func TestReportingCandidateValidationLeavesNoDurableOrProjectionSideEffects(t *t
 	if !result.ReadyForRotation || result.Outcome != rpc.ReportingValidationReady || len(result.UnprovedSections) != 0 || len(result.MissingRequirements) != 0 {
 		t.Fatalf("candidate result = %+v", result)
 	}
-	if !reflect.DeepEqual(srv.flex.flexFetch.state, beforeState) {
-		t.Fatalf("fetch state changed: before %+v after %+v", beforeState, srv.flex.flexFetch.state)
+	if after := readFlexCheckState(t, core); !reflect.DeepEqual(after, beforeState) {
+		t.Fatalf("fetch state changed: before %+v after %+v", beforeState, after)
+	}
+	if after := srv.flexFetchStatusAt(srv.now()); !reflect.DeepEqual(after, beforeStatus) {
+		t.Fatalf("fetch status changed: before %+v after %+v", beforeStatus, after)
 	}
 	if projectionCalls != 0 {
 		t.Fatalf("projection calls = %d", projectionCalls)
@@ -208,7 +180,7 @@ func TestReportingCandidateValidationLeavesNoDurableOrProjectionSideEffects(t *t
 		t.Fatal("candidate validation scheduled an Edge rebuild")
 	default:
 	}
-	dir, err := flexStatementsDirPath()
+	dir, err := flexstatements.Dir()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,14 +248,14 @@ func TestReportingStatusPublishesOnlyTypedBrokerAndManifestDiagnostics(t *testin
 	stateHome := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", stateHome)
 	tokenPath := writeReportingTestToken(t)
-	dir, err := flexStatementsDirPath()
+	dir, err := flexstatements.Dir()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	fixtureName := "flex-" + flexQueryFingerprint("123") + "-fixture.xml"
+	fixtureName := "flex-" + flexstatements.QueryFingerprint("123") + "-fixture.xml"
 	if err := os.WriteFile(filepath.Join(dir, fixtureName), reportingFlexFixture("20260801", "20260824"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -297,12 +269,12 @@ func TestReportingStatusPublishesOnlyTypedBrokerAndManifestDiagnostics(t *testin
 	if err := srv.refreshStatementProjection(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	srv.flex.flexFetch.state = flexFetchStateV2{
-		Version: flexFetchStateVersion, QueryFingerprint: flexQueryFingerprint("123"), Stage: rpc.ReconReportStateRetryScheduled,
-		LastAttempt: now.Add(-time.Minute), TargetDate: dateOnlyUTC(now),
+	restartFlexCheckWith(t, srv, store, flexCheckDocument{
+		QueryFingerprint: flexstatements.QueryFingerprint("123"), Stage: rpc.ReconReportStateRetryScheduled,
+		LastAttempt: now.Add(-time.Minute), TargetDate: flexstatements.DateUTC(now),
 		LastReason: rpc.ReconReportReasonResponseInvalid, LastBrokerCode: "1025", LastRetryable: true,
-		NextAttempt: now.Add(flexRetryAfterFail),
-	}
+		NextAttempt: now.Add(flexstatements.RetryAfterFail),
+	})
 	result, err := srv.handleReportingStatus(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -318,7 +290,7 @@ func TestReportingStatusPublishesOnlyTypedBrokerAndManifestDiagnostics(t *testin
 	current := *result
 	current.Broker.State, current.Broker.BrokerCode = rpc.ReconReportStateCurrent, ""
 	current.Reason, current.Action = "", ""
-	setReportingOverallStatus(&current, false)
+	flexstatements.JudgeSetup(&current, false)
 	if current.State != rpc.ReportingStateCurrent || len(current.UnprovedSections) != 0 {
 		t.Fatalf("zero activity stalled current reporting: %+v", current)
 	}
@@ -330,44 +302,6 @@ func TestReportingStatusPublishesOnlyTypedBrokerAndManifestDiagnostics(t *testin
 		if strings.Contains(string(encoded), forbidden) {
 			t.Fatalf("reporting result exposed forbidden value %q", forbidden)
 		}
-	}
-}
-
-func TestReportingRetryDoesNotPromiseUnprovedSectionsWillArrive(t *testing.T) {
-	result := &rpc.ReportingStatusResult{
-		Local:            rpc.ReportingLocalStatus{Enabled: true, QueryConfigured: true, TokenFilePresent: true, TokenFilePrivate: true},
-		Broker:           rpc.ReportingBrokerStatus{State: rpc.ReconReportStateRetryScheduled, Reason: rpc.ReconReportReasonReportNotReady},
-		Evidence:         rpc.ReportingEvidenceStatus{State: rpc.ReportingEvidenceObserved},
-		Requirements:     []rpc.ReportingSectionRequirement{{Key: "trades", Status: flexstmt.QueryRequirementEmpty}},
-		UnprovedSections: []string{"trades"},
-	}
-	setReportingOverallStatus(result, false)
-	if result.State != rpc.ReportingStateBackfilling || strings.Contains(result.Action, "Empty sections remain unproved") {
-		t.Fatalf("reporting retry contract=%+v", result)
-	}
-}
-
-func TestReportingEmptySectionDoesNotBypassLaterFieldValidation(t *testing.T) {
-	var coverage []flexstmt.SectionCoverage
-	for _, section := range flexstmt.CanonicalQueryManifest() {
-		coverage = append(coverage, flexstmt.SectionCoverage{Key: section.Key, Present: true})
-	}
-	check := func() *rpc.ReportingValidationResult {
-		result := newReportingValidationResult()
-		populateReportingValidationEvidence(result, []flexstmt.Statement{{Coverage: coverage}})
-		return result
-	}
-	if result := check(); result.Outcome != rpc.ReportingValidationReady || len(result.UnprovedSections) != 0 {
-		t.Fatalf("empty activity requires intervention: %+v", result)
-	}
-	for i := range coverage {
-		if coverage[i].Key == "transfers" {
-			coverage[i].RowCount = 1
-			coverage[i].ObservedFields = []string{"date"}
-		}
-	}
-	if result := check(); result.Outcome != rpc.ReportingValidationActionRequired || result.ReadyForRotation || len(result.MissingRequirements) == 0 {
-		t.Fatalf("populated transfer escaped field validation: %+v", result)
 	}
 }
 
@@ -467,14 +401,14 @@ func TestReportingStatusReadsSaturdayFlex1025AsMaintenance(t *testing.T) {
 	stateHome := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", stateHome)
 	tokenPath := writeReportingTestToken(t)
-	dir, err := flexStatementsDirPath()
+	dir, err := flexstatements.Dir()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	fixtureName := "flex-" + flexQueryFingerprint("123") + "-fixture.xml"
+	fixtureName := "flex-" + flexstatements.QueryFingerprint("123") + "-fixture.xml"
 	if err := os.WriteFile(filepath.Join(dir, fixtureName), reportingFlexFixture("20261101", "20261119"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -488,12 +422,12 @@ func TestReportingStatusReadsSaturdayFlex1025AsMaintenance(t *testing.T) {
 	if err := srv.refreshStatementProjection(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	srv.flex.flexFetch.state = flexFetchStateV2{
-		Version: flexFetchStateVersion, QueryFingerprint: flexQueryFingerprint("123"), Stage: rpc.ReconReportStateRetryScheduled,
-		LastAttempt: now.Add(-time.Minute), TargetDate: dateOnlyUTC(now),
+	restartFlexCheckWith(t, srv, store, flexCheckDocument{
+		QueryFingerprint: flexstatements.QueryFingerprint("123"), Stage: rpc.ReconReportStateRetryScheduled,
+		LastAttempt: now.Add(-time.Minute), TargetDate: flexstatements.DateUTC(now),
 		LastReason: rpc.ReconReportReasonResponseInvalid, LastBrokerCode: "1025", LastRetryable: true,
-		NextAttempt: now.Add(flexRetryAfterFail),
-	}
+		NextAttempt: now.Add(flexstatements.RetryAfterFail),
+	})
 	result, err := srv.handleReportingStatus(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -528,7 +462,7 @@ func TestReportingCandidateValidationPinpointsFormatAndBrokerErrors(t *testing.T
 
 	t.Run("service inactive names Flex Web Service toggle and 1 Year expiry", func(t *testing.T) {
 		srv.testSeams.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
-			return nil, flexEnvelopeFailure("1011")
+			return nil, &flexstatements.Failure{Reason: rpc.ReconReportReasonServiceInactive, BrokerCode: "1011", Detail: "IBKR Flex Web Service is inactive"}
 		}
 		params, _ := json.Marshal(rpc.ReportingValidateParams{QueryID: "111", TokenPath: tokenPath})
 		res, err := srv.handleReportingValidate(t.Context(), &rpc.Request{Params: params})
@@ -542,7 +476,7 @@ func TestReportingCandidateValidationPinpointsFormatAndBrokerErrors(t *testing.T
 
 	t.Run("saturday 1025 names maintenance", func(t *testing.T) {
 		srv.testSeams.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
-			return nil, flexEnvelopeFailure("1025")
+			return nil, &flexstatements.Failure{Reason: rpc.ReconReportReasonResponseInvalid, BrokerCode: "1025", Retryable: true, Detail: "IBKR refused the Flex request after too many failed attempts"}
 		}
 		params, _ := json.Marshal(rpc.ReportingValidateParams{QueryID: "111", TokenPath: tokenPath})
 		res, err := srv.handleReportingValidate(t.Context(), &rpc.Request{Params: params})

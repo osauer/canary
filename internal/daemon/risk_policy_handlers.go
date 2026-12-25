@@ -12,6 +12,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/reconcile"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -268,7 +269,7 @@ func (s *Server) reconcileReportAssessmentForScope(reportID string, scope statei
 		return rep, []string{fmt.Sprintf("report %s is superseded; review the current report %s (`canary recon`) and sign that off", reportID, rep.ReportID)}
 	}
 	pol := s.policies.riskPolicies.snapshot().policy
-	rc := reconPolicyOf(pol)
+	rc := reconcile.PolicyOf(pol)
 	if rc == nil {
 		return rep, []string{"recon.* policy keys are unapproved; reconcile is unavailable until they exist in the risk policy"}
 	}

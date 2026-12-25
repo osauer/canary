@@ -5,26 +5,18 @@ package daemon
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"math"
 	"os"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
+	"github.com/osauer/canary/v5/internal/daemon/reconcile"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
-	"github.com/osauer/canary/v5/internal/flexstmt"
-	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
-)
-
-const (
-	backtestEODNote     = "statement series is EOD; the runtime observes intraday — small peak and crossing divergence is expected"
-	backtestGenesisNote = "replay starts at runtime genesis; earlier statement history informs the flow review only"
 )
 
 // buildReconBacktest builds the read-only, full-window flow review and
@@ -37,7 +29,7 @@ func (s *Server) buildReconBacktest() *rpc.ReconBacktestResult {
 	}
 	var health []rpc.SourceHealth
 	pol := s.policies.riskPolicies.snapshot().policy
-	rc := reconPolicyOf(pol)
+	rc := reconcile.PolicyOf(pol)
 	if rc == nil {
 		res.Status = rpc.ReconStatusUnapproved
 		res.Message = "recon.* policy keys are unapproved; write them in the risk policy before the backtest can classify anything"
@@ -66,14 +58,14 @@ func (s *Server) buildReconBacktest() *rpc.ReconBacktestResult {
 		res.InputHealth = append(health, rpc.SourceHealth{Source: "statements", Status: "unavailable"})
 		return res
 	}
-	statements, skipped := retainedStatementsForScope(statements, scope)
-	res.FlowCounts[reconSkippedSiblingStatementsCount] = skipped
+	statements, skipped := flexstatements.ForAccount(statements, scope)
+	res.FlowCounts[reconcile.SkippedSiblings] = skipped
 	if len(statements) == 0 {
 		res.Status = rpc.ReconStatusUnavailable
 		res.Message = "no retained Flex statements belong to the selected account"
 		res.InputHealth = append(health, rpc.SourceHealth{Source: "statements", Status: "unavailable", Notes: []string{
 			rpc.ReconReportReasonReportInvalid,
-			fmt.Sprintf("%s=%d", reconSkippedSiblingStatementsCount, skipped),
+			fmt.Sprintf("%s=%d", reconcile.SkippedSiblings, skipped),
 		}})
 		return res
 	}
@@ -84,14 +76,14 @@ func (s *Server) buildReconBacktest() *rpc.ReconBacktestResult {
 		}
 		res.Status = rpc.ReconStatusDegraded
 	}
-	health = append(health, retainedStatementsHealth(len(problems), skipped))
+	health = append(health, reconcile.StatementsHealth(len(problems), skipped))
 
-	merged := mergeRetainedStatements(statements)
-	res.StatementAsOf = merged.statementAsOf
-	res.CoverageFrom = merged.coverageFrom
-	res.CoverageTo = merged.coverageTo
-	res.ClassifiedCounts = merged.classifiedCounts
-	res.EquityDays = len(merged.equityByDay)
+	merged := reconcile.Merge(statements)
+	res.StatementAsOf = merged.StatementAsOf
+	res.CoverageFrom = merged.CoverageFrom
+	res.CoverageTo = merged.CoverageTo
+	res.ClassifiedCounts = merged.ClassifiedCounts
+	res.EquityDays = len(merged.EquityByDay)
 	res.PolicyFingerprint = &rpc.Fingerprint{Version: rpc.RiskConstitutionFingerprintVersion, Key: pol.FingerprintKey()}
 
 	ctx, err := s.policies.riskCapital.ReplayContextForScope(scope)
@@ -102,7 +94,7 @@ func (s *Server) buildReconBacktest() *rpc.ReconBacktestResult {
 		return res
 	}
 	res.GenesisAt = ctx.GenesisAt
-	matchableFlows, baseline := partitionReconBaselineFlows(merged.flows, ctx)
+	matchableFlows, baseline := reconcile.PartitionBaseline(merged.Flows, ctx)
 	baselineByLine := make(map[string]bool, len(baseline))
 	for _, row := range baseline {
 		baselineByLine[row.LineID] = true
@@ -116,9 +108,9 @@ func (s *Server) buildReconBacktest() *rpc.ReconBacktestResult {
 		return res
 	}
 	if pol.Semantics().StatementReconciliation {
-		events, _, _ = splitV3ReconEvents(events, ctx, res.CoverageTo)
+		events, _, _ = reconcile.SplitEvents(events, ctx, res.CoverageTo)
 	}
-	matchedExceptions, matched := matchReconFlows(matchableFlows, events, rc)
+	matchedExceptions, matched := reconcile.MatchFlows(matchableFlows, events, rc)
 	if pol.Semantics().StatementReconciliation {
 		for i := range matchedExceptions {
 			if matchedExceptions[i].Category == rpc.ReconMissingFromLedger {
@@ -126,7 +118,7 @@ func (s *Server) buildReconBacktest() *rpc.ReconBacktestResult {
 			}
 		}
 	}
-	exceptions := append(merged.exceptions, matchedExceptions...)
+	exceptions := append(merged.Exceptions, matchedExceptions...)
 	if err := s.applyReconDismissalsContext(context.Background(), exceptions, nil, scope); err != nil {
 		s.warnf("reconciliation backtest: risk governance authority unavailable: %v", err)
 		res.Status = rpc.ReconStatusUnavailable
@@ -142,7 +134,7 @@ func (s *Server) buildReconBacktest() *rpc.ReconBacktestResult {
 		}
 	}
 
-	flows := append([]riskcapital.ReconFlow(nil), merged.flows...)
+	flows := append([]riskcapital.ReconFlow(nil), merged.Flows...)
 	sort.Slice(flows, func(i, j int) bool {
 		if flows[i].ValueDate.Equal(flows[j].ValueDate) {
 			return flows[i].ID < flows[j].ID
@@ -173,125 +165,15 @@ func (s *Server) buildReconBacktest() *rpc.ReconBacktestResult {
 		}
 	}
 
-	missing := replayPrerequisites(ctx, pol)
+	missing := reconcile.ReplayPrerequisites(ctx, pol)
 	if len(missing) > 0 {
 		res.Message = "equity replay unavailable: missing " + strings.Join(missing, ", ")
 	} else {
-		res.Replay = buildCapitalReplay(merged, ctx, *pol.Drawdown.WarnConsumedPct, *pol.Drawdown.BlockConsumedPct, *pol.Capital.DeclaredRiskCapital, s.earliestCapitalWarnAt(scope))
+		res.Replay = reconcile.ReplayCapital(merged, ctx, *pol.Drawdown.WarnConsumedPct, *pol.Drawdown.BlockConsumedPct, *pol.Capital.DeclaredRiskCapital, s.earliestCapitalWarnAt(scope))
 	}
-	res.ReportID = reconBacktestReportID(res, pol.FingerprintKey(), reconScopeIdentity(scope))
+	res.ReportID = reconcile.BacktestReportID(res, pol.FingerprintKey(), reconcile.ScopeIdentity(scope))
 	res.InputHealth = health
 	return res
-}
-
-func replayPrerequisites(ctx riskcapital.CapitalReplayContext, pol *risk.Constitution) []string {
-	var missing []string
-	if !ctx.Seeded {
-		missing = append(missing, "seeded runtime capital state")
-	}
-	// Keep the policy checks explicit: these values are operator-owned and
-	// the replay must never invent a threshold.
-	if pol == nil || pol.Drawdown.WarnConsumedPct == nil {
-		missing = append(missing, "drawdown.warn_consumed_pct")
-	}
-	if pol == nil || pol.Drawdown.BlockConsumedPct == nil {
-		missing = append(missing, "drawdown.block_consumed_pct")
-	}
-	if pol == nil || pol.Capital.DeclaredRiskCapital == nil {
-		missing = append(missing, "capital.declared_risk_capital")
-	}
-	return missing
-}
-
-func buildCapitalReplay(merged retainedStatementMerge, ctx riskcapital.CapitalReplayContext, warnPct, blockPct, declared float64, warnRuntimeAt time.Time) *rpc.ReconBacktestReplay {
-	replay := &rpc.ReconBacktestReplay{
-		Notes: []string{backtestEODNote, backtestGenesisNote},
-	}
-	comparable := map[string]*rpc.ReconEquityCheck{}
-	for key, row := range merged.equityByDay {
-		day := row.ReportDate.UTC().Format("2006-01-02")
-		if sample, ok := ctx.DailyValuation[day]; ok {
-			comparable[day] = compareReconValuation(row, merged.statementByDay[key], sample)
-		}
-	}
-	var days []flexstmt.EquityRow
-	for _, row := range merged.equityByDay {
-		if ctx.GenesisAt.IsZero() || !riskcapital.UTCDateBefore(row.ReportDate, ctx.GenesisAt) {
-			days = append(days, row)
-		}
-	}
-	sort.Slice(days, func(i, j int) bool { return days[i].ReportDate.Before(days[j].ReportDate) })
-	replay.Days = len(days)
-	if len(days) > 0 {
-		replay.FirstDay = days[0].ReportDate
-		replay.LastDay = days[len(days)-1].ReportDate
-	}
-
-	var eraFlows []riskcapital.ReconFlow
-	for _, flow := range merged.flows {
-		if ctx.GenesisAt.IsZero() || !riskcapital.UTCDateBefore(flow.ValueDate, ctx.GenesisAt) {
-			eraFlows = append(eraFlows, flow)
-		}
-	}
-	sort.Slice(eraFlows, func(i, j int) bool {
-		if eraFlows[i].ValueDate.Equal(eraFlows[j].ValueDate) {
-			return eraFlows[i].ID < eraFlows[j].ID
-		}
-		return eraFlows[i].ValueDate.Before(eraFlows[j].ValueDate)
-	})
-
-	flowIndex := 0
-	var cumulative float64
-	var havePeak, sawWarn, sawBlock bool
-	for _, row := range days {
-		day := row.ReportDate.UTC().Format("2006-01-02")
-		for flowIndex < len(eraFlows) && eraFlows[flowIndex].ValueDate.UTC().Format("2006-01-02") <= day {
-			cumulative += eraFlows[flowIndex].AmountBase
-			flowIndex++
-		}
-		adjusted := row.TotalBase - cumulative
-		if !havePeak || adjusted > replay.ReplayedPeakBase {
-			havePeak = true
-			replay.ReplayedPeakBase = adjusted
-			replay.ReplayedPeakAt = row.ReportDate
-		}
-		consumed := (replay.ReplayedPeakBase - adjusted) / declared * 100
-		if !sawWarn && consumed >= warnPct {
-			replay.Crossings = append(replay.Crossings, rpc.ReconBacktestCrossing{
-				Tier: "warn", ReplayedAt: row.ReportDate, ReplayedConsumedPct: consumed, RuntimeAt: warnRuntimeAt,
-			})
-			sawWarn = true
-		}
-		if !sawBlock && consumed >= blockPct {
-			replay.Crossings = append(replay.Crossings, rpc.ReconBacktestCrossing{
-				Tier: "block", ReplayedAt: row.ReportDate, ReplayedConsumedPct: consumed, RuntimeAt: ctx.LatchedAt,
-			})
-			sawBlock = true
-		}
-		if sample, ok := ctx.DailyEquity[day]; ok && row.TotalBase != 0 {
-			div := (sample - row.TotalBase) / math.Abs(row.TotalBase) * 100
-			replay.RawSameDayComparisons++
-			if replay.MaxRawSameDayDivergencePct == nil || math.Abs(div) > math.Abs(*replay.MaxRawSameDayDivergencePct) {
-				replay.MaxRawSameDayDivergencePct = &div
-			}
-		}
-		if check := comparable[day]; check != nil && check.DivergencePct != nil {
-			div := *check.DivergencePct
-			replay.SameDayComparisons++
-			if replay.MaxSameDayDivergencePct == nil || math.Abs(div) > math.Abs(*replay.MaxSameDayDivergencePct) {
-				replay.MaxSameDayDivergencePct = &div
-			}
-		}
-	}
-
-	runtimePeak := ctx.AdjustedPeakBase
-	replay.RuntimePeakBase = &runtimePeak
-	replay.RuntimePeakAt = ctx.PeakAsOf
-	if ctx.AdjustedPeakBase != 0 {
-		div := (replay.ReplayedPeakBase - ctx.AdjustedPeakBase) / ctx.AdjustedPeakBase * 100
-		replay.PeakDivergencePct = &div
-	}
-	return replay
 }
 
 func earliestCapitalWarnAt() time.Time {
@@ -348,19 +230,4 @@ func (s *Server) earliestCapitalWarnAt(scope stateio.BrokerScope) time.Time {
 		}
 	}
 	return earliest
-}
-
-func reconBacktestReportID(res *rpc.ReconBacktestResult, fingerprintKey, scopeIdentity string) string {
-	h := sha256.New()
-	fmt.Fprintf(h, "%s|%s|%s|%s|%s|", scopeIdentity, res.CoverageFrom.UTC().Format(time.RFC3339), res.CoverageTo.UTC().Format(time.RFC3339),
-		res.StatementAsOf.UTC().Format(time.RFC3339), fingerprintKey)
-	for _, flow := range res.Flows {
-		fmt.Fprintf(h, "%s|%s|%t\n", flow.LineID, flow.Status, flow.Dismissed)
-	}
-	if res.Replay != nil {
-		for _, crossing := range res.Replay.Crossings {
-			fmt.Fprintf(h, "%s|%s\n", crossing.Tier, crossing.ReplayedAt.UTC().Format(time.RFC3339))
-		}
-	}
-	return "backtest-" + hex.EncodeToString(h.Sum(nil))[:16]
 }

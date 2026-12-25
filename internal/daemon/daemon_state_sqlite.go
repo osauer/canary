@@ -102,7 +102,7 @@ func (s *Server) bindAuthoritativeDaemonState(ctx context.Context, core *coresto
 		return err
 	}
 	s.policies.riskCapital.SetObserveConfirmedFlows(s.observeConfirmedFlows)
-	if err := s.flex.flexFetch.bindCore(ctx, core); err != nil {
+	if err := s.flex.flexFetch.Bind(ctx, core); err != nil {
 		return err
 	}
 	if err := s.accounts.dailyPnLObservations.bindCore(ctx, core); err != nil {

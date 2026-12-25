@@ -9,12 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/reconcile"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
-	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 func TestReconLegacySampleNeedsValuationBasis(t *testing.T) {
@@ -23,7 +22,7 @@ func TestReconLegacySampleNeedsValuationBasis(t *testing.T) {
 	scope := stateio.BrokerScope{Account: "U1234567", Mode: rpc.AccountModeLive}
 	s.policies.riskCapital.Observe(98000, now, s.policies.riskPolicies.snapshot().policy, scope, true)
 	day := utcDate(now.Year(), now.Month(), now.Day())
-	got := s.reconEquityCheck(retainedStatementMerge{equityByDay: map[string]flexstmt.EquityRow{"day": {ReportDate: day, TotalBase: 100000}}}, scope)
+	got := s.reconEquityCheck(reconcile.Merged{EquityByDay: map[string]flexstmt.EquityRow{"day": {ReportDate: day, TotalBase: 100000}}}, scope)
 	if got.DivergencePct != nil {
 		t.Fatalf("date-only sample produced a policy divergence: %v; valuation and FX basis are unproved", *got.DivergencePct)
 	}
@@ -62,7 +61,7 @@ func TestReconCommonValuationBasis(t *testing.T) {
 			native := 40000 + 100*tc.price
 			sample.Currencies["USD"] = rpc.ReconNativeValuation{Equity: native, FXRate: tc.fx}
 			sample.EquityBase = 50000 + native*tc.fx + tc.residual
-			got := compareReconValuation(row, st, sample)
+			got := reconcile.CompareValuation(row, st, sample)
 			if got.Comparability != "comparable" || got.DivergencePct == nil || math.Abs(*got.DivergencePct-tc.residual/row.TotalBase*100) > 1e-10 {
 				t.Fatalf("comparison=%+v", got)
 			}
@@ -83,41 +82,12 @@ func TestReconCommonValuationBasis(t *testing.T) {
 	}
 }
 
-func TestReconMissingOrChangedBasisCannotPass(t *testing.T) {
-	cases := map[string]func(*flexstmt.Statement, *rpc.ReconRuntimeValuation){
-		"FX missing": func(st *flexstmt.Statement, _ *rpc.ReconRuntimeValuation) { delete(st.FX.Rates, "USD") },
-		"runtime FX missing": func(_ *flexstmt.Statement, v *rpc.ReconRuntimeValuation) {
-			v.Currencies["USD"] = rpc.ReconNativeValuation{Equity: 50000}
-		},
-		"native currency absent":  func(_ *flexstmt.Statement, v *rpc.ReconRuntimeValuation) { delete(v.Currencies, "USD") },
-		"different base currency": func(_ *flexstmt.Statement, v *rpc.ReconRuntimeValuation) { v.BaseCurrency = "USD" },
-		"different date":          func(_ *flexstmt.Statement, v *rpc.ReconRuntimeValuation) { v.AsOf = v.AsOf.Add(-24 * time.Hour) },
-		"different quantity":      func(_ *flexstmt.Statement, v *rpc.ReconRuntimeValuation) { v.Positions[0].Quantity = 99 },
-		"missing position":        func(_ *flexstmt.Statement, v *rpc.ReconRuntimeValuation) { v.Positions = nil },
-		"incomplete closing book": func(st *flexstmt.Statement, _ *rpc.ReconRuntimeValuation) {
-			st.FX.Reason = "native_cash_balances_missing"
-		},
-		"incoherent runtime":     func(_ *flexstmt.Statement, v *rpc.ReconRuntimeValuation) { v.Reason = "runtime_valuation_incoherent" },
-		"unsupported instrument": func(st *flexstmt.Statement, _ *rpc.ReconRuntimeValuation) { st.Positions[0].AssetClass = "FUT" },
-	}
-	for name, mutate := range cases {
-		t.Run(name, func(t *testing.T) {
-			row, st, v := reconValuationFixture()
-			mutate(&st, &v)
-			got := compareReconValuation(row, st, v)
-			if got.DivergencePct != nil || got.Comparability == "comparable" || got.Evidence == nil {
-				t.Fatalf("unproved basis passed or evidence lost: %+v", got)
-			}
-		})
-	}
-}
-
 func TestReconValuationEvidenceSurvivesRestartAndIsScoped(t *testing.T) {
 	store, pol, now := recoveryStore(t)
 	row, statement, sample := reconValuationFixture()
 	*now = sample.AsOf
 	store.ObserveWithValuation(sample.EquityBase, riskcapital.MandatePnLReading{}, sample.AsOf, pol, testLiveObserveScope, true, &sample)
-	check := compareReconValuation(row, statement, sample)
+	check := reconcile.CompareValuation(row, statement, sample)
 	rep := &rpc.ReconResult{ReportID: "recon-test-evidence", Equity: check}
 	if err := store.RetainReconValuation(rep, testLiveObserveScope); err != nil {
 		t.Fatal(err)
@@ -191,7 +161,7 @@ func TestReconIncompleteLaterSampleKeepsDayComparable(t *testing.T) {
 	if got := kept(); got.Reason != "" || !got.AsOf.Equal(complete.AsOf) {
 		t.Fatalf("incomplete late sample displaced the complete one: %+v", got)
 	}
-	if got := compareReconValuation(row, statement, kept()); got.Comparability != "comparable" {
+	if got := reconcile.CompareValuation(row, statement, kept()); got.Comparability != "comparable" {
 		t.Fatalf("comparison=%+v", got)
 	}
 
@@ -209,57 +179,12 @@ func TestReconReportIdentityPinsValuationEvidence(t *testing.T) {
 	row, st, sample := reconValuationFixture()
 	pol := newReconV3TestServer(t).policies.riskPolicies.snapshot().policy
 	id := func(check *rpc.ReconEquityCheck) string {
-		return reconReportID(nil, nil, nil, nil, nil, st.FromDate, st.ToDate, st.WhenGenerated, pol, "scope", check)
+		return reconcile.ReportID(nil, nil, nil, nil, nil, st.FromDate, st.ToDate, st.WhenGenerated, pol, "scope", check)
 	}
-	first := id(compareReconValuation(row, st, sample))
+	first := id(reconcile.CompareValuation(row, st, sample))
 	sample.Currencies["USD"] = rpc.ReconNativeValuation{Equity: 50000, FXRate: .97}
-	if id(compareReconValuation(row, st, sample)) == first {
+	if id(reconcile.CompareValuation(row, st, sample)) == first {
 		t.Fatal("changed FX evidence reused a report identity")
-	}
-}
-
-func TestReconCapturesBrokerBasisWithoutInventingMissingRates(t *testing.T) {
-	_, _, sample := reconValuationFixture()
-	raw := &broker.AccountSummary{BaseCurrency: "EUR", BaseCurrencyProvenance: broker.BaseCurrencyExplicitTag, NetLiquidation: new(sample.EquityBase), CurrencyLedger: map[string]broker.CurrencyLedger{
-		"EUR": {NetLiquidationByCurrency: 50000, NetLiquidationObserved: true},
-		"USD": {NetLiquidationByCurrency: 50000, NetLiquidationObserved: true, StockMarketValue: 10000, StockMarketValueText: "10000", ExchangeRate: .96, ExchangeRateObserved: true},
-	}}
-	positions := []*ibkrlib.RawPosition{{ValuationAt: sample.AsOf, Contract: ibkrlib.Contract{ConID: 101, SecType: "STK", Currency: "USD"}, Position: 100, MarketPrice: 100, MarketValue: 10000}}
-	got := captureReconValuation(raw, positions, sample.AsOf, nil)
-	if got == nil || got.Reason != "" || got.Currencies["USD"].FXRate != .96 {
-		t.Fatalf("capture=%+v", got)
-	}
-	row := raw.CurrencyLedger["USD"]
-	row.ExchangeRateObserved = false
-	raw.CurrencyLedger["USD"] = row
-	if got = captureReconValuation(raw, positions, sample.AsOf, nil); got == nil || got.Reason == "" {
-		t.Fatal("unobserved FX rate was accepted")
-	}
-	row.ExchangeRateObserved = true
-	raw.CurrencyLedger["USD"] = row
-	positions[0].MarketValue = 9999
-	if got = captureReconValuation(raw, positions, sample.AsOf, nil); got == nil || got.Reason != "runtime_valuation_incoherent" {
-		t.Fatal("mixed book snapshots were accepted")
-	}
-	positions[0].MarketValue = math.NaN()
-	got = captureReconValuation(raw, positions, sample.AsOf, nil)
-	if _, err := json.Marshal(got); err != nil {
-		t.Fatal("invalid broker value poisoned durable state", err)
-	}
-}
-
-func TestReconBacktestSeparatesRawFromComparableDifference(t *testing.T) {
-	row, st, sample := reconValuationFixture()
-	merged := mergeRetainedStatements([]flexstmt.Statement{st})
-	ctx := riskcapital.CapitalReplayContext{DailyEquity: map[string]float64{"2026-09-23": sample.EquityBase}, DailyValuation: map[string]rpc.ReconRuntimeValuation{"2026-09-23": sample}}
-	got := buildCapitalReplay(merged, ctx, 10, 20, 100000, time.Time{})
-	if got.SameDayComparisons != 1 || got.MaxSameDayDivergencePct == nil || *got.MaxSameDayDivergencePct != 0 || got.MaxRawSameDayDivergencePct == nil || *got.MaxRawSameDayDivergencePct != -2 {
-		t.Fatalf("replay=%+v", got)
-	}
-	delete(ctx.DailyValuation, row.ReportDate.Format("2006-01-02"))
-	got = buildCapitalReplay(merged, ctx, 10, 20, 100000, time.Time{})
-	if got.SameDayComparisons != 0 || got.MaxSameDayDivergencePct != nil || got.RawSameDayComparisons != 1 {
-		t.Fatal("legacy replay counted an unproved pair")
 	}
 }
 
@@ -272,39 +197,10 @@ func TestReconLatestStatementCannotBorrowOlderComparableEvidence(t *testing.T) {
 	s.policies.riskCapital.ObserveWithValuation(sample.EquityBase, riskcapital.MandatePnLReading{}, sample.AsOf, s.policies.riskPolicies.snapshot().policy, scope, true, &sample)
 	latest := row
 	latest.ReportDate = latest.ReportDate.Add(24 * time.Hour)
-	merged := mergeRetainedStatements([]flexstmt.Statement{statement, {AccountID: statement.AccountID, WhenGenerated: statement.WhenGenerated.Add(24 * time.Hour), Equity: []flexstmt.EquityRow{latest}}})
+	merged := reconcile.Merge([]flexstmt.Statement{statement, {AccountID: statement.AccountID, WhenGenerated: statement.WhenGenerated.Add(24 * time.Hour), Equity: []flexstmt.EquityRow{latest}}})
 	got := s.reconEquityCheck(merged, scope)
 	if !got.StatementDate.Equal(latest.ReportDate) || got.DivergencePct != nil {
 		t.Fatalf("borrowed older pair: %+v", got)
-	}
-}
-
-func TestReconCaptureRespectsPublishedWholeUnitPrecision(t *testing.T) {
-	_, _, sample := reconValuationFixture()
-	raw := &broker.AccountSummary{BaseCurrency: "EUR", BaseCurrencyProvenance: broker.BaseCurrencyExplicitTag, NetLiquidation: new(sample.EquityBase), Raw: map[string]string{"$LEDGER:StockMarketValue_USD": "10000"}, CurrencyLedger: map[string]broker.CurrencyLedger{
-		"EUR": {NetLiquidationByCurrency: 50000, NetLiquidationObserved: true},
-		"USD": {NetLiquidationByCurrency: 50000, NetLiquidationObserved: true, StockMarketValue: 10000, StockMarketValueText: "10000", ExchangeRate: .96, ExchangeRateObserved: true},
-	}}
-	positions := []*ibkrlib.RawPosition{{ValuationAt: sample.AsOf, Contract: ibkrlib.Contract{ConID: 101, SecType: "STK", Currency: "USD"}, Position: 100, MarketPrice: 100.002, MarketValue: 10000.20}}
-	got := captureReconValuation(raw, positions, sample.AsOf, nil)
-	if got == nil || got.Reason != "" {
-		t.Fatalf("a book agreeing at the published whole-unit precision was rejected: %+v", got)
-	}
-}
-
-func TestReconPublishedPrecisionIsEvidenceNotTolerance(t *testing.T) {
-	for _, tc := range []struct {
-		total    float64
-		reported string
-		matches  bool
-	}{
-		{10000.20, "10000", true}, {10000.20, "10000.00", false},
-		{10001, "10000", false}, {-10000.20, "-10000", true},
-		{10000, "", false}, {0, "", true}, {10000, "1e4", false}, {0, "NaN", false},
-	} {
-		if got := reconPublishedValueMatches(tc.total, tc.reported); got != tc.matches {
-			t.Errorf("%v vs %q: %t", tc.total, tc.reported, got)
-		}
 	}
 }
 
@@ -327,84 +223,14 @@ func TestReconClosingBasisComesFromTheSingleDayStatement(t *testing.T) {
 		st.FX = &flexstmt.FXSnapshot{Day: daily.FX.Day, Reason: "daily_statement_required"}
 		return st
 	}
-	merged := mergeRetainedStatements([]flexstmt.Statement{window(265, -time.Minute), daily, window(34, 90*time.Minute)})
+	merged := reconcile.Merge([]flexstmt.Statement{window(265, -time.Minute), daily, window(34, 90*time.Minute)})
 	got := s.reconEquityCheck(merged, scope)
 	if got.Comparability != "comparable" || got.DivergencePct == nil {
 		t.Fatalf("the window generated last hid the single day's closing basis: %+v", got)
 	}
 	// Without a single-day statement the day stays unproven.
-	merged = mergeRetainedStatements([]flexstmt.Statement{window(265, -time.Minute), window(34, 90*time.Minute)})
+	merged = reconcile.Merge([]flexstmt.Statement{window(265, -time.Minute), window(34, 90*time.Minute)})
 	if got := s.reconEquityCheck(merged, scope); got.Comparability != "statement_basis_missing" || got.DivergencePct != nil {
 		t.Fatalf("a window without a closing basis passed: %+v", got)
-	}
-}
-
-// The statement keeps sub-cent FX dust in currencies the live account stream
-// never publishes (CHF and HKD under a thousandth). A closing balance that
-// rounds to zero at the cent, the broker's monetary precision, is no
-// balance; anything at a cent or more still needs a runtime slice.
-func TestReconSubCentClosingDustNeedsNoRuntimeSlice(t *testing.T) {
-	row, st, sample := reconValuationFixture()
-	st.FX.Book["CHF"], st.FX.Rates["CHF"] = 0.000004, 1.07
-	st.FX.Book["HKD"], st.FX.Rates["HKD"] = 0.0009, 0.11
-	if got := compareReconValuation(row, st, sample); got.Comparability != "comparable" {
-		t.Fatalf("sub-cent dust blocked the comparison: %+v", got)
-	}
-	st.FX.Book["CHF"] = 0.01
-	if got := compareReconValuation(row, st, sample); got.Comparability != "runtime_currency_basis_missing" || got.DivergencePct != nil {
-		t.Fatalf("a one-cent balance without a runtime slice passed: %+v", got)
-	}
-}
-
-// The first input that cannot be compared names the check, whatever else is
-// wrong after it, and the evidence gathered before it is kept: a refused
-// comparison has no divergence figure but shows how far it got.
-func TestReconValuationNamesTheFirstInputItCannotCompare(t *testing.T) {
-	for _, tc := range []struct {
-		name, want string
-		edit       func(*flexstmt.Statement, *rpc.ReconRuntimeValuation)
-		positions  int
-		market     bool
-	}{
-		{name: "contract listed twice", want: "statement_basis_missing", positions: 1, edit: func(st *flexstmt.Statement, v *rpc.ReconRuntimeValuation) {
-			st.Positions = append(st.Positions, st.Positions[0])
-			v.Currencies = nil
-		}},
-		{name: "unsupported line after a valued one", want: "position_valuation_unsupported", positions: 1, edit: func(st *flexstmt.Statement, _ *rpc.ReconRuntimeValuation) {
-			bond := st.Positions[0]
-			bond.ConID, bond.AssetClass = 102, "BOND"
-			st.Positions = append(st.Positions, bond)
-		}},
-		{name: "zero multiplier", want: "statement_basis_missing", edit: func(st *flexstmt.Statement, _ *rpc.ReconRuntimeValuation) {
-			st.Positions[0].Multiplier = new(0.0)
-		}},
-		{name: "quantity changed", want: "position_inventory_changed", positions: 1, edit: func(_ *flexstmt.Statement, v *rpc.ReconRuntimeValuation) {
-			v.Positions[0].Quantity = 99
-			v.Currencies = nil
-		}},
-		{name: "no runtime currencies", want: "runtime_currency_basis_missing", positions: 1, market: true, edit: func(_ *flexstmt.Statement, v *rpc.ReconRuntimeValuation) {
-			v.Currencies = nil
-		}},
-		{name: "base currency rate is not one", want: "runtime_currency_basis_missing", positions: 1, market: true, edit: func(_ *flexstmt.Statement, v *rpc.ReconRuntimeValuation) {
-			v.Currencies["EUR"] = rpc.ReconNativeValuation{Equity: 50000, FXRate: 1.01}
-		}},
-		{name: "flat line is no holding", want: "comparable", positions: 1, market: true, edit: func(st *flexstmt.Statement, _ *rpc.ReconRuntimeValuation) {
-			flat := st.Positions[0]
-			flat.ConID, flat.Quantity = 102, new(0.0)
-			st.Positions = append(st.Positions, flat)
-		}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			row, st, sample := reconValuationFixture()
-			st.Positions[0].MarkPrice = new(101.0)
-			tc.edit(&st, &sample)
-			got := compareReconValuation(row, st, sample)
-			if got.Comparability != tc.want || (got.DivergencePct != nil) != (tc.want == "comparable") || got.RawDivergencePct == nil {
-				t.Fatalf("check %+v, want %s", got, tc.want)
-			}
-			if len(got.Evidence.StatementPositions) != tc.positions || (got.Evidence.MarketAdjustmentBase == 100) != tc.market {
-				t.Fatalf("evidence kept %d positions and %g of market adjustment", len(got.Evidence.StatementPositions), got.Evidence.MarketAdjustmentBase)
-			}
-		})
 	}
 }

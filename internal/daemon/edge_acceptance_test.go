@@ -4,7 +4,6 @@
 package daemon
 
 import (
-	"crypto/sha256"
 	"math"
 	"os"
 	"path/filepath"
@@ -22,7 +21,6 @@ import (
 )
 
 func TestEdgeAcceptanceBrokerFixtureThroughSQLiteAndRPC(t *testing.T) {
-	t.Parallel()
 	const account = "UEDGEFIXTURE"
 	now := time.Date(2026, time.August, 24, 23, 0, 0, 0, time.UTC)
 	store, projected, evidenceFingerprint := projectEdgeAcceptanceFixture(t, "edge-acceptance-365.xml", account, now)
@@ -149,7 +147,6 @@ func TestEdgeAcceptanceBrokerFixtureThroughSQLiteAndRPC(t *testing.T) {
 }
 
 func TestEdgeAcceptanceZeroTradeFixtureIsHonestAndUseful(t *testing.T) {
-	t.Parallel()
 	const account = "UEDGEZERO"
 	now := time.Date(2026, time.August, 24, 23, 0, 0, 0, time.UTC)
 	store, projected, evidenceFingerprint := projectEdgeAcceptanceFixture(t, "edge-zero-trades-365.xml", account, now)
@@ -195,31 +192,19 @@ func projectEdgeAcceptanceFixture(t *testing.T, name, account string, now time.T
 	if len(statements) != 1 || statements[0].AccountID != account {
 		t.Fatalf("fixture account scope mismatch")
 	}
-	digest := sha256.Sum256(raw)
-	queryFingerprint := flexQueryFingerprint("424242")
-	files, days, records, versions, err := buildStatementProjection([]statementProjectionFile{{name: name, size: int64(len(raw)), digest: digest, data: raw, statements: statements}}, now, queryFingerprint)
-	if err != nil {
-		t.Fatal(err)
-	}
 	store, err := corestore.Open(t.Context(), corestore.Options{Path: filepath.Join(privateTestDir(t), "daemon.db")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	projectionScope := statementProjectionScopeForSelection(flexEvidenceSelection{ActiveQueryFingerprint: queryFingerprint})
-	if err := store.ReplaceStatementProjection(t.Context(), projectionScope, files, days, records, versions); err != nil {
-		t.Fatal(err)
-	}
-	snapshot, err := store.LoadStatementProjectionSnapshot(t.Context(), projectionScope, statementProjectionMaxRows*25, statementProjectionMaxRows)
-	if err != nil {
-		t.Fatal(err)
-	}
-	projected, err := edgeStatementsFromProjection(snapshot, stateio.BrokerScope{Account: account})
-	if err != nil {
-		t.Fatal(err)
-	}
+	seedStatements(t, store, "424242", now, raw)
+	srv := &Server{cfg: &config.Resolved{Flex: config.Flex{QueryID: "424242"}}, coreStore: store}
 	scope := stateio.BrokerScope{Account: account, Mode: rpc.AccountModeLive}
-	return store, projected, edgeProjectionFingerprintSnapshot(snapshot, scope, edgeScopeFingerprint(scope))
+	evidence, err := srv.loadEdgeProjectionEvidence(t.Context(), scope, edgeScopeFingerprint(scope))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return store, evidence.Statements, evidence.Fingerprint
 }
 
 func edgeAcceptanceBars() map[int64][]edgecore.DailyBar {

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/reconcile"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -250,7 +251,7 @@ func cashInterestSideFor(rows []cashInterestTierRow, sectionSeen bool, reason, c
 		return out
 	}
 	out.LastValueDate = latest.Format(time.DateOnly)
-	if age := businessDaysApart(latest, now); age > rpc.CashInterestMaxValueDateBusinessDays {
+	if age := reconcile.BusinessDaysApart(latest, now); age > rpc.CashInterestMaxValueDateBusinessDays {
 		out.Reason = fmt.Sprintf("the latest %s %s row is dated %s, %d business days ago, so the live rate is unknown", ccy, side, out.LastValueDate, age)
 		return out
 	}

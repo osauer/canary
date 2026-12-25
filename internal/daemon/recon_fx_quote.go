@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/fxrates"
+	"github.com/osauer/canary/v5/internal/daemon/reconcile"
 )
 
 // IBKR's account rows answer ExchangeRate 1 for every currency of this account
@@ -26,38 +28,19 @@ import (
 // reading, no quote means rejected, and the unit-rate rejection and the 1%
 // limit stay.
 const (
-	// reconFXQuoteMaxAge bounds the distance between a quote and the sample it
-	// values. An evidence window, not a policy limit: five minutes of drift on
-	// a whole book is far below the divergence the comparison tests.
-	reconFXQuoteMaxAge = 5 * time.Minute
+
 	// reconFXQuoteRetry spaces the attempts per pair, so one failed read leaves
-	// the previous quote inside reconFXQuoteMaxAge.
+	// the previous quote inside quoteMaxAge.
 	reconFXQuoteRetry = 2 * time.Minute
 )
 
-type reconFXQuote struct {
-	Rate   float64 // base units per unit of the currency
-	At     time.Time
-	Source string
-}
-
-// validAt refuses a quote that says nothing a broker row would not (a unit
-// rate) or that is too far from the sample in either direction: the read that
-// takes the quote finishes just after the sample's own clock.
-func (q reconFXQuote) validAt(asOf time.Time) bool {
-	if !positiveFinite(q.Rate) || q.Rate == 1 || q.At.IsZero() || q.Source == "" {
-		return false
-	}
-	return q.At.Sub(asOf).Abs() <= reconFXQuoteMaxAge
-}
-
-type reconFXFetch func(ctx context.Context, currency, base string) (reconFXQuote, error)
+type reconFXFetch func(ctx context.Context, currency, base string) (reconcile.FXQuote, error)
 
 // reconFXQuoteCache holds the latest quote per pair between attempts, so the
 // frequent account reads share one market-data request every reconFXQuoteRetry.
 type reconFXQuoteCache struct {
 	mu        sync.Mutex
-	latest    map[string]reconFXQuote
+	latest    map[string]reconcile.FXQuote
 	attempted map[string]time.Time
 	available map[string]bool
 }
@@ -79,22 +62,22 @@ func (c *reconFXQuoteCache) availabilityChanged(pair string, available bool) boo
 
 // quotes returns the held quotes for the currencies the account rows leave
 // without a usable rate. A currency with a real broker rate takes no request.
-func (c *reconFXQuoteCache) quotes(ctx context.Context, raw *broker.AccountSummary, now time.Time, fetch reconFXFetch) map[string]reconFXQuote {
+func (c *reconFXQuoteCache) quotes(ctx context.Context, raw *broker.AccountSummary, now time.Time, fetch reconFXFetch) map[string]reconcile.FXQuote {
 	if raw == nil || !raw.BaseCurrencyProvenance.Proven() {
 		return nil
 	}
 	base := normCcy(raw.BaseCurrency)
-	out := map[string]reconFXQuote{}
+	out := map[string]reconcile.FXQuote{}
 	for currency, row := range raw.CurrencyLedger {
 		if currency == base || (row.ExchangeRateObserved && row.ExchangeRate != 1) {
 			continue
 		}
-		key := fxPairKey(base, currency)
+		key := fxrates.PairKey(base, currency)
 		c.mu.Lock()
 		due := now.Sub(c.attempted[key]) >= reconFXQuoteRetry
 		if due {
 			if c.attempted == nil {
-				c.attempted, c.latest = map[string]time.Time{}, map[string]reconFXQuote{}
+				c.attempted, c.latest = map[string]time.Time{}, map[string]reconcile.FXQuote{}
 			}
 			c.attempted[key] = now
 		}
@@ -117,9 +100,9 @@ func (c *reconFXQuoteCache) quotes(ctx context.Context, raw *broker.AccountSumma
 
 // fetchReconFXQuote reads one live quote on the current broker session, within
 // the budget the display repair has on the same account read.
-func (s *Server) fetchReconFXQuote(ctx context.Context, currency, base string) (reconFXQuote, error) {
+func (s *Server) fetchReconFXQuote(ctx context.Context, currency, base string) (reconcile.FXQuote, error) {
 	quote, err := s.readReconFXQuote(ctx, currency, base)
-	if pair := fxPairKey(base, currency); s.marketCaches.reconFX.availabilityChanged(pair, err == nil) {
+	if pair := fxrates.PairKey(base, currency); s.marketCaches.reconFX.availabilityChanged(pair, err == nil) {
 		if err != nil {
 			s.infof("reconciliation fx quote %s: unavailable, today's reading waits for one: %v", pair, err)
 		} else {
@@ -129,26 +112,26 @@ func (s *Server) fetchReconFXQuote(ctx context.Context, currency, base string) (
 	return quote, err
 }
 
-func (s *Server) readReconFXQuote(ctx context.Context, currency, base string) (reconFXQuote, error) {
+func (s *Server) readReconFXQuote(ctx context.Context, currency, base string) (reconcile.FXQuote, error) {
 	s.mu.Lock()
 	connector := s.connector
 	s.mu.Unlock()
 	if connector == nil || !connector.IsReady() {
 		// An evidence read never asks for a reconnect, as the preview path would.
-		return reconFXQuote{}, fmt.Errorf("broker session not ready for a %s/%s quote", base, currency)
+		return reconcile.FXQuote{}, fmt.Errorf("broker session not ready for a %s/%s quote", base, currency)
 	}
 	authority, err := s.captureOrderPreviewBrokerAuthority()
 	if err != nil {
-		return reconFXQuote{}, err
+		return reconcile.FXQuote{}, err
 	}
 	if authority == nil {
-		return reconFXQuote{}, fmt.Errorf("no broker session for a %s/%s quote", base, currency)
+		return reconcile.FXQuote{}, fmt.Errorf("no broker session for a %s/%s quote", base, currency)
 	}
 	quoteCtx, cancel := context.WithTimeout(ctx, fxRepairQuoteBudget)
 	defer cancel()
 	fx, err := s.liveExactSessionFX(quoteCtx, authority, currency, base)
 	if err != nil {
-		return reconFXQuote{}, err
+		return reconcile.FXQuote{}, err
 	}
-	return reconFXQuote{Rate: fx.BasePerContract, At: fx.EvidenceAt, Source: fx.Source}, nil
+	return reconcile.FXQuote{Rate: fx.BasePerContract, At: fx.EvidenceAt, Source: fx.Source}, nil
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/fxrates"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/xdgcache"
@@ -23,7 +24,7 @@ func (s *Server) installFXRateCache() {
 		s.logger.Warnf("fx rate cache: resolve dir: %v (persistence disabled)", err)
 		return
 	}
-	s.marketCaches.fxRates = newFXRateCacheWithStoreCold(newFXRateStore(dir), time.Now, s.logger)
+	s.marketCaches.fxRates = fxrates.NewWithStoreCold(fxrates.NewStore(dir), time.Now, s.logger.Infof, s.logger.Warnf)
 }
 
 // installEarningsCache installs the legacy codec path cold for the same
@@ -100,7 +101,7 @@ func (s *Server) installPlatformSettingsStore() {
 	}
 	// New runs before the instance/persistence locks are won. Resolve the
 	// legacy path for the explicit cutover only; never read it here. The Start
-	// winner imports it into an unpublished daemon.db, then bindCore publishes
+	// winner imports it into an unpublished daemon.db, then flexstatements.Bind publishes
 	// the authoritative value.
 	s.policies.platformSettings = &platformSettingsStore{path: path, data: platformSettingsData{Version: platformSettingsDocVersion}}
 }

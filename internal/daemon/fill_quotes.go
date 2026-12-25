@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/fxrates"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/discover"
@@ -1001,7 +1002,7 @@ func (s *Server) fillQuoteFX(ctx context.Context, currency string) (base string,
 		return base, new(1.0), "same_currency", ""
 	}
 	if s.marketCaches.fxRates != nil {
-		if r, _, ok := s.marketCaches.fxRates.get(base, ccy, fxCacheFreshWindow); ok {
+		if r, _, ok := s.marketCaches.fxRates.Get(base, ccy, fxrates.FreshWindow); ok {
 			return base, &r, "cache", ""
 		}
 	}
@@ -1010,13 +1011,13 @@ func (s *Server) fillQuoteFX(ctx context.Context, currency string) (base string,
 		defer cancel()
 		if r, ok := resolveBasePerCurrencyFXRate(fxCtx, c, base, ccy, fillQuoteFXBudget); ok && r > 0 {
 			if s.marketCaches.fxRates != nil {
-				s.marketCaches.fxRates.put(base, ccy, r)
+				s.marketCaches.fxRates.Put(base, ccy, r)
 			}
 			return base, &r, "live", ""
 		}
 	}
 	if s.marketCaches.fxRates != nil {
-		if r, _, ok := s.marketCaches.fxRates.get(base, ccy, fxCacheTTL); ok {
+		if r, _, ok := s.marketCaches.fxRates.Get(base, ccy, fxrates.TTL); ok {
 			return base, &r, "cache_stale", ""
 		}
 	}

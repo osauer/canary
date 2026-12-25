@@ -78,7 +78,11 @@ say what belongs in a part and what stays in the daemon itself.
 | `briefview` | The brief's prose. |
 | `corestore` | The store, `daemon.db`: schema, transactions, backup and recovery. |
 | `coreupgrade` | The schema upgrades of `daemon.db`. |
+| `decisionreview` | The reviews of past decisions, Edge, scorecard and level replay: the daily closes they judge on and the replies they give. |
 | `earnings` | Earnings dates. |
+| `flexstatements` | The broker's Flex statements: asking IBKR for them, judging the query, keeping the files and the store's view of them. |
+| `fxcontrib` | The year's currency contribution and the backfill of the daily statements it lacks. |
+| `fxrates` | The last known good currency rates. |
 | `gammastore` | Zero-gamma storage and settlement arithmetic. |
 | `gammazero` | The zero-gamma compute, its schedule and its served results. |
 | `ibkrpoll` | Budgeted reads of the connector's market data, and what the gateway's refusals and data-farm notices mean. |
@@ -87,6 +91,7 @@ say what belongs in a part and what stays in the daemon itself.
 | `markettape` | The session archive. |
 | `orderbook` | The record of orders: the journal of what was ordered and the fold that says what became of it. |
 | `policyfiles` | The policy files: types, parsing, templates, migration, the effective view and the plausibility check. |
+| `reconcile` | The comparison of the statements with the declared ledger and the runtime book. |
 | `regimecore` | Regime scoring and its caches. |
 | `regimequality` | What is stale or missing in a regime reading, in the words status uses. |
 | `riskcapital` | Capital facts and the drawdown latch. |
@@ -138,9 +143,9 @@ and [Trading Policy](../understand/policy.md) says who decides each control.
 - Writes are not on the seam. The order path calls the concrete
   `*ibkr.Connector` inside the daemon's write transaction.
 - Only `internal/daemon`, its subpackages and the two adapters import a broker
-  client; `gammastore`, `regimecore`, `riskcapital` and `policyfiles` use its
-  types, `earnings`, `gammazero`, `marketevents` and `ibkrpoll` call the connector
-  the daemon hands them, and none holds a connection.
+  client; `gammastore`, `reconcile`, `regimecore`, `riskcapital` and `policyfiles`
+  use its types, `earnings`, `gammazero`, `marketevents` and `ibkrpoll` call the
+  connector the daemon hands them, and none holds a connection.
   `internal/rpc` contracts still carry IBKR identifiers such as ConIDs.
 - Under `opend` the daemon dials OpenD and no IBKR port, and refuses every
   broker write. [moomoo and Futu through OpenD](../start/moomoo-opend.md) says

@@ -28,9 +28,19 @@ briefrows -> gammazero 1
 briefrows -> regimecore 1
 coreupgrade -> corestore 1
 coreupgrade -> stateio 1
+decisionreview -> briefview 1
+decisionreview -> flexstatements 1
+decisionreview -> pkg/ibkr 1
+decisionreview -> regimecore 1
 earnings -> corestore 1
 earnings -> pkg/ibkr 1
 earnings -> stateio 1
+flexstatements -> corestore 1
+flexstatements -> stateio 1
+fxcontrib -> corestore 1
+fxcontrib -> flexstatements 1
+fxrates -> corestore 1
+fxrates -> stateio 1
 gammastore -> corestore 1
 gammastore -> pkg/ibkr 1
 gammastore -> stateio 1
@@ -60,6 +70,9 @@ policyfiles -> briefview 1
 policyfiles -> pkg/ibkr 1
 policyfiles -> riskcapital 1
 policyfiles -> stateio 1
+reconcile -> pkg/ibkr 1
+reconcile -> riskcapital 1
+reconcile -> stateio 1
 regimecore -> corestore 1
 regimecore -> earnings 1
 regimecore -> pkg/ibkr 1
@@ -97,21 +110,13 @@ chain.go 1076
 core_rebalance.go 423
 coverage.go 241
 currency_leveling_orders.go 242
-daemon_statement_projection.go 313
 daily_pnl_close_capture.go 170
 daily_pnl_health.go 183
 data_health.go 391
 data_health_collect.go 235
 delta_reduction.go 337
-edge_authority.go 958
-edge_learning.go 159
-edge_levels.go 305
 edge_protection_context.go 171
 fill_quotes.go 697
-flex_fetch.go 641
-flex_retained_cache.go 186
-fx.go 393
-fx_cache.go 274
 handlers.go 196
 handlers_account.go 223
 handlers_positions_agg.go 672
@@ -170,9 +175,6 @@ protection_policy_manager.go 197
 protective_exit.go 321
 protective_oca.go 163
 protective_stop_guard.go 192
-recon_backtest.go 153
-recon_engine.go 391
-recon_valuation.go 223
 reduce.go 447
 reduce_portfolio.go 310
 reduce_scope.go 187
@@ -181,11 +183,9 @@ regime_decisions.go 201
 regime_fetch_macro.go 386
 regime_fetch_market.go 470
 regime_projection_recovery.go 300
-reporting.go 295
 risk_policy_manager.go 185
 rulebook_policy_manager.go 155
 rulebook_regime_stage.go 209
-scorecard_authority.go 367
 setup_coverage.go 293
 setup_markouts.go 247
 setup_markouts_store.go 230
@@ -239,9 +239,6 @@ dataHealthState in data_health_history.go 25
 dataHealthState in regime_authority_integration.go 1
 engineRuntime in recon_auto_extend.go 2
 engineRuntime in risk_policy_handlers.go 4
-flexRuntime in flex_fetch.go 2
-flexRuntime in fx.go 2
-flexRuntime in reporting.go 2
 gammaComputation in gammazero/read.go 1
 gammaZeroCache in gammazero/service.go 6
 gatewaySchedule in regime_authority_integration.go 1
@@ -289,8 +286,7 @@ earnings/refresh.go 2
 earnings/releases.go 1
 edge_flex_acquisition.go 1
 edge_levels.go 1
-flex_fetch.go 1
-flex_retained_cache.go 1
+flexstatements/cache.go 1
 gateway_app_watch.go 1
 handlers_quote.go 1
 market_data.go 2
@@ -322,8 +318,8 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 55686
-methods of Server and functions that take it 1426
+lines that need nothing of Server 51160
+methods of Server and functions that take it 1422
 
 [lock]
 Server.mu -> gatewayAppWatch.mu 1
@@ -368,8 +364,8 @@ brokerWriteRuntime.brokerWriteMu -> earnings.Cache.mu 1
 brokerWriteRuntime.brokerWriteMu -> earnings.ReleaseList.mu 1
 brokerWriteRuntime.brokerWriteMu -> earnings.TerminalStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> engineRuntime.reconMu 1
-brokerWriteRuntime.brokerWriteMu -> flexFetchState.mu 1
-brokerWriteRuntime.brokerWriteMu -> fxRateCache.mu 1
+brokerWriteRuntime.brokerWriteMu -> flexstatements.DailyCheck.mu 1
+brokerWriteRuntime.brokerWriteMu -> fxrates.Cache.mu 1
 brokerWriteRuntime.brokerWriteMu -> gatewayAppWatch.mu 1
 brokerWriteRuntime.brokerWriteMu -> gatewayRuntime.reviewedTerminalMu 1
 brokerWriteRuntime.brokerWriteMu -> gatewaySetupStore.mu 1
@@ -464,8 +460,8 @@ cashPolicyBookCache.mu -> dailyPnLObservationAuthority.mu 1
 cashPolicyBookCache.mu -> dataHealthState.mu 1
 cashPolicyBookCache.mu -> earnings.TerminalStore.mu 1
 cashPolicyBookCache.mu -> engineRuntime.reconMu 1
-cashPolicyBookCache.mu -> flexFetchState.mu 1
-cashPolicyBookCache.mu -> fxRateCache.mu 1
+cashPolicyBookCache.mu -> flexstatements.DailyCheck.mu 1
+cashPolicyBookCache.mu -> fxrates.Cache.mu 1
 cashPolicyBookCache.mu -> gatewayAppWatch.mu 1
 cashPolicyBookCache.mu -> gatewayRuntime.reviewedTerminalMu 1
 cashPolicyBookCache.mu -> mandateVerdictCache.mu 1
@@ -508,14 +504,14 @@ earnings.Cache.secondaryProbeMu -> earnings.Cache.mu 1
 edgeProtectionJournal.mu -> corestore.Store.healthMu 1
 engineRuntime.reconMu -> corestore.Store.healthMu 1
 engineRuntime.reconMu -> corestore.Store.writeMu 1
-engineRuntime.reconMu -> flexFetchState.mu 1
+engineRuntime.reconMu -> flexstatements.DailyCheck.mu 1
 engineRuntime.reconMu -> reconEvaluationRecord.mu 1
 engineRuntime.reconMu -> riskPolicyManager.mu 1
 engineRuntime.reconMu -> riskcapital.Store.mu 1
-flexFetchState.mu -> corestore.Store.healthMu 1
-flexFetchState.mu -> corestore.Store.writeMu 1
-fxRateCache.mu -> corestore.Store.healthMu 1
-fxRateCache.mu -> corestore.Store.writeMu 1
+flexstatements.DailyCheck.mu -> corestore.Store.healthMu 1
+flexstatements.DailyCheck.mu -> corestore.Store.writeMu 1
+fxrates.Cache.mu -> corestore.Store.healthMu 1
+fxrates.Cache.mu -> corestore.Store.writeMu 1
 gammastore.ExpiryGridStore.mu -> corestore.Store.healthMu 1
 gammastore.ExpiryGridStore.mu -> corestore.Store.writeMu 1
 gammastore.OpenInterestStore.mu -> corestore.Store.healthMu 1
@@ -625,7 +621,7 @@ storageRuntime.holdingLocksMu -> corestore.Store.healthMu 1
 storageRuntime.holdingLocksMu -> corestore.Store.writeMu 1
 storageRuntime.holdingLocksMu -> dataHealthState.mu 1
 storageRuntime.holdingLocksMu -> earnings.TerminalStore.mu 1
-storageRuntime.holdingLocksMu -> fxRateCache.mu 1
+storageRuntime.holdingLocksMu -> fxrates.Cache.mu 1
 storageRuntime.holdingLocksMu -> gatewayAppWatch.mu 1
 storageRuntime.holdingLocksMu -> gatewayRuntime.reviewedTerminalMu 1
 storageRuntime.holdingLocksMu -> opendLineBudget.mu 1

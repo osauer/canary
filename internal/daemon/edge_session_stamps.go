@@ -276,7 +276,7 @@ func (s *Server) edgeChangeSessionStamps(ctx context.Context, executedAt time.Ti
 				Session: date, ClosedAt: &closedAt, ServedAt: &servedAt, RegimeStage: stamp.RegimeStage,
 				SnapshotRevision: stamp.SnapshotRevision, RegimeFingerprintVersion: stamp.RegimeFingerprintVersion,
 				DaemonVersion: stamp.DaemonVersion, DaemonRevision: stamp.DaemonRevision,
-				PremiumBudgetActPct: cloneAmount(stamp.PremiumBudgetActPct), PremiumBudgetSet: stamp.PremiumBudgetSet,
+				PremiumBudgetActPct: cloneFloat64Ptr(stamp.PremiumBudgetActPct), PremiumBudgetSet: stamp.PremiumBudgetSet,
 				RulebookPolicyFingerprint: stamp.RulebookPolicyFingerprint,
 			}
 		}

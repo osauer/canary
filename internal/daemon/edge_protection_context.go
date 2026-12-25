@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/decisionreview"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
@@ -51,7 +52,7 @@ func (s *Server) edgeProtectionEvidence(ctx context.Context, scope stateio.Broke
 	if s == nil || s.coreStore == nil {
 		return nil, nil, ""
 	}
-	fromMS := s.edgeNow().AddDate(0, 0, -edgeFullLookbackDays).Truncate(24 * time.Hour).UnixMilli()
+	fromMS := s.edgeNow().AddDate(0, 0, -decisionreview.FullLookbackDays).Truncate(24 * time.Hour).UnixMilli()
 	executions, submitted, ok := s.edge.edgeProtection.read(ctx, s.coreStore, fromMS)
 	if !ok {
 		return nil, nil, ""

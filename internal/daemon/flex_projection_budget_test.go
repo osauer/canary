@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -25,8 +26,8 @@ func TestStatementProjectionHasALocalBudgetAndAFailureIsSeen(t *testing.T) {
 	s, _ := newFlexScheduleTestServer(t, &now)
 	var logs bytes.Buffer
 	s.logger = NewLogger(&logs, "warn")
-	s.testSeams.flexFetchOnceFn = func(context.Context, time.Time) (flexFetchOutcome, error) {
-		return flexFetchOutcome{Path: "flex-test.xml", CoverageTo: utcDate(2026, 11, 23)}, nil
+	s.testSeams.flexFetchOnceFn = func(context.Context, time.Time) (flexstatements.Outcome, error) {
+		return flexstatements.Outcome{Path: "flex-test.xml", CoverageTo: utcDate(2026, 11, 23)}, nil
 	}
 	var budget time.Duration
 	projection := func(ctx context.Context) error {
@@ -39,16 +40,16 @@ func TestStatementProjectionHasALocalBudgetAndAFailureIsSeen(t *testing.T) {
 	if !s.startFlexFetch(t.Context(), false) {
 		t.Fatal("setup: the statement check did not start")
 	}
-	s.flex.flexFetch.wg.Wait()
-	if budget <= flexHTTPTimeout {
-		t.Fatalf("the projection ran under %s, no more than the HTTP timeout %s", budget, flexHTTPTimeout)
+	waitFlexCheck(t, s)
+	if budget <= 30*time.Second {
+		t.Fatalf("the projection ran under %s, no more than the HTTP timeout %s", budget, 30*time.Second)
 	}
-	state := s.flex.flexFetch.state
+	state := readFlexCheckState(t, s.coreStore)
 	if state.LastReason != rpc.ReconReportReasonProjectionFailed || !state.LastRetryable {
 		t.Fatalf("state = %+v, want a retryable projection failure", state)
 	}
-	if next := state.NextAttempt.Sub(now); next != flexCheckInterval {
-		t.Fatalf("a local projection failure retries in %s, want the check loop's %s", next, flexCheckInterval)
+	if next := state.NextAttempt.Sub(now); next != flexstatements.CheckInterval {
+		t.Fatalf("a local projection failure retries in %s, want the check loop's %s", next, flexstatements.CheckInterval)
 	}
 	line := logs.String()
 	if !strings.Contains(line, "level=WARN") || !strings.Contains(line, "Flex report check failed: projection_failed") || !strings.Contains(line, "ran out of time") {
@@ -56,74 +57,8 @@ func TestStatementProjectionHasALocalBudgetAndAFailureIsSeen(t *testing.T) {
 	}
 
 	// The local retry is due on the check loop's cadence, not the download's.
-	now = now.Add(flexCheckInterval)
+	now = now.Add(flexstatements.CheckInterval)
 	if got := s.flexFetchStatusAt(now); got.State != rpc.ReconReportStateDue {
 		t.Fatalf("status after the local retry interval = %+v, want due", got)
-	}
-}
-
-// The FX backfill spaces its retries while one failure lasts and warns when
-// it starts, when its reason changes and when it recovers, never on every
-// attempt: one Flex outage wrote 870 identical warnings a minute apart.
-func TestFXBackfillBacksOffAndWarnsOnChange(t *testing.T) {
-	var b fxBackoff
-	var delays []time.Duration
-	warned := 0
-	for range 8 {
-		d, changed := b.fail("backfill_network_unavailable")
-		delays = append(delays, d)
-		if changed {
-			warned++
-		}
-	}
-	want := []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 16 * time.Minute, flexRetryAfterFail, flexRetryAfterFail, flexRetryAfterFail}
-	for i := range want {
-		if delays[i] != want[i] {
-			t.Fatalf("retry delays %v, want %v", delays, want)
-		}
-	}
-	if warned != 1 {
-		t.Fatalf("one outage warned %d times, want once", warned)
-	}
-	if d, changed := b.fail("backfill_response_invalid"); !changed || d != time.Minute {
-		t.Fatalf("a new reason: delay %s changed %v, want a minute and a warning", d, changed)
-	}
-	if n, reason := b.succeed(); n != 1 || reason != "backfill_response_invalid" {
-		t.Fatalf("recovery = %d %q", n, reason)
-	}
-	if d, changed := b.fail("backfill_network_unavailable"); !changed || d != time.Minute {
-		t.Fatalf("after recovery: delay %s changed %v, want a fresh start", d, changed)
-	}
-}
-
-// The daily statement check once asked again half an hour after IBKR's
-// lockout, each request adding to the count that keeps the lockout on.
-func TestFlexCheckWaitsOutALockout(t *testing.T) {
-	for _, tc := range []struct {
-		name, code string
-		now        time.Time
-		wait       time.Duration
-	}{
-		{"lockout", "1025", berlinTestTime(t, 2026, 9, 22, 9, 0), 6 * time.Hour},
-		{"Saturday maintenance", "1025", berlinTestTime(t, 2026, 9, 26, 9, 0), flexRetryAfterFail},
-		{"busy", "1009", berlinTestTime(t, 2026, 9, 22, 9, 0), flexRetryAfterFail},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			now := tc.now
-			s, _ := newFlexScheduleTestServer(t, &now)
-			s.testSeams.flexFetchOnceFn = func(context.Context, time.Time) (flexFetchOutcome, error) {
-				return flexFetchOutcome{}, flexEnvelopeFailure(tc.code)
-			}
-			if !s.startFlexFetch(t.Context(), true) {
-				t.Fatal("the check did not start")
-			}
-			s.flex.flexFetch.wg.Wait()
-			s.flex.flexFetch.mu.Lock()
-			next := s.flex.flexFetch.state.NextAttempt
-			s.flex.flexFetch.mu.Unlock()
-			if got := next.Sub(tc.now); got != tc.wait {
-				t.Fatalf("next attempt after %s, want %s", got, tc.wait)
-			}
-		})
 	}
 }

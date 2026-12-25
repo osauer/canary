@@ -13,6 +13,9 @@ import (
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
+	"github.com/osauer/canary/v5/internal/daemon/fxcontrib"
+	"github.com/osauer/canary/v5/internal/daemon/fxrates"
 	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
@@ -171,22 +174,17 @@ type flexRuntime struct {
 	// flexFetch tracks the daily Flex statement ingestion for post-trade
 	// reconciliation (internal-docs/design/post-trade-truth.md). Read-only toward
 	// the broker; sanitized status only, never the token.
-	flexFetch flexFetchState
+	flexFetch flexstatements.DailyCheck
 	// retainedFlex reuses parsed, content-verified evidence for recurring reads.
-	retainedFlex retainedFlexCache
+	retainedFlex flexstatements.Cache
 	// cashInterest keeps the broker's cash interest tiers read from the
 	// retained statements (cash_interest_rates.go).
 	cashInterest cashInterestTiersCache
-	// flexBrokerMu serializes the daily report and Edge's paced historical
-	// ranges. IBKR applies the Flex Web Service limit above Canary's query
-	// identities, so separate workers must still share one request lane.
-	flexBrokerMu    sync.Mutex
-	flexNextRequest time.Time
-	fxMu            sync.Mutex
-	fxRunning       bool
-	fxWorker        bool
-	fxWake          chan struct{}
-	fxReason        string
+	// lane serializes the daily report, Edge's paced historical ranges, the FX
+	// backfill and candidate validation.
+	lane flexstatements.Lane
+	// fxcontrib.Backfill fetches the daily statements the FX contribution lacks.
+	fxBackfill fxcontrib.Backfill
 }
 
 type regimeRuntime struct {
@@ -493,7 +491,7 @@ type marketCacheRuntime struct {
 	// failed FX snapshot quote cannot strip base-currency decoration from
 	// a single positions/account response (see
 	// repairCurrencyLedgerFXRatesCached in fx_cache.go).
-	fxRates *fxRateCache
+	fxRates *fxrates.Cache
 	// reconFX holds live quotes for the reconciliation sample; see recon_fx_quote.go.
 	reconFX reconFXQuoteCache
 	// addContracts keeps option discovery's contract and chain lookups for

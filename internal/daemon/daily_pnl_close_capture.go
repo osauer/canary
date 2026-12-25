@@ -70,7 +70,7 @@ type dailyPnLCloseCaptureAuthority struct {
 	captures map[string]persistedDailyPnLCloseCapture
 }
 
-// bindCore loads retained captures before the daemon publishes its socket.
+// flexstatements.Bind loads retained captures before the daemon publishes its socket.
 // Invalid persisted semantics block startup instead of becoming an empty,
 // falsely clean state.
 func (a *dailyPnLCloseCaptureAuthority) bindCore(ctx context.Context, core *corestore.Store) error {

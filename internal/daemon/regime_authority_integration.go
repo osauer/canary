@@ -120,7 +120,7 @@ func (s *Server) stopServerContextAndWait() {
 	if cache != nil {
 		cache.Wait()
 	}
-	s.flex.flexFetch.stopAndWait()
+	s.flex.flexFetch.StopAndWait()
 	s.edge.edgeWorkerWG.Wait()
 	s.edge.scorecardWorkerWG.Wait()
 	s.bgWG.Wait()

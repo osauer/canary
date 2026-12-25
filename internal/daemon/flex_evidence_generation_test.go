@@ -11,6 +11,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -24,7 +25,7 @@ func TestFlexQueryRotationKeepsRetiredEvidenceOutOfActiveProjection(t *testing.T
 	}
 	t.Cleanup(func() { _ = store.Close() })
 
-	dir, err := flexStatementsDirPath()
+	dir, err := flexstatements.Dir()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +45,7 @@ func TestFlexQueryRotationKeepsRetiredEvidenceOutOfActiveProjection(t *testing.T
 		t.Fatal(err)
 	}
 	oldSelection := srv.flexEvidenceSelection()
-	oldScope := statementProjectionScopeForSelection(oldSelection)
+	oldScope := flexstatements.ScopeFor(oldSelection)
 	legacyRecords, err := store.LoadStatementRecords(t.Context(), oldScope, []string{corestore.StatementRecordMetadata}, 10)
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +63,7 @@ func TestFlexQueryRotationKeepsRetiredEvidenceOutOfActiveProjection(t *testing.T
 	if err != nil || len(oldRecords) != 1 {
 		t.Fatalf("legacy active projection records=%d err=%v", len(oldRecords), err)
 	}
-	oldStatements, err := reportingStatementsFromMetadata(oldRecords)
+	oldStatements, err := flexstatements.Headers(oldRecords)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +78,7 @@ func TestFlexQueryRotationKeepsRetiredEvidenceOutOfActiveProjection(t *testing.T
 	}
 
 	srv.cfg.Flex.QueryID = "222"
-	newFingerprint := flexQueryFingerprint("222")
+	newFingerprint := flexstatements.QueryFingerprint("222")
 	if _, err := srv.retainFlexStatementForQuery(t.Context(), flexGenerationFixture(false), newFingerprint, false); err != nil {
 		t.Fatal(err)
 	}
@@ -88,11 +89,11 @@ func TestFlexQueryRotationKeepsRetiredEvidenceOutOfActiveProjection(t *testing.T
 	if newSelection.ActiveQueryFingerprint != newFingerprint {
 		t.Fatalf("query generation binding=%+v", newSelection)
 	}
-	newRecords, err := store.LoadStatementRecords(t.Context(), statementProjectionScopeForSelection(newSelection), []string{corestore.StatementRecordMetadata}, 10)
+	newRecords, err := store.LoadStatementRecords(t.Context(), flexstatements.ScopeFor(newSelection), []string{corestore.StatementRecordMetadata}, 10)
 	if err != nil || len(newRecords) != 1 {
 		t.Fatalf("replacement active projection records=%d err=%v", len(newRecords), err)
 	}
-	statements, err := reportingStatementsFromMetadata(newRecords)
+	statements, err := flexstatements.Headers(newRecords)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,11 +106,11 @@ func TestFlexQueryRotationKeepsRetiredEvidenceOutOfActiveProjection(t *testing.T
 	if tradeStatus != flexstmt.QueryRequirementEmpty {
 		t.Fatalf("retired complete Trades evidence certified replacement: status=%q", tradeStatus)
 	}
-	srv.flex.flexFetch.state = flexFetchStateV2{
-		Version: flexFetchStateVersion, QueryFingerprint: oldSelection.ActiveQueryFingerprint,
-		Stage: rpc.ReconReportStateActionRequired, LastReason: rpc.ReconReportReasonQueryInvalid,
+	restartFlexCheckWith(t, srv, store, flexCheckDocument{
+		QueryFingerprint: oldSelection.ActiveQueryFingerprint,
+		Stage:            rpc.ReconReportStateActionRequired, LastReason: rpc.ReconReportReasonQueryInvalid,
 		LastBrokerCode: "1012",
-	}
+	})
 	status := srv.flexFetchStatusAt(srv.now())
 	if status.State == rpc.ReconReportStateActionRequired || status.BrokerCode != "" || status.Reason == rpc.ReconReportReasonQueryInvalid {
 		t.Fatalf("retired query broker status certified replacement: %+v", status)

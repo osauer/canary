@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/reconcile"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -35,7 +36,7 @@ func TestOperationalReconCaptureForeignUnitFXNeedsIndependentEvidence(t *testing
 	positions := []*ibkrlib.RawPosition{{ValuationAt: sample.AsOf,
 		Contract: ibkrlib.Contract{ConID: 101, SecType: "STK", Currency: "USD"},
 		Position: 100, MarketPrice: 100, MarketValue: 10000}}
-	got := captureReconValuation(raw, positions, sample.AsOf, nil)
+	got := reconcile.CaptureValuation(raw, positions, sample.AsOf, nil)
 	if got == nil {
 		t.Fatal("missing basis must retain the original account reading")
 	}
@@ -60,7 +61,7 @@ func TestOperationalReconLegacyForeignUnitFXCannotEraseEquityDifference(t *testi
 			legacy.Currencies["USD"] = rpc.ReconNativeValuation{Equity: 50000, FXRate: 1}
 			legacy.Reason = ""
 
-			check := compareReconValuation(row, statement, legacy)
+			check := reconcile.CompareValuation(row, statement, legacy)
 			wantRaw := (legacy.EquityBase - row.TotalBase) / row.TotalBase * 100
 			if check.RuntimeEquityBase == nil || *check.RuntimeEquityBase != legacy.EquityBase ||
 				check.RawDivergencePct == nil || math.Abs(*check.RawDivergencePct-wantRaw) > 1e-10 ||
@@ -74,7 +75,7 @@ func TestOperationalReconLegacyForeignUnitFXCannotEraseEquityDifference(t *testi
 			pol := newReconV3TestServer(t).policies.riskPolicies.snapshot().policy
 			report := cleanReconReport(legacy.AsOf)
 			report.Equity = check
-			hold, held := autoExtendHoldFor(rpc.RiskPolicyStatusActive, pol, report, legacy.AsOf)
+			hold, held := reconcile.HoldFor(rpc.RiskPolicyStatusActive, pol, report, legacy.AsOf)
 			if !held || hold.State != rpc.ReconEvaluationStateWaiting || hold.Reason != rpc.ReconEvaluationReasonAccountValuePending {
 				t.Errorf("unverified legacy basis must wait for evidence, not extend or assert a proved mismatch: held=%t hold=%+v", held, hold)
 			}
@@ -105,9 +106,9 @@ func TestOperationalReconForeignUnitFXUsesLiveQuoteOfTheSample(t *testing.T) {
 		Contract: ibkrlib.Contract{ConID: 101, SecType: "STK", Currency: "USD"},
 		Position: 100, MarketPrice: 100, MarketValue: 10000}}
 	quoteAt := sample.AsOf.Add(time.Second)
-	live := map[string]reconFXQuote{"USD": {Rate: .96, At: quoteAt, Source: orderFXSourceExactSessionQuote}}
+	live := map[string]reconcile.FXQuote{"USD": {Rate: .96, At: quoteAt, Source: orderFXSourceExactSessionQuote}}
 
-	got := captureReconValuation(raw, positions, sample.AsOf, live)
+	got := reconcile.CaptureValuation(raw, positions, sample.AsOf, live)
 	usd := got.Currencies["USD"]
 	if got.Reason != "" || usd.FXRate != .96 || usd.FXSource != orderFXSourceExactSessionQuote || !usd.FXObservedAt.Equal(quoteAt) {
 		t.Fatalf("a live quote at the sample did not establish the rate: %+v", got)
@@ -115,7 +116,7 @@ func TestOperationalReconForeignUnitFXUsesLiveQuoteOfTheSample(t *testing.T) {
 	if eur := got.Currencies["EUR"]; eur.FXRate != 1 || eur.FXSource != "" {
 		t.Fatalf("the base currency needs no quote: %+v", eur)
 	}
-	check := compareReconValuation(row, st, *got)
+	check := reconcile.CompareValuation(row, st, *got)
 	if check.Comparability != "comparable" || check.DivergencePct == nil || math.Abs(*check.DivergencePct) > 1e-9 {
 		t.Fatalf("the sample did not reach the comparison: %+v", check)
 	}
@@ -123,20 +124,20 @@ func TestOperationalReconForeignUnitFXUsesLiveQuoteOfTheSample(t *testing.T) {
 	// The account value stays the starting point: a real difference still reads.
 	short := *got
 	short.EquityBase -= 2000
-	if check = compareReconValuation(row, st, short); check.DivergencePct == nil || math.Abs(*check.DivergencePct+2000.0/95000*100) > 1e-9 || check.Evidence.UnallocatedRuntimeBase != -2000 {
+	if check = reconcile.CompareValuation(row, st, short); check.DivergencePct == nil || math.Abs(*check.DivergencePct+2000.0/95000*100) > 1e-9 || check.Evidence.UnallocatedRuntimeBase != -2000 {
 		t.Fatalf("a quote hid a real residual: %+v", check)
 	}
 
-	for name, quote := range map[string]reconFXQuote{
-		"older than the window": {Rate: .96, At: sample.AsOf.Add(-reconFXQuoteMaxAge - time.Second), Source: orderFXSourceExactSessionQuote},
-		"later than the window": {Rate: .96, At: sample.AsOf.Add(reconFXQuoteMaxAge + time.Second), Source: orderFXSourceExactSessionQuote},
+	for name, quote := range map[string]reconcile.FXQuote{
+		"older than the window": {Rate: .96, At: sample.AsOf.Add(-5*time.Minute - time.Second), Source: orderFXSourceExactSessionQuote},
+		"later than the window": {Rate: .96, At: sample.AsOf.Add(5*time.Minute + time.Second), Source: orderFXSourceExactSessionQuote},
 		"a unit quote":          {Rate: 1, At: quoteAt, Source: orderFXSourceExactSessionQuote},
 		"no observation time":   {Rate: .96, Source: orderFXSourceExactSessionQuote},
 		"no source":             {Rate: .96, At: quoteAt},
 		"not a positive number": {Rate: math.NaN(), At: quoteAt, Source: orderFXSourceExactSessionQuote},
 		"zero":                  {At: quoteAt, Source: orderFXSourceExactSessionQuote},
 	} {
-		got := captureReconValuation(raw, positions, sample.AsOf, map[string]reconFXQuote{"USD": quote})
+		got := reconcile.CaptureValuation(raw, positions, sample.AsOf, map[string]reconcile.FXQuote{"USD": quote})
 		if usd := got.Currencies["USD"]; got.Reason != "runtime_currency_basis_missing" || usd.FXRate != 1 || usd.FXSource != "" {
 			t.Errorf("%s was admitted or rewrote the broker reading: %+v", name, got)
 		}
@@ -159,7 +160,7 @@ func TestOperationalReconBrokerRateOutranksLiveQuote(t *testing.T) {
 	positions := []*ibkrlib.RawPosition{{ValuationAt: sample.AsOf,
 		Contract: ibkrlib.Contract{ConID: 101, SecType: "STK", Currency: "USD"},
 		Position: 100, MarketPrice: 100, MarketValue: 10000}}
-	got := captureReconValuation(raw, positions, sample.AsOf, map[string]reconFXQuote{"USD": {Rate: .9, At: sample.AsOf, Source: orderFXSourceExactSessionQuote}})
+	got := reconcile.CaptureValuation(raw, positions, sample.AsOf, map[string]reconcile.FXQuote{"USD": {Rate: .9, At: sample.AsOf, Source: orderFXSourceExactSessionQuote}})
 	if usd := got.Currencies["USD"]; got.Reason != "" || usd.FXRate != .96 || usd.FXSource != "" || !usd.FXObservedAt.IsZero() {
 		t.Fatalf("capture=%+v", got)
 	}
@@ -181,12 +182,12 @@ func TestOperationalReconFXQuotesAreBoundedAndOnlyForMissingRates(t *testing.T) 
 	}
 	var asked []string
 	failing := false
-	fetch := func(_ context.Context, currency, base string) (reconFXQuote, error) {
+	fetch := func(_ context.Context, currency, base string) (reconcile.FXQuote, error) {
 		asked = append(asked, base+"."+currency)
 		if failing {
-			return reconFXQuote{}, errors.New("no quote")
+			return reconcile.FXQuote{}, errors.New("no quote")
 		}
-		return reconFXQuote{Rate: .9, At: now, Source: orderFXSourceExactSessionQuote}, nil
+		return reconcile.FXQuote{Rate: .9, At: now, Source: orderFXSourceExactSessionQuote}, nil
 	}
 	var cache reconFXQuoteCache
 	got := cache.quotes(t.Context(), raw, now, fetch)

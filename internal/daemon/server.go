@@ -16,6 +16,7 @@ import (
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/fxrates"
 	"github.com/osauer/canary/v5/internal/daemon/gammazero"
 	"github.com/osauer/canary/v5/internal/dial"
 	"github.com/osauer/canary/v5/internal/discover"
@@ -209,7 +210,7 @@ func New(opts Options) *Server {
 			prevCloses:      newPrevCloseCache(),
 			classifications: newClassificationCache[ibkrlib.ConnectorSessionBinding](),
 			greeks:          newGreeksCache(),
-			fxRates:         newFXRateCache(),
+			fxRates:         fxrates.New(time.Now),
 		},
 	}
 	if opts.StateDatabasePath != "" {

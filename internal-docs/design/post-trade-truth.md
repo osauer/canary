@@ -12,8 +12,10 @@ after a trade. It sits beside
 [risk-policy.md](risk-policy.md). The operator's daily procedure is in
 `docs/docs/operate/daily-desk.md`.
 
-Code: `internal/flexstmt` (a pure parser), `internal/daemon/flex_fetch.go`,
-`recon_engine.go` and `recon_auto_extend.go`.
+Code: `internal/flexstmt` (a pure parser) and, in `internal/daemon`, the parts
+`flexstatements` (asking IBKR and keeping the statements) and `reconcile` (the
+comparison), which `flex_fetch.go`, `recon_engine.go` and
+`recon_auto_extend.go` run.
 
 ## Contract
 
