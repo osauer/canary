@@ -70,6 +70,7 @@ say what belongs in a part and what stays in the daemon itself.
 
 | Part | Job |
 |---|---|
+| `accountday` | An account's day as the broker showed it: its value through the session, the P&L at the close and the health of the P&L feed. |
 | `alertshadow` | Alert episodes. |
 | `bondfacts` | What a held bill or bond is worth to its holder: price, yield, rate risk and the gain since purchase. |
 | `bondline` | One bill or bond as the broker lists it: identity, class, size and price conventions, hours and last quote. |

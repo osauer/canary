@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
+	"github.com/osauer/canary/v5/internal/daemon/accountday"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
@@ -24,10 +25,6 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
-
-// dailyPnLStaleGrace is how old the account daily-P&L frame may be before
-// handleAccountSummary asks the connector to self-heal the reqPnL stream.
-const dailyPnLStaleGrace = 90 * time.Second
 
 // handleAccountSummary issues a one-shot reqAccountSummary and converts the
 // result into the wire shape exposed to the CLI.
@@ -243,7 +240,7 @@ func (s *Server) fillAccountDailyPnL(ctx context.Context, c *ibkrlib.Connector, 
 		res.PnLUnrealizedTotal = snap.UnrealizedTotalPnL
 		res.PnLRealizedTotal = snap.RealizedTotalPnL
 		// Self-heal reqPnL when account updates remain live but P&L goes stale.
-		if !snap.AsOf.IsZero() && time.Since(snap.AsOf) >= dailyPnLStaleGrace {
+		if !snap.AsOf.IsZero() && time.Since(snap.AsOf) >= accountday.FrameStaleAfter {
 			marketOpen := false
 			if ses, sErr := marketcal.New().SessionAt(marketcal.MarketUSEquity, time.Now()); sErr == nil {
 				marketOpen = ses.IsOpen
@@ -272,8 +269,8 @@ func (s *Server) observeAccountDailyPnL(res *rpc.AccountResult, scope stateio.Br
 		pnlDue = session.IsOpen
 		pnlSessionKey = session.Date
 	}
-	pnlSource := dailyPnLScopeSource(scope)
-	pnlObservation, pnlObservationErr := s.accounts.dailyPnLObservations.observe(context.Background(), pnlSource, pnlSessionKey, pnlNow, pnlDue, snap, observed)
+	pnlSource := accountday.ScopeSource(scope)
+	pnlObservation, pnlObservationErr := s.accounts.dailyPnLObservations.Observe(context.Background(), pnlSource, pnlSessionKey, pnlNow, pnlDue, snap, observed)
 	if pnlObservationErr != nil {
 		s.logger.Warnf("Daily P&L observation authority degraded: %v", pnlObservationErr)
 	}

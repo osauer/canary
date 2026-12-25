@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package accountday
 
 import (
 	"context"
@@ -20,24 +20,24 @@ import (
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
-const dailyPnLObservationStateKind = "daily_pnl_health"
+const feedKind = "daily_pnl_health"
 
-type dailyPnLObservationDocument struct {
-	Version int                                  `json:"version"`
-	Failure *persistedDailyPnLObservationFailure `json:"failure,omitempty"`
+type feedDocument struct {
+	Version int          `json:"version"`
+	Failure *feedFailure `json:"failure,omitempty"`
 }
 
-type persistedDailyPnLObservationFailure struct {
+type feedFailure struct {
 	SourceKey  string                        `json:"source_key"`
 	SessionKey string                        `json:"session_key"`
 	Status     rpc.DailyPnLObservationStatus `json:"status"`
 	AsOf       time.Time                     `json:"as_of"`
 }
 
-// dailyPnLObservationAuthority retains a detected regular-session failure
+// Feed retains a detected regular-session failure
 // until a newer valid frame proves recovery. Only an opaque scope fingerprint
 // and value-free health state are persisted.
-type dailyPnLObservationAuthority struct {
+type Feed struct {
 	mu            sync.Mutex
 	core          *corestore.Store
 	revision      int64
@@ -45,29 +45,29 @@ type dailyPnLObservationAuthority struct {
 	failure       *rpc.DailyPnLObservation
 }
 
-// flexstatements.Bind loads the retained failure before the daemon publishes its socket.
+// Bind loads the retained failure before the daemon publishes its socket.
 // Invalid persisted semantics block startup instead of becoming an empty,
 // falsely healthy state.
-func (a *dailyPnLObservationAuthority) bindCore(ctx context.Context, core *corestore.Store) error {
+func (a *Feed) Bind(ctx context.Context, core *corestore.Store) error {
 	if a == nil || core == nil {
 		return fmt.Errorf("daily P&L observation SQLite authority is unavailable")
 	}
-	doc, ok, err := core.GetStateDocument(ctx, stateio.DaemonStateScope, dailyPnLObservationStateKind)
+	doc, ok, err := core.GetStateDocument(ctx, stateio.DaemonStateScope, feedKind)
 	if err != nil {
 		return fmt.Errorf("load Daily P&L observation authority: %w", err)
 	}
-	state := dailyPnLObservationDocument{Version: 1}
+	state := feedDocument{Version: 1}
 	if ok {
 		if err := json.Unmarshal(doc.JSON, &state); err != nil {
 			return fmt.Errorf("decode Daily P&L observation authority: %w", err)
 		}
-		if err := validateDailyPnLObservationDocument(state); err != nil {
+		if err := validateFeed(state); err != nil {
 			return err
 		}
 	} else {
 		raw, _ := json.Marshal(state)
 		doc, err = core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
-			ScopeKey: stateio.DaemonStateScope, Kind: dailyPnLObservationStateKind, JSON: raw,
+			ScopeKey: stateio.DaemonStateScope, Kind: feedKind, JSON: raw,
 		})
 		if err != nil {
 			return fmt.Errorf("initialize Daily P&L observation authority: %w", err)
@@ -89,9 +89,11 @@ func (a *dailyPnLObservationAuthority) bindCore(ctx context.Context, core *cores
 	return nil
 }
 
-func (a *dailyPnLObservationAuthority) observe(ctx context.Context, source, sessionKey string, now time.Time, due bool, snap ibkrlib.AccountDailyPnL, hasFrame bool) (rpc.DailyPnLObservation, error) {
+// Observe judges the newest Daily P&L frame of a source and session. due says
+// that a frame ought to have arrived by now.
+func (a *Feed) Observe(ctx context.Context, source, sessionKey string, now time.Time, due bool, snap ibkrlib.AccountDailyPnL, hasFrame bool) (rpc.DailyPnLObservation, error) {
 	now = now.UTC()
-	sourceKey := dailyPnLObservationSourceKey(source)
+	sourceKey := SourceKey(source)
 	sessionKey = strings.TrimSpace(sessionKey)
 
 	a.mu.Lock()
@@ -135,7 +137,7 @@ func (a *dailyPnLObservationAuthority) observe(ctx context.Context, source, sess
 	}
 	if due {
 		status := rpc.DailyPnLObservationMissing
-		if valid && now.Sub(snap.AsOf) >= dailyPnLStaleGrace {
+		if valid && now.Sub(snap.AsOf) >= FrameStaleAfter {
 			status = rpc.DailyPnLObservationStale
 		} else if valid {
 			return rpc.DailyPnLObservation{Status: rpc.DailyPnLObservationOK, SessionKey: sessionKey, AsOf: snap.AsOf.UTC()}, nil
@@ -148,17 +150,18 @@ func (a *dailyPnLObservationAuthority) observe(ctx context.Context, source, sess
 	return rpc.DailyPnLObservation{Status: rpc.DailyPnLObservationNotDue, SessionKey: sessionKey, AsOf: now}, nil
 }
 
-func dailyPnLObservationSourceKey(source string) string {
+// SourceKey is the opaque fingerprint a source is persisted under.
+func SourceKey(source string) string {
 	digest := sha256.Sum256([]byte(strings.TrimSpace(source)))
 	return hex.EncodeToString(digest[:])
 }
 
-func (a *dailyPnLObservationAuthority) recordFailureLocked(ctx context.Context, sourceKey string, status rpc.DailyPnLObservationStatus, sessionKey string, at time.Time) (rpc.DailyPnLObservation, error) {
+func (a *Feed) recordFailureLocked(ctx context.Context, sourceKey string, status rpc.DailyPnLObservationStatus, sessionKey string, at time.Time) (rpc.DailyPnLObservation, error) {
 	if a.failure != nil && a.failureSource == sourceKey && a.failure.Status == status && a.failure.SessionKey == sessionKey {
 		return *a.failure, nil
 	}
 	failure := rpc.DailyPnLObservation{Status: status, SessionKey: sessionKey, AsOf: at.UTC()}
-	if err := a.persistLocked(ctx, dailyPnLObservationDocument{Version: 1, Failure: &persistedDailyPnLObservationFailure{
+	if err := a.persistLocked(ctx, feedDocument{Version: 1, Failure: &feedFailure{
 		SourceKey: sourceKey, SessionKey: sessionKey, Status: status, AsOf: failure.AsOf,
 	}}); err != nil {
 		return failure, err
@@ -168,8 +171,8 @@ func (a *dailyPnLObservationAuthority) recordFailureLocked(ctx context.Context, 
 	return failure, nil
 }
 
-func (a *dailyPnLObservationAuthority) clearFailureLocked(ctx context.Context) error {
-	if err := a.persistLocked(ctx, dailyPnLObservationDocument{Version: 1}); err != nil {
+func (a *Feed) clearFailureLocked(ctx context.Context) error {
+	if err := a.persistLocked(ctx, feedDocument{Version: 1}); err != nil {
 		return err
 	}
 	a.failureSource = ""
@@ -177,7 +180,7 @@ func (a *dailyPnLObservationAuthority) clearFailureLocked(ctx context.Context) e
 	return nil
 }
 
-func (a *dailyPnLObservationAuthority) persistLocked(ctx context.Context, state dailyPnLObservationDocument) error {
+func (a *Feed) persistLocked(ctx context.Context, state feedDocument) error {
 	if a.core == nil {
 		return nil
 	}
@@ -186,7 +189,7 @@ func (a *dailyPnLObservationAuthority) persistLocked(ctx context.Context, state 
 		return fmt.Errorf("encode Daily P&L observation authority: %w", err)
 	}
 	saved, err := a.core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
-		ScopeKey: stateio.DaemonStateScope, Kind: dailyPnLObservationStateKind, ExpectedRevision: a.revision, JSON: raw,
+		ScopeKey: stateio.DaemonStateScope, Kind: feedKind, ExpectedRevision: a.revision, JSON: raw,
 	})
 	if err != nil {
 		return fmt.Errorf("persist Daily P&L observation authority: %w", err)
@@ -195,7 +198,7 @@ func (a *dailyPnLObservationAuthority) persistLocked(ctx context.Context, state 
 	return nil
 }
 
-func validateDailyPnLObservationDocument(doc dailyPnLObservationDocument) error {
+func validateFeed(doc feedDocument) error {
 	if doc.Version != 1 {
 		return fmt.Errorf("daily P&L observation authority has unsupported version %d", doc.Version)
 	}

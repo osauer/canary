@@ -106,13 +106,13 @@ func (s *Server) bindAuthoritativeDaemonState(ctx context.Context, core *coresto
 	if err := s.flex.flexFetch.Bind(ctx, core); err != nil {
 		return err
 	}
-	if err := s.accounts.dailyPnLObservations.bindCore(ctx, core); err != nil {
+	if err := s.accounts.dailyPnLObservations.Bind(ctx, core); err != nil {
 		return err
 	}
-	if err := s.accounts.dailyPnLCloseCaptures.bindCore(ctx, core); err != nil {
+	if err := s.accounts.dailyPnLCloseCaptures.Bind(ctx, core); err != nil {
 		return err
 	}
-	if err := s.accounts.accountIntraday.bindCore(ctx, core); err != nil {
+	if err := s.accounts.accountIntraday.Bind(ctx, core); err != nil {
 		return err
 	}
 	if err := s.orders.brokerPermissions.bindCore(ctx, core); err != nil {

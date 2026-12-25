@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package accountday
 
 import (
 	"testing"
@@ -12,11 +12,11 @@ import (
 )
 
 func TestPnLRepairNeedsValidNewFrameToClearHealth(t *testing.T) {
-	var health dailyPnLObservationAuthority
+	var health Feed
 	now := time.Now().UTC()
 	check := func(snap ibkrlib.AccountDailyPnL, has bool, want rpc.DailyPnLObservationStatus) {
 		t.Helper()
-		got, err := health.observe(t.Context(), "synthetic-scope", "synthetic-session", now, true, snap, has)
+		got, err := health.Observe(t.Context(), "synthetic-scope", "synthetic-session", now, true, snap, has)
 		if err != nil || got.Status != want {
 			t.Fatalf("status=%s error=%v want=%s", got.Status, err, want)
 		}

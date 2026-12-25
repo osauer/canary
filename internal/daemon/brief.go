@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/accountday"
 	"github.com/osauer/canary/v5/internal/daemon/briefrows"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -246,7 +247,7 @@ func (s *Server) composeBriefLastSession(now time.Time) rpc.BriefLastSessionRow 
 		row.BriefRowState = briefview.UnavailableState("close captures bind to one concrete account and mode; the current broker scope names neither")
 		return row
 	}
-	capture, ok := s.accounts.dailyPnLCloseCaptures.captureFor(dailyPnLScopeSource(scope))
+	capture, ok := s.accounts.dailyPnLCloseCaptures.CaptureFor(accountday.ScopeSource(scope))
 	if !ok || capture.SessionKey != date {
 		row.BriefRowState = briefview.UnavailableState(fmt.Sprintf("not captured for %s — the daemon records this figure only while running and connected at the official close", date))
 		return row

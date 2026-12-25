@@ -12,6 +12,9 @@
 #	<section>: <entry> <count> # <reason>
 
 [edge]
+accountday -> corestore 1
+accountday -> pkg/ibkr 1
+accountday -> stateio 1
 alertshadow -> corestore 1
 alertshadow -> earnings 1
 alertshadow -> stateio 1
@@ -153,7 +156,6 @@ strategymonth -> stateio 1
 
 [misplaced]
 account_authority.go 176
-account_intraday.go 223
 add_market.go 413
 alert_shadow_cadence.go 245
 broker_opend.go 166
@@ -167,15 +169,13 @@ cash_sweep_orders.go 225
 core_rebalance.go 220
 coverage.go 241
 currency_leveling_orders.go 242
-daily_pnl_close_capture.go 170
-daily_pnl_health.go 183
 data_health.go 391
 data_health_collect.go 235
 delta_reduction.go 337
 edge_protection_context.go 171
 fill_quotes.go 697
 handlers.go 196
-handlers_account.go 223
+handlers_account.go 222
 index_hedge_order.go 348
 lending_market.go 176
 mandate_options_gate.go 258
@@ -274,13 +274,17 @@ simulation.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 38923
+lines that need nothing of Server 38376
 methods of Server and functions that take it 1725
 
 [lock]
 Server.mu -> gatewayAppWatch.mu 1
-accountIntradayAuthority.mu -> corestore.Store.healthMu 1
-accountIntradayAuthority.mu -> corestore.Store.writeMu 1
+accountday.Closes.mu -> corestore.Store.healthMu 1
+accountday.Closes.mu -> corestore.Store.writeMu 1
+accountday.Feed.mu -> corestore.Store.healthMu 1
+accountday.Feed.mu -> corestore.Store.writeMu 1
+accountday.Samples.mu -> corestore.Store.healthMu 1
+accountday.Samples.mu -> corestore.Store.writeMu 1
 alertRuntime.alertEvidenceMu -> corestore.Store.healthMu 1
 alertRuntime.alertEvidenceMu -> orderbook.OrderJournalStore.evidenceMu 1
 alertRuntime.alertEvidenceMu -> orderbook.OrderJournalStore.mu 1
@@ -294,6 +298,7 @@ brokerPermissionStore.mu -> corestore.Store.healthMu 1
 brokerPermissionStore.mu -> corestore.Store.writeMu 1
 brokerWriteRuntime.brokerWriteMu -> Server.mu 1
 brokerWriteRuntime.brokerWriteMu -> accountSnapshotAuthority.mu 1
+brokerWriteRuntime.brokerWriteMu -> accountday.Feed.mu 1
 brokerWriteRuntime.brokerWriteMu -> alertRuntime.alertEvidenceMu 1
 brokerWriteRuntime.brokerWriteMu -> alertRuntime.protectionOrderSnapshotMu 1
 brokerWriteRuntime.brokerWriteMu -> alertshadow.EpisodeRegistry.mu 1
@@ -313,7 +318,6 @@ brokerWriteRuntime.brokerWriteMu -> corestore.Store.healthMu 1
 brokerWriteRuntime.brokerWriteMu -> corestore.Store.writeMu 1
 brokerWriteRuntime.brokerWriteMu -> currencyLevelingPairs.mu 1
 brokerWriteRuntime.brokerWriteMu -> currencyLevelingRatesCache.mu 1
-brokerWriteRuntime.brokerWriteMu -> dailyPnLObservationAuthority.mu 1
 brokerWriteRuntime.brokerWriteMu -> dataHealthState.mu 1
 brokerWriteRuntime.brokerWriteMu -> decisionLog.mu 1
 brokerWriteRuntime.brokerWriteMu -> earnings.Cache.mu 1
@@ -401,6 +405,7 @@ brokerWriteRuntime.deskExecutionMu -> corestore.Store.healthMu 1
 brokerWriteRuntime.deskExecutionMu -> corestore.Store.writeMu 1
 cashPolicyBookCache.mu -> Server.mu 1
 cashPolicyBookCache.mu -> accountSnapshotAuthority.mu 1
+cashPolicyBookCache.mu -> accountday.Feed.mu 1
 cashPolicyBookCache.mu -> automaticSubmissionStore.mu 1
 cashPolicyBookCache.mu -> bondfacts.YieldRecords.mu 1
 cashPolicyBookCache.mu -> bondline.Directory.mu 1
@@ -412,7 +417,6 @@ cashPolicyBookCache.mu -> coreTargetStore.mu 1
 cashPolicyBookCache.mu -> corestore.Store.healthMu 1
 cashPolicyBookCache.mu -> corestore.Store.writeMu 1
 cashPolicyBookCache.mu -> currencyLevelingRatesCache.mu 1
-cashPolicyBookCache.mu -> dailyPnLObservationAuthority.mu 1
 cashPolicyBookCache.mu -> dataHealthState.mu 1
 cashPolicyBookCache.mu -> earnings.TerminalStore.mu 1
 cashPolicyBookCache.mu -> engineRuntime.reconMu 1
@@ -452,10 +456,6 @@ coreTargetStore.mu -> corestore.Store.healthMu 1
 coreTargetStore.mu -> corestore.Store.writeMu 1
 corestore.Store.writeMu -> corestore.Store.healthMu 1
 currencyLevelingRatesCache.mu -> corestore.Store.healthMu 1
-dailyPnLCloseCaptureAuthority.mu -> corestore.Store.healthMu 1
-dailyPnLCloseCaptureAuthority.mu -> corestore.Store.writeMu 1
-dailyPnLObservationAuthority.mu -> corestore.Store.healthMu 1
-dailyPnLObservationAuthority.mu -> corestore.Store.writeMu 1
 earnings.Cache.mu -> corestore.Store.healthMu 1
 earnings.Cache.mu -> corestore.Store.writeMu 1
 earnings.Cache.secondaryProbeMu -> earnings.Cache.mu 1

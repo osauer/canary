@@ -11,6 +11,7 @@ import (
 	"github.com/osauer/canary/v5/internal/breadth/spx"
 	brokerOpenD "github.com/osauer/canary/v5/internal/broker/opend"
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/accountday"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/charthistory"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
@@ -578,16 +579,16 @@ type accountRuntime struct {
 	cashLedger       cashLedgerAuthority
 	// dailyPnLObservations keeps an observed same-session feed failure visible
 	// after the close until a newer valid frame proves recovery.
-	dailyPnLObservations dailyPnLObservationAuthority
+	dailyPnLObservations accountday.Feed
 	// fillQuotes retains the quote at every fill Canary places or observes and
 	// polls the account's executions; nil until daemon.db is bound.
 	fillQuotes *fillQuoteRuntime
 	// dailyPnLCloseCaptures pins each scope's account Daily P&L at the
 	// official close, the only figure that may serve as the last completed
 	// session's result.
-	dailyPnLCloseCaptures dailyPnLCloseCaptureAuthority
+	dailyPnLCloseCaptures accountday.Closes
 	// accountIntraday records each session's net liquidation for display.
-	accountIntraday accountIntradayAuthority
+	accountIntraday accountday.Samples
 	// pushDeliveryProof retains the app host's latest Web Push delivery
 	// proof; the daemon itself never sends a push.
 	pushDeliveryProof pushDeliveryProofAuthority
