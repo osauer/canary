@@ -30,7 +30,12 @@ func (p *pair) apart() {
 	defer p.c.Unlock()
 	var wg sync.WaitGroup
 	wg.Go(func() { p.takeB() })
+	p.helped(&wg)
+	wg.Wait()
 }
+
+// helped starts work on a group its caller waits for.
+func (p *pair) helped(wg *sync.WaitGroup) { wg.Go(func() {}) }
 
 // borrowed returns a pair it was given, which makes it no constructor.
 func borrowed(p *cacheRuntime) *cacheRuntime {

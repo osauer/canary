@@ -27,8 +27,9 @@
 //	            that has no exported name
 //
 //	total       the root's lines that need nothing of Server, in all files, and
-//	            the methods of Server with the functions that take it; so
-//	            neither a split file nor a Server parameter hides a breach
+//	            the methods of Server, and of a type that has it for a field,
+//	            with the functions that take it; so neither a split file nor
+//	            a Server parameter hides a breach
 //	lock        which lock is taken while another is held; like [edge] it is
 //	            the design, and a cycle in it always fails
 //
@@ -250,6 +251,9 @@ func analyse(root string, pkgs []*packages.Package, used map[export]bool) (debt,
 	}
 	d := debt{}
 	surface(pkgs, used, d)
+	for part := range rootImports {
+		d.add("edge", part+" (tests) -> internal/daemon", 1)
+	}
 	graph := newLockGraph()
 	inDaemon := func(p *packages.Package) bool {
 		return p.PkgPath == rootPath || strings.HasPrefix(p.PkgPath, rootPath+"/")
@@ -434,11 +438,25 @@ func holdsServer(dd decl, server types.Object) bool {
 	if !ok {
 		return false
 	}
-	if recvNamed(fn) == server {
+	if r := recvNamed(fn); r == server || r != nil && carriesServer(r, server) {
 		return true
 	}
 	for v := range fn.Type().(*types.Signature).Params().Variables() {
 		if n := named(v.Type()); n != nil && n == server {
+			return true
+		}
+	}
+	return false
+}
+
+// carriesServer reports whether a type has a field that is Server.
+func carriesServer(t *types.TypeName, server types.Object) bool {
+	s, ok := t.Type().Underlying().(*types.Struct)
+	if !ok {
+		return false
+	}
+	for f := range s.Fields() {
+		if n := named(f.Type()); n != nil && n == server {
 			return true
 		}
 	}
@@ -495,6 +513,13 @@ func globals(p *packages.Package, d debt) {
 				}
 			case *ast.IncDecStmt:
 				changed[base(n.X)] = true
+			case *ast.CallExpr: // atomic.AddInt64(&v, 1)
+				if sel, ok := n.Fun.(*ast.SelectorExpr); ok && len(n.Args) > 0 {
+					fn, _ := p.TypesInfo.Uses[sel.Sel].(*types.Func)
+					if u, ok := n.Args[0].(*ast.UnaryExpr); ok && u.Op == token.AND && fn != nil && fn.Pkg() != nil && fn.Pkg().Path() == "sync/atomic" {
+						changed[base(u.X)] = true
+					}
+				}
 			}
 			return true
 		})
@@ -599,6 +624,9 @@ func hiddenIn(o types.Object) []string {
 	return out
 }
 
+// rootImports are the parts one of whose test files imports the root.
+var rootImports = map[string]bool{}
+
 type export struct{ path, name string }
 
 // testUses reads what the test files name in other packages. Test files are
@@ -634,6 +662,13 @@ func testUses(root string) (map[export]bool, error) {
 				n = i.Name.Name
 			}
 			names[n] = p
+		}
+		if dir, ok := strings.CutPrefix(filepath.ToSlash(filepath.Dir(path)), filepath.ToSlash(filepath.Join(root, "internal/daemon"))+"/"); ok {
+			for _, i := range f.Imports {
+				if i.Path.Value == strconv.Quote(rootPath) {
+					rootImports[dir] = true
+				}
+			}
 		}
 		if len(names) == 0 {
 			return nil
@@ -722,9 +757,51 @@ func collected(p *packages.Package, in ast.Node, g *ast.GoStmt) bool {
 	return found
 }
 
+// unwaited reports a WaitGroup.Go call on a variable of the function itself
+// that the function never waits for. A group it was given is its caller's.
+func unwaited(p *packages.Package, in ast.Node, c *ast.CallExpr) bool {
+	from := in.Pos()
+	if fd, ok := in.(*ast.FuncDecl); ok && fd.Body != nil {
+		from = fd.Body.Pos()
+	}
+	local := func(c *ast.CallExpr, method string) types.Object {
+		sel, ok := c.Fun.(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != method {
+			return nil
+		}
+		id, ok := ast.Unparen(sel.X).(*ast.Ident)
+		if !ok {
+			return nil
+		}
+		v, ok := p.TypesInfo.Uses[id].(*types.Var)
+		if !ok || v.Pos() < from || v.Pos() > in.End() {
+			return nil
+		}
+		if n := named(v.Type()); n == nil || n.Pkg() == nil || n.Pkg().Path() != "sync" || n.Name() != "WaitGroup" {
+			return nil
+		}
+		return v
+	}
+	group := local(c, "Go")
+	if group == nil {
+		return false
+	}
+	found := false
+	ast.Inspect(in, func(n ast.Node) bool {
+		if w, ok := n.(*ast.CallExpr); ok && local(w, "Wait") == group {
+			found = true
+		}
+		return !found
+	})
+	return !found
+}
+
 func goroutines(p *packages.Package, d debt) {
 	for _, dd := range decls(p) {
 		ast.Inspect(dd.node, func(n ast.Node) bool {
+			if c, ok := n.(*ast.CallExpr); ok && unwaited(p, dd.node, c) {
+				d.add("goroutine", where(p, c.Pos()), 1)
+			}
 			if g, ok := n.(*ast.GoStmt); ok && !waited(p, g) && !collected(p, dd.node, g) {
 				d.add("goroutine", where(p, g.Pos()), 1)
 			}

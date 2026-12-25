@@ -249,7 +249,7 @@ subs.go 1
 
 [total]
 lines that need nothing of Server 48098
-methods of Server and functions that take it 1420
+methods of Server and functions that take it 1751
 
 [lock]
 Server.mu -> gatewayAppWatch.mu 1

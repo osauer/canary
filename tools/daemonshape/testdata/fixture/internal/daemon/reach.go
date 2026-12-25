@@ -18,3 +18,8 @@ func (s *Server) allowed() int {
 	<-done
 	return 0
 }
+
+// carrier hides Server in a field; its method counts with Server's own.
+type carrier struct{ s *Server }
+
+func (c carrier) hidden() int { return c.s.reach() }

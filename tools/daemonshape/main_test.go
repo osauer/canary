@@ -20,23 +20,26 @@ func TestAnalyseFindsEachBreach(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	used := map[export]bool{}
+	used, err := testUses(root)
+	if err != nil {
+		t.Fatal(err)
+	}
 	uses(pkgs, used)
 	got, err := analyse(root, pkgs, used)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := debt{
-		"edge":      {"mute -> good": 1, "mute -> pkg/ibkr": 1},
+		"edge":      {"mute -> good": 1, "mute -> pkg/ibkr": 1, "mute (tests) -> internal/daemon": 1},
 		"doc":       {"mute has no package comment": 1},
 		"misplaced": {"long.go": 164},
-		"total":     {"lines that need nothing of Server": 201, "methods of Server and functions that take it": 3},
+		"total":     {"lines that need nothing of Server": 204, "methods of Server and functions that take it": 4},
 		"lock":      {"pair.a -> pair.b": 1},
-		"global":    {"last in mute/mute.go": 1},
-		"goroutine": {"reach.go": 1},
+		"global":    {"last in mute/mute.go": 1, "calls in mute/mute.go": 1},
+		"goroutine": {"reach.go": 1, "mute/mute.go": 1},
 		"write":     {"mute calls SubmitOrder in mute/mute.go": 1},
 		"forward":   {"limit in server.go": 1, "twice in server.go": 1},
-		"surface":   {"NewBox in good/good.go": 1, "Reveal in mute/mute.go": 1, "Reveal has a hidden type in mute/mute.go": 1, "Send in mute/mute.go": 1},
+		"surface":   {"NewBox in good/good.go": 1, "Reveal in mute/mute.go": 1, "Reveal has a hidden type in mute/mute.go": 1, "Send in mute/mute.go": 1, "Count in mute/mute.go": 1},
 	}
 	for _, s := range sections {
 		if !maps.Equal(got[s], want[s]) {
