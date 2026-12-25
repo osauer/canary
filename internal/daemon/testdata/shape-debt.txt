@@ -634,15 +634,15 @@ goroutine: marketlines/marketlines.go 1 # one loop per line, which ends with its
 goroutine: order_lifecycle.go 1 # withdraws an unprotected entry at the broker, outside the reader's callback; shutdown must not wait for the broker
 goroutine: protection_order_snapshot.go 1 # one open-order read at the broker, on a deadline of its own; shutdown must not wait for the broker
 goroutine: regime_gate.go 1 # one measurement of at most 45 seconds; ended early it would publish a gate without readings
-goroutine: regimecore/rows_macro.go 2 # two reads the function waits for, each on its own budget
+goroutine: regimecore/rows_macro.go 2 # two reads on deadlines of their own under the caller's context, which ends both when the function stops waiting
 goroutine: regimecore/snapshot_cache.go 1 # Wait waits for this refresh through the channel it closes
 goroutine: rulebook_concentration.go 1 # its contract lookup at the broker does not end with its context; shutdown must not wait for it
 goroutine: rulebook_regime_stage.go 1 # ends with the server context; the refresh it asks for is waited for by the snapshot cache
 goroutine: server.go 1 # the accept loop ends when Stop closes its listener
 goroutine: server_breadth_lane.go 1 # dials the bulk connection; shutdown must not wait for a handshake
-goroutine: server_connect.go 9 # steps of the broker connection: they end with the server context or the handshake, and a wait would hold the disconnect that ends their reads
+goroutine: server_connect.go 9 # broker connection steps and loops that end with the server context or the handshake, and one warm-up of contract lookups with its own time limits; a wait would hold the disconnect that ends their reads
 goroutine: server_transport.go 1 # one per client connection; a wait would let a client hold up the stop
-goroutine: setuprecord/coverage.go 1 # one flusher at a time; closing the recorder waits for it through flushDone
+goroutine: setuprecord/coverage.go 1 # one flusher at a time; shutdown waits for it for two seconds at most
 misplaced: account_authority.go 180 # the one account read every reader shares: a single flight bound to the session and the broker scope it was asked in
 misplaced: broker_permissions.go 210 # what a preview showed of the account's trading permissions, beside the refusal and the preview that rest on it
 misplaced: cash_policy_device.go 220 # proves that the owner's pinned device signed exactly these terms; without that proof a save from Desk changes no order cap
