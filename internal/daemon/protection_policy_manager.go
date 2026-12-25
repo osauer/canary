@@ -5,9 +5,6 @@ package daemon
 
 import (
 	"context"
-	"errors"
-	"fmt"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -117,7 +114,7 @@ func (m *protectionPolicyManager) reloadHeld() {
 	if m.now != nil {
 		now = m.now().UTC()
 	}
-	read, err := m.loadPolicy()
+	read, err := policyfiles.LoadProtection(m.path)
 	if err != nil {
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -128,22 +125,22 @@ func (m *protectionPolicyManager) reloadHeld() {
 		// The policy in force keeps generating reduce-only proposals: a broken
 		// file never blocks exits or trims. Only pre-authorised submission
 		// pauses until the file reads again.
-		st := protectionPolicyStatus(m.active, rpc.ProtectionPolicyStatusError, read.source, err.Error()+protectionPolicyInForceNote(m.fileAdopted), now)
+		st := protectionPolicyStatus(m.active, rpc.ProtectionPolicyStatusError, read.Source, err.Error()+protectionPolicyInForceNote(m.fileAdopted), now)
 		st.Path = m.path
 		st.Review = m.status.Review
 		m.status = st
 		return
 	}
-	policy, source := read.policy, read.source
+	policy, source := read.Policy, read.Source
 	fp := policyfiles.ProtectionFingerprint(policy)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	adopt := func(statusKind string) {
 		m.active = policy
-		st := protectionPolicyStatus(policy, statusKind, source, policyfiles.RetiredProtectionNote(read.retired), now)
+		st := protectionPolicyStatus(policy, statusKind, source, policyfiles.RetiredProtectionNote(read.Retired), now)
 		st.Path = m.path
-		st.Review = read.review
+		st.Review = read.Review
 		m.status = st
 		m.lastFingerprint = fp
 		m.fileAdopted = source == "file"
@@ -168,12 +165,12 @@ func (m *protectionPolicyManager) reloadHeld() {
 		adopt(rpc.ProtectionPolicyStatusActive)
 	case source == "file" && policy.PolicyVersion == m.active.PolicyVersion && policyfiles.SameEffective(policyfiles.EffectiveProtectionFingerprint(policy), policyfiles.EffectiveProtectionFingerprint(m.active)):
 		m.active, m.lastFingerprint = policy, fp
-		st := protectionPolicyStatus(m.active, m.status.Status, source, policyfiles.RetiredProtectionNote(read.retired), now)
+		st := protectionPolicyStatus(m.active, m.status.Status, source, policyfiles.RetiredProtectionNote(read.Retired), now)
 		if st.Status == "" || st.Status == rpc.ProtectionPolicyStatusDrift || st.Status == rpc.ProtectionPolicyStatusError {
 			st.Status = rpc.ProtectionPolicyStatusActive
 		}
 		st.Path = m.path
-		st.Review = read.review
+		st.Review = read.Review
 		m.status = st
 	case policy.PolicyVersion <= m.active.PolicyVersion && fp.Key != m.lastFingerprint.Key:
 		st := protectionPolicyStatus(m.active, rpc.ProtectionPolicyStatusDrift, source, "policy file changed without a higher policy_version; the policy in force keeps generating reduce-only proposals, and pre-authorised submission pauses until policy_version is raised", now)
@@ -190,35 +187,6 @@ func protectionPolicyInForceNote(fileAdopted bool) string {
 		return "; the last good policy stays in force for reduce-only proposals, and pre-authorised submission pauses until the file reads again"
 	}
 	return "; Canary's defaults stay in force for reduce-only proposals, and pre-authorised submission pauses until the file reads again"
-}
-
-// protectionPolicyRead is one read of the owner's file: the policy, where it
-// came from, and the retired keys it still carries.
-type protectionPolicyRead struct {
-	policy  policyfiles.Protection
-	source  string
-	retired []string
-	review  string
-}
-
-func (m *protectionPolicyManager) loadPolicy() (protectionPolicyRead, error) {
-	if m == nil || strings.TrimSpace(m.path) == "" {
-		p := policyfiles.DefaultProtection()
-		return protectionPolicyRead{policy: p, source: "embedded-default"}, policyfiles.ValidateProtection(p)
-	}
-	data, err := os.ReadFile(m.path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			p := policyfiles.DefaultProtection()
-			return protectionPolicyRead{policy: p, source: "embedded-default"}, policyfiles.ValidateProtection(p)
-		}
-		return protectionPolicyRead{source: "file"}, fmt.Errorf("read protection policy %s: %w", m.path, err)
-	}
-	p, retired, err := policyfiles.ParseProtection(data)
-	if err != nil {
-		return protectionPolicyRead{source: "file"}, fmt.Errorf("protection policy %s: %w", m.path, err)
-	}
-	return protectionPolicyRead{policy: p, source: "file", retired: retired, review: policyfiles.FileReview(data)}, nil
 }
 
 func protectionPolicyStatus(p policyfiles.Protection, status, source, message string, at time.Time) rpc.ProtectionPolicyStatus {

@@ -151,7 +151,7 @@ alert_shadow_cadence.go 245
 broker_opend.go 166
 broker_permissions.go 201
 cash_policy_device.go 212
-cash_policy_edit.go 877
+cash_policy_edit.go 856
 cash_policy_handlers.go 178
 cash_policy_presets.go 177
 cash_policy_settings.go 773
@@ -180,7 +180,7 @@ market_read_held.go 171
 market_tape.go 294
 nudges.go 526
 opportunity_engine.go 449
-opportunity_policy_manager.go 173
+opportunity_policy_manager.go 155
 option_exit_evidence.go 432
 option_exit_units.go 374
 order_lifecycle.go 302
@@ -210,7 +210,7 @@ proposal_snapshot_state.go 374
 proposal_stop_risk.go 241
 proposal_strategy_legs.go 169
 protection_coverage.go 335
-protection_policy_manager.go 197
+protection_policy_manager.go 172
 protective_exit.go 312
 protective_oca.go 163
 protective_stop_guard.go 192
@@ -222,7 +222,6 @@ regime_decisions.go 201
 regime_fetch_macro.go 386
 regime_fetch_market.go 470
 regime_projection_recovery.go 300
-risk_policy_manager.go 185
 rulebook_policy_manager.go 155
 rulebook_regime_stage.go 209
 setup_coverage.go 293
@@ -273,7 +272,7 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 41319
+lines that need nothing of Server 41218
 methods of Server and functions that take it 1744
 
 [lock]

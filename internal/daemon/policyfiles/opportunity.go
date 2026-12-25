@@ -7,8 +7,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
+	"os"
 	"strings"
 	"time"
 
@@ -72,6 +74,37 @@ type opportunityOptionExercisePolicy struct {
 	RequireAmericanStyle bool `toml:"require_american_style" json:"require_american_style"`
 }
 
+// OpportunityRead is one read of the owner's opportunity policy file: the
+// policy, where it came from, and PolicyReviewUnreviewed while the file is
+// Canary's template.
+type OpportunityRead struct {
+	Policy Opportunity
+	Source string
+	Review string
+}
+
+// LoadOpportunity reads the owner's opportunity policy file. An absent file
+// is Canary's default, not an error.
+func LoadOpportunity(path string) (OpportunityRead, error) {
+	if strings.TrimSpace(path) == "" {
+		p := DefaultOpportunity()
+		return OpportunityRead{Policy: p, Source: "embedded-default"}, validateOpportunity(p)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			p := DefaultOpportunity()
+			return OpportunityRead{Policy: p, Source: "embedded-default"}, validateOpportunity(p)
+		}
+		return OpportunityRead{Source: "file"}, fmt.Errorf("read opportunity policy %s: %w", path, err)
+	}
+	p, err := ParseOpportunity(data)
+	if err != nil {
+		return OpportunityRead{Source: "file"}, fmt.Errorf("opportunity policy %s: %w", path, err)
+	}
+	return OpportunityRead{Policy: p, Source: "file", Review: FileReview(data)}, nil
+}
+
 // ParseOpportunity decodes and validates an opportunity policy file,
 // refusing unknown keys.
 func ParseOpportunity(data []byte) (Opportunity, error) {
@@ -91,7 +124,7 @@ func ParseOpportunity(data []byte) (Opportunity, error) {
 		return Opportunity{}, err
 	}
 	applyOpportunityPolicyDefaults(&p, &md)
-	if err := ValidateOpportunity(p); err != nil {
+	if err := validateOpportunity(p); err != nil {
 		return Opportunity{}, err
 	}
 	return p, nil
@@ -168,9 +201,9 @@ func applyOpportunityPolicyDefaults(p *Opportunity, md *toml.MetaData) {
 	}
 }
 
-// ValidateOpportunity refuses a policy whose keys are out of range or grant
+// validateOpportunity refuses a policy whose keys are out of range or grant
 // what no code supports.
-func ValidateOpportunity(p Opportunity) error {
+func validateOpportunity(p Opportunity) error {
 	if p.Kind != OpportunityKind && p.Kind != "ibkr.opportunity_policy" {
 		return fmt.Errorf("opportunity policy kind %q is invalid", p.Kind)
 	}
@@ -203,7 +236,7 @@ func ValidateOpportunity(p Opportunity) error {
 	return nil
 }
 
-// MaxQuoteAgeDuration is max_quote_age as a duration; ValidateOpportunity has
+// MaxQuoteAgeDuration is max_quote_age as a duration; validateOpportunity has
 // already refused one that does not parse.
 func (p opportunityOptionExercisePolicy) MaxQuoteAgeDuration() (time.Duration, error) {
 	raw := strings.TrimSpace(p.MaxQuoteAge)

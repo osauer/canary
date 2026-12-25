@@ -192,7 +192,7 @@ max_duration_hours = 24
 
 func decodeTestConstitution(t *testing.T, data []byte) risk.Constitution {
 	t.Helper()
-	if _, err := parseConstitutionFile(data); err != nil {
+	if _, err := policyfiles.ParseConstitution(data); err != nil {
 		t.Fatalf("migrated constitution does not load: %v\n%s", err, data)
 	}
 	var c risk.Constitution

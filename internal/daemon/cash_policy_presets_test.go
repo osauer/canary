@@ -752,10 +752,10 @@ func TestCashPolicyTwoFileWriteFailures(t *testing.T) {
 // it, so a pasted line and its key cannot disagree.
 func TestConstitutionDeskDeviceLinesAreValidated(t *testing.T) {
 	device := newTestDevice(t, "companion")
-	if _, err := parseConstitutionFile([]byte(pinned(cashPolicyTestConstitution, device))); err != nil {
+	if _, err := policyfiles.ParseConstitution([]byte(pinned(cashPolicyTestConstitution, device))); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := parseConstitutionFile([]byte(cashPolicyTestConstitution + "\n[desk_device]\nwatch = \"x\"\n")); err == nil {
+	if _, err := policyfiles.ParseConstitution([]byte(cashPolicyTestConstitution + "\n[desk_device]\nwatch = \"x\"\n")); err == nil {
 		t.Fatal("an unknown key under [desk_device] was accepted")
 	}
 	hexID := hex.EncodeToString(func() []byte { s := sha256.Sum256(device.point); return s[:16] }())
@@ -766,7 +766,7 @@ func TestConstitutionDeskDeviceLinesAreValidated(t *testing.T) {
 		"passkey junk": `passkey = "cred:not-base64!!"`,
 	} {
 		constitution := cashPolicyTestConstitution + "\n[desk_device]\n" + line + "\n"
-		c, err := parseConstitutionFile([]byte(constitution))
+		c, err := policyfiles.ParseConstitution([]byte(constitution))
 		if err != nil {
 			t.Fatalf("%s refused the constitution: %v", name, err)
 		}

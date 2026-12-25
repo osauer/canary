@@ -7,9 +7,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
+	"os"
 	"regexp"
 	"slices"
 	"sort"
@@ -346,6 +348,38 @@ type DirectionalIntent struct {
 	// IndependentExit resolves inferred grouping only when every exact leg
 	// is explicitly declared independent; confirmed strategy lineage wins.
 	IndependentExit bool `toml:"independent_exit" json:"independent_exit,omitempty"`
+}
+
+// ProtectionRead is one read of the owner's protection policy file: the policy,
+// where it came from, the retired keys it still carries, and
+// PolicyReviewUnreviewed while the file is Canary's template.
+type ProtectionRead struct {
+	Policy  Protection
+	Source  string
+	Retired []string
+	Review  string
+}
+
+// LoadProtection reads the owner's protection policy file. An absent file is
+// Canary's default, not an error.
+func LoadProtection(path string) (ProtectionRead, error) {
+	if strings.TrimSpace(path) == "" {
+		p := DefaultProtection()
+		return ProtectionRead{Policy: p, Source: "embedded-default"}, ValidateProtection(p)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			p := DefaultProtection()
+			return ProtectionRead{Policy: p, Source: "embedded-default"}, ValidateProtection(p)
+		}
+		return ProtectionRead{Source: "file"}, fmt.Errorf("read protection policy %s: %w", path, err)
+	}
+	p, retired, err := ParseProtection(data)
+	if err != nil {
+		return ProtectionRead{Source: "file"}, fmt.Errorf("protection policy %s: %w", path, err)
+	}
+	return ProtectionRead{Policy: p, Source: "file", Retired: retired, Review: FileReview(data)}, nil
 }
 
 // ParseProtection decodes and validates a protection policy file.

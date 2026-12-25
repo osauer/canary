@@ -5,9 +5,6 @@ package daemon
 
 import (
 	"context"
-	"errors"
-	"fmt"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -98,7 +95,8 @@ func (m *opportunityPolicyManager) reload() {
 	if m.now != nil {
 		now = m.now().UTC()
 	}
-	policy, source, review, err := m.loadPolicy()
+	read, err := policyfiles.LoadOpportunity(m.path)
+	policy, source, review := read.Policy, read.Source, read.Review
 	if err != nil {
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -157,26 +155,6 @@ func (m *opportunityPolicyManager) reload() {
 		st.Path = m.path
 		m.status = st
 	}
-}
-
-func (m *opportunityPolicyManager) loadPolicy() (policyfiles.Opportunity, string, string, error) {
-	if m == nil || strings.TrimSpace(m.path) == "" {
-		p := policyfiles.DefaultOpportunity()
-		return p, "embedded-default", "", policyfiles.ValidateOpportunity(p)
-	}
-	data, err := os.ReadFile(m.path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			p := policyfiles.DefaultOpportunity()
-			return p, "embedded-default", "", policyfiles.ValidateOpportunity(p)
-		}
-		return policyfiles.Opportunity{}, "file", "", fmt.Errorf("read opportunity policy %s: %w", m.path, err)
-	}
-	p, err := policyfiles.ParseOpportunity(data)
-	if err != nil {
-		return policyfiles.Opportunity{}, "file", "", fmt.Errorf("opportunity policy %s: %w", m.path, err)
-	}
-	return p, "file", policyfiles.FileReview(data), nil
 }
 
 func opportunityPolicyStatus(p policyfiles.Opportunity, status, source, message string, at time.Time) rpc.OpportunityPolicyStatus {

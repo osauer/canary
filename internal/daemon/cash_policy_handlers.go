@@ -196,7 +196,7 @@ func (s *Server) readConstitutionFile() cashPolicyConstitutionRead {
 		return c
 	}
 	c.data, c.revision = data, cashPolicyDigest(data)
-	parsed, err := parseConstitutionFile(data)
+	parsed, err := policyfiles.ParseConstitution(data)
 	if err != nil {
 		c.state, c.message = rpc.CashPolicyFileRefused, err.Error()
 		return c
@@ -727,7 +727,7 @@ func (s *Server) applyCashPolicy(ctx context.Context, m *protectionPolicyManager
 		if err != nil {
 			return cashPolicyReceipt{}, false, err
 		}
-		conAfter, err = parseConstitutionFile(conOut)
+		conAfter, err = policyfiles.ParseConstitution(conOut)
 		if err != nil {
 			return cashPolicyReceipt{}, false, fmt.Errorf("the saved risk policy file would not parse; nothing written: %w", err)
 		}

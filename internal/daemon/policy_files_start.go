@@ -126,7 +126,7 @@ func (s *Server) legacyPolicyDirIsOurs(ctx context.Context, set policyfiles.File
 		return err == nil && found
 	}
 	constitution := func(data []byte) (string, bool) {
-		c, err := parseConstitutionFile(data)
+		c, err := policyfiles.ParseConstitution(data)
 		if err != nil || c == nil {
 			return "", false
 		}

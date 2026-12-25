@@ -199,14 +199,14 @@ func TestCashSweepPreAuthorisedVocabulary(t *testing.T) {
 		t.Fatal("the sweep's rows do not map to cash_sweep")
 	}
 	m := writePreAuthPolicy(t, preAuthPolicyTOML(`pre_authorised = ["cash_sweep"]`, 1))
-	read, err := m.loadPolicy()
-	if err != nil || !read.policy.PreAuthorises("cash_sweep") || slices.Contains(read.policy.Authority.PreAuthorised, "cash_sweep") ||
-		!slices.Equal(read.policy.Cash.PreAuthorised, []string{"cash_sweep"}) {
-		t.Fatalf("legacy listing: authority %+v cash %+v err %v", read.policy.Authority, read.policy.Cash.PreAuthorised, err)
+	read, err := policyfiles.LoadProtection(m.path)
+	if err != nil || !read.Policy.PreAuthorises("cash_sweep") || slices.Contains(read.Policy.Authority.PreAuthorised, "cash_sweep") ||
+		!slices.Equal(read.Policy.Cash.PreAuthorised, []string{"cash_sweep"}) {
+		t.Fatalf("legacy listing: authority %+v cash %+v err %v", read.Policy.Authority, read.Policy.Cash.PreAuthorised, err)
 	}
 	m = writePreAuthPolicy(t, preAuthPolicyTOML("pre_authorised = [\"trailing_stop\"]\n\n[cash]\npre_authorised = [\"cash_sweep\"]", 1))
-	if read, err = m.loadPolicy(); err != nil || !read.policy.PreAuthorises("cash_sweep") || !read.policy.PreAuthorises("trailing_stop") {
-		t.Fatalf("[cash] listing: authority %+v cash %+v err %v", read.policy.Authority, read.policy.Cash.PreAuthorised, err)
+	if read, err = policyfiles.LoadProtection(m.path); err != nil || !read.Policy.PreAuthorises("cash_sweep") || !read.Policy.PreAuthorises("trailing_stop") {
+		t.Fatalf("[cash] listing: authority %+v cash %+v err %v", read.Policy.Authority, read.Policy.Cash.PreAuthorised, err)
 	}
 	for _, bad := range []string{"currency_leveling", "trailing_stop"} {
 		if _, _, err := policyfiles.ParseProtection([]byte(pcProtectionHead + "\n[cash]\npre_authorised = [\"" + bad + "\"]\n")); err == nil {

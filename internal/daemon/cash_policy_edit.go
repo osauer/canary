@@ -113,7 +113,7 @@ func planCashPolicyDraft(r cashPolicyRead, changes map[string]json.RawMessage) c
 			if out, err := editConstitutionFile(r.con.data, []cashPolicyEdit{e}, r.con.file.PolicyVersion, nil); err != nil {
 				d.errors[key] = cashPolicyMessage(err.Error(), key)
 				continue
-			} else if _, err := parseConstitutionFile(out); err != nil {
+			} else if _, err := policyfiles.ParseConstitution(out); err != nil {
 				d.errors[key] = cashPolicyMessage(err.Error(), key)
 				continue
 			}
@@ -150,7 +150,7 @@ func planCashPolicyDraft(r cashPolicyRead, changes map[string]json.RawMessage) c
 			d.errors[""] = cashPolicyMessage(err.Error(), "")
 			return d
 		}
-		after, err := parseConstitutionFile(out)
+		after, err := policyfiles.ParseConstitution(out)
 		if err != nil {
 			key := ""
 			for _, e := range caps {
@@ -193,30 +193,6 @@ func planCashPolicyDraft(r cashPolicyRead, changes map[string]json.RawMessage) c
 	}
 	d.policy, d.data = after, out
 	return d
-}
-
-// parseConstitutionFile reads a constitution the way the risk policy
-// manager does: strictly, then validated.
-func parseConstitutionFile(data []byte) (*risk.Constitution, error) {
-	var c risk.Constitution
-	md, err := toml.Decode(string(data), &c)
-	if err != nil {
-		return nil, fmt.Errorf("parse: %w", err)
-	}
-	if undecoded := md.Undecoded(); len(undecoded) > 0 {
-		keys := make([]string, len(undecoded))
-		for i, k := range undecoded {
-			keys[i] = k.String()
-		}
-		return nil, fmt.Errorf("unknown risk policy key(s): %s", strings.Join(keys, ", "))
-	}
-	if err := c.Validate(); err != nil {
-		return nil, err
-	}
-	if err := validateRegisterBuild(&c); err != nil {
-		return nil, err
-	}
-	return &c, nil
 }
 
 // editConstitutionFile writes order-limit edits into the constitution's
