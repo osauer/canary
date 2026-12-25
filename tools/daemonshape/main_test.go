@@ -24,7 +24,9 @@ func TestAnalyseFindsEachBreach(t *testing.T) {
 		"edge":      {"mute -> good": 1, "mute -> pkg/ibkr": 1},
 		"doc":       {"mute has no package comment": 1},
 		"misplaced": {"long.go": 164},
-		"state":     {"cacheRuntime in reach.go": 1},
+		"state":     {"cacheRuntime in locks.go": 1, "cacheRuntime in reach.go": 1},
+		"total":     {"lines that need nothing of Server": 200, "methods of Server and functions that take it": 2},
+		"lock":      {"pair.a -> pair.b": 1},
 		"global":    {"last in mute/mute.go": 1},
 		"goroutine": {"reach.go": 1},
 		"write":     {"mute calls SubmitOrder in mute/mute.go": 1},
@@ -64,6 +66,17 @@ func TestAcceptedCasesHoldTheirBound(t *testing.T) {
 		if err := x.apply(debt{"state": {"a": n}}); err == nil {
 			t.Errorf("accepted 2 and passed %d", n)
 		}
+	}
+}
+
+func TestALockCircleIsFound(t *testing.T) {
+	straight := map[string]int{"a -> b": 1, "b -> c": 1, "a -> c": 1}
+	if c := cyclesIn(straight); len(c) != 0 {
+		t.Errorf("straight order refused: %v", c)
+	}
+	straight["c -> a"] = 1
+	if c := cyclesIn(straight); len(c) == 0 || !strings.Contains(c[0], "c -> a") {
+		t.Errorf("circle = %v", c)
 	}
 }
 

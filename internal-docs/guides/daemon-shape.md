@@ -17,6 +17,7 @@ The root is `internal/daemon` itself. A part is a package below it.
 | **The root connects things.** Code that needs nothing of the running daemon lives in a part. A file of the root may keep up to 150 lines of small helpers beside their caller. | `misplaced` |
 | **Shared state has one owner.** What a type with a lock guards is touched by its methods, its constructors and its own file. Everyone else calls a method. | `state` |
 | **No package variable changes** after it is declared. | `global` |
+| **Locks are taken in one order.** Which lock is taken while another is held stands in the list. A new pair is read before it is accepted, and a circle always fails. | `lock` |
 | **Background work has an owner** that can stop it and that waits for it at shutdown. Start it with the owner's `sync.WaitGroup.Go`, never with a bare `go` statement. | `goroutine` |
 | **Only the root sends orders.** A part calls no method that places, cancels, stages or previews one. | `write` |
 | **No pass-through code.** A move leaves no alias, constant or function behind that only repeats what a part exports. | `forward` |
@@ -24,6 +25,10 @@ The root is `internal/daemon` itself. A part is a package below it.
 A move is a commit of its own, its tests move with it and keep their
 assertions, and a defect found on the way is fixed in a separate commit. A move
 on the order path also passes `make test-sim`.
+
+Two totals keep the count honest: the lines in the root that need nothing of
+`Server`, in files of any size, and the functions that hold or take `Server`.
+Neither may grow.
 
 A breach that is right as it is moves to the list's `[accepted]` section with
 its reason: a validator beside the broker write it guards, a test seam, a path
@@ -46,7 +51,7 @@ its authority.
 ## What a change must prove
 
 A move of code changes no behaviour, and the two trees compare equal
-declaration by declaration, names apart. A change of ownership (who holds a
+declaration by declaration, names apart (`go -C tools run ./movecheck`). A change of ownership (who holds a
 lock, who runs a loop) is a commit of its own and needs more:
 
 - the race detector over the touched package and the root tests that use it, in

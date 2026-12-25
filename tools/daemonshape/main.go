@@ -27,6 +27,12 @@
 //	surface     a part exports a function, constant or variable that no other
 //	            package uses, its tests included
 //
+//	total       the root's lines that need nothing of Server, in all files, and
+//	            the methods of Server with the functions that take it; so
+//	            neither a split file nor a Server parameter hides a breach
+//	lock        which lock is taken while another is held; like [edge] it is
+//	            the design, and a cycle in it always fails
+//
 // The [accepted] section holds breaches that are right as they are, each with
 // its reason, and is edited by hand. They no longer count as open.
 //
@@ -34,6 +40,7 @@
 //
 //	go run ./daemonshape          check the code against the list
 //	go run ./daemonshape -write   shrink the list to what the code still owes
+//	go run ./daemonshape -locks   write the [lock] section anew; read its diff
 //	go run ./daemonshape -v       print every breach
 package main
 
@@ -69,7 +76,7 @@ const (
 )
 
 // sections are the list's sections in the order they are written.
-var sections = []string{"edge", "doc", "misplaced", "state", "global", "goroutine", "write", "forward", "surface"}
+var sections = []string{"edge", "doc", "misplaced", "state", "global", "goroutine", "write", "forward", "surface", "total", "lock"}
 
 // brokerWrite matches the connector methods that place, cancel, stage or
 // preview an order; scripts/test-sim-scope.sh uses the same names.
@@ -79,8 +86,9 @@ func main() {
 	root := flag.String("C", "..", "Canary repository root")
 	write := flag.Bool("write", false, "shrink the list to what the code still owes")
 	verbose := flag.Bool("v", false, "print every breach")
+	locks := flag.Bool("locks", false, "write the list's lock order anew from the code")
 	flag.Parse()
-	if err := run(*root, *write, *verbose); err != nil {
+	if err := run(*root, *write || *locks, *locks, *verbose); err != nil {
 		fmt.Fprintln(os.Stderr, "daemonshape:", err)
 		os.Exit(1)
 	}
@@ -96,7 +104,7 @@ func (d debt) add(section, entry string, n int) {
 	d[section][entry] += n
 }
 
-func run(root string, write, verbose bool) error {
+func run(root string, write, locks, verbose bool) error {
 	now := debt{}
 	for _, tags := range []string{"", "trading"} {
 		b, err := analyse(root, tags)
@@ -110,6 +118,9 @@ func run(root string, write, verbose bool) error {
 				}
 			}
 		}
+	}
+	if c := cyclesIn(now["lock"]); len(c) > 0 {
+		return errors.New("locks are taken in a circle:\n" + strings.Join(c, "\n"))
 	}
 	path := filepath.Join(root, listPath)
 	recorded, accepted, err := readList(path)
@@ -134,6 +145,9 @@ func run(root string, write, verbose bool) error {
 	fmt.Printf("daemonshape: accepted  %4d entries\n", len(accepted))
 	if write {
 		if len(recorded) > 0 {
+			if locks {
+				recorded["lock"] = now["lock"]
+			}
 			if p := grown(now, recorded); len(p) > 0 {
 				return errors.New("the list only shrinks:\n" + strings.Join(p, "\n"))
 			}
@@ -192,7 +206,7 @@ func stale(now, recorded debt) []string {
 	for _, s := range sections {
 		for _, e := range slices.Sorted(maps.Keys(recorded[s])) {
 			if n, r := now[s][e], recorded[s][e]; n < r {
-				p = append(p, fmt.Sprintf("%s: %s is down to %d from %d: shrink the list (edge by hand, the rest with go -C tools run ./daemonshape -write)", s, e, n, r))
+				p = append(p, fmt.Sprintf("%s: %s is down to %d from %d: shrink the list (edge by hand, lock with -locks, the rest with go -C tools run ./daemonshape -write)", s, e, n, r))
 			}
 		}
 	}
@@ -219,9 +233,26 @@ func analyse(root, tags string) (debt, error) {
 	if err := surface(root, pkgs, d); err != nil {
 		return nil, err
 	}
+	graph := newLockGraph()
+	inDaemon := func(p *packages.Package) bool {
+		return p.PkgPath == rootPath || strings.HasPrefix(p.PkgPath, rootPath+"/")
+	}
+	for _, p := range pkgs {
+		if inDaemon(p) {
+			graph.declare(p)
+		}
+	}
+	for _, p := range pkgs {
+		if inDaemon(p) {
+			graph.add(p)
+		}
+	}
+	graph.close()
+	for e := range graph.edges {
+		d.add("lock", e, 1)
+	}
 	for _, p := range pkgs {
 		name, part := strings.CutPrefix(p.PkgPath, rootPath+"/")
-		inDaemon := part || p.PkgPath == rootPath
 		importer := name
 		if !part {
 			importer = strings.TrimPrefix(p.PkgPath, module+"/")
@@ -238,7 +269,7 @@ func analyse(root, tags string) (debt, error) {
 				d.add("edge", importer+" -> "+to, 1)
 			}
 		}
-		if !inDaemon {
+		if !inDaemon(p) {
 			continue
 		}
 		if part {
@@ -340,6 +371,9 @@ func misplaced(p *packages.Package, d debt) {
 				mark(i)
 			}
 		}
+		if holdsServer(dd, server) {
+			d.add("total", "methods of Server and functions that take it", 1)
+		}
 		ast.Inspect(dd.node, func(n ast.Node) bool {
 			if id, ok := n.(*ast.Ident); ok {
 				if o := p.TypesInfo.Uses[id]; o != nil && o.Pkg() == p.Types {
@@ -371,10 +405,28 @@ func misplaced(p *packages.Package, d debt) {
 		}
 	}
 	for f, n := range free {
+		d.add("total", "lines that need nothing of Server", n)
 		if n > maxFree {
 			d.add("misplaced", f, n)
 		}
 	}
+}
+
+// holdsServer reports whether a function has Server as receiver or parameter.
+func holdsServer(dd decl, server types.Object) bool {
+	fn, ok := dd.objs[0].(*types.Func)
+	if !ok {
+		return false
+	}
+	if recvNamed(fn) == server {
+		return true
+	}
+	for v := range fn.Type().(*types.Signature).Params().Variables() {
+		if n := named(v.Type()); n != nil && n == server {
+			return true
+		}
+	}
+	return false
 }
 
 // guarded reports whether a struct holds a lock or an atomic of its own.
@@ -439,6 +491,24 @@ func shared(t types.Type) bool {
 	return n != nil && n.Pkg() != nil && strings.HasPrefix(n.Pkg().Path(), "sync")
 }
 
+// builds reports whether a function makes a value of t: T{…} or new(T). Only
+// then does returning one make it a constructor.
+func builds(p *packages.Package, fd *ast.FuncDecl, t *types.TypeName) bool {
+	found := false
+	ast.Inspect(fd, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.CompositeLit:
+			found = found || named(p.TypesInfo.Types[n].Type) == t
+		case *ast.CallExpr:
+			if id, ok := n.Fun.(*ast.Ident); ok && id.Name == "new" && len(n.Args) == 1 {
+				found = found || named(p.TypesInfo.Types[n.Args[0]].Type) == t
+			}
+		}
+		return !found
+	})
+	return found
+}
+
 // state counts, per guarded type and file, the uses of what it guards from
 // outside: neither its methods, nor its constructors, nor its file.
 func state(p *packages.Package, d debt) {
@@ -464,7 +534,9 @@ func state(p *packages.Package, d debt) {
 		}
 		mine := map[*types.TypeName]bool{recvNamed(dd.objs[0]): true}
 		for v := range dd.objs[0].Type().(*types.Signature).Results().Variables() {
-			mine[named(v.Type())] = true
+			if t := named(v.Type()); t != nil && builds(p, fd, t) {
+				mine[t] = true
+			}
 		}
 		inner := map[ast.Expr]bool{} // reached through on the way to a counted field
 		ast.Inspect(fd, func(n ast.Node) bool {
@@ -707,6 +779,8 @@ const header = `# What internal/daemon still owes the rules in
 #	go -C tools run ./daemonshape -write
 # [edge] is the design: which part may import which other part or a broker
 # client, and who outside the daemon may import a part. Edit it by hand.
+# [lock] is which lock is taken while another is held. A new pair fails until
+# you have read it and run: go -C tools run ./daemonshape -locks
 # [accepted] holds breaches that are right as they are, by hand too:
 #	<section>: <entry> <count> # <reason>
 `
@@ -753,7 +827,7 @@ func readList(path string) (debt, exceptions, error) {
 			var ok, reasoned bool
 			x.section, line, ok = strings.Cut(line, ": ")
 			line, x.reason, reasoned = strings.Cut(line, " # ")
-			if !ok || !reasoned || x.reason == "" || x.section == "edge" || !slices.Contains(sections, x.section) {
+			if !ok || !reasoned || x.reason == "" || x.section == "edge" || x.section == "lock" || x.section == "total" || !slices.Contains(sections, x.section) {
 				return nil, nil, fmt.Errorf("%s: accepted entry %q needs a section and a reason", path, sc.Text())
 			}
 		}

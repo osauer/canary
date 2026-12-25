@@ -421,7 +421,7 @@ broker-reach-check: ## Hold the routes that read IBKR outside the broker seam to
 # The shape rules of internal-docs/guides/daemon-shape.md, measured in both
 # builds. internal/daemon/testdata/shape-debt.txt holds what is still open.
 daemon-shape-check: ## Hold internal/daemon and its parts to the shape rules, with a list of open cases that only shrinks
-	@GOWORK=off go -C tools test -count=1 ./daemonshape
+	@GOWORK=off go -C tools test -count=1 ./daemonshape ./movecheck
 	@GOWORK=off go -C tools run ./daemonshape
 
 consumer-listing-check: ## Prove the default binary answers MCP initialize and tools/list over stdio
