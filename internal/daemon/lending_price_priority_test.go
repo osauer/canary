@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/lendingmarket"
 	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/daemon/shortinterest"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -77,7 +78,9 @@ type lendingFakeIdentity struct {
 func (f *lendingFakeIdentity) CaptureSession() (ibkrlib.ConnectorSessionBinding, bool) {
 	return ibkrlib.ConnectorSessionBinding{}, f.ready
 }
+
 func (f *lendingFakeIdentity) SessionCurrent(ibkrlib.ConnectorSessionBinding) bool { return f.current }
+
 func (f *lendingFakeIdentity) ResolveOrderContractForSession(_ context.Context, _ ibkrlib.ConnectorSessionBinding, c ibkrlib.Contract, _ time.Duration) (ibkrlib.ResolvedOrderContract, error) {
 	f.requested = c
 	return f.result, f.err
@@ -98,64 +101,6 @@ func TestLendingExactDisplayedIdentityResolution(t *testing.T) {
 		if _, err := resolveLendingMarketIdentity(t.Context(), source, f); err == nil {
 			t.Fatal("ambiguous, changed-session or wrong-type identity accepted")
 		}
-	}
-}
-
-func TestLendingDatedWeekendPriceSurvivesYearHistoryFailure(t *testing.T) {
-	c, _, now := lendingMarketFixture(t)
-	closeAt := time.Date(2026, 10, 2, 20, 0, 0, 0, time.UTC)
-	empty := projectLendingMarket(c, nil, nil, now)
-	q := &rpc.Quote{Contract: c, RegularClose: new(20.0), RegularCloseAt: closeAt, RegularChangePct: new(2.0), PrevClose: new(19.0), Last: new(21.0)}
-	price := overlayLendingQuote(empty, c, q, now)
-	if price.Price == nil || *price.Price != 20 || !price.PriceAt.Equal(closeAt) || price.PriceKind != "close" || price.YTDChangePct != nil {
-		t.Fatalf("weekend dated close lost or wrong source: %+v", price)
-	}
-	failed := projectLendingMarket(c, nil, nil, now.Add(time.Minute))
-	retained := retainLendingCompletedPrice(price, failed, "2026-10-02")
-	if retained.Price == nil || *retained.Price != 20 {
-		t.Fatal("year-history failure erased phase-one close")
-	}
-	if retainLendingCompletedPrice(price, failed, "2026-10-05").Price != nil {
-		t.Fatal("old session close renewed after next session")
-	}
-	q.RegularCloseAt = time.Time{}
-	if overlayLendingQuote(empty, c, q, now).Price != nil {
-		t.Fatal("undated last/prev-close invented a price date")
-	}
-	q.RegularCloseAt = closeAt.AddDate(0, 0, -1)
-	if overlayLendingQuote(empty, c, q, now).Price != nil {
-		t.Fatal("older regular close promoted to latest session")
-	}
-}
-
-func TestLendingThinEnrichmentPreservesMatchingCompletedFields(t *testing.T) {
-	c, h, now := lendingMarketFixture(t)
-	old := projectLendingMarket(c, h, nil, now)
-	thin := old
-	thin.Volume = nil
-	thin.VolumeDate = ""
-	thin.DayChangePct = nil
-	thin.AvgDollarVolume20D = nil
-	thin.LiquidityAsOf = ""
-	thin.YTDChangePct = nil
-	thin.YTDAsOf = ""
-	thin.YTDBaseDate = ""
-	thin.Status = "partial"
-	got := retainLendingCompletedPrice(old, thin, "2026-10-02")
-	if got.Volume == nil || got.AvgDollarVolume20D == nil || got.DayChangePct == nil || got.YTDChangePct == nil {
-		t.Fatal("thin yearly history erased independently dated price-phase fields")
-	}
-	thin.Price = new(25.0)
-	got = retainLendingCompletedPrice(old, thin, "2026-10-02")
-	if got.DayChangePct != nil || got.AvgDollarVolume20D != nil || got.YTDChangePct != nil {
-		t.Fatal("corrected close inherited mismatched return/turnover metrics")
-	}
-	e := lendingMarketEntry{daily: thin, fullHistoryAt: now}
-	if lendingNeedsHistory(e, now.Add(5*time.Minute), "2026-10-02") {
-		t.Fatal("quote refresh forces yearly reacquisition")
-	}
-	if !lendingNeedsHistory(e, now.Add(time.Hour), "2026-10-02") {
-		t.Fatal("incomplete history never retries")
 	}
 }
 
@@ -232,5 +177,18 @@ func TestLendingForegroundRetriesCannotStarveUnattemptedRows(t *testing.T) {
 	symbol, _ := selectLendingMarket(&cache, now, "2026-10-02")
 	if symbol != "ZZZ" {
 		t.Fatal("due low-rank failure starved never-attempted displayed row")
+	}
+}
+
+func TestLendingIncompleteHistoryRetriesHourly(t *testing.T) {
+	c, h, now := lendingMarketFixture(t)
+	thin := lendingmarket.Project(c, h, nil, now)
+	thin.Status = "partial"
+	e := lendingMarketEntry{daily: thin, fullHistoryAt: now}
+	if lendingNeedsHistory(e, now.Add(5*time.Minute), "2026-10-02") {
+		t.Fatal("quote refresh forces yearly reacquisition")
+	}
+	if !lendingNeedsHistory(e, now.Add(time.Hour), "2026-10-02") {
+		t.Fatal("incomplete history never retries")
 	}
 }

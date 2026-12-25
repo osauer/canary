@@ -15,7 +15,7 @@ func (s *Server) installMarketEventCache() {
 	s.marketCaches.marketEvents = marketevents.New(s.marketEventOptions())
 }
 
-// Options binds the market-event cache to this daemon.
+// marketEventOptions binds the market-event cache to this daemon.
 func (s *Server) marketEventOptions() marketevents.Options {
 	o := marketevents.Options{
 		Now: s.now, NoIBKRHosts: s.opendBroker.opend != nil, Offline: s.sim.simulator,

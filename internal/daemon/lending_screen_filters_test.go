@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/lendingmarket"
 	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -87,7 +88,7 @@ func TestLendingMarketAdmissionProgressAndFairness(t *testing.T) {
 
 func TestLendingMarketCompletedCacheAndIntradayExpiry(t *testing.T) {
 	c, h, now := lendingMarketFixture(t)
-	daily := projectLendingMarket(c, h, nil, now)
+	daily := lendingmarket.Project(c, h, nil, now)
 	intraday := daily
 	intraday.Price = new(22.0)
 	intraday.PriceKind = "intraday"

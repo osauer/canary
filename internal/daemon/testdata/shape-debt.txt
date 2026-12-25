@@ -27,6 +27,7 @@ gammazero -> stateio 1
 ibkrpoll -> pkg/ibkr 1
 internal/breadth/spx -> corestore 1
 internal/cli -> policyfiles 1
+lendingmarket -> markettape 1
 marketevents -> alertshadow 1
 marketevents -> corestore 1
 marketevents -> ibkrpoll 1
@@ -97,7 +98,7 @@ handlers_account.go 223
 handlers_positions_agg.go 672
 handlers_quote.go 1006
 index_hedge_order.go 348
-lending_market.go 330
+lending_market.go 176
 mandate_allocations.go 195
 mandate_exposure.go 159
 mandate_history.go 228
