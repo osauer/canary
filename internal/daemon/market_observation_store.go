@@ -57,7 +57,7 @@ func (s *Server) attachCoreMarketAuthority(store *corestore.Store) error {
 		return fmt.Errorf("attach contract-cache authority: %w", err)
 	}
 	if s.marketCaches.fxRates == nil {
-		s.marketCaches.fxRates = newFXRateCache()
+		s.marketCaches.fxRates = newFXRateCache(time.Now)
 	}
 	if err := s.marketCaches.fxRates.UseCoreStore(store); err != nil {
 		return fmt.Errorf("attach FX-rate authority: %w", err)

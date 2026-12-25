@@ -77,25 +77,20 @@ type fxRateCache struct {
 	// persistFailing dedupes save-error WARNs to once per episode
 	// (markDegraded's transition pattern).
 	persistFailing bool
-	logger         *Logger
+	infof, warnf   func(format string, args ...any)
 }
 
-func newFXRateCache() *fxRateCache {
-	return &fxRateCache{now: time.Now, rates: map[string]fxCachedRate{}, degraded: map[string]bool{}}
+// newFXRateCache returns a memory-only cache that ages its rates on now.
+func newFXRateCache(now func() time.Time) *fxRateCache {
+	return &fxRateCache{now: now, rates: map[string]fxCachedRate{}, degraded: map[string]bool{}}
 }
 
-// newFXRateCacheWithStore returns a cache whose last-known-good rates
-// now seed the cache at construction, so a restart during IBKR's
-// throughout: a load failure logs and starts cold.
 // newFXRateCacheWithStoreCold installs the legacy codec path without reading
-// unpublished cutover importer is the only production legacy reader.
-func newFXRateCacheWithStoreCold(store *fxRateStore, now func() time.Time, logger *Logger) *fxRateCache {
-	c := newFXRateCache()
-	if now != nil {
-		c.now = now
-	}
+// it; the unpublished cutover importer is the only production legacy reader.
+func newFXRateCacheWithStoreCold(store *fxRateStore, now func() time.Time, infof, warnf func(format string, args ...any)) *fxRateCache {
+	c := newFXRateCache(now)
 	c.store = store
-	c.logger = logger
+	c.infof, c.warnf = infof, warnf
 	return c
 }
 
@@ -126,7 +121,7 @@ func (f *fxRateCache) UseCoreStore(store *corestore.Store) error {
 }
 
 func fxPairKey(baseCcy, ccy string) string {
-	return normCcy(baseCcy) + "/" + normCcy(ccy)
+	return strings.ToUpper(strings.TrimSpace(baseCcy)) + "/" + strings.ToUpper(strings.TrimSpace(ccy))
 }
 
 func (f *fxRateCache) get(baseCcy, ccy string, maxAge time.Duration) (rate float64, age time.Duration, ok bool) {
@@ -184,13 +179,13 @@ func (f *fxRateCache) persistLocked() {
 	switch {
 	case err != nil && !f.persistFailing:
 		f.persistFailing = true
-		if f.logger != nil {
-			f.logger.Warnf("fx rate cache: persist: %v (rates survive in memory only)", err)
+		if f.warnf != nil {
+			f.warnf("fx rate cache: persist: %v (rates survive in memory only)", err)
 		}
 	case err == nil && f.persistFailing:
 		f.persistFailing = false
-		if f.logger != nil {
-			f.logger.Infof("fx rate cache: persist recovered")
+		if f.infof != nil {
+			f.infof("fx rate cache: persist recovered")
 		}
 	}
 }
@@ -203,12 +198,12 @@ func (f *fxRateCache) harvest(ledger map[string]broker.CurrencyLedger, baseCcy s
 	if f == nil {
 		return
 	}
-	base := normCcy(baseCcy)
+	base := strings.ToUpper(strings.TrimSpace(baseCcy))
 	if base == "" {
 		return
 	}
 	for ccy, row := range ledger {
-		ccy = normCcy(ccy)
+		ccy = strings.ToUpper(strings.TrimSpace(ccy))
 		if ccy == "" || ccy == base || row.ExchangeRate <= 0 || row.ExchangeRate == 1.0 {
 			continue
 		}

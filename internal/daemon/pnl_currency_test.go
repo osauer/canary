@@ -14,45 +14,51 @@ import (
 
 func TestDisplayPnLCurrencyConversion(t *testing.T) {
 	at := time.Date(2026, 1, 2, 15, 4, 5, 0, time.UTC)
+	// rates is the daemon's rate cache and the clock it ages on.
+	type rates struct {
+		cache *fxRateCache
+		now   time.Time
+		empty func() *fxRateCache
+	}
 	for _, tc := range []struct {
 		name   string
-		change func(*ibkr.DisplaySnapshot, *fxRateCache)
+		change func(*ibkr.DisplaySnapshot, *rates)
 		want   *float64
 	}{
 		{name: "base to native", want: new(100.0)},
-		{name: "same currency needs no FX", change: func(s *ibkr.DisplaySnapshot, f *fxRateCache) {
+		{name: "same currency needs no FX", change: func(s *ibkr.DisplaySnapshot, f *rates) {
 			s.Positions[0].Contract.Currency = "EUR"
-			clear(f.rates)
+			f.cache = f.empty()
 		}, want: new(90.0)},
-		{name: "zero is present", change: func(s *ibkr.DisplaySnapshot, _ *fxRateCache) {
+		{name: "zero is present", change: func(s *ibkr.DisplaySnapshot, _ *rates) {
 			p := s.PositionPnL[101]
 			p.DailyPnL = new(0.0)
 			s.PositionPnL[101] = p
 		}, want: new(0.0)},
-		{name: "loss keeps sign", change: func(s *ibkr.DisplaySnapshot, _ *fxRateCache) {
+		{name: "loss keeps sign", change: func(s *ibkr.DisplaySnapshot, _ *rates) {
 			p := s.PositionPnL[101]
 			p.DailyPnL = new(-90.0)
 			s.PositionPnL[101] = p
 		}, want: new(-100.0)},
-		{name: "missing PnL", change: func(s *ibkr.DisplaySnapshot, _ *fxRateCache) { clear(s.PositionPnL) }},
-		{name: "missing receipt", change: func(s *ibkr.DisplaySnapshot, _ *fxRateCache) {
+		{name: "missing PnL", change: func(s *ibkr.DisplaySnapshot, _ *rates) { clear(s.PositionPnL) }},
+		{name: "missing receipt", change: func(s *ibkr.DisplaySnapshot, _ *rates) {
 			p := s.PositionPnL[101]
 			p.AsOf = time.Time{}
 			s.PositionPnL[101] = p
 		}},
-		{name: "foreign PnL account", change: func(s *ibkr.DisplaySnapshot, _ *fxRateCache) { s.PnLAccount = "U_FOREIGN" }},
-		{name: "foreign account currency", change: func(s *ibkr.DisplaySnapshot, _ *fxRateCache) { s.Account.AccountID = "U_FOREIGN" }},
-		{name: "unproven base", change: func(s *ibkr.DisplaySnapshot, _ *fxRateCache) { s.Account.BaseCurrencyProvenance = "" }},
-		{name: "missing native currency", change: func(s *ibkr.DisplaySnapshot, _ *fxRateCache) { s.Positions[0].Contract.Currency = "" }},
-		{name: "missing FX", change: func(_ *ibkr.DisplaySnapshot, f *fxRateCache) { clear(f.rates) }},
-		{name: "wrong currency pair", change: func(_ *ibkr.DisplaySnapshot, f *fxRateCache) { clear(f.rates); f.put("USD", "EUR", .9) }},
-		{name: "stale FX", change: func(_ *ibkr.DisplaySnapshot, f *fxRateCache) {
-			f.now = func() time.Time { return at.Add(fxCacheFreshWindow + time.Second) }
+		{name: "foreign PnL account", change: func(s *ibkr.DisplaySnapshot, _ *rates) { s.PnLAccount = "U_FOREIGN" }},
+		{name: "foreign account currency", change: func(s *ibkr.DisplaySnapshot, _ *rates) { s.Account.AccountID = "U_FOREIGN" }},
+		{name: "unproven base", change: func(s *ibkr.DisplaySnapshot, _ *rates) { s.Account.BaseCurrencyProvenance = "" }},
+		{name: "missing native currency", change: func(s *ibkr.DisplaySnapshot, _ *rates) { s.Positions[0].Contract.Currency = "" }},
+		{name: "missing FX", change: func(_ *ibkr.DisplaySnapshot, f *rates) { f.cache = f.empty() }},
+		{name: "wrong currency pair", change: func(_ *ibkr.DisplaySnapshot, f *rates) { f.cache = f.empty(); f.cache.put("USD", "EUR", .9) }},
+		{name: "stale FX", change: func(_ *ibkr.DisplaySnapshot, f *rates) {
+			f.now = at.Add(fxCacheFreshWindow + time.Second)
 		}},
-		{name: "future FX", change: func(_ *ibkr.DisplaySnapshot, f *fxRateCache) {
-			f.now = func() time.Time { return at.Add(-time.Second) }
+		{name: "future FX", change: func(_ *ibkr.DisplaySnapshot, f *rates) {
+			f.now = at.Add(-time.Second)
 		}},
-		{name: "invalid FX", change: func(_ *ibkr.DisplaySnapshot, f *fxRateCache) { f.put("EUR", "USD", math.NaN()) }},
+		{name: "invalid FX", change: func(_ *ibkr.DisplaySnapshot, f *rates) { f.cache.put("EUR", "USD", math.NaN()) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			contract := ibkr.Contract{ConID: 101, Symbol: "SYNTH", SecType: "STK", Currency: "USD"}
@@ -62,15 +68,16 @@ func TestDisplayPnLCurrencyConversion(t *testing.T) {
 				Positions:   []*ibkr.RawPosition{{Account: "U_SYNTHETIC", Contract: contract, Position: 1, UnrealizedPNL: 12, ValuationAt: at.Add(-time.Minute)}},
 				PositionPnL: map[int]ibkr.PositionDailyPnL{101: {DailyPnL: new(90.0), AsOf: at}},
 			}
-			cache := newFXRateCache()
-			cache.now = func() time.Time { return at }
-			cache.put("EUR", "USD", .9)
+			fx := &rates{now: at}
+			fx.empty = func() *fxRateCache { return newFXRateCache(func() time.Time { return fx.now }) }
+			fx.cache = fx.empty()
+			fx.cache.put("EUR", "USD", .9)
 			if tc.change != nil {
-				tc.change(&snapshot, cache)
+				tc.change(&snapshot, fx)
 			}
 			s := &Server{
 				marketCaches: marketCacheRuntime{
-					fxRates: cache,
+					fxRates: fx.cache,
 				},
 			}
 			scope := rpc.AccountDataScope{AccountID: "U_SYNTHETIC", AccountMode: "paper"}

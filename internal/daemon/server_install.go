@@ -22,7 +22,7 @@ func (s *Server) installFXRateCache() {
 		s.logger.Warnf("fx rate cache: resolve dir: %v (persistence disabled)", err)
 		return
 	}
-	s.marketCaches.fxRates = newFXRateCacheWithStoreCold(newFXRateStore(dir), time.Now, s.logger)
+	s.marketCaches.fxRates = newFXRateCacheWithStoreCold(newFXRateStore(dir), time.Now, s.logger.Infof, s.logger.Warnf)
 }
 
 // installEarningsCache installs the legacy codec path cold for the same

@@ -10,8 +10,7 @@ import (
 
 func TestPortfolioFootingRateComesFromTheStoreWithinItsAge(t *testing.T) {
 	now := time.Date(2026, 11, 6, 21, 0, 0, 0, time.UTC)
-	cache := newFXRateCache()
-	cache.now = func() time.Time { return now }
+	cache := newFXRateCache(func() time.Time { return now })
 	cache.put("EUR", "USD", 0.8)
 	s := &Server{
 		marketCaches: marketCacheRuntime{

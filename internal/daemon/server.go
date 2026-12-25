@@ -209,7 +209,7 @@ func New(opts Options) *Server {
 			prevCloses:      newPrevCloseCache(),
 			classifications: newClassificationCache[ibkrlib.ConnectorSessionBinding](),
 			greeks:          newGreeksCache(),
-			fxRates:         newFXRateCache(),
+			fxRates:         newFXRateCache(time.Now),
 		},
 	}
 	if opts.StateDatabasePath != "" {
