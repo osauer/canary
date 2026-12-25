@@ -138,7 +138,7 @@ func SeriesScopeKey(key string) string {
 	return "mandate/history/" + hex.EncodeToString(sum[:])
 }
 
-// kept is the series under key, read from daemon.db on first use.
+// Get is the series under key, read from daemon.db on first use.
 func (st *CloseStore) Get(ctx context.Context, a StoreAccess, key string) *CloseSeries {
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -197,9 +197,9 @@ type BrokerSession interface {
 	Current(broker.SessionBinding) bool
 }
 
-// Begin records an attempt to read need, which Bind has
-// bound, and returns the session it is for; due is false when the kept series
-// is current, the broker refused this session, or the session budget is spent.
+// Begin records an attempt to read need, which BindNeed has bound, and returns
+// the session it is for; due is false when the kept series is current, the
+// broker refused this session, or the session budget is spent.
 func (st *CloseStore) Begin(ctx context.Context, a StoreAccess, c BrokerSession, need SeriesNeed, now time.Time) (completed string, due bool) {
 	series := st.ForNeed(ctx, a, need)
 	if !SeriesDue(series, now) {
@@ -235,7 +235,7 @@ func (st *CloseStore) Begin(ctx context.Context, a StoreAccess, c BrokerSession,
 	return completed, true
 }
 
-// Finish closes the attempt begin recorded: it succeeded when the kept series
+// Finish closes the attempt Begin recorded: it succeeded when the kept series
 // now holds the session it was for.
 func (st *CloseStore) Finish(ctx context.Context, a StoreAccess, need SeriesNeed, completed string) {
 	refreshed := st.ForNeed(ctx, a, need)

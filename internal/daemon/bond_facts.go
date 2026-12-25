@@ -73,8 +73,8 @@ func (s *Server) bondFactsPolicyISINs() []string {
 	return slices.Clone(bucket.ForCurrency("EUR").ISINs)
 }
 
-// bondfacts.YieldRecords returns the server's records, loading them from daemon.db
-// on first use.
+// bondYieldRecords returns the server's records, loading them from daemon.db on
+// first use.
 func (s *Server) bondYieldRecords() *bondfacts.YieldRecords {
 	b := s.bondSupport()
 	b.mu.Lock()

@@ -45,7 +45,7 @@ type dailyPnLObservationAuthority struct {
 	failure       *rpc.DailyPnLObservation
 }
 
-// flexstatements.Bind loads the retained failure before the daemon publishes its socket.
+// bindCore loads the retained failure before the daemon publishes its socket.
 // Invalid persisted semantics block startup instead of becoming an empty,
 // falsely healthy state.
 func (a *dailyPnLObservationAuthority) bindCore(ctx context.Context, core *corestore.Store) error {

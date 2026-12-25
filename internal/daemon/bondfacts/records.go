@@ -55,7 +55,7 @@ type YieldRecords struct {
 	dirty  bool
 }
 
-// load reads the records from daemon.db, once. Without a store or a document
+// Load reads the records from daemon.db, once. Without a store or a document
 // they start empty.
 func (r *YieldRecords) Load(store *corestore.Store) {
 	r.mu.Lock()
@@ -141,7 +141,7 @@ func (r *YieldRecords) benchmarkAtPurchase(conID int, lots []risk.BondLot, bench
 	return out
 }
 
-// save persists the records when they changed, pruning lines unseen for
+// Save persists the records when they changed, pruning lines unseen for
 // recordsKeep. A missing store keeps them in memory only.
 func (r *YieldRecords) Save(ctx context.Context, store *corestore.Store, now time.Time) {
 	if r == nil || store == nil {

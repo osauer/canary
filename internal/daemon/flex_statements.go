@@ -145,7 +145,7 @@ func (s *Server) configuredFlexQueryFingerprint() string {
 	return flexstatements.QueryFingerprint(s.cfg.Flex.QueryID)
 }
 
-// flexstatements.Selection derives authority directly from the configured Query
+// flexEvidenceSelection derives authority directly from the configured Query
 // ID. Untagged pre-generation XML remains immutable broker evidence, but a
 // configured query must refetch it under its opaque tag before it can certify
 // Reporting, Recon, or Edge.

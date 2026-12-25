@@ -88,7 +88,7 @@ func loadFeeRates(ctx context.Context, core *corestore.Store) (map[string]FeeRat
 	return rates, doc.Revision, nil
 }
 
-// note records one rate in memory and, once bound, in daemon.db. An
+// Note records one rate in memory and, once bound, in daemon.db. An
 // implausible rate is never kept; a stored rate observed later than this
 // process's wins the merge on a concurrent write.
 func (m *FeeMemory) Note(ctx context.Context, key string, rate FeeRate) error {

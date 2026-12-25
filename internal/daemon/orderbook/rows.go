@@ -53,7 +53,7 @@ func journalEventOf(row TimedRow[OrderJournalEvent]) OrderJournalEvent {
 // reader shares the rows, and an event is put together only as it is read.
 type OrderJournalRows []TimedRow[OrderJournalEvent]
 
-// all yields the events in order. What an event points to is shared.
+// All yields the events in order. What an event points to is shared.
 func (r OrderJournalRows) All() iter.Seq[OrderJournalEvent] {
 	return func(yield func(OrderJournalEvent) bool) {
 		for _, row := range r {
@@ -64,7 +64,7 @@ func (r OrderJournalRows) All() iter.Seq[OrderJournalEvent] {
 	}
 }
 
-// backward yields the events from the latest to the first.
+// Backward yields the events from the latest to the first.
 func (r OrderJournalRows) Backward() iter.Seq[OrderJournalEvent] {
 	return func(yield func(OrderJournalEvent) bool) {
 		for _, row := range slices.Backward(r) {
@@ -94,7 +94,7 @@ func appendOrderEventRow(rows []TimedRow[rpc.OrderEvent], ev OrderJournalEvent) 
 	return appendTimedRow(rows, ev.At, &event)
 }
 
-// events returns one order's events, which the caller owns.
+// Events returns one order's events, which the caller owns.
 func (r OrderEventRows) Events(key string) []rpc.OrderEvent {
 	rows := r[key]
 	if rows == nil {
@@ -109,7 +109,7 @@ func (r OrderEventRows) Events(key string) []rpc.OrderEvent {
 	return out
 }
 
-// of yields one order's events in order. What an event points to is shared
+// Of yields one order's events in order. What an event points to is shared
 // and never edited.
 func (r OrderEventRows) Of(key string) iter.Seq[rpc.OrderEvent] {
 	return func(yield func(rpc.OrderEvent) bool) {

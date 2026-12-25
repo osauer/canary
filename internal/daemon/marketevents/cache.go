@@ -184,7 +184,7 @@ func (c *Cache) RememberCanonicalScope(symbols, unquoted []string, broker statei
 	c.canonical = canonicalScope{symbols: slices.Clone(symbols), unquoted: slices.Clone(unquoted), broker: broker, derivedAt: now}
 }
 
-// scopeFor classifies a read of normalized symbols against the canonical
+// ScopeFor classifies a read of normalized symbols against the canonical
 // scope, which applies only while it is recent and names the same broker
 // scope. unquoted lists the requested names the scope knows expect no market
 // data; canonical reports that symbols is exactly the canonical scope.

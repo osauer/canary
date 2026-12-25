@@ -490,7 +490,7 @@ func (s *Server) openBrokerOrderCounts() (scoped, total int, err error) {
 	return scoped, total, nil
 }
 
-// flexstatements.Busy reports whether the daemon has daemon-internal background work
+// isBusy reports whether the daemon has daemon-internal background work
 // that should defer idle shutdown. Derived from backgroundTasks() so
 // the idle watcher and the status surface never disagree about what's
 // running.
