@@ -8,6 +8,7 @@ import (
 	"maps"
 	"math"
 	"math/rand/v2"
+	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -176,11 +178,38 @@ func TestLinearityBoundCatchesTheQuadraticAliasPass(t *testing.T) {
 	t.Logf("quadratic reference: %s at %d events, %s at %d (x%.1f)", tSmall, small, tLarge, large, ratio)
 }
 
+// openTestJournal is an order journal on an empty database.
+func openTestJournal(t *testing.T) *orderJournalStore {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	store, err := corestore.Open(t.Context(), corestore.Options{Path: filepath.Join(dir, "daemon.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	journal := newOrderJournalStore("")
+	if err := journal.UseCoreStore(store); err != nil {
+		t.Fatal(err)
+	}
+	return journal
+}
+
 // The read cache decodes only what was appended since its last read, and the
 // projection it builds equals one built from the whole journal.
 func TestOrderReadCacheDecodesOnlyNewEvents(t *testing.T) {
-	srv := newTestServer(t)
-	srv.orders.orderJournal = newTestOrderJournalStore(t, filepath.Join(t.TempDir(), "order-journal.jsonl"))
+	journal, cache := openTestJournal(t), &orderReadCache{}
+	now := time.Now().UTC()
+	load := func() []rpc.OrderView {
+		t.Helper()
+		projection, err := cache.load(journal)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return projection.viewsAt(now)
+	}
 	base := time.Date(2026, 11, 1, 14, 0, 0, 0, time.UTC)
 	add := func(from, to int) {
 		var batch []orderJournalEvent
@@ -197,24 +226,19 @@ func TestOrderReadCacheDecodesOnlyNewEvents(t *testing.T) {
 			}
 			batch = append(batch, ev)
 		}
-		if err := srv.orders.orderJournal.AppendAll(batch); err != nil {
+		if err := journal.AppendAll(batch); err != nil {
 			t.Fatal(err)
 		}
 	}
 	add(0, 400)
-	if _, _, err := srv.loadOrderViews(); err != nil {
-		t.Fatal(err)
-	}
-	first := srv.orders.orderJournal.history
+	load()
+	first := journal.history
 	add(400, 410)
-	views, _, err := srv.loadOrderViews()
-	if err != nil {
-		t.Fatal(err)
+	views := load()
+	if held := journal.history; held.seq <= first.seq || len(held.rows) != 410 || held.origin != first.origin {
+		t.Fatalf("cache holds %d events through %d (was %d), decoded again: %v", len(held.rows), held.seq, first.seq, held.origin != first.origin)
 	}
-	if now := srv.orders.orderJournal.history; now.seq <= first.seq || len(now.rows) != 410 || now.origin != first.origin {
-		t.Fatalf("cache holds %d events through %d (was %d), decoded again: %v", len(now.rows), now.seq, first.seq, now.origin != first.origin)
-	}
-	all, err := srv.orders.orderJournal.LoadEvents(0)
+	all, err := journal.LoadEvents(0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +250,7 @@ func TestOrderReadCacheDecodesOnlyNewEvents(t *testing.T) {
 		}
 		return out
 	}
-	got, exp := key(views), key(inferredAt(want, srv))
+	got, exp := key(views), key(inferredAt(t, want, journal, now))
 	if len(got) != len(exp) {
 		t.Fatalf("%d views, want %d", len(got), len(exp))
 	}
@@ -238,11 +262,15 @@ func TestOrderReadCacheDecodesOnlyNewEvents(t *testing.T) {
 }
 
 // inferredAt applies what viewsAt adds to a freshly built fold.
-func inferredAt(views []rpc.OrderView, srv *Server) []rpc.OrderView {
+func inferredAt(t *testing.T, views []rpc.OrderView, journal *orderJournalStore, now time.Time) []rpc.OrderView {
+	t.Helper()
 	p := &orderReadProjection{views: views}
-	all, _ := srv.orders.orderJournal.LoadEvents(0)
+	all, err := journal.LoadEvents(0)
+	if err != nil {
+		t.Fatal(err)
+	}
 	p.eventsByKey = buildOrderEventsByKey(all)
-	return p.viewsAt(srv.orderNow())
+	return p.viewsAt(now)
 }
 
 // Folding appended events into the kept state gives exactly what folding the

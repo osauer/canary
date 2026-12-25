@@ -109,7 +109,7 @@ func TestHealthOrderJournalRechecksScopeExpiryAndNewEvents(t *testing.T) {
 	}
 	check(0, 0)
 	summary, err := s.orderJournalSummary()
-	if err != nil || summary.LastEvent != fmt.Sprintf("%s %s at %s", ev.Type, orderJournalEventLabel(ev), ev.At.Format(time.RFC3339)) {
+	if err != nil || summary.LastEvent != fmt.Sprintf("%s %s at %s", ev.Type, ev.OrderRef, ev.At.Format(time.RFC3339)) {
 		t.Fatalf("new last event was not observed: %+v err=%v", summary, err)
 	}
 }

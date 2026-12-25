@@ -369,7 +369,8 @@ func TestBrokerOrderCombinationSides(t *testing.T) {
 	close := strategyOpenTestDraft("SYNC", 2, 1, addLeg{1, "C", 100, "", 1}, addLeg{2, "C", 110, "", -1})
 	close.StrategyGroup.Operation = rpc.StrategyOperationClose
 	close.StrategyGroup.Legs[0].Action, close.StrategyGroup.Legs[1].Action = "SELL", "BUY"
-	if c := orderCombinationFromGroup(close.StrategyGroup); c == nil || c.Strategy != "bull_call_spread" || c.Operation != "close" || c.Units != 2 || c.Legs[0].Action != "SELL" || c.Legs[0].Ratio != 1 {
+	sent := orderJournalEvent{Type: orderJournalEventSendAttempted, OrderRef: "close", StrategyGroup: close.StrategyGroup}
+	if c := buildOrderViews([]orderJournalEvent{sent})[0].Combination; c == nil || c.Strategy != "bull_call_spread" || c.Operation != "close" || c.Units != 2 || c.Legs[0].Action != "SELL" || c.Legs[0].Ratio != 1 {
 		t.Fatalf("a close of a bull call spread: %+v", c)
 	}
 }

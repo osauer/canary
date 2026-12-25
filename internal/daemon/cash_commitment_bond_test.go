@@ -36,7 +36,7 @@ func TestCashCommitmentBondSurvivesRestartAndPartialFill(t *testing.T) {
 	if err := journal.Append(event); err != nil {
 		t.Fatal(err)
 	}
-	if err := journal.authority.Close(); err != nil {
+	if err := closeTestOrderJournal(journal); err != nil {
 		t.Fatal(err)
 	}
 	reopened := newTestOrderJournalStore(t, path)
@@ -134,7 +134,7 @@ func TestCashCommitmentBondRequiresExactDurableTerms(t *testing.T) {
 			e.Events[0].body.Bond.Instrument = "unknown"
 		},
 		"newer modify lost terms": func(_ *ibkrlib.OrderLifecycleEvent, e *cashSweepFeeEvidence) {
-			latest := journalEventOf(e.Events[0])
+			latest := journalEventsOf(e.Events[:1])[0]
 			latest.Type, latest.Bond = orderJournalEventModifyRequested, nil
 			e.Events = append(e.Events, journalRowsOf(latest)...)
 		},

@@ -60,7 +60,7 @@ func TestPremiumFillClockCannotDateAnUndatedIncrease(t *testing.T) {
 	next.Filled = 2
 	next.At = time.Time{}
 	clocks := mandatePremiumFillClock([]orderJournalEvent{seed, next})
-	if clock := clocks[orderJournalKey(seed)]; clock.quantity != 2 || !clock.at.IsZero() {
+	if clock := clocks[orderJournalCanonicalKey(seed, nil)]; clock.quantity != 2 || !clock.at.IsZero() {
 		t.Fatalf("undated new fill borrowed an old fill's date: %+v", clock)
 	}
 }

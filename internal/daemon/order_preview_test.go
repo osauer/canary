@@ -426,6 +426,15 @@ func newTestOrderJournalStore(t *testing.T, path string) *orderJournalStore {
 	return journal
 }
 
+// closeTestOrderJournal closes the database a journal reads.
+func closeTestOrderJournal(journal *orderJournalStore) error {
+	store, err := journal.coreStore()
+	if err != nil {
+		return err
+	}
+	return store.Close()
+}
+
 func TestInitializeFreshTradingAuthorityNeverReadsAdjacentLegacyFiles(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

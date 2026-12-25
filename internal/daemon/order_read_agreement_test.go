@@ -136,7 +136,7 @@ func everyReadOf(t *testing.T, events []orderJournalEvent) []rpc.OrderView {
 func TestEveryReadOfTheOrderJournalAgrees(t *testing.T) {
 	t.Parallel()
 	t.Run("working orders", func(t *testing.T) { everyReadOf(t, syntheticOrderJournal(2000)) })
-	t.Run("repeated reports", func(t *testing.T) { everyReadOf(t, repeatedOrderJournal(200)) })
+	t.Run("repeated reports", func(t *testing.T) { everyReadOf(t, repeatedStopJournal(200)) })
 	for seed := range uint64(24) {
 		t.Run(fmt.Sprintf("mixed journal %d", seed), func(t *testing.T) {
 			t.Parallel()
@@ -150,12 +150,7 @@ func TestEveryReadOfTheOrderJournalAgrees(t *testing.T) {
 // another's half-made fold would see an order without its latest report.
 func TestOrderReadCacheServesReadersWhileTheJournalGrows(t *testing.T) {
 	t.Parallel()
-	store := openTestCoreStore(t, filepath.Join(privateTestDir(t), "daemon.db"))
-	t.Cleanup(func() { _ = store.Close() })
-	journal, cache := newOrderJournalStore(""), &orderReadCache{}
-	if err := journal.UseCoreStore(store); err != nil {
-		t.Fatal(err)
-	}
+	journal, cache := openTestJournal(t), &orderReadCache{}
 	events := syntheticOrderJournal(120)
 	written := make(chan struct{})
 	var wg sync.WaitGroup

@@ -385,7 +385,7 @@ func TestStrategyUnitsReadAfreshEachVerdict(t *testing.T) {
 		t.Fatalf("after the position updates: %+v", input.Allocations.Placed)
 	}
 	// The journal cannot be read: the entry holds and names it.
-	if err := srv.orders.orderJournal.authority.Close(); err != nil {
+	if err := closeTestOrderJournal(srv.orders.orderJournal); err != nil {
 		t.Fatal(err)
 	}
 	if res := liveTrendTarget(t, srv); res.Status != rpc.CoreStatusHold || !slices.ContainsFunc(res.Reasons, func(r string) bool { return strings.Contains(r, "the order journal could not be read") }) {

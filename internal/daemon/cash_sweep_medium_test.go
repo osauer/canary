@@ -166,7 +166,7 @@ func TestCashSweepFeeBoundSurvivesSQLiteRestartAndPartialFill(t *testing.T) {
 	if err := journal.Append(ev); err != nil {
 		t.Fatal(err)
 	}
-	if err := journal.authority.Close(); err != nil {
+	if err := closeTestOrderJournal(journal); err != nil {
 		t.Fatal(err)
 	}
 	reopened := newTestOrderJournalStore(t, path)

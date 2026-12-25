@@ -27,7 +27,7 @@ func markoutET(t *testing.T, value string) time.Time {
 
 func markoutFill(at time.Time, orderRef, execID string) orderJournalEvent {
 	return orderJournalEvent{
-		Version: orderJournalFileVersion, At: at, Type: orderJournalEventStatusUpdated, Status: "Execution",
+		Version: 1, At: at, Type: orderJournalEventStatusUpdated, Status: "Execution",
 		OrderRef: orderRef, PreviewTokenID: "tok-" + orderRef, ReservedOrderID: 41, ClientID: 15, PermID: 7001,
 		Account: "DU1234567", Endpoint: "127.0.0.1:4002", Mode: "paper",
 		Symbol: "SYNX", SecType: "STK", ConID: 9001, Exchange: "SMART", Currency: "USD",

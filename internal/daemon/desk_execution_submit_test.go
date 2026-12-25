@@ -277,7 +277,8 @@ func TestDeskAutomaticOriginNeedsAGrant(t *testing.T) {
 			t.Fatalf("origin %q blockers = %+v", origin, b)
 		}
 	}
-	if normalizedWriteOrigin(rpc.OrderOriginDeskAutomatic) != rpc.OrderOriginDeskAutomatic || orderOriginForRead(rpc.OrderOriginDeskAutomatic) != rpc.OrderOriginDeskAutomatic || !automaticSettlingMachineOrigin(rpc.OrderOriginDeskAutomatic) {
+	sent := orderJournalEvent{Type: orderJournalEventSendAttempted, OrderRef: "automatic", Origin: rpc.OrderOriginDeskAutomatic}
+	if normalizedWriteOrigin(rpc.OrderOriginDeskAutomatic) != rpc.OrderOriginDeskAutomatic || buildOrderViews([]orderJournalEvent{sent})[0].Origin != rpc.OrderOriginDeskAutomatic || !automaticSettlingMachineOrigin(rpc.OrderOriginDeskAutomatic) {
 		t.Fatal("the desk-automatic origin is not journaled, read and settled as the machine's own")
 	}
 }

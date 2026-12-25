@@ -174,7 +174,7 @@ func TestCashLedgerFillCutoffRechecksNewFillsAndPersistenceUncertainty(t *testin
 		t.Fatal("known lost lifecycle receipts were ignored")
 	}
 	server.orders.orderLifecyclePersistenceUncertain.Store(false)
-	if err := server.orders.orderJournal.authority.Close(); err != nil {
+	if err := closeTestOrderJournal(server.orders.orderJournal); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := server.cashLedgerFillCutoff(scope); err == nil {
