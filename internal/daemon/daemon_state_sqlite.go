@@ -17,8 +17,6 @@ import (
 
 const (
 	stateKindPlatformSettings = "platform_settings"
-
-	stateKindNudges           = "governance_nudges"
 	stateKindRulesRegimeStage = "rules_regime_stage"
 
 	coreEventRegimeDecision   = "regime_decision"
@@ -96,9 +94,9 @@ func (s *Server) bindAuthoritativeDaemonState(ctx context.Context, core *coresto
 		return err
 	}
 	if s.policies.nudges == nil {
-		s.policies.nudges = &nudgeStateStore{now: s.now}
+		s.policies.nudges = riskcapital.NewNudgeStore(s.nowUTC)
 	}
-	if err := s.policies.nudges.bindCore(ctx, core); err != nil {
+	if err := s.policies.nudges.BindCore(ctx, core); err != nil {
 		return err
 	}
 	s.policies.riskCapital.SetObserveConfirmedFlows(s.observeConfirmedFlows)

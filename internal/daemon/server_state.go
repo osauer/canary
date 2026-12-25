@@ -613,7 +613,7 @@ type policyRuntime struct {
 	riskCapital  *riskcapital.Store
 	// nudges owns only opaque governance occurrence state. Eligibility remains
 	// a pure projection over risk/recon/capital/pin authorities.
-	nudges *nudgeStateStore
+	nudges *riskcapital.NudgeStore
 	// ensurePolicyFiles runs the policy-file ensure step at Start.
 	ensurePolicyFiles bool
 	// configIssues are the parts of config.toml that could not be read and

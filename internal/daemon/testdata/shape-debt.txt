@@ -87,7 +87,9 @@ holdings -> pkg/ibkr 1
 ibkrpoll -> pkg/ibkr 1
 internal/breadth/spx -> corestore 1
 internal/cli -> policyfiles 1
+lendingmarket -> charthistory 1
 lendingmarket -> markettape 1
+lendingmarket -> pkg/ibkr 1
 leveling -> cashinterest 1
 leveling -> cashplan 1
 leveling -> fxrates 1
@@ -179,8 +181,6 @@ edge_protection_context.go 171
 fill_quotes.go 697
 handlers_account.go 186
 index_hedge_order.go 345
-lending_market.go 176
-nudges.go 467
 opportunity_engine.go 449
 option_exit_evidence.go 432
 option_exit_units.go 374
@@ -340,7 +340,7 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 33524
+lines that need nothing of Server 33145
 methods of Server and functions that take it 1727
 
 [lock]
@@ -404,7 +404,6 @@ brokerWriteRuntime.brokerWriteMu -> marketevents.Cache.mu 1
 brokerWriteRuntime.brokerWriteMu -> marketlines.Manager.initMu 1
 brokerWriteRuntime.brokerWriteMu -> marketlines.Manager.subsMu 1
 brokerWriteRuntime.brokerWriteMu -> marketlines.subEntry.mu 1
-brokerWriteRuntime.brokerWriteMu -> nudgeStateStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> opendLineBudget.mu 1
 brokerWriteRuntime.brokerWriteMu -> opportunityEngine.mu 1
 brokerWriteRuntime.brokerWriteMu -> opportunityPolicyManager.mu 1
@@ -435,6 +434,7 @@ brokerWriteRuntime.brokerWriteMu -> regimeRuntime.regimeProjectionRepairMu 1
 brokerWriteRuntime.brokerWriteMu -> regimecore.SnapshotCache.mu 1
 brokerWriteRuntime.brokerWriteMu -> regimecore.StreakStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> riskPolicyManager.mu 1
+brokerWriteRuntime.brokerWriteMu -> riskcapital.NudgeStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> riskcapital.Store.mu 1
 brokerWriteRuntime.brokerWriteMu -> rulebookLiquidityWarmer.mu 1
 brokerWriteRuntime.brokerWriteMu -> rulebookPolicyManager.mu 1
@@ -566,8 +566,6 @@ mandateStatusClock.mu -> riskcapital.Store.mu 1
 marketevents.Cache.borrowFeeFallbackMu -> corestore.Store.healthMu 1
 marketevents.Cache.borrowFeeFallbackMu -> corestore.Store.writeMu 1
 marketevents.Cache.borrowFeeFallbackMu -> marketevents.Cache.mu 1
-nudgeStateStore.mu -> corestore.Store.healthMu 1
-nudgeStateStore.mu -> corestore.Store.writeMu 1
 opportunityStore.mu -> corestore.Store.healthMu 1
 opportunityStore.mu -> corestore.Store.writeMu 1
 orderRuntime.orderLifecycleHandlersMu -> Server.mu 1
@@ -623,6 +621,8 @@ riskPolicyManager.fileMu -> protectionPolicyManager.fileMu 1
 riskPolicyManager.fileMu -> protectionPolicyManager.mu 1
 riskPolicyManager.fileMu -> riskPolicyManager.mu 1
 riskPolicyManager.fileMu -> riskcapital.Store.mu 1
+riskcapital.NudgeStore.mu -> corestore.Store.healthMu 1
+riskcapital.NudgeStore.mu -> corestore.Store.writeMu 1
 riskcapital.Store.mu -> corestore.Store.healthMu 1
 riskcapital.Store.mu -> corestore.Store.writeMu 1
 rulesRuntime.rulesEvaluationMu -> regimeRuntime.regimeConsumerWakeMu 1

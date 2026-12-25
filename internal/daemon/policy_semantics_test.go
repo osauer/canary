@@ -114,30 +114,30 @@ func TestNudgeIdentityMigrationKeepsCounterAcrossCosmeticEditAndRestart(t *testi
 	c.PolicyVersion = 5
 	c.Kind = "ibkr.risk_policy"
 	core := openFreshStateStore(t)
-	open := func() *nudgeStateStore {
-		store := &nudgeStateStore{now: time.Now}
-		if err := store.bindCore(t.Context(), core); err != nil {
+	open := func() *riskcapital.NudgeStore {
+		store := riskcapital.NewNudgeStore(time.Now)
+		if err := store.BindCore(t.Context(), core); err != nil {
 			t.Fatal(err)
 		}
 		return store
 	}
 	store := open()
 	old := stateio.OpaqueIdentity("risk-policy", c.FingerprintKey())
-	if err := store.recordShadow(old, "synthetic-latch", true, false, true); err != nil {
+	if err := store.RecordShadow(old, "synthetic-latch", true, false, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.migratePolicyIdentity(c); err != nil {
+	if err := store.MigratePolicyIdentity(c); err != nil {
 		t.Fatal(err)
 	}
 	c.Kind = risk.ConstitutionKind
 	c.PolicyVersion = 50
 	c.SchemaVersion = 2
 	reopened := open()
-	if _, count := reopened.shadowObservation(nudgePolicyIdentity(c), "synthetic-latch", true); count != 1 {
+	if _, count := reopened.ShadowObservation(riskcapital.NudgePolicyIdentity(c), "synthetic-latch", true); count != 1 {
 		t.Fatal("cosmetic edit/restart lost shadow observation")
 	}
 	c.Capital.ProtectedFloor = new(123456.0)
-	if _, count := reopened.shadowObservation(nudgePolicyIdentity(c), "synthetic-latch", true); count != 0 {
+	if _, count := reopened.ShadowObservation(riskcapital.NudgePolicyIdentity(c), "synthetic-latch", true); count != 0 {
 		t.Fatal("materially different policy inherited counter")
 	}
 }

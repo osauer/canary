@@ -125,7 +125,7 @@ func rejectUnbridgedFileAuthority() error {
 	paths := []string{settingsPath}
 	for _, name := range []string{
 		"order-journal.jsonl", "order-preview-key", riskcapital.StateFile,
-		riskcapital.CapitalEventsJournal, riskcapital.RiskPolicyJournal, governanceNudgeStateFile,
+		riskcapital.CapitalEventsJournal, riskcapital.RiskPolicyJournal, riskcapital.NudgeStateFile,
 		rulesRegimeStageFile,
 	} {
 		path, err := stateio.DefaultTradingStatePath(name)
@@ -186,7 +186,7 @@ func initializeFreshDaemonState(ctx context.Context, core *corestore.Store) erro
 	}{
 		{stateKindPlatformSettings, settingsdoc.Data{Version: settingsdoc.Version}},
 		{stateio.StateKindRiskCapital, riskcapital.SQLiteDocument{Version: riskcapital.SQLiteDocVer, State: riskcapital.StateFileV1{Version: riskcapital.StateVer}}},
-		{stateKindNudges, nudgeStateFileV1{Version: governanceNudgeStateVersion}},
+		{riskcapital.NudgeStateKind, riskcapital.NudgeStateV1{Version: riskcapital.NudgeStateVersion}},
 		{stateKindRulesRegimeStage, rulesRegimeStageState{Version: rulesRegimeStageStateVer}},
 	}
 	present := 0

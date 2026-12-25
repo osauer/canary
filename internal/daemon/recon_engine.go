@@ -199,7 +199,7 @@ func (s *Server) buildReconReportWithSnapshotContext(ctx context.Context) (*rpc.
 		NudgeConfirmedFlows: riskcapital.NudgeConfirmedFlowSnapshot{
 			PolicyVersion:     pol.PolicyVersion,
 			ProcessReminders:  pol.Semantics().ProcessReminders,
-			PolicyIdentity:    nudgePolicyIdentity(pol),
+			PolicyIdentity:    riskcapital.NudgePolicyIdentity(pol),
 			ReportStatus:      res.Status,
 			ReportIdentity:    stateio.OpaqueIdentity("recon-report", res.ReportID),
 			StatementAsOf:     res.StatementAsOf,
