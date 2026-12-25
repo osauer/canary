@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/closeseries"
@@ -217,12 +216,6 @@ func (c *mandateVerdictCache) current() (*rpc.MandateRiskResult, *mandate.Input,
 	return k.result, k.input, k.evaluatedAt, k.fingerprint
 }
 
-// fetchMarketHistory composes acquisition and selection around the broker reader;
-// the reader owns exact contract resolution and session continuity.
-func fetchMarketHistory(ctx context.Context, p rpc.MarketHistoryParams, tailDays int, now time.Time, fetch func(context.Context, broker.Instrument, int, string, time.Duration) (broker.BarSeries, error)) (*rpc.MarketHistoryResult, error) {
-	return readMarketHistoryBars(ctx, p, tailDays, now, fetch, false)
-}
-
 func (s *Server) confirmPreviewTokenForPlace(token string) (orderPreviewTokenPayload, error) {
 	return s.confirmPreviewTokenForPlaceWithOrderID(token, 0, "preview token confirmed for broker place flow")
 }
@@ -333,11 +326,3 @@ const legacyLiveMarkType = "strategy.mark.v1"
 // legacyLiveMarkScope is where v3.25.4 and earlier kept a strategy's
 // marks, for every account alike. Nothing reads it as a measure.
 func legacyLiveMarkScope(id string) string { return "strategy/" + id }
-
-// activeCount reports the number of distinct symbols currently held by
-// the manager. Used by tests; safe to call concurrently.
-func (m *subManager) activeCount() int {
-	m.subsMu.Lock()
-	defer m.subsMu.Unlock()
-	return len(m.subs)
-}

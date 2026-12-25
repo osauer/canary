@@ -13,42 +13,6 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-func TestHistoryRefreshBackoffBeginsAfterSlowFailure(t *testing.T) {
-	now := time.Now().UTC()
-	s := &Server{now: func() time.Time { return now }}
-	p := rpc.MarketHistoryParams{Contract: rpc.ContractParams{Symbol: "SYNTHETIC", SecType: "STK", Exchange: "SMART", Currency: "USD"}, Range: "1M"}
-	s.rememberMarketHistory(p)
-	key, _, err := marketHistoryIdentity(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	reads := 0
-	request := func(context.Context, rpc.MarketHistoryParams) (*rpc.MarketHistoryResult, error) {
-		reads++
-		if reads == 1 {
-			// A background read can spend most of its four-minute budget
-			// waiting on the historical pacing lane before it fails.
-			now = now.Add(3 * time.Minute)
-			return nil, context.DeadlineExceeded
-		}
-		return &rpc.MarketHistoryResult{Cache: &rpc.MarketHistoryCache{Selected: "ibkr"}}, nil
-	}
-	s.refreshMarketHistoryInterest(t.Context(), key, request)
-	if item := s.marketCaches.marketData.interest[key]; item.Failures != 1 || !item.RetryAt.Equal(now.Add(time.Minute)) {
-		t.Errorf("slow failure must retain the existing one-minute cooldown after completion: %+v; completed=%s", item, now)
-	}
-	now = now.Add(30 * time.Second)
-	s.refreshMarketHistoryInterest(t.Context(), key, request)
-	if reads != 1 {
-		t.Fatalf("next worker tick retried before the post-failure cooldown: reads=%d", reads)
-	}
-	now = now.Add(30 * time.Second)
-	s.refreshMarketHistoryInterest(t.Context(), key, request)
-	if item := s.marketCaches.marketData.interest[key]; reads != 2 || item.Failures != 0 || !item.RetryAt.IsZero() {
-		t.Fatalf("due successful read must clear the failure streak: reads=%d, item=%+v", reads, item)
-	}
-}
-
 func TestHistoryHealthTimeoutExpiresWithoutAnotherRequest(t *testing.T) {
 	now := time.Now().UTC()
 	s := &Server{now: func() time.Time { return now }}

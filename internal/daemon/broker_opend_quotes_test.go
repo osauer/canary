@@ -320,60 +320,6 @@ func TestSnapshotMarksAreNamedAndTheBriefCountsThem(t *testing.T) {
 	}
 }
 
-// fakeHeldQuotes refuses the first release as held, then accepts it.
-type fakeHeldQuotes struct {
-	fakeConnector
-	releases chan struct{}
-	held     bool
-}
-
-func (f *fakeHeldQuotes) UnsubscribeForSession(context.Context, broker.SessionBinding, string) error {
-	if !f.held {
-		f.held = true
-		return &broker.ReleaseHeldError{Key: "HK.00001", RetryAfter: 10 * time.Millisecond}
-	}
-	f.releases <- struct{}{}
-	return nil
-}
-
-// A release inside the broker's minimum hold is deferred, not lost.
-func TestManagerDefersAReleaseInsideTheHold(t *testing.T) {
-	quotes := &fakeHeldQuotes{releases: make(chan struct{}, 1)}
-	m := newSubManager(func() marketQuotes { return quotes })
-	entry := &subEntry{sym: "HK.00001", owner: quotes, binding: fakeSession, taps: map[*frameTap]struct{}{}, stop: make(chan struct{})}
-	m.teardown(entry, "HK.00001")
-	select {
-	case <-quotes.releases:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the deferred release never ran")
-	}
-}
-
-// A deferred release waits for the per-symbol init lock so a concurrent
-// re-subscribe mid-handshake cannot have its line unsubscribed out from under it.
-func TestManagerDeferredReleaseWaitsForPerSymbolInitLock(t *testing.T) {
-	quotes := &fakeHeldQuotes{releases: make(chan struct{}, 1)}
-	m := newSubManager(func() marketQuotes { return quotes })
-	entry := &subEntry{sym: "HK.00001", owner: quotes, binding: fakeSession, taps: map[*frameTap]struct{}{}, stop: make(chan struct{})}
-
-	initLock := m.symInitLock("HK.00001")
-	initLock.Lock()
-	m.teardown(entry, "HK.00001")
-	// Let the 10ms RetryAfter timer expire while a new Subscribe holds initLock
-	// before inserting its entry into m.subs.
-	time.Sleep(25 * time.Millisecond)
-	m.subsMu.Lock()
-	m.subs["HK.00001"] = &subEntry{sym: "HK.00001", owner: quotes, binding: fakeSession, taps: map[*frameTap]struct{}{}, stop: make(chan struct{})}
-	m.subsMu.Unlock()
-	initLock.Unlock()
-
-	select {
-	case <-quotes.releases:
-		t.Fatal("deferred release unsubscribed an active re-subscribed line")
-	case <-time.After(30 * time.Millisecond):
-	}
-}
-
 // A market this login has no right for keeps its own holdings priced by OpenD's
 // position and does not cost the other markets their quotes; a read of it says
 // which right is missing, not that the connection is down.

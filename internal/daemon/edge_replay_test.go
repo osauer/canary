@@ -120,7 +120,7 @@ func seedReplayHistory(t *testing.T, srv *Server, store *corestore.Store, now ti
 func seedReplayHistoryWithout(t *testing.T, srv *Server, store *corestore.Store, now time.Time, without map[string]bool) {
 	t.Helper()
 	p := rpc.MarketHistoryParams{Contract: rpc.ContractParams{Symbol: "SYNX", SecType: "STK", Exchange: "SMART", Currency: "USD"}, Range: "6M"}
-	key, normalized, err := marketHistoryIdentity(p)
+	key, normalized, err := srv.charts().Identity(p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func seedReplayHistoryWithout(t *testing.T, srv *Server, store *corestore.Store,
 		result.Points = append(result.Points, rpc.MarketHistoryPoint{At: at, Value: 95, Open: new(95.0), High: new(96.0), Low: new(94.0)})
 	}
 	result.RequestedStart, result.Start, result.End = result.Points[0].At, result.Points[0].At, result.Points[len(result.Points)-1].At
-	payload, err := json.Marshal(storedMarketHistory{Version: 1, Identity: key, FullReadAt: now, Result: result})
+	payload, err := json.Marshal(map[string]any{"version": 1, "identity": key, "full_read_at": now, "result": result})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestEdgeReplayReproducesAfterTheChartCacheEvicts(t *testing.T) {
 	// with other symbols so the SYNX series goes.
 	for i := range 750 {
 		p := rpc.MarketHistoryParams{Contract: rpc.ContractParams{Symbol: fmt.Sprintf("SYNF%03d", i), SecType: "STK", Exchange: "SMART", Currency: "USD"}, Range: "6M"}
-		key, _, err := marketHistoryIdentity(p)
+		key, _, err := srv.charts().Identity(p)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -222,8 +222,8 @@ func TestEdgeReplayReproducesAfterTheChartCacheEvicts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	synx, _, _ := marketHistoryIdentity(rpc.MarketHistoryParams{Contract: rpc.ContractParams{Symbol: "SYNX", SecType: "STK", Exchange: "SMART", Currency: "USD"}, Range: "6M"})
-	if saved, _, err := srv.loadMarketHistory(t.Context(), synx); err != nil || saved != nil {
+	synx := rpc.MarketHistoryParams{Contract: rpc.ContractParams{Symbol: "SYNX", SecType: "STK", Exchange: "SMART", Currency: "USD"}, Range: "6M"}
+	if saved, err := srv.charts().Retained(t.Context(), synx); err != nil || saved != nil {
 		t.Fatalf("SYNX chart series still cached (%v); the fixture did not evict it", err)
 	}
 
@@ -498,7 +498,7 @@ func TestEdgeReplayCarriesAClosedExchangeSession(t *testing.T) {
 func replayHistoryResult(t *testing.T, now time.Time) *rpc.MarketHistoryResult {
 	t.Helper()
 	p := rpc.MarketHistoryParams{Contract: rpc.ContractParams{Symbol: "SYNX", SecType: "STK", Exchange: "SMART", Currency: "USD"}, Range: "6M"}
-	_, normalized, err := marketHistoryIdentity(p)
+	_, normalized, err := (&Server{}).charts().Identity(p)
 	if err != nil {
 		t.Fatal(err)
 	}

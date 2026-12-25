@@ -28,7 +28,7 @@ func TestDataHealthInstrumentAbsenceDoesNotCreateOrDegradeSource(t *testing.T) {
 		contract := rpc.ContractParams{Symbol: fmt.Sprintf("SYNTHETIC_INACTIVE_%d", i)}
 		s.observeQuoteHealth(contract, nil, ibkr.ErrSymbolInactive, nil, broker.SessionBinding{})
 		s.observeQuoteHealth(contract, nil, nil, nil, broker.SessionBinding{})
-		s.rememberMarketHistory(rpc.MarketHistoryParams{Contract: rpc.ContractParams{Symbol: contract.Symbol, SecType: "STK", Exchange: "SMART", Currency: "USD"}, Range: "1Y"})
+		s.charts().Follow(rpc.MarketHistoryParams{Contract: rpc.ContractParams{Symbol: contract.Symbol, SecType: "STK", Exchange: "SMART", Currency: "USD"}, Range: "1Y"})
 	}
 	if after := s.feedDataHealth(quoteSourceID, now); !reflect.DeepEqual(before, after) || after.State != "current" {
 		t.Fatalf("instrument absence changed source: %+v", after)
@@ -46,7 +46,7 @@ func TestDataHealthInstrumentAbsenceDoesNotCreateOrDegradeSource(t *testing.T) {
 	if strings.Contains(string(raw), "SYNTHETIC_") {
 		t.Fatal("instrument identity escaped into health report")
 	}
-	if len(s.marketCaches.marketData.interest) == 0 {
+	if !s.charts().Waiting(now) {
 		t.Fatal("source fix removed the actual chart owner's interests")
 	}
 }
@@ -253,7 +253,7 @@ func TestDataHealthDeniedQuoteShellKeepsSourceRestriction(t *testing.T) {
 }
 
 func TestDataHealthDiscardsLegacyInstrumentDiagnostics(t *testing.T) {
-	s, _, _, now, _ := historyFixture(t)
+	s, now := storedServer(t), time.Date(2026, 9, 11, 21, 0, 0, 0, time.UTC)
 	s.now = func() time.Time { return now }
 	legacy := []dataHealthDiagnostic{{ID: "quote:legacy", FirstObserved: now}, {ID: "history:legacy", FirstObserved: now}, {ID: quoteSourceID, FirstObserved: now}}
 	raw, _ := json.Marshal(legacy)

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/charthistory"
 	"github.com/osauer/canary/v5/internal/daemon/lendingmarket"
 	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/daemon/markettape"
@@ -87,7 +88,7 @@ func TestLendingMarketBoundedInterestIdentityAndExpiry(t *testing.T) {
 	cancel()
 	s.startLendingMarketRefresh(ctx)
 	done := make(chan struct{})
-	go func() { s.marketCaches.marketData.loopWG.Wait(); close(done) }()
+	go func() { s.marketCaches.marketLoopWG.Wait(); close(done) }()
 	select {
 	case <-done:
 	case <-time.After(time.Second):
@@ -127,12 +128,12 @@ func TestLendingMarketParksAContractTheBrokerDoesNotKnow(t *testing.T) {
 		t.Fatalf("verdict not recorded: reads=%d row=%+v", reads, row)
 	}
 	// The old five-minute retry, past the session floor, then a new session.
-	for _, step := range []time.Duration{lendingmarket.Lifetime, marketHistoryDefinitionMissFloor} {
+	for _, step := range []time.Duration{lendingmarket.Lifetime, charthistory.RefusalFloor} {
 		clock = clock.Add(step + time.Second)
 		s.refreshLendingMarketOnce(t.Context(), read)
 	}
 	sessionCurrent = false
-	clock = clock.Add(marketHistoryDefinitionMissFloor + time.Second)
+	clock = clock.Add(charthistory.RefusalFloor + time.Second)
 	s.refreshLendingMarketOnce(t.Context(), read)
 	if row := visible(); reads != 1 || row.Status != "unavailable" {
 		t.Fatalf("asked again after a broker session change: reads=%d row=%+v", reads, row)
@@ -174,13 +175,13 @@ func TestLendingMarketVerdictWithoutConIDHoldsForTheSession(t *testing.T) {
 		return empty, empty, fmt.Errorf("chart: %w", ibkrlib.ErrContractNoDefinition)
 	}
 	s.refreshLendingMarketOnce(t.Context(), read)
-	clock = clock.Add(marketHistoryDefinitionMissFloor + time.Second)
+	clock = clock.Add(charthistory.RefusalFloor + time.Second)
 	s.refreshLendingMarketOnce(t.Context(), read)
 	if reads != 1 || len(s.marketCaches.lendingMarket.verdicts) != 0 {
 		t.Fatalf("session verdict: reads=%d verdicts=%d", reads, len(s.marketCaches.lendingMarket.verdicts))
 	}
 	sessionCurrent = false
-	clock = clock.Add(marketHistoryDefinitionMissFloor + time.Second)
+	clock = clock.Add(charthistory.RefusalFloor + time.Second)
 	s.refreshLendingMarketOnce(t.Context(), read)
 	if reads != 2 {
 		t.Fatalf("a new broker session did not ask again: reads=%d", reads)

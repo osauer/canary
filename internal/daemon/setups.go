@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
+	"github.com/osauer/canary/v5/internal/daemon/charthistory"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -139,7 +140,7 @@ func (s *Server) evaluateSetup(ctx context.Context, p rpc.SetupEvaluateParams, n
 		return unavailable("contract_resolution_unavailable"), nil
 	}
 	conID, _ := contract.IDInt()
-	if conID <= 0 || contract.SecType != "STK" || contract.Currency != "USD" || !usChartCalendar(rpc.ContractParams{SecType: "STK", Currency: "USD", PrimaryExch: contract.Primary, Exchange: contract.Venue}) {
+	if conID <= 0 || contract.SecType != "STK" || contract.Currency != "USD" || !charthistory.USCalendar(rpc.ContractParams{SecType: "STK", Currency: "USD", PrimaryExch: contract.Primary, Exchange: contract.Venue}) {
 		return unavailable("unsupported_underlying_calendar"), nil
 	}
 	base.Contract = rpc.ContractParams{ConID: conID, Symbol: contract.Symbol, SecType: contract.SecType, Exchange: contract.Venue, PrimaryExch: contract.Primary, Currency: contract.Currency, LocalSymbol: contract.LocalSymbol, TradingClass: contract.TradingClass}

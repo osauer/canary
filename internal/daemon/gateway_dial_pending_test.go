@@ -23,11 +23,10 @@ import (
 func TestGatewayDependencyJoinsAPendingDial(t *testing.T) {
 	var buf bytes.Buffer
 	s := &Server{logger: NewLogger(&buf, "debug")}
-	saved := &storedMarketHistory{}
-	saved.Result.End = time.Now()
+	saved := time.Now()
 	s.gateway.connectInFlight = true
 	for range 7 {
-		s.logMarketHistoryFallback(rpc.MarketHistoryParams{Range: "6M"}, saved, ibkrlib.ErrIBKRUnavailable)
+		s.charts().LogFallback(rpc.MarketHistoryParams{Range: "6M"}, saved, ibkrlib.ErrIBKRUnavailable)
 	}
 	if strings.Contains(buf.String(), "level=WARN") {
 		t.Fatalf("chart reads warned behind a pending dial:\n%s", buf.String())
@@ -37,7 +36,7 @@ func TestGatewayDependencyJoinsAPendingDial(t *testing.T) {
 	}
 	buf.Reset()
 	s.gateway.connectInFlight = false
-	s.logMarketHistoryFallback(rpc.MarketHistoryParams{Range: "6M"}, saved, ibkrlib.ErrIBKRUnavailable)
+	s.charts().LogFallback(rpc.MarketHistoryParams{Range: "6M"}, saved, ibkrlib.ErrIBKRUnavailable)
 	if strings.Count(buf.String(), "level=WARN") != 1 {
 		t.Fatalf("a failure with no dial and no outage must warn:\n%s", buf.String())
 	}
@@ -51,18 +50,17 @@ func TestHistoryTimeoutsJoinAnAnnouncedBarFarmOutage(t *testing.T) {
 	s := &Server{logger: NewLogger(&buf, "warn")}
 	outage := true
 	s.testSeams.historicalFarmOutage = func() bool { return outage }
-	saved := &storedMarketHistory{}
-	saved.Result.End = time.Now()
+	saved := time.Now()
 	timeout := fmt.Errorf("historical data timeout for SPY after 25s: %w", context.DeadlineExceeded)
 	for range 50 {
-		s.logMarketHistoryFallback(rpc.MarketHistoryParams{Range: "1D"}, saved, timeout)
+		s.charts().LogFallback(rpc.MarketHistoryParams{Range: "1D"}, saved, timeout)
 	}
 	if strings.Contains(buf.String(), "level=WARN") {
 		t.Fatalf("timeouts warned inside an announced farm outage:\n%s", buf.String())
 	}
-	s.logMarketHistoryFallback(rpc.MarketHistoryParams{Range: "1Y"}, saved, errors.New("invalid historical observation"))
+	s.charts().LogFallback(rpc.MarketHistoryParams{Range: "1Y"}, saved, errors.New("invalid historical observation"))
 	outage = false
-	s.logMarketHistoryFallback(rpc.MarketHistoryParams{Range: "1D"}, saved, timeout)
+	s.charts().LogFallback(rpc.MarketHistoryParams{Range: "1D"}, saved, timeout)
 	if n := strings.Count(buf.String(), "level=WARN"); n != 2 {
 		t.Fatalf("WARN lines = %d, want 2 (another cause; a timeout with no outage):\n%s", n, buf.String())
 	}

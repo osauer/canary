@@ -8,6 +8,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
 	"github.com/osauer/canary/v5/internal/daemon/fxrates"
+	"github.com/osauer/canary/v5/internal/daemon/marketlines"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/xdgcache"
@@ -127,7 +128,7 @@ func (s *Server) installContractStore() {
 // gatewayConnector on each call so a daemon-side reconnect is observed
 // without re-registering the manager.
 func (s *Server) installSubs() {
-	s.marketCaches.subs = newSubManager(func() marketQuotes {
+	s.marketCaches.subs = marketlines.New(func() marketlines.Quotes {
 		a := s.brokerReads()
 		if a == nil {
 			return nil

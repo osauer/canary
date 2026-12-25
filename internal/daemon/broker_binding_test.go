@@ -84,23 +84,15 @@ func TestBrokerBindingIsNotCurrentAcrossSessionLossAndRebuild(t *testing.T) {
 func TestSubscriptionLineFollowsTheSessionAcrossARebuild(t *testing.T) {
 	f := startFakeTWS(t)
 	s, _ := sessionLossServer(t, f, "2026-10-07T18:00:00Z")
-	s.marketCaches.subs.coalesce = 5 * time.Millisecond
 	t.Cleanup(s.marketCaches.subs.Close)
-	first := ibkrAdapterReads(s)
 
 	frames, release, err := s.marketCaches.subs.Subscribe(t.Context(), "SPY")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer release()
-	if s.marketCaches.subs.activeCount() != 1 {
+	if len(s.marketCaches.subs.HeldKeys()) != 1 {
 		t.Fatal("no line held")
-	}
-	s.marketCaches.subs.subsMu.Lock()
-	entry := s.marketCaches.subs.subs["SPY"]
-	s.marketCaches.subs.subsMu.Unlock()
-	if entry == nil || entry.owner != first || !first.Current(entry.binding) {
-		t.Fatalf("entry %+v is not bound to the live session", entry)
 	}
 
 	f.drop()
@@ -127,25 +119,26 @@ terminal:
 			t.Fatal("no terminal frame after the session loss")
 		}
 	}
-	if s.marketCaches.subs.activeCount() != 0 {
+	if len(s.marketCaches.subs.HeldKeys()) != 0 {
 		t.Fatal("the lost line is still held")
 	}
 
 	reconnectForTest(t, s)
-	second := ibkrAdapterReads(s)
-	if second == first {
-		t.Fatal("no new adapter after the rebuild")
-	}
-	_, release2, err := s.marketCaches.subs.Subscribe(t.Context(), "SPY")
+	frames2, release2, err := s.marketCaches.subs.Subscribe(t.Context(), "SPY")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer release2()
-	s.marketCaches.subs.subsMu.Lock()
-	entry = s.marketCaches.subs.subs["SPY"]
-	s.marketCaches.subs.subsMu.Unlock()
-	if entry == nil || entry.owner != second || !second.Current(entry.binding) || first.Current(entry.binding) {
-		t.Fatalf("the new line %+v is not bound to the rebuilt session", entry)
+	if len(s.marketCaches.subs.HeldKeys()) != 1 {
+		t.Fatal("no line held after the rebuild")
+	}
+	// A line bound to the lost session would end here with a terminal frame.
+	select {
+	case fr, ok := <-frames2:
+		if !ok || fr.Error != nil {
+			t.Fatalf("the new line is not bound to the rebuilt session: %+v open %v", fr, ok)
+		}
+	case <-time.After(500 * time.Millisecond):
 	}
 }
 

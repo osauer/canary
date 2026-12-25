@@ -440,9 +440,8 @@ func TestHistoryReadInSessionGapJoinsIncident(t *testing.T) {
 	if !errors.Is(err, ibkrlib.ErrIBKRUnavailable) || !strings.Contains(err.Error(), "broker session changed") {
 		t.Fatalf("a read cut by the session loss is a broker outage: %v", err)
 	}
-	saved := &storedMarketHistory{}
-	saved.Result.End = s.now()
-	s.logMarketHistoryFallback(p, saved, err)
+	saved := s.now()
+	s.charts().LogFallback(p, saved, err)
 	reconnectForTest(t, s)
 
 	logged := settledLog(out, mark)

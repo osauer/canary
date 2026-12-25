@@ -6,12 +6,10 @@
 package daemon
 
 import (
-	"context"
 	"slices"
 	"testing"
 
 	"github.com/osauer/canary/v5/internal/daemon/gammastore"
-	"github.com/osauer/canary/v5/internal/daemon/optionchain"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -54,17 +52,9 @@ func TestSimulatedTWSLiveChainRead(t *testing.T) {
 	if res.TradableSummary == nil || res.TradableSummary.LiveBidAskLegs != 6 {
 		t.Fatalf("summary %+v", res.TradableSummary)
 	}
-	// After a full bulk prewarm of the expiry, a second read with an unlisted
-	// strike in its initial candidate window recognises the expiry as already
-	// prewarmed without triggering another bulk contract lookup (even on a
-	// cancelled context that would fail any broker request).
-	c := d.srv.gatewayConnector()
-	if !c.IsOptionChainPrewarmed("SYNA", "SYNA", exps[2]) {
+	// The bulk lookup resolved the whole expiry, so a second read of it asks
+	// for no contract again (optionchain's prewarm).
+	if !d.srv.gatewayConnector().IsOptionChainPrewarmed("SYNA", "SYNA", exps[2]) {
 		t.Fatalf("expiry %s not marked prewarmed after chain.fetch", exps[2])
-	}
-	cancelled, cancel := context.WithCancel(t.Context())
-	cancel()
-	if !optionchain.Prewarm(cancelled, c, "SYNA", "SYNA", exps[2], []rpc.ChainStrike{{Strike: 52.5}}, true, true) {
-		t.Fatal("prewarmChainContracts did not short-circuit for an already-prewarmed expiry")
 	}
 }

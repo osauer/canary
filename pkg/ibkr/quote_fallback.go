@@ -132,7 +132,7 @@ func (c *Connector) subscribeSharedQuote(ctx context.Context, key string, fields
 type quoteReader int
 
 const (
-	// externalQuoteReader is a streaming subscriber (subManager, display).
+	// externalQuoteReader is a streaming subscriber (marketlines.Manager, display).
 	externalQuoteReader quoteReader = iota
 	// briefQuoteReader is a point-in-time read (AcquireBriefQuote).
 	briefQuoteReader

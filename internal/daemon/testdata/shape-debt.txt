@@ -12,6 +12,9 @@
 #	<section>: <entry> <count> # <reason>
 
 [edge]
+accountday -> corestore 1
+accountday -> pkg/ibkr 1
+accountday -> stateio 1
 alertshadow -> corestore 1
 alertshadow -> earnings 1
 alertshadow -> stateio 1
@@ -44,8 +47,11 @@ cashplan -> orderbook 1
 cashplan -> pkg/ibkr 1
 cashplan -> policyfiles 1
 cashplan -> stateio 1
+charthistory -> corestore 1
+charthistory -> pkg/ibkr 1
+charthistory -> quotes 1
+closeseries -> charthistory 1
 closeseries -> corestore 1
-closeseries -> markettape 1
 closeseries -> pkg/ibkr 1
 closeseries -> stateio 1
 coreupgrade -> corestore 1
@@ -102,6 +108,11 @@ marketevents -> ibkrpoll 1
 marketevents -> pkg/ibkr 1
 marketevents -> regimecore 1
 marketevents -> stateio 1
+marketlines -> ibkrpoll 1
+marketlines -> pkg/ibkr 1
+marketread -> charthistory 1
+marketread -> markettape 1
+markettape -> charthistory 1
 markettape -> corestore 1
 optionchain -> gammastore 1
 optionchain -> ibkrpoll 1
@@ -150,7 +161,6 @@ leveling 6
 
 [misplaced]
 account_authority.go 176
-account_intraday.go 223
 add_market.go 413
 alert_shadow_cadence.go 245
 broker_opend.go 166
@@ -160,23 +170,15 @@ cash_policy_edit.go 877
 cash_policy_handlers.go 178
 cash_policy_presets.go 177
 cash_policy_settings.go 773
-chain.go 164
 coverage.go 241
-daily_pnl_close_capture.go 170
-daily_pnl_health.go 183
 data_health.go 391
 data_health_collect.go 235
 edge_protection_context.go 171
 fill_quotes.go 697
 handlers.go 196
-handlers_account.go 223
+handlers_account.go 222
 index_hedge_order.go 345
 lending_market.go 176
-market_data.go 195
-market_history_store.go 413
-market_read.go 476
-market_read_held.go 171
-market_tape.go 294
 nudges.go 467
 opportunity_engine.go 449
 opportunity_policy_manager.go 173
@@ -225,7 +227,6 @@ rulebook_regime_stage.go 209
 setup_coverage.go 293
 setup_profiles.go 231
 stock_add.go 339
-subs.go 472
 
 [global]
 
@@ -236,6 +237,9 @@ bondsource/german_bills.go 1
 bondsource/german_cache.go 1
 bondsource/us_bills.go 1
 cashplan/ledger.go 1
+charthistory/reader.go 8
+charthistory/refresh.go 1
+charthistory/store.go 2
 corestore/chart_cache.go 1
 corestore/earnings_events.go 1
 corestore/event_receipt.go 1
@@ -269,9 +273,13 @@ ibkrpoll/ibkrpoll.go 1
 marketevents/borrow_fee_ftp.go 1
 marketevents/inventory.go 1
 marketevents/options.go 1
+marketlines/marketlines.go 2
 optionchain/expiries.go 5
+optionchain/expiries_read.go 13
+optionchain/fetch.go 14
 optionchain/legs.go 3
 optionchain/lines.go 2
+optionchain/source.go 3
 optionchain/spot.go 1
 orderbook/journal.go 1
 policyfiles/check.go 1
@@ -308,6 +316,7 @@ gateway_app_watch.go 1
 handlers_quote.go 1
 market_data.go 2
 market_read.go 2
+marketlines/marketlines.go 1
 order_lifecycle.go 1
 protection_order_snapshot.go 1
 regime_fetch_macro.go 2
@@ -322,7 +331,6 @@ server_connect.go 9
 server_transport.go 1
 setup_coverage.go 1
 simulation.go 1
-subs.go 1
 
 [write]
 
@@ -331,19 +339,24 @@ subs.go 1
 [surface]
 ProjectionPosition in regimecore/projection.go 1
 PublicSourceStatusError in regimecore/sources.go 1
+Route in charthistory/reader.go 1
 StreakInfo in regimecore/streaks.go 1
 SymbolStateV2 in earnings/cache.go 1
 SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 40561
-methods of Server and functions that take it 1753
+lines that need nothing of Server 37618
+methods of Server and functions that take it 1734
 
 [lock]
 Server.mu -> gatewayAppWatch.mu 1
-accountIntradayAuthority.mu -> corestore.Store.healthMu 1
-accountIntradayAuthority.mu -> corestore.Store.writeMu 1
+accountday.Closes.mu -> corestore.Store.healthMu 1
+accountday.Closes.mu -> corestore.Store.writeMu 1
+accountday.Feed.mu -> corestore.Store.healthMu 1
+accountday.Feed.mu -> corestore.Store.writeMu 1
+accountday.Samples.mu -> corestore.Store.healthMu 1
+accountday.Samples.mu -> corestore.Store.writeMu 1
 alertRuntime.alertEvidenceMu -> corestore.Store.healthMu 1
 alertRuntime.alertEvidenceMu -> orderbook.OrderJournalStore.evidenceMu 1
 alertRuntime.alertEvidenceMu -> orderbook.OrderJournalStore.mu 1
@@ -357,6 +370,7 @@ brokerPermissionStore.mu -> corestore.Store.healthMu 1
 brokerPermissionStore.mu -> corestore.Store.writeMu 1
 brokerWriteRuntime.brokerWriteMu -> Server.mu 1
 brokerWriteRuntime.brokerWriteMu -> accountSnapshotAuthority.mu 1
+brokerWriteRuntime.brokerWriteMu -> accountday.Feed.mu 1
 brokerWriteRuntime.brokerWriteMu -> alertRuntime.alertEvidenceMu 1
 brokerWriteRuntime.brokerWriteMu -> alertRuntime.protectionOrderSnapshotMu 1
 brokerWriteRuntime.brokerWriteMu -> alertshadow.EpisodeRegistry.mu 1
@@ -377,7 +391,6 @@ brokerWriteRuntime.brokerWriteMu -> corestore.Store.healthMu 1
 brokerWriteRuntime.brokerWriteMu -> corestore.Store.writeMu 1
 brokerWriteRuntime.brokerWriteMu -> currencyLevelingPairs.mu 1
 brokerWriteRuntime.brokerWriteMu -> currencyLevelingRatesCache.mu 1
-brokerWriteRuntime.brokerWriteMu -> dailyPnLObservationAuthority.mu 1
 brokerWriteRuntime.brokerWriteMu -> dataHealthState.mu 1
 brokerWriteRuntime.brokerWriteMu -> decisionLog.mu 1
 brokerWriteRuntime.brokerWriteMu -> earnings.Cache.mu 1
@@ -394,6 +407,9 @@ brokerWriteRuntime.brokerWriteMu -> mandateVerdictCache.mu 1
 brokerWriteRuntime.brokerWriteMu -> marketCacheRuntime.minTickMu 1
 brokerWriteRuntime.brokerWriteMu -> marketevents.Cache.borrowFeeFallbackMu 1
 brokerWriteRuntime.brokerWriteMu -> marketevents.Cache.mu 1
+brokerWriteRuntime.brokerWriteMu -> marketlines.Manager.initMu 1
+brokerWriteRuntime.brokerWriteMu -> marketlines.Manager.subsMu 1
+brokerWriteRuntime.brokerWriteMu -> marketlines.subEntry.mu 1
 brokerWriteRuntime.brokerWriteMu -> nudgeStateStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> opendLineBudget.mu 1
 brokerWriteRuntime.brokerWriteMu -> opportunityEngine.mu 1
@@ -432,9 +448,6 @@ brokerWriteRuntime.brokerWriteMu -> rulesRuntime.rulesEvaluationMu 1
 brokerWriteRuntime.brokerWriteMu -> rulesRuntime.rulesMu 1
 brokerWriteRuntime.brokerWriteMu -> rulesRuntime.rulesRegimeStageMu 1
 brokerWriteRuntime.brokerWriteMu -> storageRuntime.holdingLocksMu 1
-brokerWriteRuntime.brokerWriteMu -> subEntry.mu 1
-brokerWriteRuntime.brokerWriteMu -> subManager.initMu 1
-brokerWriteRuntime.brokerWriteMu -> subManager.subsMu 1
 brokerWriteRuntime.deskAuthorityMu -> Server.mu 1
 brokerWriteRuntime.deskAuthorityMu -> automaticSubmissionStore.mu 1
 brokerWriteRuntime.deskAuthorityMu -> coreTargetStore.mu 1
@@ -463,6 +476,7 @@ brokerWriteRuntime.deskExecutionMu -> corestore.Store.healthMu 1
 brokerWriteRuntime.deskExecutionMu -> corestore.Store.writeMu 1
 cashPolicyBookCache.mu -> Server.mu 1
 cashPolicyBookCache.mu -> accountSnapshotAuthority.mu 1
+cashPolicyBookCache.mu -> accountday.Feed.mu 1
 cashPolicyBookCache.mu -> automaticSubmissionStore.mu 1
 cashPolicyBookCache.mu -> bondfacts.YieldRecords.mu 1
 cashPolicyBookCache.mu -> bondline.Directory.mu 1
@@ -474,7 +488,6 @@ cashPolicyBookCache.mu -> coreTargetStore.mu 1
 cashPolicyBookCache.mu -> corestore.Store.healthMu 1
 cashPolicyBookCache.mu -> corestore.Store.writeMu 1
 cashPolicyBookCache.mu -> currencyLevelingRatesCache.mu 1
-cashPolicyBookCache.mu -> dailyPnLObservationAuthority.mu 1
 cashPolicyBookCache.mu -> dataHealthState.mu 1
 cashPolicyBookCache.mu -> earnings.TerminalStore.mu 1
 cashPolicyBookCache.mu -> engineRuntime.reconMu 1
@@ -508,16 +521,14 @@ cashSweepBonds.mu -> bondfacts.YieldRecords.mu 1
 cashSweepBonds.mu -> corestore.Store.healthMu 1
 cashplan.FeeMemory.mu -> corestore.Store.healthMu 1
 cashplan.FeeMemory.mu -> corestore.Store.writeMu 1
+charthistory.Cache.storeMu -> corestore.Store.healthMu 1
+charthistory.Cache.storeMu -> corestore.Store.writeMu 1
 closeseries.Store.mu -> corestore.Store.healthMu 1
 closeseries.Store.mu -> corestore.Store.writeMu 1
 coreTargetStore.mu -> corestore.Store.healthMu 1
 coreTargetStore.mu -> corestore.Store.writeMu 1
 corestore.Store.writeMu -> corestore.Store.healthMu 1
 currencyLevelingRatesCache.mu -> corestore.Store.healthMu 1
-dailyPnLCloseCaptureAuthority.mu -> corestore.Store.healthMu 1
-dailyPnLCloseCaptureAuthority.mu -> corestore.Store.writeMu 1
-dailyPnLObservationAuthority.mu -> corestore.Store.healthMu 1
-dailyPnLObservationAuthority.mu -> corestore.Store.writeMu 1
 earnings.Cache.mu -> corestore.Store.healthMu 1
 earnings.Cache.mu -> corestore.Store.writeMu 1
 earnings.Cache.secondaryProbeMu -> earnings.Cache.mu 1
@@ -558,9 +569,6 @@ mandateEpisodeClock.mu -> rulesRuntime.rulesRegimeStageMu 1
 mandateStatusClock.mu -> corestore.Store.healthMu 1
 mandateStatusClock.mu -> corestore.Store.writeMu 1
 mandateStatusClock.mu -> riskcapital.Store.mu 1
-marketDataCache.storeMu -> Server.mu 1
-marketDataCache.storeMu -> corestore.Store.healthMu 1
-marketDataCache.storeMu -> corestore.Store.writeMu 1
 marketevents.Cache.borrowFeeFallbackMu -> corestore.Store.healthMu 1
 marketevents.Cache.borrowFeeFallbackMu -> corestore.Store.writeMu 1
 marketevents.Cache.borrowFeeFallbackMu -> marketevents.Cache.mu 1

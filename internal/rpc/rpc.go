@@ -313,6 +313,12 @@ func (e *Error) Error() string {
 	return e.Message
 }
 
+// BadRequest is the refusal of a request as it was asked: the daemon answers it
+// with CodeBadRequest and Message as it stands.
+type BadRequest struct{ Message string }
+
+func (e *BadRequest) Error() string { return e.Message }
+
 // ContractParams is [canaryrpc.ContractParams].
 type ContractParams = canaryrpc.ContractParams
 

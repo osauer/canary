@@ -13,6 +13,7 @@ import (
 	"github.com/osauer/canary/v5/internal/breadth/spx"
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
+	"github.com/osauer/canary/v5/internal/daemon/markettape"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -642,7 +643,7 @@ func (s *Server) buildBreadthSPX(req *rpc.Request, allowRefresh bool) (*rpc.Brea
 		res.History = make([]rpc.BreadthDailyValue, 0, len(history))
 		for _, h := range history {
 			res.History = append(res.History, rpc.BreadthDailyValue{
-				Participation:     tapeParticipation(h.Participation),
+				Participation:     markettape.Participation(h.Participation),
 				Date:              h.Date,
 				PctAbove50DMA:     h.PctAbove50DMA,
 				PctAbove200DMA:    h.PctAbove200DMA,
@@ -681,11 +682,7 @@ func classifyBreadthState(snapshotExists, active, coverageShort bool) rpc.Breadt
 
 // errBadRequest tags a typed error so dispatch can map it to CodeBadRequest
 // instead of falling through to the catch-all internal classification.
-type badRequestError struct{ msg string }
-
-func (e *badRequestError) Error() string { return e.msg }
-
-func errBadRequest(msg string) error { return &badRequestError{msg: msg} }
+func errBadRequest(msg string) error { return &rpc.BadRequest{Message: msg} }
 
 // decodeFor decodes a request's params into the request type method m declares
 // and tags a failure as a bad request. Empty params leave dst at its zero value.
@@ -704,55 +701,3 @@ func decodeFor[P, R any](_ rpc.Method[P, R], raw json.RawMessage, dst *P) error 
 // way wraps its destination in it, so the compiler still checks that dst is
 // the request type method m declares.
 func paramsFor[P, R any](_ rpc.Method[P, R], dst *P) *P { return dst }
-
-// strikeStep picks a sensible strike interval based on spot. Mirrors common
-// IBKR option spacings; refined chains use whatever IBKR returns.
-func strikeStep(spot float64) float64 {
-	switch {
-	case spot < 25:
-		return 1
-	case spot < 100:
-		return 2.5
-	case spot < 250:
-		return 5
-	default:
-		return 10
-	}
-}
-
-func normalizeExpiry(s string) (string, error) {
-	s = strings.TrimSpace(s)
-	switch len(s) {
-	case 8: // YYYYMMDD
-		return s, nil
-	case 10: // YYYY-MM-DD
-		return s[:4] + s[5:7] + s[8:], nil
-	default:
-		return "", fmt.Errorf("expiry must be YYYY-MM-DD or YYYYMMDD")
-	}
-}
-
-func daysUntil(expiryYMD string) int {
-	return daysUntilFrom(expiryYMD, time.Now())
-}
-
-func daysUntilFrom(expiryYMD string, now time.Time) int {
-	ny := marketcal.NewYork()
-	t, err := time.ParseInLocation("20060102", expiryYMD, ny)
-	if err != nil {
-		return 0
-	}
-	y, m, d := now.In(ny).Date()
-	today := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
-	expiry := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
-	return int(expiry.Sub(today).Hours() / 24)
-}
-
-func validChainSide(side string) bool {
-	switch strings.ToLower(strings.TrimSpace(side)) {
-	case "calls", "puts", "both":
-		return true
-	default:
-		return false
-	}
-}

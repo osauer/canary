@@ -57,11 +57,10 @@ func TestGatewayDependencyJoinsBackendLinkOutage(t *testing.T) {
 	s := &Server{logger: NewLogger(&buf, "debug")}
 	down := true
 	s.testSeams.backendLink = func() ibkrlib.BackendLinkReport { return ibkrlib.BackendLinkReport{Down: down} }
-	saved := &storedMarketHistory{}
-	saved.Result.End = time.Now()
+	saved := time.Now()
 	for range 60 {
 		s.gammaConnector("scheduler")
-		s.logMarketHistoryFallback(rpc.MarketHistoryParams{}, saved, ibkrlib.ErrIBKRUnavailable)
+		s.charts().LogFallback(rpc.MarketHistoryParams{}, saved, ibkrlib.ErrIBKRUnavailable)
 	}
 	if strings.Contains(buf.String(), "level=WARN") {
 		t.Fatalf("dependents warned behind the backend-link outage:\n%s", buf.String())
@@ -70,7 +69,7 @@ func TestGatewayDependencyJoinsBackendLinkOutage(t *testing.T) {
 		t.Fatalf("debug diagnostics=%d want 120", got)
 	}
 	// An independent history defect is not a link symptom.
-	s.logMarketHistoryFallback(rpc.MarketHistoryParams{}, saved, errors.New("response lacks sessions"))
+	s.charts().LogFallback(rpc.MarketHistoryParams{}, saved, errors.New("response lacks sessions"))
 	if !strings.Contains(buf.String(), "response lacks sessions") {
 		t.Fatal("independent defect hidden")
 	}
@@ -110,17 +109,16 @@ func TestGatewayRetryAndHistoryFanoutShareIncident(t *testing.T) {
 	var buf bytes.Buffer
 	s := &Server{logger: NewLogger(&buf, "warn")}
 	s.logGatewayUnavailable("listener unavailable")
-	saved := &storedMarketHistory{}
-	saved.Result.End = time.Now()
+	saved := time.Now()
 	for range 100 {
 		s.logGatewayUnavailable("handshake failure")
-		s.logMarketHistoryFallback(rpc.MarketHistoryParams{}, saved, ibkrlib.ErrIBKRUnavailable)
+		s.charts().LogFallback(rpc.MarketHistoryParams{}, saved, ibkrlib.ErrIBKRUnavailable)
 	}
 	if got := strings.Count(buf.String(), "level=WARN"); got != 1 {
 		t.Fatalf("warnings=%d: %s", got, buf.String())
 	}
 	// An independent history defect must not disappear behind the broker outage.
-	s.logMarketHistoryFallback(rpc.MarketHistoryParams{}, saved, errors.New("response lacks sessions"))
+	s.charts().LogFallback(rpc.MarketHistoryParams{}, saved, errors.New("response lacks sessions"))
 	if !strings.Contains(buf.String(), "response lacks sessions") {
 		t.Fatal("independent defect hidden")
 	}
@@ -170,8 +168,8 @@ func TestSuppressedDebugDoesNotFormat(t *testing.T) {
 func TestHistoryCannotOpenTransportIncident(t *testing.T) {
 	var buf bytes.Buffer
 	s := &Server{logger: NewLogger(&buf, "warn")}
-	saved := &storedMarketHistory{}
-	s.logMarketHistoryFallback(rpc.MarketHistoryParams{}, saved, ibkrlib.ErrIBKRUnavailable)
+	saved := time.Time{}
+	s.charts().LogFallback(rpc.MarketHistoryParams{}, saved, ibkrlib.ErrIBKRUnavailable)
 	if !strings.Contains(buf.String(), "IBKR refresh failed") {
 		t.Fatal("standalone history outage hidden")
 	}

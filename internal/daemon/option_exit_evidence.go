@@ -18,6 +18,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
+	"github.com/osauer/canary/v5/internal/daemon/marketlines"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/rulefacts"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -145,7 +146,7 @@ func (b optionExitBrokerSource) option(ctx context.Context, contract rpc.Contrac
 	a := b.authority
 	ctx, cancel := context.WithTimeout(ctx, optionExitQuoteTimeout)
 	defer cancel()
-	key, err := a.connector.SubscribeMarketDataWithContractForSession(ctx, a.session, *previewIBKRQuoteContract(contract), defaultGenericTicks)
+	key, err := a.connector.SubscribeMarketDataWithContractForSession(ctx, a.session, *previewIBKRQuoteContract(contract), marketlines.GenericTicks())
 	if err != nil {
 		return nil, err
 	}

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/accountday"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/daemon/reconcile"
@@ -62,7 +63,7 @@ func scopeFamilies(t *testing.T, scope stateio.BrokerScope) map[string]string {
 		"risk capital":         must(riskcapital.ScopeKey(scope)),
 		"reconciliation":       reconcile.ScopeIdentity(scope),
 		"cash sweep trace":     cashSweepTraceScopeKey(scope),
-		"daily pnl":            dailyPnLScopeSource(scope),
+		"daily pnl":            accountday.ScopeSource(scope),
 		"edge":                 edgeScopeFingerprint(scope),
 		"account data scope":   asJSON(accountDataScope(scope)),
 	}

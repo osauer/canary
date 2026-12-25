@@ -93,7 +93,7 @@ func TestShortInterestDurableCacheAndShutdown(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	s.startShortInterestRefresh(ctx)
-	s.marketCaches.marketData.loopWG.Wait()
+	s.marketCaches.marketLoopWG.Wait()
 	if len(s.marketCaches.shortInterest.publication.Rows) != 1 {
 		t.Fatal("cache not restored")
 	}
@@ -138,7 +138,7 @@ func TestShortInterestFirstReadAfterQuietSpellWaitsForRefresh(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	s.startShortInterestRefresh(ctx)
-	s.marketCaches.marketData.loopWG.Wait()
+	s.marketCaches.marketLoopWG.Wait()
 	read := func() *rpc.ShortInterestScreenResult {
 		t.Helper()
 		p, _ := rpc.NormalizeShortInterestScreenParams(rpc.ShortInterestScreenParams{})
@@ -187,7 +187,7 @@ func TestShortInterestFirstReadAfterQuietSpellWaitsForRefresh(t *testing.T) {
 		return shortinterest.Publication{}, fetchErr
 	}
 	s.startShortInterestRefresh(ctx)
-	s.marketCaches.marketData.loopWG.Wait()
+	s.marketCaches.marketLoopWG.Wait()
 	if r := read(); r.Status != "pending" {
 		t.Fatalf("first read before the failed attempt: %s", r.Status)
 	}

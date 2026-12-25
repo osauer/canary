@@ -18,6 +18,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
+	"github.com/osauer/canary/v5/internal/daemon/charthistory"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/dailybars"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
@@ -540,7 +541,7 @@ func (s *Server) levelFillDaily(ctx context.Context, read *replayRead) error {
 	if err != nil {
 		return err
 	}
-	days, interval, err := marketHistoryWindow(read.params.Range, now)
+	days, interval, err := charthistory.Window(read.params.Range, now)
 	if err != nil {
 		return err
 	}
@@ -565,7 +566,7 @@ func (s *Server) levelFillDaily(ctx context.Context, read *replayRead) error {
 func levelDailySource(series broker.BarSeries, asOf time.Time) replaySource {
 	src := replaySource{asOf: asOf, bars: map[string]edgecore.UnderlyingBar{}}
 	for _, b := range series.Bars {
-		if b.Time.IsZero() || !validHistoryRange(b.Open, b.High, b.Low, b.Close) {
+		if b.Time.IsZero() || !charthistory.ValidRange(b.Open, b.High, b.Low, b.Close) {
 			continue
 		}
 		y, m, d := b.Time.UTC().Date()

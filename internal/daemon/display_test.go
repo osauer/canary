@@ -8,8 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/broker"
-	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
@@ -37,22 +35,6 @@ func TestDisplayProjectionKeepsClockUnitsAndZeroVolume(t *testing.T) {
 	snapshot.Quotes["key"].Volume = -1
 	if projectDisplay(snapshot, holds, scope, nil).Quotes[0].Volume != nil {
 		t.Fatal("invalid volume admitted")
-	}
-}
-func TestDisplayRetiredReleaseCannotDestroyReplacement(t *testing.T) {
-	m := newSubManager(nil)
-	old := &subEntry{sym: "SYNTH", stop: make(chan struct{}), taps: map[*frameTap]struct{}{}}
-	newer := &subEntry{sym: "SYNTH", stop: make(chan struct{}), taps: map[*frameTap]struct{}{}, refcount: 1}
-	m.subs["SYNTH"] = newer
-	m.release("SYNTH", nil, old)
-	m.emitEntryError("SYNTH", old, rpc.FrameErrGatewayLost, "old session ended")
-	if m.subs["SYNTH"] != newer || newer.refcount != 1 {
-		t.Fatal("retired cleanup destroyed replacement")
-	}
-	select {
-	case <-newer.stop:
-		t.Fatal("replacement stopped")
-	default:
 	}
 }
 
@@ -83,8 +65,6 @@ func TestDisplayShutdownWaitsForOwnedRuns(t *testing.T) {
 		t.Fatal("shutdown still accepts streams")
 	}
 }
-
-type displayTransport struct{ subscribes, cancels int }
 
 func TestDisplayUniverseHonoursReviewedTerminalStock(t *testing.T) {
 	const deadConID = 900201
@@ -130,46 +110,5 @@ func TestDisplayUniverseHonoursReviewedTerminalStock(t *testing.T) {
 			}
 			t.Fatal("holding without current exact terminal authority lost subscription demand")
 		})
-	}
-}
-
-func (f *displayTransport) Key(in broker.Instrument) string {
-	return ibkr.MarketDataKeyForContract(brokerIBKR.Contract(in))
-}
-func (f *displayTransport) Current(b broker.SessionBinding) bool { return b == fakeSession }
-func (f *displayTransport) SubscribeSymbol(_ context.Context, symbol string, _ []string) (string, broker.SessionBinding, error) {
-	f.subscribes++
-	return symbol, fakeSession, nil
-}
-func (f *displayTransport) Subscribe(_ context.Context, in broker.Instrument, _ []string) (string, broker.SessionBinding, error) {
-	f.subscribes++
-	return f.Key(in), fakeSession, nil
-}
-func (f *displayTransport) Unsubscribe(context.Context, string) error { f.cancels++; return nil }
-func (f *displayTransport) UnsubscribeForSession(ctx context.Context, _ broker.SessionBinding, key string) error {
-	return f.Unsubscribe(ctx, key)
-}
-func (f *displayTransport) Snapshot() map[string]*broker.Quote { return nil }
-func (f *displayTransport) Load() (broker.Load, bool)          { return broker.Load{}, false }
-func TestDisplaySharedRoutedBorrowerCannotCancelFeed(t *testing.T) {
-	transport := &displayTransport{}
-	m := newSubManager(func() marketQuotes { return transport })
-	m.coalesce = time.Hour
-	contract := ibkr.Contract{Symbol: "SYNTH", ConID: 101, SecType: "STK", Exchange: "SMART", Currency: "USD"}
-	_, leaveStream, err := m.HoldContract(t.Context(), contract)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, leaveSnapshot, err := m.HoldContract(t.Context(), contract)
-	if err != nil {
-		t.Fatal(err)
-	}
-	leaveSnapshot(t.Context())
-	if transport.subscribes != 1 || transport.cancels != 0 || m.activeCount() != 1 {
-		t.Fatal("snapshot destroyed stream subscription")
-	}
-	leaveStream(t.Context())
-	if transport.cancels != 1 || m.activeCount() != 0 {
-		t.Fatal("last consumer leaked broker line")
 	}
 }

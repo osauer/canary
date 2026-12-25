@@ -70,6 +70,7 @@ say what belongs in a part and what stays in the daemon itself.
 
 | Part | Job |
 |---|---|
+| `accountday` | An account's day as the broker showed it: its value through the session, the P&L at the close and the health of the P&L feed. |
 | `alertshadow` | Alert episodes. |
 | `bondfacts` | What a held bill or bond is worth to its holder: price, yield, rate risk and the gain since purchase. |
 | `bondline` | One bill or bond as the broker lists it: identity, class, size and price conventions, hours and last quote. |
@@ -79,6 +80,7 @@ say what belongs in a part and what stays in the daemon itself.
 | `briefview` | The brief's prose. |
 | `cashinterest` | What a currency's cash earns and what borrowing it costs, read from the broker's statements. |
 | `cashplan` | The cash sweep's plan: from each currency's cash, as the broker reports it, to the bill it should buy or sell. |
+| `charthistory` | The price history of one instrument: read from the broker, kept in the store and refreshed while somebody follows it. |
 | `closeseries` | The daily closes a decision is taken on: whose they are, how fresh, and when to read them again. |
 | `corestore` | The store, `daemon.db`: schema, transactions, backup and recovery. |
 | `coreupgrade` | The schema upgrades of `daemon.db`. |
@@ -99,8 +101,10 @@ say what belongs in a part and what stays in the daemon itself.
 | `mandatebook` | How much the held book may lose: the book as the mandate measures it. |
 | `mandatecut` | How much to sell when the book may lose too much. |
 | `marketevents` | Borrow availability and fees, the threshold list and trading halts. |
-| `markettape` | The session archive. |
-| `optionchain` | The live option chain: its legs, its lines and what it is fit for. |
+| `marketlines` | The broker's market-data lines, one per instrument however many read it: their ticks, their release and their end with the session. |
+| `marketread` | The US session so far: what one look at the market says of the index, its volume, VIX, the leaders and the held names, and the tags it draws. |
+| `markettape` | The daily market tape: one row per completed US session, its measures, their reading and the archive. |
+| `optionchain` | The live option chain a person looks at: the expiries with their volatility, or one expiry's strikes and legs, read under one ceiling of lines. |
 | `orderbook` | The record of orders: the journal of what was ordered and the fold that says what became of it. |
 | `policyfiles` | The policy files: types, parsing, templates, migration, the effective view and the plausibility check. |
 | `quotes` | What a contract trades at, how far to trust it, and the broker's answers kept while they stay usable. |

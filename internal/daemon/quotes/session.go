@@ -199,3 +199,10 @@ func SessionRow(s marketcal.Session) rpc.MarketSession {
 		Notes:         s.Notes,
 	}
 }
+
+func NamesOption(c rpc.ContractParams) bool {
+	return strings.EqualFold(strings.TrimSpace(c.SecType), "OPT") ||
+		(strings.TrimSpace(c.Expiry) != "" && !strings.EqualFold(strings.TrimSpace(c.SecType), "FUT")) ||
+		strings.TrimSpace(c.Right) != "" ||
+		c.Strike > 0
+}

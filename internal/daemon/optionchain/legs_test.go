@@ -125,8 +125,8 @@ func chainTestRows(n int) []rpc.ChainStrike {
 	return rows
 }
 
-func testGate(maxLines int) *LineGate {
-	return &LineGate{Max: maxLines, Reserve: chainrec.LineReserve}
+func testGate(maxLines int) *lineGate {
+	return &lineGate{Max: maxLines, Reserve: chainrec.LineReserve}
 }
 
 // One leg waits once for its quote, model tick and open interest together and
@@ -136,7 +136,7 @@ func TestChainLegWaitsOnceForQuoteModelAndOpenInterest(t *testing.T) {
 	f := newFakeChainLegs(50*time.Millisecond, 1300*time.Millisecond, 1500*time.Millisecond)
 	rows := chainTestRows(1)
 	began := time.Now()
-	legs, busy := ReadLegs(t.Context(), f, testGate(MaxLines), f.load, rows, "SYNA", "SYNA", "20300118", true, false, LegWindow, time.Now().Add(10*time.Second))
+	legs, busy := readLegs(t.Context(), f, testGate(maxLines), f.load, rows, "SYNA", "SYNA", "20300118", true, false, legWindow, time.Now().Add(10*time.Second))
 	took := time.Since(began)
 	if legs != 1 || busy != 0 {
 		t.Fatalf("legs %d busy %d", legs, busy)
@@ -160,7 +160,7 @@ func TestChainLegWaitsOnceForQuoteModelAndOpenInterest(t *testing.T) {
 	if row.PutBid != nil || row.PutDataStatus != "" {
 		t.Fatalf("call-only read touched the put: %+v", row)
 	}
-	if took >= LegWindow-500*time.Millisecond {
+	if took >= legWindow-500*time.Millisecond {
 		t.Fatalf("leg held its line %s although everything had arrived by 1.5 s", took)
 	}
 }
@@ -170,7 +170,7 @@ func TestChainLegWaitsOnceForQuoteModelAndOpenInterest(t *testing.T) {
 func TestChainLegKeepsUnobservedValuesNil(t *testing.T) {
 	f := newFakeChainLegs(10*time.Millisecond, -1, -1)
 	rows := chainTestRows(1)
-	ReadLegs(t.Context(), f, testGate(MaxLines), f.load, rows, "SYNA", "SYNA", "20300118", true, true, 300*time.Millisecond, time.Now().Add(5*time.Second))
+	readLegs(t.Context(), f, testGate(maxLines), f.load, rows, "SYNA", "SYNA", "20300118", true, true, 300*time.Millisecond, time.Now().Add(5*time.Second))
 	row := rows[0]
 	if row.CallIV != nil || row.CallDelta != nil || row.CallGamma != nil || row.CallOI != nil || row.PutIV != nil || row.PutVega != nil {
 		t.Fatalf("unobserved values reported: %+v", row)
@@ -182,7 +182,7 @@ func TestChainLegKeepsUnobservedValuesNil(t *testing.T) {
 	f = newFakeChainLegs(10*time.Millisecond, 10*time.Millisecond, 10*time.Millisecond)
 	f.seen = ibkrlib.GreekComponents{Delta: true}
 	rows = chainTestRows(1)
-	ReadLegs(t.Context(), f, testGate(MaxLines), f.load, rows, "SYNA", "SYNA", "20300118", false, true, time.Second, time.Now().Add(5*time.Second))
+	readLegs(t.Context(), f, testGate(maxLines), f.load, rows, "SYNA", "SYNA", "20300118", false, true, time.Second, time.Now().Add(5*time.Second))
 	if rows[0].PutDelta == nil || rows[0].PutGamma != nil || rows[0].PutTheta != nil || rows[0].PutVega != nil {
 		t.Fatalf("a sentinel Greek read as observed: %+v", rows[0])
 	}
@@ -194,12 +194,12 @@ func TestChainLegsUseFreeLines(t *testing.T) {
 	f := newFakeChainLegs(100*time.Millisecond, 100*time.Millisecond, 100*time.Millisecond)
 	f.others = 10
 	rows := chainTestRows(20)
-	legs, busy := ReadLegs(t.Context(), f, testGate(MaxLines), f.load, rows, "SYNA", "SYNA", "20300118", true, true, LegWindow, time.Now().Add(10*time.Second))
+	legs, busy := readLegs(t.Context(), f, testGate(maxLines), f.load, rows, "SYNA", "SYNA", "20300118", true, true, legWindow, time.Now().Add(10*time.Second))
 	if legs != 40 || busy != 0 {
 		t.Fatalf("legs %d busy %d", legs, busy)
 	}
-	if f.maxInFlight <= 4 || f.maxInFlight > MaxLines {
-		t.Fatalf("legs in flight peaked at %d, want more than 4 and at most %d", f.maxInFlight, MaxLines)
+	if f.maxInFlight <= 4 || f.maxInFlight > maxLines {
+		t.Fatalf("legs in flight peaked at %d, want more than 4 and at most %d", f.maxInFlight, maxLines)
 	}
 	for _, row := range rows {
 		if row.CallIV == nil || row.PutIV == nil {
@@ -215,7 +215,7 @@ func TestChainLegsKeepTheLineReserve(t *testing.T) {
 	f := newFakeChainLegs(50*time.Millisecond, 50*time.Millisecond, 50*time.Millisecond)
 	f.others = 77
 	rows := chainTestRows(6)
-	_, busy := ReadLegs(t.Context(), f, testGate(MaxLines), f.load, rows, "SYNA", "SYNA", "20300118", true, true, LegWindow, time.Now().Add(10*time.Second))
+	_, busy := readLegs(t.Context(), f, testGate(maxLines), f.load, rows, "SYNA", "SYNA", "20300118", true, true, legWindow, time.Now().Add(10*time.Second))
 	if busy != 0 {
 		t.Fatalf("%d legs found no line although lines kept coming free", busy)
 	}
@@ -229,19 +229,19 @@ func TestChainLegsKeepTheLineReserve(t *testing.T) {
 func TestChainLegsAtTheReserveOpenNothing(t *testing.T) {
 	f := newFakeChainLegs(10*time.Millisecond, 10*time.Millisecond, 10*time.Millisecond)
 	f.others = f.capacity - chainrec.LineReserve
-	gate := testGate(MaxLines)
-	if !gate.PoolAtReserve(f.load) {
+	gate := testGate(maxLines)
+	if !gate.poolAtReserve(f.load) {
 		t.Fatal("pool at the reserve not recognised")
 	}
 	rows := chainTestRows(3)
-	legs, busy := ReadLegs(t.Context(), f, gate, f.load, rows, "SYNA", "SYNA", "20300118", true, true, LegWindow, time.Now().Add(200*time.Millisecond))
+	legs, busy := readLegs(t.Context(), f, gate, f.load, rows, "SYNA", "SYNA", "20300118", true, true, legWindow, time.Now().Add(200*time.Millisecond))
 	if f.holds != 0 || busy != legs {
 		t.Fatalf("holds %d busy %d of %d", f.holds, busy, legs)
 	}
-	if rows[0].CallDataStatus != StatusLineBusy || rows[0].CallBid != nil {
+	if rows[0].CallDataStatus != statusLineBusy || rows[0].CallBid != nil {
 		t.Fatalf("busy leg %+v", rows[0])
 	}
-	if !errors.Is(LinesBusyError{}, context.DeadlineExceeded) {
+	if !errors.Is(linesBusyError{}, context.DeadlineExceeded) {
 		t.Fatal("a busy pool must read as a retryable timeout")
 	}
 }
@@ -254,7 +254,7 @@ func TestChainLegsShareOneCeiling(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 2 {
 		wg.Go(func() {
-			ReadLegs(t.Context(), f, gate, f.load, chainTestRows(8), "SYNA", "SYNA", "20300118", true, true, LegWindow, time.Now().Add(10*time.Second))
+			readLegs(t.Context(), f, gate, f.load, chainTestRows(8), "SYNA", "SYNA", "20300118", true, true, legWindow, time.Now().Add(10*time.Second))
 		})
 	}
 	wg.Wait()
@@ -272,7 +272,7 @@ func TestChainWindowCentresAwayFromTheMoney(t *testing.T) {
 	for k := 50.0; k <= 150; k += 5 {
 		listed = append(listed, k)
 	}
-	rows := RowsAround(listed, 101, 88, 2)
+	rows := rowsAround(listed, 101, 88, 2)
 	want := []float64{80, 85, 90, 95, 100}
 	if len(rows) != len(want) {
 		t.Fatalf("rows %+v", rows)
@@ -282,11 +282,11 @@ func TestChainWindowCentresAwayFromTheMoney(t *testing.T) {
 			t.Fatalf("row %d: %+v", i, row)
 		}
 	}
-	edge := RowsAround(listed, 101, 40, 2)
+	edge := rowsAround(listed, 101, 40, 2)
 	if len(edge) != 5 || edge[0].Strike != 50 || edge[4].Strike != 70 || edge[0].IsATM {
 		t.Fatalf("window at the listing's edge: %+v", edge)
 	}
-	grid := GenericRows(100, 5, 88, 1)
+	grid := genericRows(100, 5, 88, 1)
 	if len(grid) != 3 || grid[0].Strike != 85 || grid[2].Strike != 95 {
 		t.Fatalf("generic grid %+v", grid)
 	}

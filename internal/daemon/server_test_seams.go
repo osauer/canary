@@ -89,7 +89,7 @@ type serverTestSeams struct {
 	// delta-reduction, and reduce/sweep paths. Tests only.
 	positionsForTest func(context.Context) (*rpc.PositionsResult, error)
 	// marketHistoryFetchForTest replaces the broker read behind the shared
-	// bounded history request (market_cache.go) and mandate/core history reads.
+	// bounded history request (charthistory) and mandate/core history reads.
 	marketHistoryFetchForTest func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error)
 	// marketReadLookForTest replaces every quote look of market.read: an
 	// index or share line, or a futures root, for which it also names the

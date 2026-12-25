@@ -14,13 +14,21 @@ import (
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
-// Prewarm resolves the expiry's contracts in one bulk lookup
+// contractCache is the connector's record of the option contracts it has
+// resolved, and the bulk lookup that fills it for an expiry.
+type contractCache interface {
+	IsOptionChainPrewarmed(symbol, tradingClass, expiry string) bool
+	IsOptionContractCached(symbol, tradingClass, expiry string, strike float64, right string) bool
+	PrewarmOptionChain(ctx context.Context, symbol string, expiries []string, tradingClass string, timeout time.Duration) []ibkrlib.PrewarmOptionChainResult
+}
+
+// prewarm resolves the expiry's contracts in one bulk lookup
 // when any requested leg is not cached yet, so legs do not each send their
 // own contract lookup. It reports whether that lookup ran and completed:
 // only then does the cache say which strikes the expiry lists. A leg whose
 // contract is still not cached (the lookup failed or timed out) resolves its
 // own contract when it opens its line.
-func Prewarm(ctx context.Context, c *ibkrlib.Connector, symbol, tradingClass, expiryYMD string, rows []rpc.ChainStrike, wantCalls, wantPuts bool) bool {
+func prewarm(ctx context.Context, c contractCache, symbol, tradingClass, expiryYMD string, rows []rpc.ChainStrike, wantCalls, wantPuts bool) bool {
 	if c.IsOptionChainPrewarmed(symbol, tradingClass, expiryYMD) {
 		return true
 	}
@@ -39,9 +47,9 @@ func Prewarm(ctx context.Context, c *ibkrlib.Connector, symbol, tradingClass, ex
 	return false
 }
 
-// ListedStrikes keeps the strikes whose contract for a requested right
+// listedStrikes keeps the strikes whose contract for a requested right
 // the connection has resolved.
-func ListedStrikes(c *ibkrlib.Connector, symbol, tradingClass, expiryYMD string, strikes []float64, wantCalls, wantPuts bool) []float64 {
+func listedStrikes(c *ibkrlib.Connector, symbol, tradingClass, expiryYMD string, strikes []float64, wantCalls, wantPuts bool) []float64 {
 	var out []float64
 	for _, strike := range strikes {
 		for _, right := range rightsOf(wantCalls, wantPuts) {
@@ -65,9 +73,9 @@ func rightsOf(wantCalls, wantPuts bool) []string {
 	return rights
 }
 
-// LegReader is the connector surface one live chain leg reads; the
+// legReader is the connector surface one live chain leg reads; the
 // IBKR connector is the one in production.
-type LegReader interface {
+type legReader interface {
 	HoldOption(ctx context.Context, underlying, tradingClass, expiryYMD string, strike float64, right string) (string, func() error, error)
 	MarketDataForSymbol(key string) (*ibkrlib.MarketData, bool)
 	SubscriptionRejectCh(key string) <-chan ibkrlib.SubscriptionRejection
@@ -77,10 +85,10 @@ type LegReader interface {
 	CachedOptionContractID(symbol, tradingClass, expiry string, strike float64, right string) (int, bool)
 }
 
-// ReadLegs fills every requested leg of rows in place, each on a line
+// readLegs fills every requested leg of rows in place, each on a line
 // from gate, and returns how many legs it asked for and how many got no line.
 // The call and put of one strike write disjoint fields of the same row.
-func ReadLegs(ctx context.Context, r LegReader, gate *LineGate, load LineLoad, rows []rpc.ChainStrike, symbol, tradingClass, expiryYMD string, wantCalls, wantPuts bool, window time.Duration, deadline time.Time) (legs, busy int) {
+func readLegs(ctx context.Context, r legReader, gate *lineGate, load lineLoad, rows []rpc.ChainStrike, symbol, tradingClass, expiryYMD string, wantCalls, wantPuts bool, window time.Duration, deadline time.Time) (legs, busy int) {
 	type job struct {
 		idx   int
 		right string
@@ -92,10 +100,10 @@ func ReadLegs(ctx context.Context, r LegReader, gate *LineGate, load LineLoad, r
 		}
 	}
 	var busyMu sync.Mutex
-	RunOnLines(ctx, gate, load, deadline, jobs, func(j job, ticket *LineTicket) {
+	runOnLines(ctx, gate, load, deadline, jobs, func(j job, ticket *lineTicket) {
 		readLeg(ctx, r, ticket, &rows[j.idx], symbol, tradingClass, expiryYMD, j.right, window)
 	}, func(j job) {
-		markLegUnavailable(&rows[j.idx], j.right, StatusLineBusy)
+		markLegUnavailable(&rows[j.idx], j.right, statusLineBusy)
 		busyMu.Lock()
 		busy++
 		busyMu.Unlock()
@@ -130,7 +138,7 @@ type legObservation struct {
 	oi, volume                    *int64
 }
 
-func (o *legObservation) read(r LegReader, key string) {
+func (o *legObservation) read(r legReader, key string) {
 	if d, ok := r.MarketDataForSymbol(key); ok && d != nil {
 		if d.Bid > 0 {
 			o.bid = d.Bid
@@ -167,7 +175,7 @@ func (o *legObservation) complete() bool {
 // arrived. Until 2026-12 it waited for them one after another, and a model
 // tick landing more than a second after the first quote was lost while the
 // line was still open.
-func readLeg(ctx context.Context, r LegReader, ticket *LineTicket, row *rpc.ChainStrike, symbol, tradingClass, expiryYMD, right string, window time.Duration) {
+func readLeg(ctx context.Context, r legReader, ticket *lineTicket, row *rpc.ChainStrike, symbol, tradingClass, expiryYMD, right string, window time.Duration) {
 	key, releaseOption, err := r.HoldOption(ctx, symbol, tradingClass, expiryYMD, row.Strike, right)
 	ticket.opened()
 	if err != nil {

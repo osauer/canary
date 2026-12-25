@@ -11,7 +11,9 @@ import (
 	"github.com/osauer/canary/v5/internal/breadth/spx"
 	brokerOpenD "github.com/osauer/canary/v5/internal/broker/opend"
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/accountday"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v5/internal/daemon/charthistory"
 	"github.com/osauer/canary/v5/internal/daemon/closeseries"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
 	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
@@ -20,6 +22,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/fxrates"
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/marketevents"
+	"github.com/osauer/canary/v5/internal/daemon/marketlines"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
@@ -477,9 +480,12 @@ type marketCacheRuntime struct {
 	chainRecorder           chainRecorderRuntime
 	marketTapeArchiveFailed atomic.Bool
 	// marketRead answers market.read callers from one recent read.
-	marketRead    marketReadCache
-	dataHealth    dataHealthState
-	marketData    marketDataCache
+	marketRead marketReadCache
+	dataHealth dataHealthState
+	// charts is what chart history remembers between reads.
+	charts charthistory.Cache
+	// marketLoopWG joins the background readers of market data.
+	marketLoopWG  sync.WaitGroup
 	lendingMarket lendingMarketCache
 	shortInterest shortInterestCache
 	// minTickByConID caches broker-reported minimum price increments per
@@ -500,9 +506,9 @@ type marketCacheRuntime struct {
 	// streaming quote handler, the snapshot quote handler, and any MCP
 	// resource subscribers. Initialized in New (depends only on Server's
 	// own pointer for the connector lookup).
-	subs *subManager
+	subs *marketlines.Manager
 	// quotes.ExpiryIVCache memoises per-(symbol, expiry) ATM IV so a fresh
-	// chain read for SYM (chain.go) reuses results from earlier calls
+	// chain read for SYM (optionchain) reuses results from earlier calls
 	// within the TTL window. The first call pays the per-expiry
 	// subscribe cost; subsequent calls are near-instant.
 	expiryIVs *quotes.ExpiryIVCache
@@ -569,16 +575,16 @@ type accountRuntime struct {
 	cashLedger       cashLedgerAuthority
 	// dailyPnLObservations keeps an observed same-session feed failure visible
 	// after the close until a newer valid frame proves recovery.
-	dailyPnLObservations dailyPnLObservationAuthority
+	dailyPnLObservations accountday.Feed
 	// fillQuotes retains the quote at every fill Canary places or observes and
 	// polls the account's executions; nil until daemon.db is bound.
 	fillQuotes *fillQuoteRuntime
 	// dailyPnLCloseCaptures pins each scope's account Daily P&L at the
 	// official close, the only figure that may serve as the last completed
 	// session's result.
-	dailyPnLCloseCaptures dailyPnLCloseCaptureAuthority
+	dailyPnLCloseCaptures accountday.Closes
 	// accountIntraday records each session's net liquidation for display.
-	accountIntraday accountIntradayAuthority
+	accountIntraday accountday.Samples
 	// pushDeliveryProof retains the app host's latest Web Push delivery
 	// proof; the daemon itself never sends a push.
 	pushDeliveryProof pushDeliveryProofAuthority

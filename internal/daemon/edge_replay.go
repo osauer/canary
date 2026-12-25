@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/chainrec"
+	"github.com/osauer/canary/v5/internal/daemon/charthistory"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
@@ -167,7 +168,7 @@ func replayHistoryRange(statements []flexstmt.Statement, from, now time.Time) st
 	}
 	need := first.AddDate(0, 0, -replayHistoryLeadDays)
 	for _, label := range []string{"6M", "1Y", "5Y"} {
-		days, _, err := marketHistoryWindow(label, now)
+		days, _, err := charthistory.Window(label, now)
 		if err == nil && !now.AddDate(0, 0, -days).After(need) {
 			return label
 		}

@@ -156,7 +156,7 @@ func TestDataHealthMaxHistoryPagination(t *testing.T) {
 }
 
 func TestDataHealthRestartGapSurvivesOldProducerClock(t *testing.T) {
-	s, _, _, now, _ := historyFixture(t)
+	s, now := storedServer(t), time.Date(2026, 9, 11, 21, 0, 0, 0, time.UTC)
 	s.now = func() time.Time { return now }
 	old := now.Add(-time.Hour)
 	records := []dataHealthDiagnostic{{ID: "macro:synthetic", FirstObserved: old.Add(-time.Hour), LastSuccess: old, Transitions: []rpc.DataHealthTransition{{At: old, State: "limited", Reason: "timeout"}}}}

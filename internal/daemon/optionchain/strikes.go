@@ -11,8 +11,8 @@ import (
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
-// ClassNames lists the trading classes of one expiry.
-func ClassNames(entries []ibkrlib.ExpiryClassedStrikes) []string {
+// classNames lists the trading classes of one expiry.
+func classNames(entries []ibkrlib.ExpiryClassedStrikes) []string {
 	classes := make([]string, 0, len(entries))
 	for _, entry := range entries {
 		classes = append(classes, entry.TradingClass)
@@ -20,10 +20,10 @@ func ClassNames(entries []ibkrlib.ExpiryClassedStrikes) []string {
 	return classes
 }
 
-// GenericRows is a generic strike grid of step, width either side of
+// genericRows is a generic strike grid of step, width either side of
 // the grid strike nearest centre, for an expiry whose listed strikes could
 // not be read. The row at atm is marked is_atm.
-func GenericRows(atm, step, centre float64, width int) []rpc.ChainStrike {
+func genericRows(atm, step, centre float64, width int) []rpc.ChainStrike {
 	mid := math.Round(centre/step) * step
 	rows := make([]rpc.ChainStrike, 0, 2*width+1)
 	for offset := -width; offset <= width; offset++ {
@@ -39,13 +39,13 @@ func GenericRows(atm, step, centre float64, width int) []rpc.ChainStrike {
 // RowsAroundSpot takes width listed strikes either side of the
 // one nearest spot.
 func RowsAroundSpot(strikes []float64, spot float64, width int) []rpc.ChainStrike {
-	return RowsAround(strikes, spot, spot, width)
+	return rowsAround(strikes, spot, spot, width)
 }
 
-// RowsAround takes width listed strikes either side of the one
+// rowsAround takes width listed strikes either side of the one
 // nearest centre (fewer at the edge of the listing, made up on the other
 // side). is_atm marks the strike nearest spot, when it is in the window.
-func RowsAround(strikes []float64, spot, centre float64, width int) []rpc.ChainStrike {
+func rowsAround(strikes []float64, spot, centre float64, width int) []rpc.ChainStrike {
 	clean := gammastore.SortedStrikes(strikes)
 	if len(clean) == 0 {
 		return nil

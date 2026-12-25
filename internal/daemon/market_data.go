@@ -7,16 +7,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"math"
 	"sync"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/broker"
-	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
+	"github.com/osauer/canary/v5/internal/daemon/charthistory"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/rpc"
-	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
+	"github.com/osauer/canary/v5/internal/rpc/api"
 )
 
 func (s *Server) handleMarketSnapshot(ctx context.Context, req *rpc.Request) (*rpc.MarketSnapshotResult, error) {
@@ -109,11 +107,12 @@ func (s *Server) handleMarketSnapshot(ctx context.Context, req *rpc.Request) (*r
 // following that shell would re-ask IBKR for a definition every session.
 // Opening a chart still registers interest through the history request.
 func (s *Server) followSnapshotHistory(result *rpc.MarketSnapshotResult) {
+	charts := s.charts()
 	for _, list := range [][]rpc.MarketInstrument{result.Instruments, result.Underlyings} {
 		for _, item := range list {
 			if item.Quote != nil && item.Quote.Contract.ConID > 0 && marketInstrumentCovered(item) {
-				s.rememberMarketHistory(rpc.MarketHistoryParams{Contract: item.Quote.Contract, Range: "1D"})
-				s.rememberMarketHistory(rpc.MarketHistoryParams{Contract: item.Quote.Contract, Range: "1Y"})
+				charts.Follow(rpc.MarketHistoryParams{Contract: item.Quote.Contract, Range: "1D"})
+				charts.Follow(rpc.MarketHistoryParams{Contract: item.Quote.Contract, Range: "1Y"})
 			}
 		}
 	}
@@ -151,29 +150,58 @@ func marketInstrumentCovered(r rpc.MarketInstrument) bool {
 	return quotes.HasDelayedFeed(q) && q.PriceSource == "prev_close" && q.Price != nil && q.PrevClose != nil
 }
 
-func marketHistoryWindow(r string, now time.Time) (int, string, error) {
-	switch r {
-	case "1D":
-		return 1, "5 mins", nil
-	case "5D":
-		return 7, "30 mins", nil
-	case "1M":
-		return 31, "1 day", nil
-	case "6M":
-		return 186, "1 day", nil
-	case "YTD":
-		return now.YearDay(), "1 day", nil
-	case "1Y":
-		return 366, "1 day", nil
-	case "5Y":
-		return 1830, "1 day", nil
-	default:
-		return 0, "", errBadRequest("supported ranges: 1D, 5D, 1M, 6M, YTD, 1Y, 5Y")
+// charts reads chart history for the daemon, from its record and its broker.
+func (s *Server) charts() charthistory.Reader {
+	h := charthistory.Reader{
+		Cache:       &s.marketCaches.charts,
+		Store:       s.coreStore,
+		Clock:       s.now,
+		Route:       normaliseStockQuoteContract,
+		Fetch:       s.fetchMarketHistoryDays,
+		ContractIDs: s.opendBroker.opend == nil,
+		HoldSession: s.holdSession,
+		JoinsOutage: s.logGatewayDependency,
+		BarFarmDown: s.historicalBarFarmOutage,
+	}
+	if s.testSeams.marketHistoryFetchForTest != nil {
+		h.Fetch = s.testSeams.marketHistoryFetchForTest
+	}
+	if s.logger != nil {
+		h.Warnf, h.Infof, h.Debugf = s.logger.Warnf, s.logger.Infof, s.logger.Debugf
+	}
+	return h
+}
+
+// holdSession captures the broker session the daemon holds now and returns
+// what reports whether it is still current.
+func (s *Server) holdSession() func() bool {
+	session := s.brokerSession()
+	var binding broker.SessionBinding
+	if session != nil {
+		binding, _ = session.Capture()
+	}
+	return func() bool {
+		if s.testSeams.marketHistorySessionCurrentForTest != nil {
+			return s.testSeams.marketHistorySessionCurrentForTest(binding)
+		}
+		return session != nil && session.Current(binding)
 	}
 }
 
+func (s *Server) startMarketHistoryRefresh(ctx context.Context) {
+	s.marketCaches.marketLoopWG.Go(func() { s.charts().KeepCurrent(ctx) })
+}
+
+func (s *Server) handleMarketHistory(ctx context.Context, req *rpc.Request) (*rpc.MarketHistoryResult, error) {
+	var p rpc.MarketHistoryParams
+	if err := decodeFor(api.MarketHistory, req.Params, &p); err != nil {
+		return nil, err
+	}
+	return s.charts().Serve(ctx, p)
+}
+
 func (s *Server) fetchMarketHistoryDays(ctx context.Context, p rpc.MarketHistoryParams, tailDays int, now time.Time) (*rpc.MarketHistoryResult, error) {
-	return fetchRetainedMarketHistory(ctx, p, tailDays, now, func(ctx context.Context, in broker.Instrument, days int, interval string, timeout time.Duration) (broker.BarSeries, error) {
+	return charthistory.ReadBars(ctx, normaliseStockQuoteContract, p, tailDays, now, func(ctx context.Context, in broker.Instrument, days int, interval string, timeout time.Duration) (broker.BarSeries, error) {
 		a := s.brokerReads()
 		if a == nil {
 			return broker.BarSeries{}, s.sessionUnavailableError()
@@ -193,172 +221,4 @@ func (s *Server) fetchMarketHistoryDays(ctx context.Context, p rpc.MarketHistory
 		s.observeHistorySource(len(series.Bars) > 0, err, a, binding)
 		return series, err
 	})
-}
-
-// fetchRetainedMarketHistory is fetchMarketHistory for the retained record:
-// a 1D read also keeps the earlier days the broker sent while finding its
-// session. The record holds twenty venue dates, and an intraday baseline
-// needs the prior sessions; without them it rested only on the days a series
-// happened to survive in the chart cache. Selection still serves the session
-// alone.
-func fetchRetainedMarketHistory(ctx context.Context, p rpc.MarketHistoryParams, tailDays int, now time.Time, fetch func(context.Context, broker.Instrument, int, string, time.Duration) (broker.BarSeries, error)) (*rpc.MarketHistoryResult, error) {
-	return readMarketHistoryBars(ctx, p, tailDays, now, fetch, true)
-}
-
-func readMarketHistoryBars(ctx context.Context, p rpc.MarketHistoryParams, tailDays int, now time.Time, fetch func(context.Context, broker.Instrument, int, string, time.Duration) (broker.BarSeries, error), keepPadded bool) (*rpc.MarketHistoryResult, error) {
-	days, interval, err := marketHistoryWindow(p.Range, now)
-	if err != nil {
-		return nil, err
-	}
-	if p.Range == "1D" {
-		// SMART has no venue calendar until the broker resolves the contract.
-		// Six days cover the supported holiday/weekend closures without a
-		// second resolution request (at most 1,728 five-minute time slots).
-		// Selection below uses the resolved venue, not this padded lookback.
-		days = 6
-	}
-	if tailDays > 0 {
-		days = min(days, tailDays)
-	} else if tailDays < 0 {
-		days = min(1830, -tailDays)
-	}
-	if isOptionQuoteContract(p.Contract) {
-		return nil, errBadRequest("price history currently supports underlyings; option history is not supplied")
-	}
-	contract, echo, _, err := normaliseStockQuoteContract(p.Contract)
-	if err != nil {
-		return nil, err
-	}
-	switch contract.SecType {
-	case "STK", "IND", "CASH", "FUT":
-	default:
-		return nil, errBadRequest("unsupported history security type")
-	}
-	series, err := fetch(ctx, brokerIBKR.Instrument(contract), days, interval, 25*time.Second)
-	bars := series.Bars
-	echo.ConID, _ = series.Instrument.IDInt()
-	echo.Exchange = series.Instrument.Venue
-	echo.PrimaryExch = series.Instrument.Primary
-	echo.LocalSymbol = series.Instrument.LocalSymbol
-	echo.TradingClass = series.Instrument.TradingClass
-
-	if err != nil {
-		return nil, err
-	}
-	if len(bars) == 0 {
-		return nil, errors.New("history unavailable: no observed bars")
-	}
-	result := &rpc.MarketHistoryResult{Contract: echo, Range: p.Range, Interval: interval, Source: historyProviderOf(series.Instrument) + " historical bars · " + series.WhatToShow, AsOf: now, CoverageStatus: "available"}
-	result.TimestampKind = "instant"
-	if interval == "1 day" {
-		result.TimestampKind = "session_date"
-	}
-	result.PriceBasis = series.WhatToShow
-	result.RegularHoursOnly = interval == "1 day"
-	p.Contract = echo
-	result.RequestedStart = historyRequestStart(p, now)
-	if tailDays < 0 {
-		result.RequestedStart = now.AddDate(0, 0, -days)
-	}
-	if tailDays > 0 && now.AddDate(0, 0, -days).After(result.RequestedStart) {
-		result.RequestedStart = now.AddDate(0, 0, -days)
-	}
-	if p.Range == "1D" && len(bars) > 0 && bars[len(bars)-1].Time.Before(result.RequestedStart) {
-		// The broker answered but holds no bar of the day being selected.
-		// No venue calendar names the last session of a closed venue; the
-		// newest bar does. A US day starts at the open (04:00 for a stock's
-		// premarket) before its first bar prints, and IBKR's delayed feed
-		// trails the market by up to twenty minutes, so an unentitled index
-		// has no bar of the new session for that long. Serve the day ending
-		// at the newest bar, as selectStoredHistory does for recorded
-		// history, instead of refusing bars just supplied: a refused read
-		// keeps the record's fetch clock and backs its refresh off, so the
-		// series was served refresh due past its first delayed bar.
-		// Selection still labels the result the previous window.
-		result.RequestedStart = historyRequestStart(p, bars[len(bars)-1].Time)
-	}
-	if interval == "1 day" {
-		start := result.RequestedStart
-		result.RequestedStart = time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, time.UTC)
-	}
-	if len(bars) > ibkrlib.ChartMaxBars {
-		return nil, errors.New("history exceeds bounded series size")
-	}
-	for _, b := range bars {
-		cutoff := result.RequestedStart
-		if interval == "1 day" {
-			cutoff = time.Date(cutoff.Year(), cutoff.Month(), cutoff.Day(), 0, 0, 0, 0, time.UTC)
-		}
-		// A bad clock refuses the response; a bad price refuses it only inside
-		// the window. IBKR answers a sparse OTC read with older sessions, and
-		// one zero close from 2024 refused a year of valid MOTS bars.
-		invalidTime := b.Time.IsZero() || b.Time.After(now.Add(time.Minute))
-		if !invalidTime && b.Time.Before(cutoff) {
-			// See fetchRetainedMarketHistory; a bad price there is dropped.
-			if !keepPadded || p.Range != "1D" || math.IsNaN(b.Close) || math.IsInf(b.Close, 0) || b.Close <= 0 {
-				continue
-			}
-		}
-		if invalidTime || math.IsNaN(b.Close) || math.IsInf(b.Close, 0) || b.Close <= 0 {
-			at := b.Time.UTC().Format(time.RFC3339)
-			if interval == "1 day" {
-				at = b.Time.UTC().Format(time.DateOnly)
-			}
-			return nil, fmt.Errorf("invalid historical observation %s: open %g high %g low %g close %g volume %d", at, b.Open, b.High, b.Low, b.Close, b.Volume)
-		}
-		point := rpc.MarketHistoryPoint{At: b.Time, Value: b.Close}
-		if validHistoryRange(b.Open, b.High, b.Low, b.Close) {
-			point.Open, point.High, point.Low = new(b.Open), new(b.High), new(b.Low)
-		}
-		if b.Volume >= 0 && series.WhatToShow == "TRADES" {
-			v := int64(b.Volume)
-			point.Volume = &v
-		}
-		if len(result.Points) > 0 && !point.At.After(result.Points[len(result.Points)-1].At) {
-			return nil, errors.New("unordered historical observations")
-		}
-		result.Points = append(result.Points, point)
-	}
-	if len(result.Points) == 0 {
-		return nil, errors.New("no observations within requested range")
-	}
-	result.Start = result.Points[0].At
-	result.End = result.Points[len(result.Points)-1].At
-	return result, nil
-}
-
-func marketHistoryStart(r string, now time.Time) time.Time {
-	switch r {
-	case "1D":
-		return now.AddDate(0, 0, -1)
-	case "5D":
-		return now.AddDate(0, 0, -7)
-	case "1M":
-		return marketHistoryMonthsBefore(now, 1)
-	case "6M":
-		return marketHistoryMonthsBefore(now, 6)
-	case "YTD":
-		return time.Date(now.Year(), 1, 1, 0, 0, 0, 0, time.UTC)
-	case "1Y":
-		return marketHistoryMonthsBefore(now, 12)
-	case "5Y":
-		return marketHistoryMonthsBefore(now, 60)
-	}
-	return now
-}
-
-// Clamp to the destination month end instead of normalizing an impossible date
-// into the following month and silently shortening the requested history.
-func marketHistoryMonthsBefore(now time.Time, months int) time.Time {
-	first := time.Date(now.Year(), now.Month(), 1, now.Hour(), now.Minute(), now.Second(), now.Nanosecond(), now.Location()).AddDate(0, -months, 0)
-	lastDay := first.AddDate(0, 1, -1).Day()
-	return time.Date(first.Year(), first.Month(), min(now.Day(), lastDay), now.Hour(), now.Minute(), now.Second(), now.Nanosecond(), now.Location())
-}
-
-// historyProviderOf names the broker that answered, in the reader's word.
-func historyProviderOf(in broker.Instrument) string {
-	if in.Broker.Normalized() == broker.KindOpenD {
-		return "OpenD"
-	}
-	return "IBKR"
 }

@@ -7,12 +7,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -20,7 +18,7 @@ import (
 // are: what has not arrived is unavailable with a reason, and the slow reads
 // go on without the caller. Synthetic broker; nothing is retained up front.
 func TestMarketReadAnswersWithinItsBudgetWhileHistoryIsSlow(t *testing.T) {
-	store := tapeArchiveTestStore(t, filepath.Join(privateTestDir(t), "daemon.db"))
+	store := newStateStore(t)
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
 	requested := make(chan rpc.MarketHistoryParams, 64)
@@ -61,10 +59,10 @@ func TestMarketReadAnswersWithinItsBudgetWhileHistoryIsSlow(t *testing.T) {
 // window, however many reads find it missing meanwhile. The synthetic broker
 // answers every request at once with a failure, so its slots free and the
 // series stays missing; what reaches it is counted per series. Between reads
-// the history request's own short memo of results is aged past its expiry, as
+// the history request's own short memo of results is emptied, as
 // real time would, so only the read's rule can stop a repeat.
 func TestMarketReadAsksForAMissingSeriesOncePerRetryWindow(t *testing.T) {
-	store := tapeArchiveTestStore(t, filepath.Join(privateTestDir(t), "daemon.db"))
+	store := newStateStore(t)
 	var mu sync.Mutex
 	asked := map[string]int{}
 	count := func(series string) int {
@@ -102,17 +100,16 @@ func TestMarketReadAsksForAMissingSeriesOncePerRetryWindow(t *testing.T) {
 		now = now.Add(d)
 		clock.Unlock()
 	}
+	// The request memo keeps sixty-four completed reads; as many others push
+	// out what it holds.
+	fill := 0
 	ageMemo := func() {
-		s.marketCaches.marketData.mu.Lock()
-		defer s.marketCaches.marketData.mu.Unlock()
-		for _, e := range s.marketCaches.marketData.history {
-			select {
-			case <-e.done:
-				e.expires = time.Time{}
-			default:
-			}
+		for range 64 {
+			fill++
+			_, _ = s.charts().Request(t.Context(), rpc.MarketHistoryParams{Contract: rpc.ContractParams{Symbol: fmt.Sprintf("FILL%d", fill), SecType: "STK", Exchange: "SMART", Currency: "USD"}, Range: "1D"})
 		}
 	}
+
 	read := func() {
 		t.Helper()
 		if _, err := s.handleMarketRead(t.Context(), &rpc.Request{}); err != nil {
@@ -178,45 +175,10 @@ func TestMarketReadServesTheLastReadWhileAReadIsInFlight(t *testing.T) {
 	}
 }
 
-// Without a daily bar, a leader's prior close comes from the quote's previous
-// close, and says so; its prior low stays unavailable.
-func TestMarketReadLeaderPriorCloseFromTheQuote(t *testing.T) {
-	m := newReadMarket(t)
-	now := m.at(3)
-	m.leader("AAA", new(102.0), new(101.8))
-	m.src.Leaders[0].Daily = nil
-	row := m.read(now).Leaders.Rows[0]
-	if row.PriorClose == nil || *row.PriorClose != 100 || row.PriorCloseSource != "quote_previous_close" || row.PriorLow != nil {
-		t.Fatalf("prior close from the quote: %+v", row)
-	}
-	m.leader("BBB", new(102.0), new(101.8))
-	if row := m.read(now).Leaders.Rows[1]; row.PriorCloseSource != "daily_bar" {
-		t.Errorf("prior close from the daily bar: %+v", row)
-	}
-}
-
-// Before the open the index's last price is the prior close; it carries the
-// prior session's close time, never the time it was read.
-func TestMarketReadPriorCloseIsNotStampedWithTheReadTime(t *testing.T) {
-	m := newReadMarket(t)
-	before := m.session.Open.Add(-time.Hour)
-	m.src.SPXQuote = &broker.BriefQuote{Last: 95, Close: 95, ObservedAt: before}
-	r := m.read(before)
-	if r.Index.Last == nil || !r.Index.LastAt.Equal(m.prior.Close) || r.Index.LastSource != "prior_close" {
-		t.Errorf("pre-market index last: %v at %s (%s)", r.Index.Last, r.Index.LastAt, r.Index.LastSource)
-	}
-	// A trade time from the broker is carried as it is.
-	traded := m.session.Open.Add(10 * time.Minute)
-	m.src.SPXQuote = &broker.BriefQuote{Last: 96, Close: 95, ObservedAt: traded.Add(time.Minute), TradeAt: traded}
-	if r := m.read(m.at(3)); !r.Index.LastAt.Equal(traded) || r.Index.LastSource != "trade" {
-		t.Errorf("index last with a trade time: %s (%s)", r.Index.LastAt, r.Index.LastSource)
-	}
-}
-
 // A short SPY record is seeded once per session from one full read of the
 // padded window; nothing recorded is removed.
 func TestMarketReadSeedsTheVolumeBaselineOnce(t *testing.T) {
-	store := tapeArchiveTestStore(t, filepath.Join(privateTestDir(t), "daemon.db"))
+	store := newStateStore(t)
 	ny, _ := time.LoadLocation("America/New_York")
 	day := func(d, h, m int) time.Time { return time.Date(2026, 9, d, h, m, 0, 0, ny) }
 	fetches := make(chan int, 8)
@@ -237,14 +199,14 @@ func TestMarketReadSeedsTheVolumeBaselineOnce(t *testing.T) {
 		},
 	}
 	p := rpc.MarketHistoryParams{Contract: marketReadSPY, Range: "1D"}
-	if err := s.seedIntradayHistory(t.Context(), p); err != nil {
+	if err := s.charts().Seed(t.Context(), p); err != nil {
 		t.Fatal(err)
 	}
 	if tail := <-fetches; tail != 0 {
 		t.Errorf("seed read the tail (%d days), not the whole window", tail)
 	}
-	got := s.retainedHistory(t.Context(), p)
-	if got == nil || len(got.Points) != 4 {
+	got, err := s.charts().Retained(t.Context(), p)
+	if err != nil || got == nil || len(got.Points) != 4 {
 		t.Fatalf("seeded record: %+v", got)
 	}
 	s.seedMarketReadBaseline("2026-09-23")
