@@ -33,12 +33,13 @@ The root is `internal/daemon` itself. A part is a package below it.
 
 ## Repository-wide anti-entropy rules (`tools/canaryvet`)
 
-`make vet-check` runs four `go/analysis` passes over every tracked package in
+`make vet-check` runs five `go/analysis` passes over every tracked package in
 both the default and `-tags trading` builds:
 
 | Pass | Enforces |
 |---|---|
-| `archlayer` | The ownership table in [architecture.md](../../docs/docs/internals/architecture.md): pure cores (`internal/risk`, `internal/rpc`, `internal/regime`, `internal/stress`, `internal/mandate`, `internal/core`, …) import no OS, network, database, broker or daemon package; adapters (`internal/cli`, `internal/mcp`, `internal/app`, `pkg/canary`) never evaluate verdicts locally, open SQL databases, or bypass typed `rpc.Call` declarations; `internal/broker` and `pkg/futu` stay read-only. |
+| `archlayer` | The ownership table in [architecture.md](../../docs/docs/internals/architecture.md): every `internal/...` package must belong to a declared layer (failing closed on unclassified packages); pure cores (`internal/risk`, `internal/rpc`, `internal/regime`, `internal/stress`, `internal/mandate`, `internal/core`, …) import no OS, network, database, broker or daemon package; input packages never decide policy; adapters (`internal/cli`, `internal/mcp`, `internal/app`, `pkg/canary`, …) never evaluate verdicts locally, open SQL databases, or bypass typed `rpc.Call` declarations; `internal/broker` and `pkg/futu` stay read-only. |
+| `checklocks` | Control-flow-graph mutex and `RWMutex` ownership: sibling fields inside an embedded-mutex inner struct (`mu struct { sync.Mutex; ... }`) require holding that lock everywhere; in daemon parts, single-mutex structs infer guarded fields from their post-construction write set and infer caller lock preconditions across `*Locked` and unexported helpers without comments; multi-mutex structs infer unambiguous single-lock write sets and fail closed requiring `// +checklocks:<mu>` (or `// +checklocks:ignore`) when ambiguous. |
 | `wallclock` | Pure cores and clean daemon parts never read `time.Now`, `time.Since` or `time.Until` directly; pass an observed timestamp or an injected `func() time.Time`. |
 | `junkdrawer` | No generic dumping-ground packages or filenames (`util`, `utils`, `helper`, `helpers`, `common`, `misc`). |
 | `domainsafety` | Production code never uses `context.TODO()`. |
@@ -47,9 +48,8 @@ Transactions that nothing rolls back can be listed for a reader. The list is
 not part of a gate, because too few real cases exist to say how often it is
 right: `go -C tools build -o /tmp/canaryvet ./canaryvet`, then
 `go vet -vettool=/tmp/canaryvet -domainsafety.transactions ./...`. Whether a
-lock covers a read, whether a fresh `context.Background()` is meant, and
-whether two computed floats may be compared are left to review and the race
-detector.
+fresh `context.Background()` is meant and whether two computed floats may be
+compared are left to review.
 
 A move is a commit of its own, its tests move with it and keep their
 assertions, and a defect found on the way is fixed in a separate commit. A move
