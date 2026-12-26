@@ -1,13 +1,13 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package productidentity
 
 import "runtime/debug"
 
-// buildRevision names the commit this binary was built from, short form, with
+// BuildRevision names the commit this binary was built from, short form, with
 // "+modified" for a dirty tree; "unknown" when the build carries no VCS stamp.
-func buildRevision() string {
+func BuildRevision() string {
 	bi, ok := debug.ReadBuildInfo()
 	if !ok {
 		return "unknown"

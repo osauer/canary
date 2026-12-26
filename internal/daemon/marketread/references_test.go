@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package marketread
 
 import "testing"
 
@@ -9,7 +9,7 @@ import "testing"
 // CBOE it never resolved at the broker (#46).
 func TestMarketReferencesRouteTheRussell2000ToItsListingVenue(t *testing.T) {
 	found := false
-	for _, ref := range marketReferences() {
+	for _, ref := range References() {
 		if ref.Quote == nil || ref.Quote.Contract.Symbol != "RUT" {
 			continue
 		}
@@ -27,7 +27,7 @@ func TestMarketReferencesRouteTheRussell2000ToItsListingVenue(t *testing.T) {
 // own keys so no index row is ever replaced by its ETF.
 func TestMarketReferencesQuoteSPYAndQQQUnderTheirOwnKeys(t *testing.T) {
 	want := map[string]string{"SPY": "spy", "QQQ": "qqq"}
-	for _, ref := range marketReferences() {
+	for _, ref := range References() {
 		key, ok := want[ref.Quote.Contract.Symbol]
 		if !ok {
 			continue

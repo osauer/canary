@@ -350,3 +350,20 @@ func OriginFor(pinned bool) Origin {
 	}
 	return OriginDiscovered
 }
+
+// PreferAlternate moves failedPort to the back of a discovered endpoint's
+// candidate list when at least one alternate listener answered. A pinned port
+// or a sole listener is never reordered.
+func PreferAlternate(ep Endpoint, failedPort int) (Endpoint, bool) {
+	if ep.PortOrigin != OriginDiscovered || ep.Port == 0 {
+		return ep, false
+	}
+	if ep.Port != failedPort {
+		return ep, true
+	}
+	if len(ep.Alternates) == 0 {
+		return ep, false
+	}
+	ep.Port, ep.Alternates = ep.Alternates[0], append(append([]int(nil), ep.Alternates[1:]...), failedPort)
+	return ep, true
+}

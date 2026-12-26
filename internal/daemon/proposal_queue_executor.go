@@ -1149,3 +1149,10 @@ func (e *proposalEngine) recordQueuedOutcome(rec queuedAuthRecord, outcome, code
 		rev: rec.Terms.RevisionAtQueue, accepted: true, accept: outcome, queue: rec.Terms.QueueID, code: code, note: reason,
 		tokenID: rec.PreviewTokenID, orderRef: rec.OrderRef, mode: rec.Terms.AccountMode})
 }
+
+func boolRank(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}

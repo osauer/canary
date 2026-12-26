@@ -1084,7 +1084,7 @@ func (s *Server) reconnectFlow(ctx context.Context) {
 	if backendFailover {
 		ep, derr = discover.Resolve(ctx, partialFromConfig(s.cfg.Gateway))
 		var alternate bool
-		ep, alternate = preferAlternateEndpoint(ep, oldEndpoint.Port)
+		ep, alternate = discover.PreferAlternate(ep, oldEndpoint.Port)
 		if derr != nil || !alternate {
 			s.noteReconnectOutcome(ctx, false)
 			return
@@ -1192,8 +1192,16 @@ func (s *Server) demoteHandshakeFailedPort(ep discover.Endpoint) discover.Endpoi
 	if failed == 0 {
 		return ep
 	}
-	demoted, _ := preferAlternateEndpoint(ep, failed)
+	demoted, _ := discover.PreferAlternate(ep, failed)
 	return demoted
+}
+
+// Brief broker resets should recover on their existing socket. An Auto
+// session that stays down may instead have moved from Gateway to TWS.
+const autoBackendRediscoveryDelay = 30 * time.Second
+
+func autoBackendRediscoveryDue(pinned bool, link ibkrlib.BackendLinkReport, now time.Time) bool {
+	return !pinned && link.Down && !link.ChangedAt.IsZero() && now.Sub(link.ChangedAt) >= autoBackendRediscoveryDelay
 }
 
 // noteMultipleListeners returns the one-time warning that more than one local

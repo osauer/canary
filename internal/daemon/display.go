@@ -18,6 +18,7 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/fxrates"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
+	"github.com/osauer/canary/v5/internal/daemon/marketread"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
@@ -91,7 +92,7 @@ func (s *Server) displayUniverse(snapshot ibkr.DisplaySnapshot, now time.Time, w
 			add(ibkr.Contract{Symbol: route.Symbol, SecType: route.SecType, Exchange: route.Exchange, PrimaryExch: route.PrimaryExch, Currency: route.Currency}, "underlying", p.Contract.Symbol)
 		}
 	}
-	for _, item := range marketReferences() {
+	for _, item := range marketread.References() {
 		kind := "benchmark"
 		if item.Kind == "future" {
 			kind = "future"

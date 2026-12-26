@@ -153,7 +153,7 @@ func Elapsed(t time.Time) time.Duration {
 		"canary.test/internal/daemon/cleanpart",
 	)
 
-	runFixture(t, vetrules.NoJunkDrawer(canaryConfig, legacyJunkFiles...), map[string]string{
+	runFixture(t, vetrules.NoJunkDrawer(canaryConfig), map[string]string{
 		"src/canary.test/internal/daemon/part/utils.go": `package part // want "catch-all file name \"utils.go\""
 `,
 	}, "canary.test/internal/daemon/part")
@@ -295,11 +295,6 @@ func TestAllowlistsMatchCurrentDebt(t *testing.T) {
 		}
 		if _, err := os.Stat(filepath.Join(repoRoot, filepath.FromSlash(file))); err != nil {
 			t.Errorf("legacyPureCoreClockCaps: %v", err)
-		}
-	}
-	for _, file := range legacyJunkFiles {
-		if _, err := os.Stat(filepath.Join(repoRoot, filepath.FromSlash(file))); err != nil {
-			t.Errorf("legacyJunkFiles: %v", err)
 		}
 	}
 }

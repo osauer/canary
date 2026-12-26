@@ -13,6 +13,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
+	"github.com/osauer/canary/v5/internal/productidentity"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -130,7 +131,7 @@ func (s *Server) recordEdgeSessionStamp(ctx context.Context, view regimecore.Sna
 		Session: session.Date, ClosedAt: session.Close.UTC(), ServedAt: servedAt,
 		RegimeStage: view.Snapshot.Lifecycle.Stage, SnapshotRevision: view.Revision,
 		RegimeFingerprintVersion: view.Fingerprint.Version,
-		DaemonVersion:            s.version, DaemonRevision: buildRevision(),
+		DaemonVersion:            s.version, DaemonRevision: productidentity.BuildRevision(),
 		RecordedAt: s.nowUTC(),
 	}
 	policy, status := s.activeRulebookPolicy()

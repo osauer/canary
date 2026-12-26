@@ -11,6 +11,7 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
 	"github.com/osauer/canary/v5/internal/daemon/datahealth"
+	"github.com/osauer/canary/v5/internal/daemon/marketread"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -114,7 +115,7 @@ func (s *Server) runDataHealthCheck(ctx context.Context) rpc.DataCheckResult {
 	}
 	result.Checked = 1
 	attempts, answered, interrupted := 0, 0, false
-	for _, probe := range marketReferences() {
+	for _, probe := range marketread.References() {
 		if attempts >= 8 || ctx.Err() != nil {
 			break
 		}

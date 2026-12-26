@@ -12,6 +12,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/charthistory"
+	"github.com/osauer/canary/v5/internal/daemon/marketread"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -34,7 +35,7 @@ func (s *Server) handleMarketSnapshot(ctx context.Context, req *rpc.Request) (*r
 		return nil, errors.New("current holdings scope unavailable")
 	}
 	result := &rpc.MarketSnapshotResult{AsOf: time.Now(), Authority: positions.Authority, CoverageStatus: "complete"}
-	result.Instruments = marketReferences()
+	result.Instruments = marketread.References()
 	for _, g := range positions.ByUnderlying {
 		if !rpc.ExpectsMarketDataGroup(g) {
 			continue

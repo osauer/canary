@@ -4,9 +4,21 @@
 package daemon
 
 import (
+	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
+
+func accountSettlementObservation(in *broker.SettlementObservation, provenance broker.Provenance) *rpc.AccountSettlementObservation {
+	if in == nil || provenance != broker.ProvenanceRequest {
+		return nil
+	}
+	out := &rpc.AccountSettlementObservation{AsOf: in.AsOf, Callbacks: in.Callbacks, Rows: make([]rpc.AccountSettlementRow, 0, len(in.Rows))}
+	for _, row := range in.Rows {
+		out.Rows = append(out.Rows, rpc.AccountSettlementRow{Currency: row.Currency, Source: row.Source, Finite: row.Finite})
+	}
+	return out
+}
 
 func accountStreamObservation(in *ibkrlib.AccountStreamObservation) *rpc.AccountStreamObservation {
 	if in == nil {

@@ -1,15 +1,16 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package marketread
 
 import "github.com/osauer/canary/v5/internal/rpc"
 
-// marketReferences is shared by acquisition and required-feed coverage. A
-// failed resolution must retain the reference instead of shrinking the catalogue.
-// SPY and QQQ keep their own keys: they trade pre-market while the cash
-// indices are frozen, and an ETF never stands in for its index.
-func marketReferences() []rpc.MarketInstrument {
+// References returns the market-overview reference instruments shared by
+// acquisition and required-feed coverage. A failed resolution retains the
+// reference instead of shrinking the catalogue. SPY and QQQ keep their own
+// keys: they trade pre-market while the cash indices are frozen, and an ETF
+// never stands in for its index.
+func References() []rpc.MarketInstrument {
 	var out []rpc.MarketInstrument
 	for _, v := range []struct{ key, name, symbol, kind, exchange string }{
 		{"sp500", "S&P 500", "SPX", "index", "CBOE"},

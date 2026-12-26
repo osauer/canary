@@ -72,13 +72,6 @@ var adapterPackages = []string{
 	"pkg/canary",
 }
 
-// legacyJunkFiles are the two pre-existing files from before the rule; both are
-// also tracked in shape-debt.txt so once removed they cannot return.
-var legacyJunkFiles = []string{
-	"internal/daemon/helpers.go",
-	"internal/daemon/regimecore/helpers.go",
-}
-
 // legacyPureCoreClockCaps caps the 5 pre-existing zero-time fallbacks in pure
 // packages; no pure file may exceed its cap and no other pure file may call
 // time.Now, time.Since or time.Until.
@@ -266,7 +259,7 @@ func canaryLayers() vetrules.LayerRules {
 func main() {
 	unitchecker.Main(
 		vetrules.NoContextTODO(canaryConfig),
-		vetrules.NoJunkDrawer(canaryConfig, legacyJunkFiles...),
+		vetrules.NoJunkDrawer(canaryConfig),
 		vetrules.NoAmbientClock(canaryConfig, canaryClockRules()),
 		vetrules.Layers(canaryConfig, canaryLayers()),
 		vetrules.CheckLocks(canaryConfig, "internal/daemon/"),

@@ -23,6 +23,7 @@ import (
 	"github.com/osauer/canary/v5/internal/dial"
 	"github.com/osauer/canary/v5/internal/discover"
 	"github.com/osauer/canary/v5/internal/marketcal"
+	"github.com/osauer/canary/v5/internal/productidentity"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -398,7 +399,7 @@ func (s *Server) Start(ctx context.Context) error {
 	// A lifecycle marker (internal/loglevel): it reaches the log at any level,
 	// so a log check can tell which build wrote the lines that follow.
 	s.logger.Infof("canary daemon serving %s (build %s) on %s (gateway=%s:%d, clientID=%d)",
-		s.version, buildRevision(), s.socketPath, ep.Host, ep.Port, ep.ClientID)
+		s.version, productidentity.BuildRevision(), s.socketPath, ep.Host, ep.Port, ep.ClientID)
 	s.evaluateRiskPolicyV3Reconciliation()
 	s.prunePolicyBackupsAfterStart()
 	s.pruneStoreEvidenceAfterStart()

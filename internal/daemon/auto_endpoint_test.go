@@ -124,7 +124,7 @@ func TestAutoBackendRediscoveryWaitsAndPreservesPins(t *testing.T) {
 
 func TestAutoBackendFailoverTriesTWSBeforeStillListeningGateway(t *testing.T) {
 	s := newTestServer(t)
-	ep, ok := preferAlternateEndpoint(discover.Endpoint{Host: "127.0.0.1", Port: 4001, Alternates: []int{7496}, PortOrigin: discover.OriginDiscovered}, 4001)
+	ep, ok := discover.PreferAlternate(discover.Endpoint{Host: "127.0.0.1", Port: 4001, Alternates: []int{7496}, PortOrigin: discover.OriginDiscovered}, 4001)
 	if !ok {
 		t.Fatal("TWS alternate not selected")
 	}
@@ -141,7 +141,7 @@ func TestAutoBackendFailoverTriesTWSBeforeStillListeningGateway(t *testing.T) {
 		{Port: 4001, PortOrigin: discover.OriginDiscovered},
 		{Port: 4001, PortOrigin: discover.OriginPinned, Alternates: []int{7496}},
 	} {
-		if _, ok := preferAlternateEndpoint(ep, 4001); ok {
+		if _, ok := discover.PreferAlternate(ep, 4001); ok {
 			t.Fatal("no eligible alternate must retain current socket")
 		}
 	}
