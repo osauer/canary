@@ -1,5 +1,5 @@
 # Functions outside test files that no shipped command reaches, and why each
-# stays. Read by scripts/check-deadcode.sh.
+# stays. Read by internal/cmd/release-check (deadcode).
 
 # encoding/json calls it by reflection
 internal/risk/alert_candidate.go AlertCandidate.UnmarshalJSON

@@ -215,14 +215,7 @@ app-check: app-syntax-check ## Fast app gate: production logging + SPA syntax an
 # self-skips when node is missing is not a gate. GitHub-hosted runners
 # ship node, and local browser smokes already require it.
 app-syntax-check: ## Embedded PWA assets parse: all internal/app/web/*.js (node --check) + manifest JSON
-	@command -v node >/dev/null 2>&1 || { echo "app-syntax-check: node not found — this gate is binding, install Node.js" >&2; exit 1; }
-	@found=0; for file in internal/app/web/*.js; do \
-		[ -f "$$file" ] || continue; \
-		found=1; \
-		node --check "$$file" || exit; \
-	done; \
-	[ "$$found" -eq 1 ] || { echo "app-syntax-check: no internal/app/web/*.js files found" >&2; exit 1; }
-	@node -e 'JSON.parse(require("fs").readFileSync("internal/app/web/manifest.webmanifest","utf8"))'
+	@GOFLAGS= go run ./internal/cmd/release-check app-syntax
 
 # The hosted transport relay is a production component (architecture.md)
 # whose test suite was previously invoked by no gate — repo-wide green
@@ -239,8 +232,8 @@ npm-mcp-check: ## npx @osauer/canary-mcp launcher unit tests and version lockste
 	cd packaging/npm/canary-mcp && node --test test/*.test.js
 
 release-packaging-check: ## Verify tag-isolated assembly, archive contents, release-pinned links, and release-gate fixtures
-	RELEASE_PACKAGING_JOBS=$(RELEASE_PACKAGING_JOBS) ./scripts/check-release-packaging.sh
-	@./scripts/canary-mcp_test.sh
+	@GOFLAGS= go run ./internal/cmd/release-check packaging-suite "$(RELEASE_PACKAGING_JOBS)"
+	@go test -run TestCanaryMCPLauncherScript ./internal/cmd/release-check
 	@./scripts/publish-npm-mcp_test.sh
 
 app-refresh: install ## Install, restart the shared app host, and print a local pairing URL
@@ -431,32 +424,13 @@ consumer-listing-check: ## Prove the default binary answers MCP initialize and t
 	@./scripts/listing-binary_test.sh
 
 consumer-build-check: ## Target module: a consumer of the public packages builds from a git archive of HEAD
-	@./scripts/consumer-build.sh
+	@GOFLAGS= go run ./internal/cmd/release-check consumer-build
 
 listing-image-check: ## The MCP listing image: build the root Dockerfile from HEAD and probe it offline (needs a container runtime; CI runs it)
 	@./scripts/listing-image.sh
 
 gofmt-check: ## Verify tracked / non-gitignored Go files are gofmt'd
-	@# `gofmt -l .` walks every subdirectory and trips on gitignored paths
-	@# (Claude Code agent worktrees, /dist, etc.). `git ls-files` respects
-	@# .gitignore by listing tracked + untracked-but-not-ignored files —
-	@# the right scope for a pre-commit format gate.
-	@#
-	@# Filter out paths git knows about but that don't exist on disk
-	@# (staged-for-deletion mid-commit), otherwise gofmt prints
-	@# `lstat …: no such file or directory` to stderr for each one.
-	@unformatted=$$( \
-		git ls-files --cached --others --exclude-standard '*.go' | \
-		while IFS= read -r f; do [ -e "$$f" ] && printf '%s\n' "$$f"; done | \
-		xargs gofmt -l \
-	); \
-	if [ -n "$$unformatted" ]; then \
-		echo "gofmt: the following files need formatting:"; \
-		echo "$$unformatted"; \
-		echo "fix with: make fmt"; \
-		exit 1; \
-	fi
-	@go run ./internal/cmd/release-check go-imports
+	@GOFLAGS= go run ./internal/cmd/release-check gofmt-check
 
 # The Go analysers below take their package list from go-tracked-packages.sh:
 # what `go list` matches, minus gitignored directories such as tmp/ probes,
@@ -476,7 +450,7 @@ vet-check: ## Run go vet and Canary's architectural vettool (both default and tr
 		st=0; wait $$pid1 || st=1; wait $$pid2 || st=1; wait $$pid3 || st=1; wait $$pid4 || st=1; exit $$st
 
 deadcode-check: ## Fail on functions outside test files that no shipped command reaches
-	@./scripts/check-deadcode.sh
+	@GOFLAGS= go run ./internal/cmd/release-check deadcode
 
 # Merge build results so helpers used only by trading are not falsely marked
 # unused in the read-only build. Analysis and merge failures both remain fatal.
@@ -534,7 +508,7 @@ plugin-check: ## Validate plugin/marketplace manifests with `claude plugin valid
 # plugin-listing-check proves the folder against the directory's checklist.
 
 plugin-listing-check: ## Prove claude-plugin/ meets the Claude directory's listing rules and matches its sources
-	@./scripts/plugin-listing_test.sh
+	@GOFLAGS= go run ./internal/cmd/release-check plugin-listing
 
 # Root server.json is the MCP Registry template: release-registry-server
 # reads its name/description and stamps version/packages from
@@ -589,31 +563,7 @@ parity-check: ## Verify MCP tool inventory matches the CLI surface
 # pkg/futu/internal/pb is bound to its manifest byte for byte and a rewrite
 # would break the regeneration's zero diff, so that analyser leaves it out.
 modernize-check: ## go fix -diff + modernize gate (Go idiom drift vs go.mod's go version)
-	@set -e; \
-		dir=$$(mktemp -d "$${TMPDIR:-/tmp}/canary-modernize.XXXXXX"); \
-		trap 'rm -rf "$$dir"' EXIT HUP INT TERM; \
-		pkgs=$$(./scripts/go-tracked-packages.sh ./...) || exit 1; \
-		mod_pkgs=$$(printf '%s\n' "$$pkgs" | grep -v '^\./pkg/futu/internal/pb/' || true); \
-		tool=$$(go -C tools tool -n modernize) || exit 1; \
-		(go fix -diff $$pkgs >"$$dir/fix.out" 2>&1) & pid1=$$!; \
-		("$$tool" $$mod_pkgs 2>"$$dir/mod.out" 1>/dev/null) & pid2=$$!; \
-		fix_rc=0; wait $$pid1 || fix_rc=$$?; \
-		mod_rc=0; wait $$pid2 || mod_rc=$$?; \
-		if [ "$$fix_rc" -ne 0 ]; then \
-			printf 'go fix failed\n'; cat "$$dir/fix.out"; exit 1; \
-		fi >&2; \
-		if [ -s "$$dir/fix.out" ]; then \
-			echo "go fix found pending changes:"; cat "$$dir/fix.out"; \
-			echo "apply with: make modernize"; exit 1; \
-		fi; \
-		if [ "$$mod_rc" -ne 0 ]; then \
-			printf 'modernize failed\n'; cat "$$dir/mod.out"; exit 1; \
-		fi >&2; \
-		out=$$(grep -v '^go: downloading ' "$$dir/mod.out" || true); \
-		if [ -n "$$out" ]; then \
-			echo "modernize found pending changes:"; echo "$$out"; \
-			echo "apply with: make modernize"; exit 1; \
-		fi
+	@GOFLAGS= go run ./internal/cmd/release-check modernize-check
 
 modernize: ## Apply go fix + modernize rewrites in place
 	pkgs=$$(./scripts/go-tracked-packages.sh ./...) && go fix $$pkgs
@@ -755,18 +705,7 @@ test-pkg: trading-package-scope-check ## Run pkg/ibkr/... (both build modes) and
 		$(LEG) pkg go test -race -timeout=180s ./pkg/ibkr/... & pid1=$$!; \
 		$(LEG) pkg-trading go test -race -timeout=180s -tags trading $(TRADING_PKG_TESTS) & pid2=$$!; \
 		$(LEG) pkg-futu go test -race -timeout=180s ./pkg/futu/... & pid3=$$!; \
-		( \
-			prof="$$(mktemp "$${TMPDIR:-/tmp}/pkg-futu-cover.XXXXXX")"; \
-			trap 'rm -f "$$prof"' EXIT HUP INT TERM; \
-			go test -coverpkg=./pkg/futu -coverprofile="$$prof" ./pkg/futu >/dev/null; \
-			pct="$$(go tool cover -func="$$prof" | awk '/^total:/ {print $$NF}')"; \
-			n="$${pct%\%}"; n="$${n%.*}"; \
-			if [ "$$n" -lt 80 ]; then \
-				echo "test-pkg: pkg/futu statement coverage $$pct is below the 80% floor (go test -coverpkg=./pkg/futu ./pkg/futu)" >&2; \
-				exit 1; \
-			fi; \
-			echo "test-pkg: pkg/futu statement coverage $$pct (floor 80%)" \
-		) & pid4=$$!; \
+		GOFLAGS= go run ./internal/cmd/release-check futu-coverage 80 & pid4=$$!; \
 		st=0; wait $$pid1 || st=1; wait $$pid2 || st=1; wait $$pid3 || st=1; wait $$pid4 || st=1; exit $$st
 
 # Command entrypoints, the public Go client (the root package and its fake
@@ -868,7 +807,7 @@ test-daemon-trading: trading-package-scope-check ## Daemon root trading build (w
 	@set -eu; \
 		skip="$$(mktemp "$${TMPDIR:-/tmp}/canary-trading-skip.XXXXXX")"; \
 		trap 'rm -f "$$skip"' EXIT HUP INT TERM; \
-		./scripts/daemon-trading-skip-list.sh internal/daemon >"$$skip"; \
+		GOFLAGS= go run ./internal/cmd/release-check trading-skip-list internal/daemon >"$$skip"; \
 		$(LEG) daemon-trading ./scripts/sharded-go-test.sh -tags trading -skip-file "$$skip" -shards $(DAEMON_TRADING_SHARDS) -timeout 600s $(TRADING_DAEMON_TESTS)
 
 # The three legs are make prerequisites of one sub-make, not three recipe
@@ -1235,26 +1174,11 @@ release: ## Cut a release from an isolated worktree of committed HEAD: make rele
 	@GOFLAGS= go run ./internal/cmd/release-check preflight-release "$(RELEASE_VERSION)" "$(MAIN_BRANCH)"
 	@# Nothing is pushed from this checkout. _release-run pushes the candidate
 	@# from the worktree, after the local checks that need no network have
-	@# passed on exactly that commit. Pushing first would start hosted CI a
-	@# minute sooner, but a failed stamp, changelog or spine check would then
-	@# leave an unproven commit on the public branch.
-	@wt="$(RELEASE_WORKTREE_ROOT)/canary-release-$(RELEASE_VERSION)"; \
-	sha=$$(git rev-parse HEAD); \
-	if [ -e "$$wt" ]; then \
-		echo "release: $$wt already exists (previous failed run?)." >&2; \
-		echo "        inspect it, then remove with: git worktree remove --force $$wt" >&2; \
-		exit 1; \
-	fi; \
-	echo "==> release worktree: $$wt (HEAD @ $$sha)"; \
-	git worktree add --detach "$$wt" "$$sha" || exit 1; \
-	msg="$${MESSAGE:-$(RELEASE_VERSION)}"; \
-	if MESSAGE="$$msg" $(MAKE) -C "$$wt" _release-run RELEASE_PIPELINE_ENTRY=release RELEASE_VERSION=$(RELEASE_VERSION) $(if $(wildcard bin/mcp-publisher),MCP_PUBLISHER=$(CURDIR)/bin/mcp-publisher); then \
-		git worktree remove --force "$$wt"; \
-	else \
-		echo "release: pipeline failed; worktree kept for inspection: $$wt" >&2; \
-		echo "        when done: git worktree remove --force $$wt" >&2; \
-		exit 1; \
-	fi
+	@# passed on exactly that commit.
+	@MESSAGE="$${MESSAGE:-$(RELEASE_VERSION)}" GOFLAGS= go run ./internal/cmd/release-check with-release-worktree \
+		"$(RELEASE_VERSION)" "$(RELEASE_WORKTREE_ROOT)" -- \
+		$(MAKE) -C __WORKTREE__ _release-run RELEASE_PIPELINE_ENTRY=release RELEASE_VERSION=$(RELEASE_VERSION) \
+		$(if $(wildcard bin/mcp-publisher),MCP_PUBLISHER=$(CURDIR)/bin/mcp-publisher)
 
 # The primary tag push is the pipeline's irreversible boundary: plugin tag,
 # GitHub release, and registry publication follow it, and a failure in any of
@@ -1272,35 +1196,11 @@ release-resume: ## Resume a release interrupted after its tag was pushed: make r
 	$(call release-guard,$@)
 	$(call require-release-version,$@)
 	@GOFLAGS= go run ./internal/cmd/release-check preflight-resume "$(RELEASE_VERSION)" "$(MAIN_BRANCH)"
-	@release_sha=$$(git rev-parse --verify --quiet "refs/tags/$(RELEASE_VERSION)^{commit}") || exit 1; \
-	controller_sha=$$(git rev-parse --verify "HEAD^{commit}") || exit 1; \
-	controller_wt="$(RELEASE_WORKTREE_ROOT)/canary-resume-$(RELEASE_VERSION)-controller"; \
-	source_wt="$(RELEASE_WORKTREE_ROOT)/canary-resume-$(RELEASE_VERSION)-source"; \
-	for wt in "$$controller_wt" "$$source_wt"; do \
-		if [ -e "$$wt" ]; then \
-			echo "release-resume: $$wt already exists (previous failed resume?)." >&2; \
-			echo "        inspect it, then remove with: git worktree remove --force $$wt" >&2; \
-			exit 1; \
-		fi; \
-	done; \
-	echo "==> resume controller: $$controller_wt (controller @ $$controller_sha)"; \
-	git worktree add --detach "$$controller_wt" "$$controller_sha" || exit 1; \
-	echo "==> immutable release source: $$source_wt (tag $(RELEASE_VERSION) @ $$release_sha)"; \
-	if ! git worktree add --detach "$$source_wt" "$$release_sha"; then \
-		git worktree remove --force "$$controller_wt" >/dev/null 2>&1 || true; \
-		exit 1; \
-	fi; \
-	msg="$${MESSAGE:-$(RELEASE_VERSION)}"; \
-	if MESSAGE="$$msg" $(MAKE) -C "$$controller_wt" _release-resume-run RELEASE_PIPELINE_ENTRY=release-resume RELEASE_VERSION=$(RELEASE_VERSION) RELEASE_SOURCE_DIR="$$source_wt" $(if $(wildcard bin/mcp-publisher),MCP_PUBLISHER=$(CURDIR)/bin/mcp-publisher); then \
-		git worktree remove --force "$$source_wt" || exit 1; \
-		git worktree remove --force "$$controller_wt"; \
-	else \
-		echo "release-resume: resume failed; worktrees kept for inspection:" >&2; \
-		echo "        controller: $$controller_wt" >&2; \
-		echo "        source:     $$source_wt" >&2; \
-		echo "        when done, remove each with: git worktree remove --force <path>" >&2; \
-		exit 1; \
-	fi
+	@MESSAGE="$${MESSAGE:-$(RELEASE_VERSION)}" GOFLAGS= go run ./internal/cmd/release-check with-resume-worktrees \
+		"$(RELEASE_VERSION)" "$(RELEASE_WORKTREE_ROOT)" -- \
+		$(MAKE) -C __CONTROLLER_WT__ _release-resume-run RELEASE_PIPELINE_ENTRY=release-resume \
+		RELEASE_VERSION=$(RELEASE_VERSION) RELEASE_SOURCE_DIR=__SOURCE_WT__ \
+		$(if $(wildcard bin/mcp-publisher),MCP_PUBLISHER=$(CURDIR)/bin/mcp-publisher)
 
 _release-resume-run:
 	$(call release-guard,$@)
@@ -1309,68 +1209,26 @@ _release-resume-run:
 		exit 1; \
 	fi
 	$(call require-release-version,$@)
-	@if [ -z "$(RELEASE_SOURCE_DIR)" ] || [ ! -d "$(RELEASE_SOURCE_DIR)" ] || [ -L "$(RELEASE_SOURCE_DIR)" ]; then \
-		echo "_release-resume-run: RELEASE_SOURCE_DIR must be the immutable tag worktree" >&2; \
-		exit 1; \
-	fi
-	@source_root=$$(git -C "$(RELEASE_SOURCE_DIR)" rev-parse --show-toplevel) || exit 1; \
-	source_root=$$(cd "$$source_root" && pwd -P) || exit 1; \
-	source_dir=$$(cd "$(RELEASE_SOURCE_DIR)" && pwd -P) || exit 1; \
-	release_sha=$$(git rev-parse --verify "refs/tags/$(RELEASE_VERSION)^{commit}") || exit 1; \
-	source_sha=$$(git -C "$$source_dir" rev-parse --verify "HEAD^{commit}") || exit 1; \
-	if [ "$$source_root" != "$$source_dir" ] || [ "$$source_sha" != "$$release_sha" ] \
-		|| [ -n "$$(git -C "$$source_dir" status --porcelain --untracked-files=normal)" ]; then \
-		echo "_release-resume-run: release source is not the clean exact tag worktree" >&2; \
-		exit 1; \
-	fi
-	@GOFLAGS= go run ./internal/cmd/release-check plugin-version "$(RELEASE_SOURCE_DIR)/claude-plugin/.claude-plugin/plugin.json" "$(RELEASE_VERSION)"
+	@GOFLAGS= go run ./internal/cmd/release-check verify-resume-source "$(RELEASE_VERSION)" "$(RELEASE_SOURCE_DIR)"
 	$(MAKE) release-controller-source-check RELEASE_VERSION=$(RELEASE_VERSION)
 	$(MAKE) release-auth-preflight
-	@# A matching version stamp is necessary but not release authority. Prove
-	@# that this exact tagged SHA completed every source-controlled
-	@# push workflow on the release line's owning branch;
-	@# The owning branch and current workflow catalog may legitimately have
-	@# advanced since the tag was pushed.
 	$(MAKE) _release-ci-wait-historical RELEASE_PIPELINE_ENTRY=release-resume
 	$(MAKE) release-origin-check
 	$(MAKE) release-tag-candidate-check RELEASE_VERSION=$(RELEASE_VERSION)
 	@release_state=$$(GOFLAGS= go run ./internal/cmd/release-check github-state "$(RELEASE_VERSION)") || exit 1; \
 	if [ "$$release_state" = existing ]; then \
-		echo "release-resume: GitHub release exists; hydrating and verifying its signed asset set"; \
 		$(MAKE) release-github-assets RELEASE_VERSION=$(RELEASE_VERSION); \
-		printf '%s\n' existing >"$(DIST_DIR)/.canary-resume-github-state"; \
 	elif [ "$$release_state" = absent ]; then \
-		echo "release-resume: GitHub release absent; assembling a fresh signed asset set"; \
 		$(MAKE) release-binaries RELEASE_VERSION=$(RELEASE_VERSION); \
-		printf '%s\n' absent >"$(DIST_DIR)/.canary-resume-github-state"; \
 	else \
-		echo "release-resume: internal GitHub release state is invalid" >&2; \
-		exit 1; \
-	fi
-	@plugin_ref=$$(GOFLAGS= go run ./internal/cmd/release-check tag --plugin-ref "$(RELEASE_VERSION)") || exit 1; \
-	if git ls-remote --exit-code origin "$$plugin_ref" >/dev/null 2>&1; then \
-		$(MAKE) release-plugin-tag-candidate-check RELEASE_VERSION=$(RELEASE_VERSION); \
-	else \
-		if git show-ref --verify --quiet "$$plugin_ref"; then \
-			GOFLAGS= go run ./internal/cmd/release-check tag --plugin-local "$(RELEASE_VERSION)" || exit 1; \
-		else \
-			msg="$${MESSAGE:-$(RELEASE_VERSION)}"; \
-			claude plugin tag "$(RELEASE_SOURCE_DIR)/claude-plugin" --message "$$msg" && \
-			GOFLAGS= go run ./internal/cmd/release-check tag --plugin-local "$(RELEASE_VERSION)" || exit 1; \
-		fi; \
-	fi
-	@# Re-read the tagged SHA's latest attempts after all expensive recovery
-	@# work and immediately before a missing plugin tag can be published.
+		echo "release-resume: internal GitHub release state is invalid" >&2; exit 1; \
+	fi; \
+	printf '%s\n' "$$release_state" >"$(DIST_DIR)/.canary-resume-github-state"
+	@GOFLAGS= go run ./internal/cmd/release-check ensure-plugin-tag "$(RELEASE_VERSION)" "$(RELEASE_SOURCE_DIR)" "$${MESSAGE:-$(RELEASE_VERSION)}"
 	$(MAKE) _release-ci-wait-historical RELEASE_PIPELINE_ENTRY=release-resume
 	$(MAKE) release-origin-check
 	$(MAKE) release-tag-candidate-check RELEASE_VERSION=$(RELEASE_VERSION)
-	@plugin_ref=$$(GOFLAGS= go run ./internal/cmd/release-check tag --plugin-ref "$(RELEASE_VERSION)") || exit 1; \
-	if git ls-remote --exit-code origin "$$plugin_ref" >/dev/null 2>&1; then \
-		echo "release-resume: plugin tag $$plugin_ref already on origin; verifying"; \
-	else \
-		git push --no-follow-tags origin "$$plugin_ref"; \
-	fi
-	$(MAKE) release-plugin-tag-candidate-check RELEASE_VERSION=$(RELEASE_VERSION)
+	@GOFLAGS= go run ./internal/cmd/release-check ensure-plugin-tag --push "$(RELEASE_VERSION)" "$(RELEASE_SOURCE_DIR)" "$${MESSAGE:-$(RELEASE_VERSION)}"
 	@resume_state=$$(cat "$(DIST_DIR)/.canary-resume-github-state" 2>/dev/null || true); \
 	case "$$resume_state" in \
 	existing) echo "release-resume: existing GitHub release already verified" ;; \
@@ -1545,12 +1403,7 @@ _release-run:
 	$(MAKE) release-origin-check
 	git push --no-follow-tags --atomic origin HEAD:$(MAIN_BRANCH) $(RELEASE_VERSION)
 	$(MAKE) release-tag-candidate-check RELEASE_VERSION=$(RELEASE_VERSION)
-	@plugin_ref=$$(GOFLAGS= go run ./internal/cmd/release-check tag --plugin-ref "$(RELEASE_VERSION)") || exit 1; \
-	msg="$${MESSAGE:-$(RELEASE_VERSION)}"; \
-	claude plugin tag claude-plugin --message "$$msg" && \
-	GOFLAGS= go run ./internal/cmd/release-check tag --plugin-local "$(RELEASE_VERSION)" && \
-	git push --no-follow-tags origin "$$plugin_ref"
-	$(MAKE) release-plugin-tag-candidate-check RELEASE_VERSION=$(RELEASE_VERSION)
+	@GOFLAGS= go run ./internal/cmd/release-check ensure-plugin-tag --push "$(RELEASE_VERSION)" "." "$${MESSAGE:-$(RELEASE_VERSION)}"
 	@msg="$${MESSAGE:-$(RELEASE_VERSION)}"; \
 	$(MAKE) _release-publish RELEASE_PIPELINE_ENTRY=release RELEASE_VERSION=$(RELEASE_VERSION) MESSAGE="$$msg"
 	$(MAKE) release-github-candidate-check RELEASE_VERSION=$(RELEASE_VERSION)

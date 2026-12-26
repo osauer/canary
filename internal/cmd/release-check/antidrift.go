@@ -22,18 +22,15 @@ const commitHistoryBaselineSHA = "a6032c0f81348e85438d936241d6c5abd195c316"
 
 const (
 	maxREADMEFileLines      = 190
-	maxMakefileLines        = 1575
-	maxScriptsDirEntries    = 48
-	maxDaemonRootProdFiles  = 309
+	maxMakefileLines        = 1430
+	maxScriptsDirEntries    = 41
+	maxDaemonRootProdFiles  = 305
 	maxHandwrittenGoLines   = 2050
 	maxChangelogPublicBytes = 150 * 1024
 )
 
-// legacyLargeGoFileCaps holds the shrinking line-count ceilings for pre-existing
-// handwritten Go files above maxHandwrittenGoLines. No new file may enter this map.
-var legacyLargeGoFileCaps = map[string]int{
-	"internal/risk/rulebook.go": 2670,
-}
+// Every handwritten Go source file in the repository must stay within maxHandwrittenGoLines
+// (generated protobuf definitions under pkg/futu/internal/pb/ are excluded).
 
 // canonicalRootTrackedEntries is the exact allowlist of top-level files and directories
 // permitted in `git ls-files`. Adding a new top-level entry requires an intentional architectural decision.
@@ -271,12 +268,8 @@ func checkRepoLayout(root string) error {
 		if err != nil {
 			return err
 		}
-		limit := maxHandwrittenGoLines
-		if capLines, ok := legacyLargeGoFileCaps[rel]; ok {
-			limit = capLines
-		}
-		if n > limit {
-			oversized = append(oversized, fmt.Sprintf("%s (%d lines > %d ceiling)", rel, n, limit))
+		if n > maxHandwrittenGoLines {
+			oversized = append(oversized, fmt.Sprintf("%s (%d lines > %d ceiling)", rel, n, maxHandwrittenGoLines))
 		}
 	}
 	if len(oversized) > 0 {

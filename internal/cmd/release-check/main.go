@@ -113,6 +113,32 @@ func run(args []string, stdout, stderr io.Writer) int {
 		code, err = cmdCommitGraph(rest, stdout)
 	case "worktrees":
 		code, err = cmdWorktrees(rest, stdout)
+	case "deadcode":
+		code, err = cmdDeadcode(rest, stdout)
+	case "consumer-build":
+		code, err = cmdConsumerBuild(rest, stdout)
+	case "trading-skip-list":
+		code, err = cmdTradingSkipList(rest, stdout)
+	case "packaging-suite":
+		code, err = cmdPackagingSuite(rest, stdout)
+	case "futu-coverage":
+		code, err = cmdFutuCoverage(rest, stdout)
+	case "app-syntax":
+		code, err = cmdAppSyntax(rest)
+	case "gofmt-check":
+		code, err = cmdGofmtCheck(rest, stdout)
+	case "modernize-check":
+		code, err = cmdModernizeCheck(rest)
+	case "plugin-listing":
+		code, err = cmdPluginListing(rest, stdout)
+	case "with-release-worktree":
+		code, err = cmdWithReleaseWorktree(rest, stdout, stderr)
+	case "with-resume-worktrees":
+		code, err = cmdWithResumeWorktrees(rest, stdout, stderr)
+	case "verify-resume-source":
+		code, err = cmdVerifyResumeSource(rest)
+	case "ensure-plugin-tag":
+		code, err = cmdEnsurePluginTag(rest, stdout)
 	default:
 		fmt.Fprintf(stderr, "release-check: unknown subcommand %q\n", sub)
 		return 2
