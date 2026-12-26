@@ -10,7 +10,8 @@
 // a contract catalogue with deterministic quotes and daily bars, orders and
 // executions. A [Server] answers the handshake, startAPI, account updates and
 // summary, positions, PnL, contract details, market data, history, open
-// orders, executions, WhatIf previews, placed and cancelled orders. It checks
+// orders, executions, WhatIf previews, placed and cancelled orders, option
+// exercise, currency conversions, and bills and bonds ([BondsBook]). It checks
 // each order as a broker does (its order type, time in force, prices on the
 // contract's grid, and an order id that has ended), fills marketable limit
 // and market orders at the touch, elects stops when the price reaches them,
@@ -169,8 +170,59 @@
 //	  or 0.01%, contract id 905000 + the pair's place
 //	a held startup (HoldStartup): 2110 at once, the burst   assumed
 //	  after the hold; the client id taken meanwhile
+//	bondContractData (18) field order at server version 203  EDecoder.java
+//	a CUSIP as the symbol finds a bond                       IBKR's ContractSamples
+//	yield ticks 50, 51, 52                                   TickType.java; percent,
+//	                                                         and sent as price
+//	                                                         ticks, assumed
+//	BILL answered with message 18 as BOND is; an ISIN as     assumed
+//	  the symbol; the ISIN in the cusip field without a CUSIP
+//	no symbol in bond details; maturity and coupon left out  Canary's notes of
+//	  without bond data; a bond symbol search without a        live answers
+//	  line ends empty, the secIdType form answered 200;
+//	  value = units x face per unit x price / 100, 1,000 of
+//	  face a unit; bill margin 2.5% of value
+//	notice 2130 for a factor-priced line; 478 for an order   Canary's notes of
+//	  whose symbol is not IBKR's own                           live answers; the
+//	                                                         notice's place and
+//	                                                         the full text assumed
+//	bond margin 10%; commission 0.002% of face, at least 5;  assumed
+//	  portfolio rows with IBKR's own symbol, no multiplier
+//	  and the average cost per unit; a held bill or bond
+//	  counted in StockMarketValue and GrossPositionValue; an
+//	  order off the size grid or beyond the holding 201,
+//	  under the wrong type or currency 200
+//	bonds trade in their own session, by default around the  a test's choice
+//	  clock, listed as hours in US/Eastern
+//	accrued interest, settlement after the trade day,        not modelled
+//	  redemption at maturity, TWS's bond dialogs
+//	exerciseOptions (21): twenty text fields at 203          EClient.java
+//	an exercise is final: the option line, the shares at     effect from IB Gateway
+//	  the strike and the cash move at once, then an account    10.50's own texts;
+//	  and portfolio push                                       the push assumed
+//	exercise "editable until cutoff", and any execution      not modelled
+//	  report for an exercise
+//	out-of-the-money exercise or in-the-money lapse without  rule from IBKR's client
+//	  override refused                                         pages, text from
+//	                                                         Gateway 10.50; code
+//	                                                         201 assumed
+//	short exercise frame 320; more than held 201; wrong      assumed
+//	  account or action 321; margin 201; no commission;
+//	  shares bought cost the strike plus the option's cost
+//	reqAccountUpdatesMulti (76, cancel 77): rows 73, end 74  layout from EClient and
+//	                                                         EDecoder
+//	its ledgerAndNLV rows are the currency ledger and net    assumed
+//	  liquidation; another account 321; unknown model gets
+//	  the end only; values sent once, no later stream
+//	SettledCashByDate (PushSettledCash): the caller's dates  format as pkg/ibkr
+//	  and amounts                                              documents it
+//	CASH on IDEALPRO: both cash rows move, no position, no   no position: Gateway's
+//	  margin; commission 0.2 bp, at least 2 USD, in the        "include virtual FX
+//	  base currency; its own session (MarketFX), open until    positions" setting;
+//	  SetSession closes it                                     the rest assumed
 //	BUY orders, parentId with transmit false, BAG orders,   never sent live
-//	  futures, short sales and their BUY STP and BUY TRAIL
+//	  futures, short sales and their BUY STP and BUY TRAIL,
+//	  option exercise as modelled here
 //
 // Live-proven by past fills on the real account, so modelled from fact: STK
 // SELL TRAIL GTC with openClose C and trigger method 2, and OPT SELL LMT DAY

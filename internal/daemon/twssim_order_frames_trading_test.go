@@ -93,7 +93,7 @@ func TestSimulatedTWSOrderFramesStayFastOnALargeJournal(t *testing.T) {
 	load := c.ReaderLoad()
 	for _, m := range load.Top {
 		if (m.ID == 3 || m.ID == 5) && m.Frames > 0 {
-			if per := m.Busy / time.Duration(m.Frames); per > 50*time.Millisecond {
+			if per := m.Busy / time.Duration(m.Frames); per > 50*time.Millisecond && !raceBuild {
 				t.Fatalf("message %d took %s a frame (%d frames, %s): %s", m.ID, per, m.Frames, m.Busy, load)
 			}
 		}

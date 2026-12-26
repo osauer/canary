@@ -730,4 +730,10 @@ type simulatorRuntime struct {
 	simulator          bool
 	simulatorShowcase  bool
 	simulatorReconcile sync.Once
+	// regimeDriven says a scenario drives the regime's inputs through the
+	// simulator's quotes and bars, so a simulated daemon latches no stage of
+	// its own: none until the real projection reads one, and none over a
+	// stage that projection holds or raises through an outage. A scenario
+	// sets it before the broker answers the first handshake.
+	regimeDriven atomic.Bool
 }

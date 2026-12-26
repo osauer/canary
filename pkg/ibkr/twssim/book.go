@@ -17,7 +17,7 @@ import (
 type Instrument struct {
 	ConID        int
 	Symbol       string
-	SecType      string // STK, IND, CASH, OPT or FUT
+	SecType      string // STK, IND, CASH, OPT, FUT, BILL or BOND
 	Exchange     string // the routing exchange the broker quotes, SMART for stock
 	PrimaryExch  string
 	Currency     string
@@ -62,6 +62,8 @@ type Instrument struct {
 	// MarketRule is the price-grid rule contract details name for every valid
 	// exchange; zero is rule 26, one cent.
 	MarketRule int
+	// Bond holds the terms of a BILL or BOND line; nil for anything else.
+	Bond *Bond
 }
 
 // lot is the board lot, at least 1.
@@ -278,7 +280,7 @@ func (b *Book) SetAccount(account string) {
 func (b *Book) Base() string { return b.base }
 
 // AddInstrument lists a contract; LocalSymbol and TradingClass default to the
-// symbol.
+// symbol, and a bill or bond gets its unit and margin rate (see [Bond]).
 func (b *Book) AddInstrument(in Instrument) {
 	if in.LocalSymbol == "" {
 		in.LocalSymbol = in.Symbol
@@ -289,8 +291,14 @@ func (b *Book) AddInstrument(in Instrument) {
 	if in.MinTick == 0 {
 		in.MinTick = 0.01
 	}
+	if isBond(in) {
+		in = withBondDefaults(in)
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if _, set := b.margin[in.ConID]; isBond(in) && !set {
+		b.margin[in.ConID] = defaultBondMargin(in)
+	}
 	b.instr[in.ConID] = &in
 }
 
@@ -499,11 +507,11 @@ func (b *Book) lookupContract(q contractQuery) []Instrument {
 			if in.ConID != q.conID {
 				continue
 			}
-		case !strings.EqualFold(in.Symbol, q.symbol):
+		case !named(*in, q.symbol):
 			continue
 		case q.secType != "" && !strings.EqualFold(in.SecType, q.secType):
 			continue
-		case q.secType == "" && (in.SecType == "OPT" || isFuture(*in)):
+		case q.secType == "" && (in.SecType == "OPT" || isFuture(*in) || isBond(*in)):
 			continue
 		case q.currency != "" && !strings.EqualFold(in.Currency, q.currency):
 			continue
@@ -738,10 +746,13 @@ type whatIf struct {
 
 // fee is the commission of a fill: per share for stock (capped at one
 // percent of value), 0.65 per contract for options, at least feeMin;
-// futureFee per contract for a future.
+// futureFee per contract for a future, bondFee for a bill or bond.
 func (b *Book) fee(in Instrument, shares, price float64) float64 {
 	if isFuture(in) {
 		return math.Round(shares*futureFee*100) / 100
+	}
+	if isBond(in) {
+		return bondFee(in, shares)
 	}
 	if in.SecType == "OPT" || in.SecType == "BAG" {
 		return math.Round(max(b.feeMin, shares*0.65)*100) / 100
@@ -784,6 +795,9 @@ func (b *Book) whatIfLocked(o PlaceOrder, in Instrument) whatIf {
 // fillLocked fills shares of an order at price (all that remains when shares
 // is zero or more than remains) and moves cash and the position.
 func (b *Book) fillLocked(order *Order, in Instrument, shares, price float64, now time.Time) *Execution {
+	if isFX(in) {
+		return b.fillFXLocked(order, in, shares, price, now)
+	}
 	if shares <= 0 || shares > order.Remaining() {
 		shares = order.Remaining()
 	}

@@ -40,6 +40,10 @@ func marketOf(in Instrument) string {
 		return MarketUSOptions
 	case isFuture(in):
 		return MarketUSFutures
+	case isBond(in):
+		return MarketBonds
+	case isFX(in):
+		return MarketFX
 	case in.Currency == "EUR":
 		return MarketDEXetra
 	case in.Currency == "GBP":
@@ -213,6 +217,10 @@ func (ss *session) place(o PlaceOrder) {
 		ss.fail(o.OrderID, r.code, r.message)
 		return
 	}
+	if r, ok := b.checkBondOrder(o, in); !ok {
+		ss.fail(o.OrderID, r.code, r.message)
+		return
+	}
 	if r, reused := s.refuseReuse(o.OrderID); reused && !o.WhatIf {
 		ss.fail(o.OrderID, r.code, r.message)
 		return
@@ -367,7 +375,7 @@ func (s *Server) transmit(o PlaceOrder, fault Fault, faulted bool) bool {
 		}
 	}
 	switch {
-	case parentWorking, !s.sessionOpen(marketOf(in)):
+	case parentWorking, !s.tradingNow(in):
 		status = "PreSubmitted"
 	case faulted && fault.Kind == FaultPreSubmitted:
 		status = "PreSubmitted"

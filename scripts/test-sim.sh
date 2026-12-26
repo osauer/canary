@@ -7,6 +7,9 @@
 #
 #   scripts/test-sim.sh [RUN_REGEX]
 #
+# TEST_SIM_RACE=1 builds the binary with the race detector (make
+# test-sim-race). A data race fails the scenario it happened in.
+#
 # The binary is built once; TEST_SIM_JOBS copies of it walk the scenarios,
 # and each scenario runs in the first copy that reaches it (the claim in
 # requireSimTier, CANARY_TEST_SIM_CLAIMS). A scenario mostly waits on its
@@ -19,7 +22,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 run=${1:-^TestSimulatedTWS}
-jobs=${TEST_SIM_JOBS:-32}
+race=${TEST_SIM_RACE:-}
+# A race-built daemon needs several times the memory and the time, so fewer
+# copies run side by side.
+jobs=${TEST_SIM_JOBS:-$([ -n "$race" ] && echo 12 || echo 32)}
 cpus=${TEST_SIM_CPUS:-2}
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/canary-test-sim.XXXXXX")
@@ -29,7 +35,7 @@ trap 'exit 130' INT TERM
 started=$(date +%s)
 
 mkdir "$work/claims"
-go test -c -tags trading -o "$work/daemon.test" ./internal/daemon
+go test -c ${race:+-race} -tags trading -o "$work/daemon.test" ./internal/daemon
 listed=$(cd internal/daemon && "$work/daemon.test" -test.list "$run" | grep '^Test' || true)
 
 for i in $(seq 1 "$jobs"); do
@@ -73,7 +79,9 @@ cat "$work"/log.* | grep -E '^--- (PASS|FAIL): ' | awk '{gsub(/[()s]/, "", $4); 
 elapsed=$(($(date +%s) - started))
 if [ "$failed" -gt 0 ]; then
 	cat "$work"/log.* | grep -E '^ *--- FAIL' || true
+	races=$(cat "$work"/log.* | grep -c 'WARNING: DATA RACE' || true)
+	[ -z "$race" ] || echo "test-sim: $races data race reports"
 	echo "test-sim: FAIL · $ran scenarios · $jobs at a time · ${elapsed}s · logs $work"
 	exit 1
 fi
-echo "test-sim: PASS · $ran scenarios · $jobs at a time · ${elapsed}s · logs $work"
+echo "test-sim: PASS${race:+ under the race detector} · $ran scenarios · $jobs at a time · ${elapsed}s · logs $work"

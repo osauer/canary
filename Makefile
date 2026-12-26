@@ -115,7 +115,7 @@ MCP_REGISTRY_AUTO_LOGIN ?= 1
 MCP_REGISTRY_LOGIN_METHOD ?= github
 STORE_COMPAT_PREVIOUS ?=
 
-.PHONY: help help-all test-sim test-sim-scoped test-sim-scope-check store-compat-check ci-gate-scope-check broker-reach-check daemon-shape-check opend-sim futu-proto-check futu-proto-regen regression-spine-check regression-spine-contract-check build install _install-built restart-daemon uninstall test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live trading-package-scope-check clean install-plugin install-plugin-refresh install-skill uninstall-skill all check check-fast commit-check go-dependencies-check consumer-listing-check consumer-build-check listing-image-check gofmt-check vet-check staticcheck-check deadcode-check govulncheck-check fmt app-check app-syntax-check app-render-check remote-relay-check npm-mcp-check release-packaging-check app-refresh app-refresh-smoke app-smoke app-smoke-read-only release _release-run _release-publish release-resume _release-resume-run release-binaries release-mcpb release-checksums release-payload-inventory-check release-registry-server registry-login homebrew-tap-update release-auth-preflight release-origin-check release-ci-wait _release-ci-wait-historical release-main-candidate-check release-controller-source-check release-source-mode-check release-tag-candidate-check release-plugin-tag-candidate-check release-github-candidate-check release-github-assets registry-publish registry-publish-verify-first release-site-check smoke smoke-build smoke-only smoke-fast version plugin-check plugin-listing-check parity-check modernize modernize-check docs-regen docs-check refresh-spx-members refresh-fund-sectors hook-version-check registry-version-check changelog-check changelog-lint changelog-lint-historical docs-html-check tracked-media-check pages-build pages-coverage earnings-list earnings-list-carry earnings-list-replace earnings-backtest account-data-check hook-behavior-check agent-config-check
+.PHONY: help help-all test-sim test-sim-race test-sim-scoped test-sim-scope-check store-compat-check ci-gate-scope-check broker-reach-check daemon-shape-check opend-sim futu-proto-check futu-proto-regen regression-spine-check regression-spine-contract-check build install _install-built restart-daemon uninstall test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live trading-package-scope-check clean install-plugin install-plugin-refresh install-skill uninstall-skill all check check-fast commit-check go-dependencies-check consumer-listing-check consumer-build-check listing-image-check gofmt-check vet-check staticcheck-check deadcode-check govulncheck-check fmt app-check app-syntax-check app-render-check remote-relay-check npm-mcp-check release-packaging-check app-refresh app-refresh-smoke app-smoke app-smoke-read-only release _release-run _release-publish release-resume _release-resume-run release-binaries release-mcpb release-checksums release-payload-inventory-check release-registry-server registry-login homebrew-tap-update release-auth-preflight release-origin-check release-ci-wait _release-ci-wait-historical release-main-candidate-check release-controller-source-check release-source-mode-check release-tag-candidate-check release-plugin-tag-candidate-check release-github-candidate-check release-github-assets registry-publish registry-publish-verify-first release-site-check smoke smoke-build smoke-only smoke-fast version plugin-check plugin-listing-check parity-check modernize modernize-check docs-regen docs-check refresh-spx-members refresh-fund-sectors hook-version-check registry-version-check changelog-check changelog-lint changelog-lint-historical docs-html-check tracked-media-check pages-build pages-coverage earnings-list earnings-list-carry earnings-list-replace earnings-backtest account-data-check hook-behavior-check agent-config-check
 
 HELP_PRIMARY := build install restart-daemon uninstall clean fmt version \
 	check-fast check test test-sim store-compat-check smoke smoke-fast \
@@ -817,14 +817,20 @@ test-support: ## Run command and Go client support tests under -race
 
 # The TWS simulator's scenarios: the real daemon against pkg/ibkr/twssim
 # (internal-docs/guides/tws-simulator.md). The daemon's trading leg runs
-# only their smoke. The whole tier (about a minute) runs in `make check`
-# when the change touches the order path (test-sim-scoped,
+# only their smoke. The whole tier (about two minutes) runs in `make check`
+# when the change touches a package the daemon links (test-sim-scoped,
 # scripts/test-sim-scope.sh) and in the release body before every tag.
 # Hosted CI does not run it: a shallow clone has no local main to compare with.
-test-sim: ## Run every TWS simulator scenario (real daemon against pkg/ibkr/twssim; about a minute)
+test-sim: ## Run every TWS simulator scenario (real daemon against pkg/ibkr/twssim; about two minutes)
 	@# One process once took 3492.8 s; scripts/test-sim.sh runs
 	@# TEST_SIM_JOBS copies side by side, each scenario in one of them.
 	./scripts/with-gate-lock.sh test-sim $(LEG) sim ./scripts/test-sim.sh
+
+# The same scenarios with the race detector on: the only run of the whole
+# daemon, end to end, under it. No gate runs it; RUN narrows it to the
+# scenarios a change touches (RUN='^TestSimulatedTWSExitPlan').
+test-sim-race: ## Run the TWS simulator scenarios under the race detector (several minutes; RUN=<regex> for some)
+	TEST_SIM_RACE=1 ./scripts/with-gate-lock.sh test-sim-race $(LEG) sim-race ./scripts/test-sim.sh $(if $(RUN),'$(RUN)')
 
 test-sim-scoped: ## Run the simulator tier when the change since local main touches the order path; say so either way
 	@if paths=$$(./scripts/test-sim-scope.sh changed); then \

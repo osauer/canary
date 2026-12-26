@@ -36,6 +36,7 @@ const (
 	reqAllOpenOrders    = 16
 	reqManagedAccts     = 17
 	reqHistoricalData   = 20
+	exerciseOptions     = 21
 	cancelHistorical    = 25
 	reqCurrentTime      = 49
 	reqGlobalCancel     = 58
@@ -47,6 +48,8 @@ const (
 	startAPI            = 71
 	reqPositionsMulti   = 74
 	cancelPositionsMul  = 75
+	reqAcctUpdatesMulti = 76
+	cancelAcctUpdsMulti = 77
 	reqSecDefOptParams  = 78
 	reqMatchingSymbols  = 81
 	reqHeadTimestamp    = 87
@@ -90,6 +93,8 @@ const (
 	msgPositionEnd           = 62
 	msgPositionMulti         = 71
 	msgPositionMultiEnd      = 72
+	msgAccountUpdateMulti    = 73
+	msgAccountUpdateMultiEnd = 74
 	msgAccountSummary        = 63
 	msgAccountSummaryEnd     = 64
 	msgSecDefOpt             = 75

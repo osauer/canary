@@ -112,7 +112,7 @@ order path is rewritten when it is hard to follow, not to meet a number.
    it is the part's job.
 3. Move the declarations with their tests. Export only what a caller uses.
 4. Fix what names files by path: `scripts/regression-spine/`,
-   `scripts/test-sim-scope.sh`, `scripts/deadcode-allow.txt`,
+   `scripts/deadcode-allow.txt`,
    `internal/daemon/testdata/direct-ibkr-reads.txt`, the architecture page.
 5. Add the part's imports to `[edge]`, then shrink the list:
    `go -C tools run ./daemonshape -write`.

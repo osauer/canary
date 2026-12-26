@@ -262,6 +262,44 @@ one) to `"+3q"`.
 to buy-back, its refusals, and a hedge the library alone sells and rolls. No
 futures order has been sent to a live broker.
 
+### Bills, bonds, conversions and exercise
+
+`twssim.BondsBook` lists two USD bills, a USD note, a factor-priced USD note
+and a French bill. A scenario seeds the two things with no TWS source before
+any line is held or previewed: the bill list and the issuer evidence
+(`bondDesk` in `twssim_bonds_trading_test.go`). A daemon that holds a bond
+asks the issuer sources on a positions read, so `canary-sim` lists no bond
+and a book file refuses one.
+
+A CASH order on IDEALPRO moves both cash rows and opens no position. It works
+in its own session, `twssim.MarketFX`, open until `SetSession` closes it. The
+daemon's own conversion hours read the real calendar, so a leveling scenario
+answers that one clock read itself.
+
+`exerciseOptions` moves the option line, the shares at the strike and the
+cash at once. No exercise has been sent to a live broker.
+
+### An aged store
+
+Every scenario starts on empty state unless it asks for an aged one:
+`a := newAgedStore(t); d, stop := a.start()`
+(`twssim_aged_store_helpers_trading_test.go`). The store is written through
+the product's own stores before the daemon starts: 5,000 ended orders and
+three working ones, 11,000 stress and regime decisions each, 11,450 proposal
+outcomes, 200 alerts and 250 Flex reports, about 170 MB. Under the race
+detector it is a fifth of that. Not aged: the observation ledger, spent
+preview tokens and `events.jsonl`.
+
+### The market stage
+
+A simulated daemon latches the Rulebook's stage calm. `startRegimeDesk`
+(`twssim_regime_helpers_trading_test.go`) turns the latch off, and the stage
+is then the real projection's, moved by the simulator's VIX, VIX3M, SPY, HYG
+and USD.JPY quotes and bars. Still seeded there: breadth reads four listed
+stocks in place of the S&P 500, dealer gamma is never read (the simulator
+lists no index option chains) and the official series stay at steady levels.
+Only an in-process scenario can do this; `canary-sim` cannot.
+
 ### Short stock and margin
 
 A sale larger than the holding opens a short. `Book.SetBorrow` says what the
@@ -370,9 +408,12 @@ and can fill.
   runs it after its other legs when the change since local main touches the
   order path. A release runs it before every tag. Hosted CI does not
   run the tier.
-- The order path is listed once, in `scripts/test-sim-scope.sh`. `make check`
+- The order path is every package the daemon's trading build links, read
+  from the build by `scripts/test-sim-scope.sh`: a rule or a wire decoder
+  decides an order as much as the file that sends it. Test files and
+  `testdata` do not count, apart from the scenarios themselves. `make check`
   also fails when a file that sends the broker an order, a cancel, a staging
-  or a WhatIf lies outside it.
+  or a WhatIf lies in a package the daemon does not link.
 - `scripts/test-sim-orders.sh <old tree> <new tree>` compares every order and
   cancel the scenarios send in two source trees. Run it for a change that
   must not alter the order path.
@@ -386,4 +427,7 @@ and can fill.
   `make test-sim`, from any worktree, take one machine-wide lock
   (`scripts/with-gate-lock.sh`). A second gate names the holder and waits,
   because two gates side by side fail timed scenarios.
+- `make test-sim-race` runs the scenarios with the race detector on, twelve
+  copies at a time; `RUN=<regex>` narrows it. No gate runs it. A scenario
+  that times the daemon still runs there and judges no speed (`raceBuild`).
 - `pkg/ibkr/twssim` has its own engine tests on a bare TCP client.

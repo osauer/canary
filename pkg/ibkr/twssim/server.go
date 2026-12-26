@@ -400,6 +400,10 @@ func (ss *session) dispatch(f Frame) {
 				ss.fail(-1, 320, "Error reading request: placeOrder could not be decoded")
 				return
 			}
+			if f.Order.SecType == "CASH" {
+				ss.placeFX(*f.Order)
+				return
+			}
 			ss.place(*f.Order)
 		case cancelOrder:
 			id, _ := cancelOrderID(f.Raw[4:])
@@ -440,7 +444,11 @@ func (ss *session) dispatch(f Frame) {
 		ss.positions()
 	case reqPositionsMulti:
 		ss.positionsMulti(atoi(field(fs, 1)), field(fs, 2), field(fs, 3))
-	case cancelPositionsMul:
+	case cancelPositionsMul, cancelAcctUpdsMulti:
+	case reqAcctUpdatesMulti:
+		ss.accountUpdatesMulti(atoi(field(fs, 1)), field(fs, 2), field(fs, 3), field(fs, 4) == "1")
+	case exerciseOptions:
+		ss.exercise(fs)
 	case reqContractDetails:
 		ss.contractDetails(atoi(field(fs, 1)), contractQueryOf(fs, 2))
 	case reqMktData:
@@ -661,12 +669,21 @@ func contractQueryOf(fs []string, at int) contractQuery {
 func (ss *session) contractDetails(reqID int, q contractQuery) {
 	found := ss.srv.book.lookupContract(q)
 	ss.afterDefinitionDelay(func() {
-		if len(found) == 0 {
+		// A bill or bond asked for by symbol that names no line ends its
+		// search empty, without an error, as seen live.
+		if len(found) == 0 && !(bondSecType(q.secType) && q.symbol != "") {
 			ss.fail(reqID, 200, noSecurityDefinition)
 			return
 		}
 		var out [][]byte
 		for _, in := range found {
+			if isBond(in) {
+				if in.Bond.FactorPriced {
+					ss.fail(reqID, codeFactorPriced, "Warning: "+in.TradingClass+" product is trading on the basis of currency price with factor")
+				}
+				out = append(out, textMessage(msgBondContractData, bondContractFields(reqID, in, ss.srv.now())...))
+				continue
+			}
 			out = append(out, textMessage(msgContractDetails, contractDetailsFields(reqID, in)...))
 		}
 		out = append(out, textMessage(msgContractDetailsEnd, "1", itoa(reqID)))
@@ -806,6 +823,9 @@ func (ss *session) marketData(reqID int, cq contractQuery, genericTicks string, 
 	if q.bid > 0 && !frozen {
 		size(tickBidSize, 100)
 		size(tickAskSize, 100)
+	}
+	if isBond(found[0]) {
+		out = append(out, bondYieldTicks(id, found[0], q, ss.srv.now())...)
 	}
 	size(tickLastSz, 100)
 	size(tickVolume, 1_000_000)

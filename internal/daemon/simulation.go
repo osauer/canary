@@ -40,7 +40,9 @@ import (
 //     gamma needs SPX option chains the simulator does not list, and a
 //     closed-date (weekend) snapshot never latches, so the real projection
 //     would leave every Add held on "current regime evidence is
-//     unavailable";
+//     unavailable". A scenario that drives the regime's inputs itself turns
+//     both calm latches off (simulatorRuntime.regimeDriven), and the stage is then
+//     the real projection's alone;
 //   - once the first session is ready, the capital journal records one
 //     reconcile event with origin "simulator", because a simulated book has
 //     no Flex statements to reconcile against and the drawdown brake refuses
@@ -238,6 +240,9 @@ func (s *Server) timedNow() time.Time {
 // current one, and keeps it current while the daemon runs. A latch the real
 // projection wrote is left alone while it is current.
 func (s *Server) latchSimulatedRegimeStage(ctx context.Context) {
+	if s.sim.regimeDriven.Load() {
+		return
+	}
 	latch := func() {
 		now := s.orderNow()
 		s.rules.rulesRegimeStageMu.Lock()
@@ -264,9 +269,10 @@ func (s *Server) latchSimulatedRegimeStage(ctx context.Context) {
 
 // simulatedRegimeStageOr keeps a simulated daemon's calm latch when a
 // regime publication would install an empty one; any other daemon, and any
-// publication that latches a stage, passes through unchanged.
+// publication that latches a stage, passes through unchanged, as every
+// publication does while a scenario drives the regime.
 func (s *Server) simulatedRegimeStageOr(state rulesRegimeStageState) rulesRegimeStageState {
-	if !s.sim.simulator || state.Bucket != "" {
+	if !s.sim.simulator || state.Bucket != "" || s.sim.regimeDriven.Load() {
 		return state
 	}
 	state.Version, state.Bucket, state.Stage, state.AsOf = rulesRegimeStageStateVer, risk.RegimeBucketCalm, rpc.LifecycleQuiet, s.orderNow()
