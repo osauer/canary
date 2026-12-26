@@ -744,9 +744,6 @@ func checkPluginListing(root string) error {
 			if strings.HasPrefix(trimmed, "#") {
 				continue
 			}
-			if inHooksOrScripts && strings.Contains(line, ".claude-plugin") {
-				fail("script %s:%d reads .claude-plugin", rel, idx+1)
-			}
 			for _, hit := range pluginCredVarRE.FindAllString(line, -1) {
 				fail("%s has credential-like identifier %q", rel, hit)
 			}
@@ -754,6 +751,24 @@ func checkPluginListing(root string) error {
 				fail("%s:%d reads like an environment dump: %s", rel, idx+1, trimmed)
 			}
 		}
+	}
+
+	// Nothing under hooks/ or scripts/ names the manifest folder: every file
+	// and every line, a hooks.json command and a comment included.
+	for _, dir := range []string{"hooks", "scripts"} {
+		_ = filepath.WalkDir(filepath.Join(bundle, dir), func(path string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return nil
+			}
+			raw, _ := os.ReadFile(path)
+			rel, _ := filepath.Rel(bundle, path)
+			for idx, line := range strings.Split(string(raw), "\n") {
+				if strings.Contains(line, ".claude-plugin") {
+					fail("script reads the plugin manifest: %s:%d", filepath.ToSlash(rel), idx+1)
+				}
+			}
+			return nil
+		})
 	}
 
 	// SKILL.md YAML frontmatter checks.

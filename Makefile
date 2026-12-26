@@ -233,7 +233,7 @@ npm-mcp-check: ## npx @osauer/canary-mcp launcher unit tests and version lockste
 
 release-packaging-check: ## Verify tag-isolated assembly, archive contents, release-pinned links, and release-gate fixtures
 	@GOFLAGS= go run ./internal/cmd/release-check packaging-suite "$(RELEASE_PACKAGING_JOBS)"
-	@go test -run TestCanaryMCPLauncherScript ./internal/cmd/release-check
+	@go test -count=1 -run TestCanaryMCPLauncherScript ./internal/cmd/release-check
 	@./scripts/publish-npm-mcp_test.sh
 
 app-refresh: install ## Install, restart the shared app host, and print a local pairing URL
