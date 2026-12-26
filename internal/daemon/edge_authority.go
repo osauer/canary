@@ -514,6 +514,9 @@ func (s *Server) edgeSubsystemHealth() rpc.SubsystemHealth {
 	switch state {
 	case rpc.EdgeStateCurrent:
 		sub.Status = "ready"
+		if len(s.flex.retainedFlex.SetAside()) > 0 {
+			sub.Status, sub.Message = "degraded", "a saved IBKR report cannot be read and is left out"
+		}
 	case rpc.EdgeStateBackfilling:
 		sub.Status, sub.Message = "computing", "broker-evidence backfill in progress"
 	case rpc.EdgeStateDegraded:
@@ -626,6 +629,8 @@ func (s *Server) edgeSnapshotResult(ctx context.Context, req *rpc.Request) (*rpc
 		publication.State, publication.Reason = rpc.EdgeStateDegraded, "authority_unavailable"
 	} else if publication.EvidenceFingerprint != "" && currentEvidence != publication.EvidenceFingerprint {
 		publication.State, publication.Reason = rpc.EdgeStateDegraded, "evidence_changed"
+	} else if publication.State == rpc.EdgeStateCurrent && len(s.flex.retainedFlex.SetAside()) > 0 {
+		publication.State, publication.Reason = rpc.EdgeStateDegraded, "statement_unreadable"
 	}
 	coreResult, haveWindow := publication.Windows[window]
 	if haveWindow && params.AutomaticHorizon {

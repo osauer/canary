@@ -38,7 +38,7 @@ func (s *Server) handleReportingPerformance(ctx context.Context) (*rpc.Reporting
 		result.Evidence.Reason = rpc.ReconReportReasonAuthorityUnavailable
 		return &result, nil
 	}
-	statements, _, err := s.loadActiveRetainedFlexStatementsContext(ctx, nil)
+	statements, problems, err := s.loadActiveRetainedFlexStatementsContext(ctx, nil)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -50,6 +50,11 @@ func (s *Server) handleReportingPerformance(ctx context.Context) (*rpc.Reporting
 	}
 	statements, _ = flexstatements.ForAccount(statements, scope)
 	result = buildReportingPerformance(statements, now)
+	if len(problems) > 0 {
+		// A saved report cannot be read: the series may miss what it stated.
+		result.Evidence.State = rpc.ReportingEvidenceDegraded
+		result.Evidence.Reason = rpc.ReconReportReasonReportInvalid
+	}
 	if err := rpc.ValidateReportingPerformanceResult(result); err != nil {
 		return nil, err
 	}

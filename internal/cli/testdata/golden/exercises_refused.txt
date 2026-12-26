@@ -1,0 +1,24 @@
+# canary opportunities exercises · COLUMNS=80 · colour off
+Pending exercise requests · 1
+
+SYNA · 1 contracts · pending
+Request        synthetic-request
+Revision       revision-one
+Option         SYNA 20261218 55 P · contract 101
+Underlying     SYNA · contract 102
+Requested      2026-09-05T14:00:00+02:00
+IBKR said      201: Exercise ignored because option is not in-the-money.
+
+Reservations remain until matching IBKR evidence and your confirmation resolve the exact request in full, or until you release one that IBKR refused.
+# canary opportunities exercises · COLUMNS=80 · colour on, ESC written as \x1b
+Pending exercise requests · 1
+
+SYNA · 1 contracts · pending
+\x1b[2mRequest       \x1b[0m synthetic-request
+\x1b[2mRevision      \x1b[0m revision-one
+\x1b[2mOption        \x1b[0m SYNA 20261218 55 P · contract 101
+\x1b[2mUnderlying    \x1b[0m SYNA · contract 102
+\x1b[2mRequested     \x1b[0m 2026-09-05T14:00:00+02:00
+\x1b[2mIBKR said     \x1b[0m 201: Exercise ignored because option is not in-the-money.
+
+Reservations remain until matching IBKR evidence and your confirmation resolve the exact request in full, or until you release one that IBKR refused.

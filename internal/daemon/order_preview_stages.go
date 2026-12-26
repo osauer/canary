@@ -642,6 +642,7 @@ func (s *Server) previewMintToken(pv *orderPreviewRun) error {
 		Quote:                    pv.quote,
 		Position:                 pv.position,
 		HandPlaced:               pv.p.HandPlaced,
+		BrokerSession:            pv.previewAuthority.tokenSession(),
 		PortfolioGeneration:      pv.positionAuthority.Generation,
 		PortfolioAccount:         pv.positionAuthority.Health.Account,
 		PortfolioEvidenceAt:      pv.positionAuthority.EvidenceAt,

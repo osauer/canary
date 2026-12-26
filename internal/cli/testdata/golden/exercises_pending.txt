@@ -17,7 +17,7 @@ Underlying     unavailable; request remains pending
 Requested      unavailable
   - exercise_metadata_missing: Request metadata is unavailable; its outcome remains unresolved.
 
-Reservations remain until matching IBKR evidence and your confirmation resolve the exact request in full.
+Reservations remain until matching IBKR evidence and your confirmation resolve the exact request in full, or until you release one that IBKR refused.
 # canary opportunities exercises · COLUMNS=80 · colour on, ESC written as \x1b
 Pending exercise requests · 2
 
@@ -37,4 +37,4 @@ Option identity unavailable · quantity unavailable · pending
 \x1b[2mRequested     \x1b[0m unavailable
   - exercise_metadata_missing: Request metadata is unavailable; its outcome remains unresolved.
 
-Reservations remain until matching IBKR evidence and your confirmation resolve the exact request in full.
+Reservations remain until matching IBKR evidence and your confirmation resolve the exact request in full, or until you release one that IBKR refused.

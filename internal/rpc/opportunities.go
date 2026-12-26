@@ -182,8 +182,9 @@ type Opportunity struct {
 	SourceFingerprints       OpportunitySourceFingerprints `json:"source_fingerprints,omitzero"`
 	Blockers                 []TradingBlocker              `json:"blockers,omitempty"`
 	CreatedAt                time.Time                     `json:"created_at,omitzero"`
-	// PortfolioGeneration and PortfolioAccount are daemon-only execution
-	// authority. They are never serialized into advisory snapshots.
+	// BrokerSession, PortfolioGeneration and PortfolioAccount are daemon-only
+	// execution authority. They are never serialized into advisory snapshots.
+	BrokerSession       string `json:"-"`
 	PortfolioGeneration uint64 `json:"-"`
 	PortfolioAccount    string `json:"-"`
 }

@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -84,7 +85,9 @@ type Metadata struct {
 // replaces only the current inventory/equity winners. The original XML remains
 // the broker evidence; SQLite is its typed derived view.
 //
-// A read or parse failure leaves the last complete SQLite projection intact.
+// A report that does not parse is set aside (SetAside): the others are
+// projected without it, and it is tried again on the next Refresh. A failure
+// to read leaves the last complete SQLite projection intact.
 // Same-name, same-size restatements are detected by SHA-256, and a removed file
 // retracts the rows that only that file supplied.
 func (c *Cache) Refresh(ctx context.Context, core *corestore.Store, selection Selection, now func() time.Time) error {
@@ -103,9 +106,20 @@ func (c *Cache) Refresh(ctx context.Context, core *corestore.Store, selection Se
 	}
 	// Populate the cache even when SQLite already has this inventory, so a
 	// cold refresh does not keep allocating full XML on every retry.
-	if _, err := c.parseLocked(ctx, files); err != nil {
-		return err
+	setAside := []string{}
+	for {
+		_, err := c.parseLocked(ctx, files)
+		if err == nil {
+			break
+		}
+		damaged, ok := errors.AsType[*damagedReportError](err)
+		if !ok {
+			return err
+		}
+		setAside = append(setAside, damaged.name)
+		files = slices.DeleteFunc(files, func(f reportFile) bool { return f.name == damaged.name })
 	}
+	c.setAside.Store(&setAside)
 	if inventoryMatches(recorded, files) {
 		return nil
 	}

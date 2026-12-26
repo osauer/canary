@@ -69,12 +69,30 @@ func TestExercisesCLIReadAndExactHumanReconciliation(t *testing.T) {
 	}
 }
 
+// A person releases a refused exercise by request and revision alone.
+func TestExerciseReconciliationCLIReleasesARefusedExercise(t *testing.T) {
+	c := &exerciseCLIConn{response: rpc.ExerciseReconcileResult{Accepted: true, Released: true, RequestRef: "synthetic-request", Revision: "revision-one"}}
+	var out bytes.Buffer
+	args := []string{"reconcile-exercise", "synthetic-request", "revision-one", "--confirm-refused"}
+	if code := Run(t.Context(), &Env{Conn: c, Stdout: &out, Stderr: &out, Origin: rpc.OrderOriginHumanTTY}, "opportunities", args); code != 0 || c.calls != 1 || !strings.Contains(out.String(), "released") {
+		t.Fatalf("exit=%d calls=%d output=%s", code, c.calls, &out)
+	}
+	var sent rpc.ExerciseReconcileParams
+	if err := json.Unmarshal(c.params, &sent); err != nil {
+		t.Fatal(err)
+	}
+	if want := (rpc.ExerciseReconcileParams{RequestRef: "synthetic-request", Revision: "revision-one", ConfirmRefused: true, Origin: rpc.OrderOriginHumanTTY}); sent != want {
+		t.Fatalf("sent %+v, want %+v", sent, want)
+	}
+}
+
 func TestExerciseReconciliationCLIRejectsMissingAuthorityBeforeRPC(t *testing.T) {
 	valid := []string{"reconcile-exercise", "synthetic-request", "revision-one", "--evidence", "synthetic-evidence", "--confirm-complete"}
 	for _, origin := range []string{"", rpc.OrderOriginAgent, rpc.OrderOriginHumanTTY} {
-		cases := [][]string{valid[:len(valid)-1], {"reconcile-exercise", "synthetic-request", "--evidence", "synthetic-evidence", "--confirm-complete"}, {"reconcile-exercise", "synthetic-request", "revision-one", "--confirm-complete"}, append(append([]string{}, valid...), "unexpected")}
+		cases := [][]string{valid[:len(valid)-1], {"reconcile-exercise", "synthetic-request", "--evidence", "synthetic-evidence", "--confirm-complete"}, {"reconcile-exercise", "synthetic-request", "revision-one", "--confirm-complete"}, append(append([]string{}, valid...), "unexpected"),
+			append(append([]string{}, valid...), "--confirm-refused"), {"reconcile-exercise", "synthetic-request", "revision-one", "--evidence", "synthetic-evidence", "--confirm-refused"}}
 		if origin != rpc.OrderOriginHumanTTY {
-			cases = append(cases, valid)
+			cases = append(cases, valid, []string{"reconcile-exercise", "synthetic-request", "revision-one", "--confirm-refused"})
 		}
 		for _, args := range cases {
 			c := &exerciseCLIConn{}

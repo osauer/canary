@@ -27,6 +27,19 @@ type Cache struct {
 	// shared is nil until the next parse once a file has been dropped, so rows
 	// that only the dropped file stated are released with it.
 	shared *sharedRows
+	// setAside is what the last Refresh left out, read without the gate.
+	setAside atomic.Pointer[[]string]
+}
+
+// SetAside names the retained reports the last Refresh left out of the store's
+// view because they do not parse, as one a power loss cut short. What they
+// stated is missing from every figure read from the view. The parser's words
+// stay here: they can quote broker values.
+func (c *Cache) SetAside() []string {
+	if list := c.setAside.Load(); list != nil {
+		return *list
+	}
+	return nil
 }
 
 type cacheEntry struct {
@@ -134,6 +147,16 @@ func (c *Cache) parseLocked(ctx context.Context, files []reportFile) ([]flexstmt
 	return out, nil
 }
 
+// damagedReportError is a report that was read whole and does not parse. No
+// other failure says anything about the report itself.
+type damagedReportError struct {
+	name string
+	err  error
+}
+
+func (e *damagedReportError) Error() string { return fmt.Sprintf("statement %q: %v", e.name, e.err) }
+func (e *damagedReportError) Unwrap() error { return e.err }
+
 // parseMissing parses and retains files, several at a time: the daemon serves
 // nothing until its start has read every report. It keeps what it parsed when
 // one fails, and returns the error of the first file that did.
@@ -159,7 +182,9 @@ func (c *Cache) parseMissing(ctx context.Context, files []reportFile) error {
 				data, err := files[i].load()
 				var statements []flexstmt.Statement
 				if err == nil {
-					statements, err = flexstmt.ParseContext(ctx, data)
+					if statements, err = flexstmt.ParseContext(ctx, data); err != nil && ctx.Err() == nil {
+						err = &damagedReportError{name: files[i].name, err: err}
+					}
 				}
 				if err != nil {
 					failed.Store(true)

@@ -354,7 +354,7 @@ func (s *Server) strategyPreviewMintAndRecord(sp *strategyPreviewRun) error {
 	var err error
 	sp.token, sp.tokenID, sp.expiresAt, err = s.orders.orderTokens.mint(orderPreviewTokenPayload{
 		Scope: rpc.OrderTokenScopeStrategy, Mode: sp.status.Mode, Account: sp.status.Account, Endpoint: sp.status.Endpoint, ClientID: sp.status.ClientID,
-		Draft: sp.draft, Quote: sp.quote, Position: sp.position,
+		Draft: sp.draft, Quote: sp.quote, Position: sp.position, BrokerSession: sp.previewAuthority.tokenSession(),
 		PortfolioGeneration: sp.positionAuthority.Generation, PortfolioAccount: sp.positionAuthority.Health.Account,
 		PortfolioEvidenceAt: sp.positionAuthority.EvidenceAt, BaseCurrency: sp.positionAuthority.BaseCurrency,
 		BaseCurrencyProvenance:   sp.positionAuthority.BaseCurrencyProvenance,

@@ -402,8 +402,23 @@ canary opportunities reconcile-exercise REQUEST_REF REVISION --evidence EVIDENCE
   position.
 - Reconciliation releases the block. It sends no order, exercise or
   cancellation to IBKR.
-- Missing, partial or ambiguous evidence keeps the request blocked. The
-  command cannot override that, and agents and MCP cannot run it.
+- Missing, partial or ambiguous evidence keeps a completed request blocked.
+  Agents and MCP cannot run the command.
+
+### An exercise IBKR refused
+
+A refused exercise leaves no Flex record, so you release it yourself.
+`exercises` shows IBKR's last message for the request. IBKR documents no code
+that proves a refusal, and TWS can hold an accepted exercise until the
+evening, so check in TWS that none of it is pending. Then run:
+
+```text
+canary opportunities reconcile-exercise REQUEST_REF REVISION --confirm-refused --json
+```
+
+Canary releases the option and the shares only while you hold both exactly as
+you did when the exercise was sent. If either has changed, the request stays
+blocked, because the change may be the exercise itself.
 
 ## Connection changes
 

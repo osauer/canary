@@ -1,0 +1,10 @@
+# canary opportunities reconcile-exercise synthetic-request revision-one --confirm-refused · COLUMNS=80 · colour off
+Refused exercise released; its option and shares are free again. No broker instruction sent.
+Request        synthetic-request
+Revision       revision-one
+Provenance     human-attested broker refusal
+# canary opportunities reconcile-exercise synthetic-request revision-one --confirm-refused · COLUMNS=80 · colour on, ESC written as \x1b
+Refused exercise released; its option and shares are free again. No broker instruction sent.
+\x1b[2mRequest       \x1b[0m synthetic-request
+\x1b[2mRevision      \x1b[0m revision-one
+\x1b[2mProvenance    \x1b[0m human-attested broker refusal

@@ -405,6 +405,14 @@ func renderGoldenCases() []renderGoldenCase {
 		{name: "exercises_empty", argv: []string{"opportunities", "exercises"}, conn: goldenConn{rpc.MethodOpportunitiesExercises: rpc.ExercisePendingResult{Requests: []rpc.ExercisePendingRequest{}}}},
 		{name: "exercise_reconciliation", argv: []string{"opportunities", "reconcile-exercise", "synthetic-request", "revision-one", "--evidence", "synthetic-evidence", "--confirm-complete"}, render: func(env *Env) { renderExerciseReconciliation(env, goldenExerciseResolution(false)) }},
 		{name: "exercise_reconciliation_replay", argv: []string{"opportunities", "reconcile-exercise", "synthetic-request", "revision-one", "--evidence", "synthetic-evidence", "--confirm-complete"}, render: func(env *Env) { renderExerciseReconciliation(env, goldenExerciseResolution(true)) }},
+		{name: "exercise_released", argv: []string{"opportunities", "reconcile-exercise", "synthetic-request", "revision-one", "--confirm-refused"}, render: func(env *Env) {
+			renderExerciseReconciliation(env, rpc.ExerciseReconcileResult{Accepted: true, Released: true, RequestRef: "synthetic-request", Revision: "revision-one", Provenance: "human-attested broker refusal", AsOf: goldenAt})
+		}},
+		{name: "exercises_refused", argv: []string{"opportunities", "exercises"}, conn: goldenConn{rpc.MethodOpportunitiesExercises: rpc.ExercisePendingResult{AsOf: goldenAt, Requests: []rpc.ExercisePendingRequest{{
+			RequestRef: "synthetic-request", Revision: "revision-one", State: "pending", Symbol: "SYNA", Quantity: 1, SubmittedAt: goldenAt,
+			Option:     rpc.ContractParams{ConID: 101, Symbol: "SYNA", SecType: "OPT", Expiry: "20261218", Strike: 55, Right: "P"},
+			Underlying: rpc.ContractParams{ConID: 102, Symbol: "SYNA", SecType: "STK"},
+			BrokerCode: 201, BrokerMessage: "Exercise ignored because option is not in-the-money."}}}}},
 		{name: "help_opportunities_exercises", argv: []string{"opportunities", "exercises", "--help"}},
 		{name: "help_opportunities_reconcile_exercise", argv: []string{"opportunities", "reconcile-exercise", "--help"}},
 		{name: "locks_list", argv: []string{"locks"}, conn: goldenConn{rpc.MethodHoldingLocksList: rpc.HoldingLocks{Version: 1, Revision: 3, AsOf: goldenAt, Locks: []rpc.HoldingLock{

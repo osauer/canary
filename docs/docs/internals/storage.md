@@ -194,6 +194,11 @@ a preview signer key that does not match the database's authority generation
 stops the daemon before it serves its socket. Order-safety state (consumed
 preview tokens, order-ID floors, open order chains) must never roll back.
 
+A saved Flex report that no longer reads does not stop the daemon. It starts
+without that report and names the file in `canary status`; reconciliation,
+performance reporting and Edge are marked incomplete until you restore the
+file from a backup or move it out of `~/.local/state/ibkr/statements/`.
+
 One case repairs itself. When the startup check finds damaged pages or
 content, the daemon first copies the damaged files into
 `~/.local/state/ibkr/damaged/`, then rebuilds the database row by row. It
@@ -255,7 +260,6 @@ A change in these areas should close the gap, not build on it.
 | Area | Limit today |
 |---|---|
 | Backup and restore | The code creates and verifies a standalone backup, and upgrades use it. There is no scheduled backup, restore command, retention policy or off-host copy. |
-| Flex evidence durability | A new XML file is closed and renamed without fsyncing the file and its directory before the database view may commit, so a power loss can separate the two. |
 | Observation pagination | Results order by observation time and ID while the cursor carries only the ID. General research queries wait on a corrected cursor. |
 | Read concurrency | One connection serves reads and broker-critical writes, and several history readers scan broadly. |
 | Integrity coverage | Event headers, observation metadata, typed projections, broker bindings and current statement rows are not covered by one whole-record digest. |

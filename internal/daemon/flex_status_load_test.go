@@ -6,6 +6,7 @@ package daemon
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -45,10 +46,13 @@ func TestFlexStatusUsesCommittedProjectionUnderPollingLoad(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("health polling did not complete promptly")
 	}
-	// A failed refresh must not publish partial input; successful replacement
-	// retracts the old summary atomically.
-	if err := s.refreshStatementProjection(t.Context()); err == nil {
-		t.Fatal("invalid replacement accepted")
+	// A report that no longer parses is set aside and named, and what it
+	// stated is retracted with it.
+	if err := s.refreshStatementProjection(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if sub, ok := s.statementsSubsystemHealth(); !ok || !strings.Contains(sub.Message, name) {
+		t.Fatalf("unreadable report: %+v, want it named", sub)
 	}
 	if err := os.Remove(filepath.Join(dir, name)); err != nil {
 		t.Fatal(err)

@@ -56,3 +56,52 @@ func TestSimulatedTWSSessionLostDuringAQuote(t *testing.T) {
 		t.Fatalf("the refusal took %s of a 30s budget", waited)
 	}
 }
+
+// tokenSession names the broker session current now, empty without one.
+func (d *simDesk) tokenSession() string {
+	authority, err := d.srv.captureOrderPreviewBrokerAuthority()
+	if err != nil {
+		return ""
+	}
+	return authority.tokenSession()
+}
+
+// A preview is good on the connection it was reviewed on and on no other,
+// however alike the two look: the account, the holdings and the count of
+// portfolio changes can all be the same after a reconnect.
+func TestSimulatedTWSPreviewFromBeforeAReconnectIsRefused(t *testing.T) {
+	setSessions(t, true)
+	d := startSimDesk(t, twssim.Options{}, true)
+	limit := 53.0
+	preview := func() rpc.OrderPreviewResult {
+		t.Helper()
+		var res rpc.OrderPreviewResult
+		var rerr *rpc.Error
+		d.waitFor("a preview", 30*time.Second, func() bool {
+			res, rerr = dispatchJSON[rpc.OrderPreviewResult](t, d.srv, rpc.MethodOrderPreview, rpc.OrderPreviewParams{Action: "SELL",
+				Contract: rpc.ContractParams{Symbol: "SYNA", SecType: "STK", Currency: "USD", Exchange: "SMART"}, Quantity: 10, OrderType: "LMT", LimitPrice: &limit,
+				Strategy: "explicit-limit", TIF: "DAY"})
+			return rerr == nil && res.TokenMinted
+		})
+		return res
+	}
+	for round := range 3 {
+		before, session := preview(), d.tokenSession()
+		d.sim.DropSessions()
+		d.waitFor("the new session", 30*time.Second, func() bool {
+			now := d.tokenSession()
+			return now != "" && now != session
+		})
+		after := preview() // the daemon can trade again, so only the old token's session is wrong
+		placed, rerr := d.place(before.PreviewToken)
+		if rerr == nil || rerr.Reason != previewBrokerSessionChangedCode || placed.Accepted {
+			t.Fatalf("round %d: a preview from before the reconnect: %+v, accepted %t; want %s", round, rerr, placed.Accepted, previewBrokerSessionChangedCode)
+		}
+		if n := len(d.realPlaces()); n != round {
+			t.Fatalf("round %d: %d orders at the broker", round, n)
+		}
+		if placed, rerr := d.place(after.PreviewToken); rerr != nil || !placed.Accepted {
+			t.Fatalf("round %d: the preview made after the reconnect: %+v", round, rerr)
+		}
+	}
+}

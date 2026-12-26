@@ -58,7 +58,10 @@ type orderPreviewTokenPayload struct {
 	Position            rpc.OrderPositionImpact         `json:"position"`
 	// HandPlaced marks a preview the owner asked for by hand; the send and
 	// the modify ask the uncovered-short rule again for it.
-	HandPlaced               bool                                  `json:"hand_placed,omitempty"`
+	HandPlaced bool `json:"hand_placed,omitempty"`
+	// BrokerSession names the broker session the review ran on
+	// (tokenSession); a write on any other is refused.
+	BrokerSession            string                                `json:"broker_session,omitempty"`
 	PortfolioGeneration      uint64                                `json:"portfolio_generation"`
 	PortfolioAccount         string                                `json:"portfolio_account"`
 	PortfolioEvidenceAt      time.Time                             `json:"portfolio_evidence_at"`

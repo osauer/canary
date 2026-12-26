@@ -27,6 +27,13 @@ type OptionExerciseRequest struct {
 	Account          string // Account is required and is trimmed before encoding.
 	Override         int    // Override is the broker exercise override flag and must be 0 or 1.
 	ManualOrderTime  string // ManualOrderTime is sent only when the negotiated server version supports it.
+
+	// OnBrokerMessage, when set, receives each error the broker sends for this
+	// request on the session it went out on, for as long as that session
+	// lasts. It runs on the reader and must not wait for the broker. IBKR
+	// documents no code that proves a refusal, so a message is a report, never
+	// an outcome.
+	OnBrokerMessage func(code int, message string)
 }
 
 const (
@@ -144,7 +151,38 @@ func (c *Connection) sendExerciseOptionsFrameGuarded(ctx context.Context, req Op
 	if err != nil {
 		return definitelyUnsent(err)
 	}
-	return c.sendMessageWithTypeContextForEpochGuarded(ctx, msg, RequestTypeOrder, epoch, true, guard)
+	stop := c.listenForExerciseMessages(req, epoch)
+	err = c.sendMessageWithTypeContextForEpochGuarded(ctx, msg, RequestTypeOrder, epoch, true, guard)
+	if SendDispositionOf(err) == SendDispositionDefinitelyUnsent {
+		stop()
+	}
+	return err
+}
+
+// listenForExerciseMessages hands the broker's errors for one request to
+// OnBrokerMessage. The listener stays until the connection goes: an exercise
+// may be refused hours after it was accepted, and a session sees few of them.
+func (c *Connection) listenForExerciseMessages(req OptionExerciseRequest, epoch uint64) (stop func()) {
+	if req.OnBrokerMessage == nil {
+		return func() {}
+	}
+	hear := func(id int64, code int, message string, received uint64) {
+		if id == int64(req.TickerID) && received == epoch && code != 0 && !orderWhatIfInformationalError(code) {
+			req.OnBrokerMessage(code, brokerNoticeLine(message))
+		}
+	}
+	text := c.RegisterHandlerAtEpoch(msgErrMsg, func(fields []string, received uint64) {
+		hear(int64(parseIntSafe(safeGet(fields, 2))), parseIntSafe(safeGet(fields, 3)), safeGet(fields, 4), received)
+	})
+	notice := c.RegisterHandlerAtEpoch(msgSystemNotification, func(fields []string, received uint64) {
+		if note, err := parseSystemNotificationPayload([]byte(safeGet(fields, 1))); err == nil {
+			hear(note.tickerID, note.code, note.message, received)
+		}
+	})
+	return func() {
+		c.UnregisterHandler(msgErrMsg, text)
+		c.UnregisterHandler(msgSystemNotification, notice)
+	}
 }
 
 func validateOptionExerciseRequest(req OptionExerciseRequest) error {

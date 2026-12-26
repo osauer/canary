@@ -348,6 +348,8 @@ func (s *Server) bindTWSChangeRisk(ctx context.Context, binding *brokerWriteTran
 	}
 	ra := &riskAuthorityBindRun{binding: binding, status: status, draft: draft, current: current, payload: orderPreviewTokenPayload{
 		Draft: draft, Position: current.Impact, Notional: value, NotionalAuthority: notional,
+		// Reviewed here and now, on the session the change is bound to.
+		BrokerSession:            tokenSession(binding.connectorEpoch, binding.session),
 		TradingControlGeneration: binding.tradingControlGeneration,
 		Replace:                  orderPreviewReplaceTarget{PermID: view.PermID, ConID: view.ConID, Symbol: view.Symbol, SecType: view.SecType},
 	}}

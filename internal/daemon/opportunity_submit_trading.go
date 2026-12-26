@@ -78,6 +78,9 @@ func (s *Server) submitOptionExercise(ctx context.Context, payload orderPreviewT
 		ExerciseQuantity: qty,
 		Account:          auth.Status.Account,
 		Override:         0,
+		OnBrokerMessage: func(code int, message string) {
+			s.journalExerciseMessage(payload, auth.Status, attemptID, code, message)
+		},
 	}
 	if err := s.submitBoundOptionExercise(ctx, binding, auth.Status, req); err != nil {
 		if journalErr := s.appendOrderSendError(payload.Draft, auth.Status, payload.TokenID, 0, attemptID, corestore.ActionExercise, err); journalErr != nil {
@@ -91,9 +94,22 @@ func (s *Server) submitOptionExercise(ctx context.Context, payload orderPreviewT
 	return nil
 }
 
+// journalExerciseMessage records what the broker said about a sent exercise.
+// It changes nothing about the reservation: only the owner releases it.
+func (s *Server) journalExerciseMessage(payload orderPreviewTokenPayload, status rpc.TradingStatus, attemptID string, code int, message string) {
+	ev := orderJournalEventForDraft(payload.Draft, orderbook.OrderJournalEventBrokerError, status, payload.TokenID, 0, s.orderNow())
+	ev.AttemptID, ev.ActionKind, ev.ErrorCode, ev.Message = attemptID, corestore.ActionExercise, code, message
+	if err := s.orders.orderJournal.Append(ev); err != nil {
+		s.warnf("option exercise: broker message %d not recorded: %v", code, err)
+	}
+}
+
 func (s *Server) bindExercisePositionAuthority(ctx context.Context, binding *brokerWriteTransactionBinding, status rpc.TradingStatus, payload orderPreviewTokenPayload, opp rpc.Opportunity, qty int) error {
 	if binding == nil || payload.PortfolioGeneration == 0 || strings.TrimSpace(payload.PortfolioAccount) == "" {
 		return fmt.Errorf("%w: exercise preview lacks exact portfolio authority", ErrTradingDisabled)
+	}
+	if err := tokenSessionRefusal(payload, binding); err != nil {
+		return err
 	}
 	draft, err := exerciseUnderlyingRiskDraft(opp, qty)
 	if err != nil {

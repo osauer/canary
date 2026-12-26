@@ -34,20 +34,23 @@ func runOpportunityExercises(ctx context.Context, env *Env, args []string) int {
 }
 
 func runOpportunityReconcileExercise(ctx context.Context, env *Env, args []string) int {
-	fs := describedFlagSet(env, "opportunities reconcile-exercise", "Confirm one fully resolved exercise using matching IBKR evidence; human terminal only", "canary opportunities reconcile-exercise REQUEST_REF REVISION --evidence EVIDENCE_ID --confirm-complete [--json]")
+	fs := describedFlagSet(env, "opportunities reconcile-exercise", "Confirm one fully resolved exercise using matching IBKR evidence, or release one IBKR refused; human terminal only", "canary opportunities reconcile-exercise REQUEST_REF REVISION (--evidence EVIDENCE_ID --confirm-complete | --confirm-refused) [--json]")
 	evidence := fs.String("evidence", "", "unused matching evidence ID from opportunities exercises")
 	confirmed := fs.Bool("confirm-complete", false, "attest that this exact request is fully resolved with no quantity still pending; matching broker evidence remains required")
-	jsonOut := fs.Bool("json", false, "emit the recorded human-attested broker-evidence resolution")
+	refused := fs.Bool("confirm-refused", false, "attest that you checked TWS, that IBKR refused this exact request and that none of it is still pending; the option and shares must be held as they were when it was sent")
+	jsonOut := fs.Bool("json", false, "emit the recorded human-attested resolution")
 	if err := fs.Parse(args); err != nil {
 		return parseExit(err)
 	}
-	if fs.NArg() != 2 || strings.TrimSpace(fs.Arg(0)) == "" || strings.TrimSpace(fs.Arg(1)) == "" || strings.TrimSpace(*evidence) == "" || !*confirmed {
-		return fail(env, "opportunities reconcile-exercise requires REQUEST_REF REVISION --evidence EVIDENCE_ID --confirm-complete; read opportunities exercises first")
+	complete := strings.TrimSpace(*evidence) != "" && *confirmed && !*refused
+	release := *refused && strings.TrimSpace(*evidence) == "" && !*confirmed
+	if fs.NArg() != 2 || strings.TrimSpace(fs.Arg(0)) == "" || strings.TrimSpace(fs.Arg(1)) == "" || !complete && !release {
+		return fail(env, "opportunities reconcile-exercise requires REQUEST_REF REVISION and either --evidence EVIDENCE_ID --confirm-complete or --confirm-refused; read opportunities exercises first")
 	}
 	if env.Origin != rpc.OrderOriginHumanTTY {
 		return fail(env, "opportunities reconcile-exercise requires an interactive human terminal; agents cannot attest that an exercise request is fully resolved")
 	}
-	p := rpc.ExerciseReconcileParams{RequestRef: strings.TrimSpace(fs.Arg(0)), Revision: strings.TrimSpace(fs.Arg(1)), EvidenceID: strings.TrimSpace(*evidence), ConfirmComplete: *confirmed, Origin: env.Origin}
+	p := rpc.ExerciseReconcileParams{RequestRef: strings.TrimSpace(fs.Arg(0)), Revision: strings.TrimSpace(fs.Arg(1)), EvidenceID: strings.TrimSpace(*evidence), ConfirmComplete: *confirmed, ConfirmRefused: *refused, Origin: env.Origin}
 	var out rpc.ExerciseReconcileResult
 	if err := rpc.Call(ctx, env.Conn, api.OpportunitiesReconcileExercise, p, &out); err != nil {
 		return fail(env, "opportunities reconcile-exercise: %v", err)
@@ -101,19 +104,28 @@ func renderPendingExercises(env *Env, out rpc.ExercisePendingResult) {
 			requested = r.SubmittedAt.Format(time.RFC3339)
 		}
 		statusRow(env, env.Stdout, "Requested", requested)
+		if r.BrokerCode != 0 {
+			statusRow(env, env.Stdout, "IBKR said", fmt.Sprintf("%d: %s", r.BrokerCode, r.BrokerMessage))
+		}
 		for _, e := range r.Evidence {
 			statusRow(env, env.Stdout, "Evidence", e.ID+" · "+e.At.Format(time.RFC3339))
 		}
 		printTradingBlockers(env.Stdout, "  ", r.Blockers)
 	}
-	fmt.Fprintln(env.Stdout, "\nReservations remain until matching IBKR evidence and your confirmation resolve the exact request in full.")
+	fmt.Fprintln(env.Stdout, "\nReservations remain until matching IBKR evidence and your confirmation resolve the exact request in full, or until you release one that IBKR refused.")
 }
 
 func renderExerciseReconciliation(env *Env, out rpc.ExerciseReconcileResult) {
-	fmt.Fprintln(env.Stdout, "Exercise reconciliation recorded; no broker instruction sent.")
+	if out.Released {
+		fmt.Fprintln(env.Stdout, "Refused exercise released; its option and shares are free again. No broker instruction sent.")
+	} else {
+		fmt.Fprintln(env.Stdout, "Exercise reconciliation recorded; no broker instruction sent.")
+	}
 	statusRow(env, env.Stdout, "Request", out.RequestRef)
 	statusRow(env, env.Stdout, "Revision", out.Revision)
-	statusRow(env, env.Stdout, "Evidence", out.EvidenceID)
+	if !out.Released {
+		statusRow(env, env.Stdout, "Evidence", out.EvidenceID)
+	}
 	statusRow(env, env.Stdout, "Provenance", out.Provenance)
 	if out.Replay {
 		statusRow(env, env.Stdout, "Already recorded", "true; this retry made no new resolution")

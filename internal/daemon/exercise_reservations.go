@@ -21,6 +21,10 @@ import (
 type pendingExerciseRecord struct {
 	Event    orderbook.OrderJournalEvent
 	Revision string
+	// BrokerCode and BrokerMessage are the broker's last error for the
+	// request, zero when it sent none.
+	BrokerCode    int
+	BrokerMessage string
 }
 
 type exerciseResolution struct {
@@ -78,7 +82,12 @@ func (s *Server) pendingExercises(ctx context.Context, scope stateio.BrokerScope
 	if err != nil {
 		return nil, err
 	}
+	releases, _, err := s.exerciseReleases(ctx)
+	if err != nil {
+		return nil, err
+	}
 	pending := map[string]orderbook.OrderJournalEvent{}
+	said := map[string]orderbook.OrderJournalEvent{}
 	for event := range orderbook.OrderJournalRows(history.Rows).All() {
 		if (event.ActionKind != corestore.ActionExercise && event.Action != rpc.OpportunityActionExercise) || !strings.EqualFold(event.Account, scope.Account) || !strings.EqualFold(event.Mode, scope.Mode) {
 			continue
@@ -90,12 +99,15 @@ func (s *Server) pendingExercises(ctx context.Context, scope stateio.BrokerScope
 		if event.Type == orderbook.OrderJournalEventSendAttempted {
 			pending[key] = event
 		}
+		if event.Type == orderbook.OrderJournalEventBrokerError {
+			said[key] = event
+		}
 		if event.Type == orderbook.OrderJournalEventSendError && event.SendDisposition == ibkrlib.SendDispositionDefinitelyUnsent {
 			delete(pending, key)
 		}
 	}
 	var out []pendingExerciseRecord
-	for _, event := range pending {
+	for key, event := range pending {
 		raw, _ := json.Marshal(event)
 		revision := shortStableHash(string(raw))
 		if resolved, ok := resolutions.Resolutions[event.PreviewTokenID]; ok {
@@ -104,7 +116,13 @@ func (s *Server) pendingExercises(ctx context.Context, scope stateio.BrokerScope
 			}
 			continue
 		}
-		out = append(out, pendingExerciseRecord{Event: event, Revision: revision})
+		if released, ok := releases.Releases[event.PreviewTokenID]; ok {
+			if released.RequestRef != event.OrderRef || released.Revision != revision || !sameBrokerScope(stateio.RecordScope(released.Broker, released.Account, released.Mode), scope) {
+				return nil, fmt.Errorf("exercise release does not match reserved request")
+			}
+			continue
+		}
+		out = append(out, pendingExerciseRecord{Event: event, Revision: revision, BrokerCode: said[key].ErrorCode, BrokerMessage: said[key].Message})
 	}
 	return out, nil
 }

@@ -305,6 +305,9 @@ func (s *Server) subsystemHealth(connected bool, farms []ibkrlib.DataFarmStatus)
 	if sub, ok := s.terminalEvidenceSubsystemHealth(); ok {
 		out = append(out, sub)
 	}
+	if sub, ok := s.statementsSubsystemHealth(); ok {
+		out = append(out, sub)
+	}
 	if sub, ok := s.portfolioSubsystemHealth(now); ok {
 		out = append(out, sub)
 	}

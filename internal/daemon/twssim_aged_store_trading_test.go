@@ -515,9 +515,8 @@ func agedSortOnDisk(t *testing.T) {
 // docs/docs/internals/storage.md says (Recover from a failed startup check):
 // the error names the check, the damaged database is copied aside and left as
 // it was, nothing reaches the broker, and with the record put back the daemon
-// starts on all of it. One kept Flex report cut short stops the start too
-// today, rather than leave it out unsaid; no page promises which, so a change
-// that starts and reports the file is no loss here.
+// starts on all of it. One kept Flex report cut short stops nothing: the
+// daemon starts without it and names the file until it reads again.
 func TestSimulatedTWSDamagedAgedRecordStopsTheStart(t *testing.T) {
 	a := newAgedStore(t)
 	refused := func(name string, wants ...string) {
@@ -554,7 +553,13 @@ func TestSimulatedTWSDamagedAgedRecordStopsTheStart(t *testing.T) {
 	reports := slices.Sorted(maps.Keys(a.statementFiles()))
 	cut := reports[len(reports)/2]
 	restore := rewrite(cut, func(raw []byte) []byte { return raw[:len(raw)/2] })
-	refused("a report cut short", "refresh retained statement projection")
+	d, stop := a.start()
+	sub, ok := d.srv.statementsSubsystemHealth()
+	if name := filepath.Base(cut); !ok || sub.Status != "degraded" || !strings.Contains(sub.Message, name) || !strings.Contains(d.log.String(), name) {
+		t.Errorf("a report cut short: %+v; want it named in the status and the log", sub)
+	}
+	a.requireAgedOrders(d, agedDamageOrder, agedDamageOrder+1)
+	stop()
 	restore()
 
 	restore = rewrite(a.db, func(raw []byte) []byte {
@@ -580,7 +585,10 @@ func TestSimulatedTWSDamagedAgedRecordStopsTheStart(t *testing.T) {
 	}
 	restore()
 
-	d, _ := a.start()
+	d, _ = a.start()
+	if sub, ok := d.srv.statementsSubsystemHealth(); ok {
+		t.Errorf("with the report put back: %+v", sub)
+	}
 	a.requireAgedOrders(d, agedDamageOrder, agedDamageOrder+1)
 	a.requireIntact("with the records put back", d.srv.coreStore)
 }

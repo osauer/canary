@@ -92,7 +92,7 @@ func Retain(ctx context.Context, raw []byte, selection Selection, historical boo
 		prefix += selection.ActiveQueryFingerprint + "-"
 	}
 	path := filepath.Join(dir, fmt.Sprintf("%s%s-%x.xml", prefix, time.Now().UTC().Format("20060102-150405.000000000"), digest[:6]))
-	if err := stateio.WritePrivateStateAtomic(path, raw); err != nil {
+	if err := stateio.WriteDurablePrivateFile(path, raw); err != nil {
 		return Outcome{}, &flexfetch.Failure{Reason: rpc.ReconReportReasonStorageFailed, Retryable: true, Detail: "Flex report could not be retained"}
 	}
 	return Outcome{Path: path, CoverageFrom: coverageFrom, CoverageTo: coverageTo, WhenGenerated: generated}, nil

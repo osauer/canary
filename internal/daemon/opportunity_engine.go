@@ -264,6 +264,9 @@ func (e *opportunityEngine) refresh(ctx context.Context, show bool) (rpc.Opportu
 		blockers := []rpc.TradingBlocker{{Code: "account_unavailable", Message: err.Error()}}
 		return e.failRefresh(scope, now, status, policyStatus, blockers, show, err)
 	}
+	// Captured before the positions are read, so a reconnect in between leaves
+	// a session no write is bound to. Without one the preview is refused.
+	session, _ := e.server.captureOrderPreviewBrokerAuthority()
 	var portfolioHealth ibkrlib.PortfolioStreamHealth
 	pos, err := e.server.handlePositionsListCaptured(ctx, &rpc.Request{}, &portfolioHealth)
 	if err != nil {
@@ -281,6 +284,7 @@ func (e *opportunityEngine) refresh(ctx context.Context, show bool) (rpc.Opportu
 	pos = e.withExerciseQuotes(ctx, policy, policyStatus, pos, now)
 	opportunities := e.generate(policy, policyStatus, pos, sources, scope, now)
 	for i := range opportunities {
+		opportunities[i].BrokerSession = session.tokenSession()
 		opportunities[i].PortfolioGeneration = portfolioHealth.ProjectionGeneration
 		opportunities[i].PortfolioAccount = portfolioHealth.Account
 		applyExerciseFundingPreflight(&opportunities[i], acct)
@@ -501,6 +505,7 @@ func (e *opportunityEngine) previewRevalidatedOpportunity(p rpc.OpportunityExerc
 			ClientID:            auth.Status.ClientID,
 			Draft:               draft,
 			Position:            rpc.OrderPositionImpact{Before: opp.UnderlyingQuantityBefore, After: opp.UnderlyingQuantityAfter, Effect: opp.PositionEffect},
+			BrokerSession:       opp.BrokerSession,
 			PortfolioGeneration: opp.PortfolioGeneration,
 			PortfolioAccount:    opp.PortfolioAccount,
 			Notional:            opp.RequiredCash,

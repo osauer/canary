@@ -114,6 +114,7 @@ func (s *Server) handleOpportunitiesExercises(ctx context.Context) (*rpc.Exercis
 	for _, record := range pending {
 		event := record.Event
 		row := rpc.ExercisePendingRequest{RequestRef: event.OrderRef, Revision: record.Revision, State: "pending", Symbol: event.Symbol, Quantity: int(event.Quantity), SubmittedAt: event.At, Evidence: []rpc.ExerciseEvidenceCandidate{}}
+		row.BrokerCode, row.BrokerMessage = record.BrokerCode, record.BrokerMessage
 		if event.ExerciseReservation != nil {
 			row.Option = event.ExerciseReservation.Option
 			row.Underlying = event.ExerciseReservation.Underlying
@@ -137,6 +138,17 @@ func (s *Server) handleOpportunitiesExercises(ctx context.Context) (*rpc.Exercis
 }
 
 func (s *Server) exercisePositionsReflected(ctx context.Context, scope stateio.BrokerScope, record pendingExerciseRecord) (daemonBrokerEvidenceBinding, error) {
+	r := record.Event.ExerciseReservation
+	if r == nil {
+		return daemonBrokerEvidenceBinding{}, fmt.Errorf("legacy exercise lacks exact position authority")
+	}
+	return s.exerciseHoldings(ctx, scope, record, r.OptionBefore-float64(r.Quantity), r.UnderlyingAfter)
+}
+
+// exerciseHoldings confirms on the current broker session that the request's
+// option and underlying are held in exactly these quantities, and returns the
+// evidence a commit is bound to.
+func (s *Server) exerciseHoldings(ctx context.Context, scope stateio.BrokerScope, record pendingExerciseRecord, option, underlying float64) (daemonBrokerEvidenceBinding, error) {
 	binding, ok := s.captureOrderIntegrityEvidenceBinding()
 	if !ok && s.testSeams.reduceFillSnapshotForTest != nil && s.testSeams.stableBrokerEvidenceForTest != nil {
 		binding.scope, ok = scope, true
@@ -145,14 +157,11 @@ func (s *Server) exercisePositionsReflected(ctx context.Context, scope stateio.B
 		return binding, fmt.Errorf("current broker evidence unavailable")
 	}
 	r := record.Event.ExerciseReservation
-	if r == nil {
-		return binding, fmt.Errorf("legacy exercise lacks exact position authority")
-	}
 	frontier := s.reduceFillBinding()
 	if binding.connector != nil && (frontier.connector != binding.connector || frontier.session != binding.broker.Session || frontier.generation != binding.broker.OrderLifecycleGeneration) {
 		return binding, fmt.Errorf("exercise broker evidence changed")
 	}
-	if err := s.exercisePositionQuantities(ctx, frontier, r.Option, r.Underlying, r.OptionBefore-float64(r.Quantity), r.UnderlyingAfter); err != nil {
+	if err := s.exercisePositionQuantities(ctx, frontier, r.Option, r.Underlying, option, underlying); err != nil {
 		return binding, err
 	}
 	// Keep the pre-request frontier: a callback or reconnect during/after
@@ -167,6 +176,9 @@ func (s *Server) handleOpportunitiesReconcileExercise(ctx context.Context, req *
 	}
 	if p.Origin != rpc.OrderOriginHumanTTY {
 		return nil, fmt.Errorf("exercise reconciliation requires a human terminal; agents and MCP cannot attest broker completion")
+	}
+	if p.ConfirmRefused {
+		return s.releaseRefusedExercise(ctx, p)
 	}
 	if strings.TrimSpace(p.RequestRef) == "" || strings.TrimSpace(p.Revision) == "" || strings.TrimSpace(p.EvidenceID) == "" || !p.ConfirmComplete {
 		return nil, errBadRequest("request, revision, evidence and explicit confirmation of complete resolution with no remainder pending are required")

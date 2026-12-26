@@ -144,9 +144,10 @@ func TestFXBackfillWaitsOutProjectionCatchUp(t *testing.T) {
 	}
 }
 
-// A retained report the projection cannot take keeps files and SQLite apart
-// after the reconcile. That still warns, with a cause that names the stage and
-// never quotes broker values from the parse error.
+// A retained report that does not parse is left out of the projection, so
+// files and SQLite stay apart after the reconcile and the backfill refuses to
+// build on them. The warnings name the file and never quote broker values from
+// the parse error.
 func TestFXBackfillWarnsWhenProjectionStaysBehind(t *testing.T) {
 	h := newFXWorkerHarness(t)
 	const sentinel = "U1234567"
@@ -160,8 +161,8 @@ func TestFXBackfillWarnsWhenProjectionStaysBehind(t *testing.T) {
 		t.Fatal("worker accepted evidence the projection does not hold")
 	}
 	out := h.log.String()
-	if strings.Count(out, "level=WARN") != 1 || !strings.Contains(out, "FX backfill: backfill_projection_failed: statement projection refresh failed") {
-		t.Fatalf("persistent mismatch must warn once with its cause: %q", out)
+	if strings.Count(out, "level=WARN") != 2 || strings.Count(out, "20260825-043346.xml cannot be read and is left out") != 1 || strings.Count(out, "FX backfill: ") != 1 {
+		t.Fatalf("the unreadable report must be named once and the backfill warn once: %q", out)
 	}
 	if strings.Contains(out, sentinel) {
 		t.Fatalf("warning quoted a broker value: %q", out)

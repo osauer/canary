@@ -82,6 +82,7 @@ func (d *simDesk) exerciseBuilt(what string, conID int) rpc.Opportunity {
 			if o.Contract.ConID != conID || slices.ContainsFunc(o.Blockers, func(b rpc.TradingBlocker) bool { return strings.Contains(b.Code, "quote_stale") }) {
 				continue
 			}
+			o.BrokerSession = d.tokenSession()
 			o.PortfolioGeneration, o.PortfolioAccount, o.Revision = health.ProjectionGeneration, health.Account, "scenario"
 			found = o
 			return true
@@ -256,5 +257,63 @@ func TestSimulatedTWSRefusesAnExercise(t *testing.T) {
 	}
 	if p, _ := d.sim.Book().Position(put); p.Quantity != 1 {
 		t.Fatalf("puts at the broker %v", p.Quantity)
+	}
+}
+
+// An exercise IBKR refuses leaves the shares reserved until the owner, who has
+// checked TWS, releases them. The pending request carries the broker's own
+// words, and nothing but a person at a terminal ends it.
+func TestSimulatedTWSReleasesARefusedExercise(t *testing.T) {
+	d, put, _ := exerciseDesk(t)
+	opp := d.exerciseBuilt("an exercise of the put", put)
+	preview := d.exercisePreview(opp)
+	if !preview.TokenMinted {
+		t.Fatalf("preview %+v", preview.Blockers)
+	}
+	d.sim.MovePrice(900001, exerciseStrike+5) // the put is worth nothing now, so the broker ignores its exercise
+	ref, err := d.exerciseSend(opp, preview.PreviewToken)
+	if err != nil {
+		t.Fatalf("send: %v", err)
+	}
+	var row rpc.ExercisePendingRequest
+	d.waitFor("the broker's refusal on the pending request", 10*time.Second, func() bool {
+		pending, rerr := dispatchJSON[rpc.ExercisePendingResult](t, d.srv, rpc.MethodOpportunitiesExercises, struct{}{})
+		if rerr != nil || len(pending.Requests) != 1 {
+			return false
+		}
+		row = pending.Requests[0]
+		return row.BrokerCode != 0
+	})
+	if row.RequestRef != ref || !strings.Contains(row.BrokerMessage, "not in-the-money") {
+		t.Fatalf("pending request %+v", row)
+	}
+
+	limit := exerciseStrike + 8
+	sale := func() (rpc.OrderPlaceResult, *rpc.Error) {
+		t.Helper()
+		p, rerr := dispatchJSON[rpc.OrderPreviewResult](t, d.srv, rpc.MethodOrderPreview, rpc.OrderPreviewParams{Action: "SELL",
+			Contract: rpc.ContractParams{Symbol: "SYNA", SecType: "STK", Currency: "USD", Exchange: "SMART"}, Quantity: 100, OrderType: "LMT", LimitPrice: &limit, Strategy: "explicit-limit", TIF: "DAY"})
+		if rerr != nil || !p.TokenMinted {
+			t.Fatalf("sale preview %+v", rerr)
+		}
+		return d.place(p.PreviewToken)
+	}
+	if placed, rerr := sale(); rerr == nil || placed.Accepted || !strings.Contains(rerr.Message, "is unresolved") {
+		t.Fatalf("a sale of the reserved shares: %+v", rerr)
+	}
+	release := func(origin string) (rpc.ExerciseReconcileResult, *rpc.Error) {
+		return dispatchJSON[rpc.ExerciseReconcileResult](t, d.srv, rpc.MethodOpportunitiesReconcileExercise, rpc.ExerciseReconcileParams{RequestRef: ref, Revision: row.Revision, ConfirmRefused: true, Origin: origin})
+	}
+	if res, rerr := release(rpc.OrderOriginAgent); rerr == nil || res.Accepted {
+		t.Fatalf("an agent released the exercise: %+v", res)
+	}
+	if res, rerr := release(rpc.OrderOriginHumanTTY); rerr != nil || !res.Accepted || !res.Released || res.Replay {
+		t.Fatalf("the owner's release: %+v %+v", rerr, res)
+	}
+	if placed, rerr := sale(); rerr != nil || !placed.Accepted {
+		t.Fatalf("the sale after the release: %+v", rerr)
+	}
+	if n := len(d.framesNamed("exerciseOptions")); n != 1 {
+		t.Fatalf("%d exercise requests at the broker", n)
 	}
 }

@@ -20,7 +20,8 @@ import (
 
 // bindRiskPrechecks enforces the pre-portfolio admission gates: pending
 // option-exercise conflict, staged-order interference on hand-placed/strategy
-// drafts, a valid transaction binding, unchanged trading-control generation
+// drafts, a valid transaction binding on the broker session the token was
+// reviewed on, unchanged trading-control generation
 // across preview and admission, and no concurrent open order on the same
 // strategy group.
 func (s *Server) bindRiskPrechecks(ctx context.Context, ra *riskAuthorityBindRun) error {
@@ -36,6 +37,9 @@ func (s *Server) bindRiskPrechecks(ctx context.Context, ra *riskAuthorityBindRun
 	}
 	if ra.binding == nil {
 		return brokerWriteTransactionDriftError()
+	}
+	if err := tokenSessionRefusal(ra.payload, ra.binding); err != nil {
+		return err
 	}
 	_, controlGeneration := s.effectiveTradingControlSnapshot()
 	if controlGeneration != ra.binding.tradingControlGeneration || controlGeneration != ra.payload.TradingControlGeneration {

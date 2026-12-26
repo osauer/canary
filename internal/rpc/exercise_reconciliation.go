@@ -30,6 +30,11 @@ type ExercisePendingRequest struct {
 	SubmittedAt time.Time                   `json:"submitted_at"`
 	Evidence    []ExerciseEvidenceCandidate `json:"evidence"`
 	Blockers    []TradingBlocker            `json:"blockers,omitempty"`
+	// BrokerCode and BrokerMessage are IBKR's last error for this request.
+	// They are a report, not an outcome: only a person who has checked TWS can
+	// say that the exercise was refused.
+	BrokerCode    int    `json:"broker_code,omitempty"`
+	BrokerMessage string `json:"broker_message,omitempty"`
 }
 
 // ExerciseEvidenceCandidate identifies a complete imported IBKR exercise event.
@@ -47,16 +52,21 @@ type ExerciseReconcileParams struct {
 	Revision        string `json:"revision"`
 	EvidenceID      string `json:"evidence_id"`
 	ConfirmComplete bool   `json:"confirm_complete"`
-	Origin          string `json:"origin"`
+	// ConfirmRefused, in place of the evidence and ConfirmComplete, is the
+	// human's statement that IBKR refused the request and TWS holds none of it.
+	ConfirmRefused bool   `json:"confirm_refused,omitempty"`
+	Origin         string `json:"origin"`
 }
 
 // ExerciseReconcileResult reports a durable human-attested evidence resolution.
 type ExerciseReconcileResult struct {
-	Accepted   bool      `json:"accepted"`
-	Replay     bool      `json:"replay"`
-	RequestRef string    `json:"request_ref"`
-	Revision   string    `json:"revision"`
-	EvidenceID string    `json:"evidence_id"`
+	Accepted   bool   `json:"accepted"`
+	Replay     bool   `json:"replay"`
+	RequestRef string `json:"request_ref"`
+	Revision   string `json:"revision"`
+	EvidenceID string `json:"evidence_id"`
+	// Released means the reservation ended because the request was refused.
+	Released   bool      `json:"released,omitempty"`
 	Provenance string    `json:"provenance"`
 	AsOf       time.Time `json:"as_of"`
 }

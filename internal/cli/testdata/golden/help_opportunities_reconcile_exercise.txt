@@ -1,32 +1,38 @@
 # canary opportunities reconcile-exercise --help · COLUMNS=80 · colour off
 canary opportunities reconcile-exercise — Confirm one fully resolved exercise
-using matching IBKR evidence; human terminal only
+using matching IBKR evidence, or release one IBKR refused; human terminal only
 
-Usage: canary opportunities reconcile-exercise REQUEST_REF REVISION --evidence
-       EVIDENCE_ID --confirm-complete [--json]
+Usage: canary opportunities reconcile-exercise REQUEST_REF REVISION (--evidence
+       EVIDENCE_ID --confirm-complete | --confirm-refused) [--json]
 
 Flags
   --confirm-complete        attest that this exact request is fully resolved
                             with no quantity still pending; matching broker
                             evidence remains required
+  --confirm-refused         attest that you checked TWS, that IBKR refused this
+                            exact request and that none of it is still pending;
+                            the option and shares must be held as they were when
+                            it was sent
   --evidence STRING         unused matching evidence ID from opportunities
                             exercises
-  --json                    emit the recorded human-attested broker-evidence
-                            resolution
+  --json                    emit the recorded human-attested resolution
 
 # canary opportunities reconcile-exercise --help · COLUMNS=80 · colour on, ESC written as \x1b
 \x1b[1mcanary opportunities reconcile-exercise — Confirm one fully resolved exercise\x1b[0m
-\x1b[1musing matching IBKR evidence; human terminal only\x1b[0m
+\x1b[1musing matching IBKR evidence, or release one IBKR refused; human terminal only\x1b[0m
 
-Usage: \x1b[36mcanary opportunities reconcile-exercise REQUEST_REF REVISION --evidence\x1b[0m
-       \x1b[36mEVIDENCE_ID --confirm-complete [--json]\x1b[0m
+Usage: \x1b[36mcanary opportunities reconcile-exercise REQUEST_REF REVISION (--evidence\x1b[0m
+       \x1b[36mEVIDENCE_ID --confirm-complete | --confirm-refused) [--json]\x1b[0m
 
 \x1b[1mFlags\x1b[0m
   \x1b[36m--confirm-complete        \x1b[0mattest that this exact request is fully resolved
                             with no quantity still pending; matching broker
                             evidence remains required
+  \x1b[36m--confirm-refused         \x1b[0mattest that you checked TWS, that IBKR refused this
+                            exact request and that none of it is still pending;
+                            the option and shares must be held as they were when
+                            it was sent
   \x1b[36m--evidence STRING         \x1b[0munused matching evidence ID from opportunities
                             exercises
-  \x1b[36m--json                    \x1b[0memit the recorded human-attested broker-evidence
-                            resolution
+  \x1b[36m--json                    \x1b[0memit the recorded human-attested resolution
 

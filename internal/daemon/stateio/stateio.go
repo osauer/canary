@@ -213,6 +213,27 @@ func writeSyncedPrivateStateAtomic(path string, data []byte) error {
 	return writePrivateState(path, data, true)
 }
 
+// WriteDurablePrivateFile writes data to path atomically with mode 0600 and
+// returns once a power loss can no longer cut the file short or lose its
+// name: the file is synced before the rename and its directory after it.
+func WriteDurablePrivateFile(path string, data []byte) error {
+	if err := writePrivateState(path, data, true); err != nil {
+		return err
+	}
+	dir, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return fmt.Errorf("open directory of %s: %w", path, err)
+	}
+	err = dir.Sync()
+	if closeErr := dir.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return fmt.Errorf("sync directory of %s: %w", path, err)
+	}
+	return nil
+}
+
 func writePrivateState(path string, data []byte, syncBeforeRename bool) error {
 	if err := EnsurePrivateStateDir(path); err != nil {
 		return err

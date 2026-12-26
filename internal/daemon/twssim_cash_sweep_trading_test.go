@@ -84,13 +84,21 @@ func (d *simDesk) sweepRow(ccy, side string) rpc.TradeProposal {
 	return rpc.TradeProposal{}
 }
 
-func (d *simDesk) sweepPrepare(p rpc.TradeProposal) rpc.TradeProposalPrepareResult {
+// sweepPrepare prepares a row. The daemon refreshes its proposals on its own
+// clock too, and a refresh between the read and this call makes the row's
+// revision stale; the row is then read again, as the refusal asks.
+func (d *simDesk) sweepPrepare(p *rpc.TradeProposal) rpc.TradeProposalPrepareResult {
 	d.t.Helper()
-	res, rerr := dispatchJSON[rpc.TradeProposalPrepareResult](d.t, d.srv, rpc.MethodTradeProposalsPrepare, rpc.TradeProposalPreviewParams{Key: p.Key, Revision: p.Revision})
-	if rerr != nil {
-		d.t.Fatalf("prepare: %+v", rerr)
+	for attempt := 0; ; attempt++ {
+		res, rerr := dispatchJSON[rpc.TradeProposalPrepareResult](d.t, d.srv, rpc.MethodTradeProposalsPrepare, rpc.TradeProposalPreviewParams{Key: p.Key, Revision: p.Revision})
+		if rerr != nil {
+			d.t.Fatalf("prepare: %+v", rerr)
+		}
+		if attempt == 5 || !slices.Contains(sweepBlockerCodes(res.Blockers), "stale_revision") {
+			return res
+		}
+		*p = d.sweepRow(p.CashSweep.Currency, p.CashSweep.Side)
 	}
-	return res
 }
 
 func sweepBlockerCodes(blockers []rpc.TradingBlocker) []string {
@@ -125,7 +133,7 @@ func TestSimulatedTWSCashSweepBuysABill(t *testing.T) {
 			if row.Contract.ConID != tc.conID || float64(row.Quantity) != tc.units || len(row.Blockers) != 0 {
 				t.Fatalf("row: contract %d, quantity %d, blockers %+v, %s", row.Contract.ConID, row.Quantity, row.Blockers, row.Reason)
 			}
-			prepared := d.sweepPrepare(row)
+			prepared := d.sweepPrepare(&row)
 			if !prepared.Accepted || prepared.PreparedRef == "" {
 				t.Fatalf("prepare: %+v", prepared.Blockers)
 			}
@@ -169,7 +177,7 @@ func TestSimulatedTWSCashSweepAddsToAHeldBill(t *testing.T) {
 	d.sim.PushAccount()
 	d.heldUnits(twssim.BondBill35, 10)
 	row := d.sweepRow("USD", rpc.CashSweepSideInvest)
-	prepared := d.sweepPrepare(row)
+	prepared := d.sweepPrepare(&row)
 	if !prepared.Accepted {
 		t.Fatalf("prepare: %+v", prepared.Blockers)
 	}
@@ -199,7 +207,7 @@ func TestSimulatedTWSCashSweepRedeemsABill(t *testing.T) {
 	if row.Contract.ConID != twssim.BondBill35 || row.Quantity != 5 || len(row.Blockers) != 0 {
 		t.Fatalf("row: contract %d, quantity %d, blockers %+v, %s", row.Contract.ConID, row.Quantity, row.Blockers, row.Reason)
 	}
-	prepared := d.sweepPrepare(row)
+	prepared := d.sweepPrepare(&row)
 	if !prepared.Accepted {
 		t.Fatalf("prepare: %+v", prepared.Blockers)
 	}
@@ -228,7 +236,7 @@ func TestSimulatedTWSCashSweepRefused(t *testing.T) {
 	refused := func(d *simDesk, row rpc.TradeProposal, code string) {
 		d.t.Helper()
 		cash := d.sim.Book().Cash("USD")
-		prepared := d.sweepPrepare(row)
+		prepared := d.sweepPrepare(&row)
 		if codes := sweepBlockerCodes(prepared.Blockers); prepared.Accepted || prepared.PreparedRef != "" || !slices.Contains(codes, code) {
 			d.t.Errorf("prepared %t, blockers %+v, want %s", prepared.Accepted, prepared.Blockers, code)
 		}

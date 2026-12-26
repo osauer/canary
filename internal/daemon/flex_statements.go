@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,7 +24,32 @@ func (s *Server) refreshStatementProjection(ctx context.Context) error {
 	if s == nil || s.coreStore == nil {
 		return fmt.Errorf("statement SQLite authority is unavailable")
 	}
-	return s.flex.retainedFlex.Refresh(ctx, s.coreStore, s.flexEvidenceSelection(), s.statementProjectionNow)
+	before := s.flex.retainedFlex.SetAside()
+	if err := s.flex.retainedFlex.Refresh(ctx, s.coreStore, s.flexEvidenceSelection(), s.statementProjectionNow); err != nil {
+		return err
+	}
+	for _, name := range s.flex.retainedFlex.SetAside() {
+		if !slices.Contains(before, name) {
+			s.warnf("statements: saved report %s cannot be read and is left out", name)
+		}
+	}
+	return nil
+}
+
+// statementsSubsystemHealth names the saved broker reports that cannot be
+// read. The daemon runs without them, and every figure read from the
+// statements may miss what they stated. Absent while all of them parse.
+func (s *Server) statementsSubsystemHealth() (rpc.SubsystemHealth, bool) {
+	setAside := s.flex.retainedFlex.SetAside()
+	if len(setAside) == 0 {
+		return rpc.SubsystemHealth{}, false
+	}
+	where := "the statements folder"
+	if dir, err := flexstatements.Dir(); err == nil {
+		where = dir
+	}
+	return rpc.SubsystemHealth{Name: "statements", Status: "degraded",
+		Message: fmt.Sprintf("%d saved IBKR report(s) cannot be read and are left out, so reconciliation, reporting and Edge may be incomplete: %s. Restore the file from a backup, or move it out of %s.", len(setAside), strings.Join(setAside, ", "), where)}, true
 }
 
 func (s *Server) statementProjectionNow() time.Time {
