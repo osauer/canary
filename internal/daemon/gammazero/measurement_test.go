@@ -165,3 +165,18 @@ func TestGammaBalancedAndPartialHorizonsRemainMeasured(t *testing.T) {
 		t.Fatal("missing horizon hidden")
 	}
 }
+
+// The curve check runs for every leg at every scenario spot.
+func TestGammaSkewCurveCheckDoesNotAllocate(t *testing.T) {
+	curve := skewCurve{A: .2, B: .01, C: .5, ok: true, mLo: -.2, mHi: .2}
+	if !gammaSkewCurvePositive(curve) {
+		t.Fatal("positive smile rejected")
+	}
+	if n := testing.AllocsPerRun(100, func() { gammaSkewCurvePositive(curve) }); n != 0 {
+		t.Fatalf("%v allocations per check", n)
+	}
+	// Positive at both ends, negative at the vertex.
+	if gammaSkewCurvePositive(skewCurve{A: -.01, C: 5, ok: true, mLo: -.2, mHi: .2}) {
+		t.Fatal("a fit that dips below zero between its ends was admitted")
+	}
+}

@@ -35,11 +35,13 @@ func gammaSkewCurvePositive(curve skewCurve) bool {
 	if !curve.ok {
 		return false
 	}
-	points := []float64{curve.mLo, curve.mHi}
+	// A fixed array: this runs for every leg at every scenario spot, so it must
+	// not allocate.
+	points := [3]float64{curve.mLo, curve.mHi, curve.mLo}
 	if curve.C > 0 {
 		vertex := -curve.B / (2 * curve.C)
 		if vertex > curve.mLo && vertex < curve.mHi {
-			points = append(points, vertex)
+			points[2] = vertex
 		}
 	}
 	for _, m := range points {
