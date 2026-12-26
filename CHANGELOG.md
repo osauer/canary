@@ -20,6 +20,7 @@ All notable changes to this project are documented here. The project adheres to 
 - In a staging review (`canary_staging_order`), the broker's own words, such as the reason it gives for refusing an order, are now under `untrusted_broker_text`; they were inside `what_if`. Canary's own warnings and the figures stay where they were.
 - `canary app devices prune` now asks for confirmation when an AI coding assistant runs it, because it removes paired phones.
 - The Go module is `github.com/osauer/canary/v5`. Some declarations in `pkg/ibkr`, `pkg/futu` and the two simulators changed; the page above has the list.
+- The daemon no longer answers the RPC method `alerts.status`. No Canary command, MCP tool or app screen used it; a program of your own that called it gets "method not found".
 
 ### Fixed
 
@@ -38,6 +39,17 @@ All notable changes to this project are documented here. The project adheres to 
 
 - A web page open in a browser on the machine that runs `canary app` could reach the app's local controls, start a pairing and so pair a device of its own, which could then read your account and, where you have enabled trading, send orders. A page served from another port of the same machine could also act with an existing pairing. This affects every release from v1.7.0 up to v4.6.2; v4.6.3 closes it too. The local controls now answer only requests addressed to `localhost` or the machine's own IP address that do not come from another website's page, and every other route that changes something refuses requests from another site or port. Restart the app after the update with `canary restart --app` and look through your paired devices with `canary app devices`. If one is not yours, stop the app with `canary stop --app`, move its folder (normally `~/.local/state/ibkr/app`) away and start it again: that removes every device and the app's alert settings, and you pair your own phone anew.
 - The paper-order methods of the Go library `pkg/ibkr` now check which accounts the connected login holds and send nothing unless all of them are paper accounts and the named one is among them. Before, they relied on the account name the calling program gave and could send a live order, even in a program built without `-tags trading`. Paper accounts are recognised by codes that start with DU; a login that lists any other code, such as an advisor's DF account, is refused. Canary itself checks the connected account separately and was not affected. v4.6.3 has the same check.
+
+## v4.6.4 — 2026-12-26 07:10 CET
+
+### What's new
+
+- This release fixes two faults in Canary's safety rules. If you trade through Canary or rely on its rulebook, update now.
+
+### Fixed
+
+- A trading freeze could hang. If canceling an order placed by hand in TWS timed out at the moment it was being sent, every later settings change waited until the daemon was restarted, the freeze included. The timing has to be very unlucky. A send that comes after its timeout is now refused and holds nothing up. This affects every release since v3.22.2. If a freeze or another setting ever does not return, it was not saved: run `canary restart`, then set it again.
+- When a data outage hid a confirmed market stress, the rules could stay on their calm limits although the inputs still working already showed an early warning. Each rule now applies the stricter of its calm and early-warning limits, and stock additions and portfolio plan entries wait, until the market stage can be read again. This affects every release since v3.42.0.
 
 ## v4.6.3 — 2026-12-25 07:19 CET
 
