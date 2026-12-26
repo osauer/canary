@@ -20,7 +20,7 @@ repo_root=$(cd "$script_dir/.." && pwd)
 dry_run=0
 oidc=0
 skip_if_published=0
-package_dir="$repo_root/npm/canary-mcp"
+package_dir="$repo_root/packaging/npm/canary-mcp"
 registry_url="https://registry.npmjs.org"
 source_repo="osauer/canary"
 sums_file=""
@@ -287,7 +287,7 @@ fi
 
 if ! npm whoami --registry "$registry_url" >/dev/null 2>&1; then
   echo "publish-npm-mcp: npm authentication required; run 'npm login' then publish:" >&2
-  echo "  (cd npm/canary-mcp && npm publish --access public --tag ${dist_tag})" >&2
+  echo "  (cd packaging/npm/canary-mcp && npm publish --access public --tag ${dist_tag})" >&2
   exit 1
 fi
 

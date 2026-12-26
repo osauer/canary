@@ -2,22 +2,22 @@
 // SPDX-License-Identifier: MIT
 
 // Docs-html renders the public documentation site from its Markdown
-// sources into a build directory. Markdown is the only prose authority;
-// generated HTML is never tracked.
+// sources in docs/ and static web assets in site/ into a build directory.
+// Markdown is the only prose authority; generated HTML is never tracked.
 //
-// Markdown sits beside the HTML it produces, so a source path is the published
-// URL and there is nothing to keep in step. The manifest (pages, in main.go)
+// A Markdown source at docs/<section>/<page>.md publishes to /canary/docs/<section>/<page>.html.
+// The manifest (pages, in main.go)
 // adds only what the file system cannot say: which section a page belongs to,
 // how it is described on the handbook index, and which retired URLs still
 // redirect to it.
 //
-// Adding a page: write docs/docs/<section>/<page>.md (sections start,
-// operate, understand, reference, internals; the path is the URL), add its
+// Adding a page: write docs/<section>/<page>.md (sections start,
+// operate, understand, reference, internals; the path under site/docs/ is the URL), add its
 // manifest entry in main.go (Source, Section, NavTitle, Summary,
 // Description, and Layout "architecture" for a section index), run make
-// pages-build and inspect dist/pages, add the URL to docs/sitemap.xml with
+// pages-build and inspect dist/pages, add the URL to site/sitemap.xml with
 // an honest lastmod, and, if an agent should find the page, add it to
-// docs/llms.txt and move its Updated stamp. A page
+// site/llms.txt and move its Updated stamp. A page
 // planned but not written enters the manifest as statusPlanned and shows on
 // the index as not written yet, with no HTML, URL or sitemap entry.
 //

@@ -10,7 +10,7 @@ None of the thresholds here is calibrated yet. Every threshold set is still
 `pending_backtest`.
 
 The reader-facing contract (rows, bands, stage triggers, headline table) is
-[regime-dashboard.md](../../docs/docs/internals/regime-dashboard.md). Its
+[regime-dashboard.md](../../docs/internals/regime-dashboard.md). Its
 section "How inputs report currency" covers currency: whether a row's data is
 up to date. This page keeps what that page and the code do not: the
 decisions, the evidence behind them, and the open questions. Code comments
@@ -204,7 +204,7 @@ that the held stage's evidence is still eligible.
 ## Part 3: Currency
 
 Replaced by "How inputs report currency" in
-[regime-dashboard.md](../../docs/docs/internals/regime-dashboard.md).
+[regime-dashboard.md](../../docs/internals/regime-dashboard.md).
 The served age bounds per cluster are `RegimeSourceMaxAgeSeconds`
 (`internal/rpc/lifecycle.go`). Served rows carry no ticking age field. The
 app hashes the monitor result to detect change, so clients derive age from

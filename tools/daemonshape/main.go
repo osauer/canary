@@ -70,7 +70,7 @@ const (
 	module   = "github.com/osauer/canary/v5"
 	rootPath = module + "/internal/daemon"
 	listPath = "internal/daemon/testdata/shape-debt.txt"
-	archPath = "docs/docs/internals/architecture.md"
+	archPath = "docs/internals/architecture.md"
 
 	// maxFree is how many lines that need nothing of the daemon a root file
 	// may keep beside their caller.

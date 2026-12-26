@@ -238,7 +238,7 @@ func TestProtectiveStopGuardCancelsOwnStopAfterAFullCloseFills(t *testing.T) {
 	}
 }
 
-// The freeze blocks every modify (docs/docs/reference/config.md), so a
+// The freeze blocks every modify (docs/reference/config.md), so a
 // shrink waits while frozen and is recorded as blocked.
 func TestProtectiveStopGuardShrinkWaitsWhileFrozen(t *testing.T) {
 	t.Parallel()

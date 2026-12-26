@@ -19,7 +19,7 @@ func TestSitemapListsEveryPublishedPageAndNoRetiredURL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := os.ReadFile(filepath.Join(root, "docs", "sitemap.xml"))
+	raw, err := os.ReadFile(filepath.Join(root, "site", "sitemap.xml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,8 +31,8 @@ func TestSitemapListsEveryPublishedPageAndNoRetiredURL(t *testing.T) {
 	if err := xml.Unmarshal(raw, &sitemap); err != nil {
 		t.Fatal(err)
 	}
-	// The repository's docs/ directory is the site root.
-	url := func(path string) string { return "https://osauer.dev/canary/" + strings.TrimPrefix(path, "docs/") }
+	// The repository's site/ directory is the static site root.
+	url := func(path string) string { return "https://osauer.dev/canary/" + strings.TrimPrefix(path, "site/") }
 	listed := make(map[string]bool, len(sitemap.URLs))
 	for _, u := range sitemap.URLs {
 		listed[u.Loc] = true

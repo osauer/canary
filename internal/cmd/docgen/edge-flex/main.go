@@ -17,7 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/flexstmt"
 )
 
-const defaultOutput = "docs/docs/reference/edge-flex.md"
+const defaultOutput = "docs/reference/edge-flex.md"
 
 func main() {
 	output := flag.String("o", defaultOutput, "output path (- for stdout)")

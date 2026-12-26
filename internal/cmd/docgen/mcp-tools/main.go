@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-// Mcp-tools emits docs/docs/reference/mcp-tools.md from the
+// Mcp-tools emits docs/reference/mcp-tools.md from the
 // canonical tool registry at internal/mcp.Tools. Source of truth is
 // the Go code; this script is the bridge that surfaces it as a
 // human-readable reference.
@@ -23,7 +23,7 @@ import (
 	"github.com/osauer/canary/v5/internal/mcp"
 )
 
-const defaultOutput = "docs/docs/reference/mcp-tools.md"
+const defaultOutput = "docs/reference/mcp-tools.md"
 
 // schema is the shape of mcp.Tool.JSONSchema we care about. The
 // full JSON Schema spec has more, but tools currently use just the
@@ -41,8 +41,8 @@ type property struct {
 
 func main() {
 	output := flag.String("o", defaultOutput, "output path (- for stdout)")
-	cardPath := flag.String("card", "docs/.well-known/mcp/server-card.json", "server card path")
-	canonicalPath := flag.String("canonical", "docs/mcp-server.json", "canonical MCP discovery file")
+	cardPath := flag.String("card", "site/.well-known/mcp/server-card.json", "server card path")
+	canonicalPath := flag.String("canonical", "site/mcp-server.json", "canonical MCP discovery file")
 	cardWrite := flag.Bool("card-write", false, "rewrite the server card tools from the runtime registry and exit")
 	cardCheck := flag.Bool("card-check", false, "verify the server card tools and version against the runtime registry and exit")
 	flag.Parse()

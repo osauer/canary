@@ -28,7 +28,7 @@ Each number lives in `risk-policy.toml` under the key named.
 - **Breach.** A breach brings one reduce-only batch. It is pre-authorised
   with the 30-minute veto: the owner is alerted and can stop each row within
   30 minutes before it is sent
-  ([Protection](../../docs/docs/operate/protection.md#pre-authorised-buckets)).
+  ([Protection](../../docs/operate/protection.md#pre-authorised-buckets)).
   Release comes when risk is back inside, not when P&L recovers.
 - **Sleeves.** The book is split into sleeves (see "Sleeves"). Their
   volatility figures are owner 7%, core 6% and overlay 4%

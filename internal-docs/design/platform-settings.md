@@ -15,7 +15,7 @@ store and the check of who may change a key are
   `platform-settings.json` file and never falls back to one.
 - The key list, the types and what each key means live in one place: the
   registry in `internal/rpc/settings.go`. The
-  [configuration reference](../../docs/docs/reference/config.md) and
+  [configuration reference](../../docs/reference/config.md) and
   `canary settings set --help` are generated from it.
 - TOML, config and the build own the gateway endpoint, account, client id,
   trading enablement and trading mode. None of these is writable here.

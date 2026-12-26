@@ -23,7 +23,7 @@ The token only retrieves statements. It grants no order or account-management
 authority. Keep it private: never paste it into a shell command, an AI chat, a
 support message, a screenshot or Canary's TOML file.
 
-[![IBKR Activity Flex Query setup checkpoints](../../diagrams/flex-reporting-setup.svg)](../../diagrams/flex-reporting-setup.svg)
+[![IBKR Activity Flex Query setup checkpoints](../../site/diagrams/flex-reporting-setup.svg)](../../site/diagrams/flex-reporting-setup.svg)
 
 ## Before you start: IBKR's single-session rule
 

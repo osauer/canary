@@ -19,7 +19,7 @@ The verdict is read through `scorecard.read`, `canary scorecard` and
   for the owner's.
 - It is a bounded exception to the owner's refusal of a skill score or hit rate
   in Edge, Canary's look back at the broker statements
-  ([Edge](../../docs/docs/understand/edge.md)). Edge itself stays as it is.
+  ([Edge](../../docs/understand/edge.md)). Edge itself stays as it is.
 - Every strategy, the owner's included, is scored on one scale.
 - Never ask the owner to declare a purpose or thesis. Decisions are derived
   from broker fills.
@@ -266,6 +266,6 @@ a score. A build that changes what a served figure means raises
 `scorecardPublicationVersion`. The previous build's publication is then not
 served, and the read is `backfilling` (`snapshot_pending`) until the first pass
 has run. Without an IBKR Flex query configured (the statement report Edge
-reads; [reporting setup](../../docs/docs/start/reporting.md)), the read is
+reads; [reporting setup](../../docs/start/reporting.md)), the read is
 `unavailable` (`flex_configuration_required`). The worker runs after start,
 every two hours, and after every Edge rebuild pass (`kickScorecardRebuild`).

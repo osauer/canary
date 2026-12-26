@@ -49,7 +49,7 @@ Code: `internal/daemon/cashplan` (the plan), `proposal_cash_sweep.go` and
     trade-date cash.
   - A per-currency ledger observation.
   - The authenticated Web API ledger
-    ([connection contract](../../docs/docs/operate/cash-ledger.md)).
+    ([connection contract](../../docs/operate/cash-ledger.md)).
 - The journal estimate and the Flex cash projection (built from IBKR's Flex
   statements) are for diagnosis only. They never let an order through.
 - `committed` is working buys at a fixed limit, plus authorised queued
@@ -75,7 +75,7 @@ reads one of these instead: `cash_unavailable`, `settlement_unknown`,
 
 - Every row is an ordinary proposal under every gate, the freeze included.
 - Every row always waits the full
-  [veto window](../../docs/docs/understand/glossary.md) (`NeverSkipVeto`),
+  [veto window](../../docs/understand/glossary.md) (`NeverSkipVeto`),
   even when it is pre-authorised.
 - `mode = "shadow"` is the code default. In shadow mode the sweep lists and
   journals its rows, and preview and submit refuse them.

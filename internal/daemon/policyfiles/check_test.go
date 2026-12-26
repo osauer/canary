@@ -662,13 +662,13 @@ func TestPolicyCheckNumberFormatting(t *testing.T) {
 }
 
 func TestPolicyCheckDocsListEveryRule(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "docs", "understand", "policy.md"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "understand", "policy.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range PolicyCheckRuleIDs() {
 		if !strings.Contains(string(data), "`"+id+"`") {
-			t.Errorf("docs/docs/understand/policy.md does not list rule %s", id)
+			t.Errorf("docs/understand/policy.md does not list rule %s", id)
 		}
 	}
 }

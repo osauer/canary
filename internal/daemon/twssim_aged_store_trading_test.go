@@ -512,7 +512,7 @@ func agedSortOnDisk(t *testing.T) {
 }
 
 // Must fail: one old order event whose bytes changed stops the start, as
-// docs/docs/internals/storage.md says (Recover from a failed startup check):
+// docs/internals/storage.md says (Recover from a failed startup check):
 // the error names the check, the damaged database is copied aside and left as
 // it was, nothing reaches the broker, and with the record put back the daemon
 // starts on all of it. One kept Flex report cut short stops nothing: the

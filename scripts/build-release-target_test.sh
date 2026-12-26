@@ -11,11 +11,11 @@ cleanup() {
 }
 trap cleanup EXIT HUP INT TERM
 
-mkdir -p "$test_root/repo/cmd/canary" "$test_root/repo/docs/docs/operate" "$test_root/fake-bin" "$test_root/dist"
+mkdir -p "$test_root/repo/cmd/canary" "$test_root/repo/docs/operate" "$test_root/fake-bin" "$test_root/dist"
 cp "$repo_root/scripts/build-release-target.sh" "$test_root/repo/build-release-target.sh"
 printf '%s\n' 'MIT fixture' > "$test_root/repo/LICENSE"
 printf '%s\n' '# Security fixture' > "$test_root/repo/SECURITY.md"
-printf '%s\n' '# Trading preview fixture' > "$test_root/repo/docs/docs/operate/orders.md"
+printf '%s\n' '# Trading preview fixture' > "$test_root/repo/docs/operate/orders.md"
 printf '%s\n' '# ibkr' '' '## Safety' > "$test_root/repo/README.md"
 printf '%s\n' 'package main' 'func main() {}' > "$test_root/repo/cmd/canary/main.go"
 # The fake go embeds any -tags value into the fixture binary and plays it
@@ -91,7 +91,7 @@ warning="$(tar -xOzf "$test_root/dist/canary-trading-v1.2.3-darwin-arm64.tar.gz"
 # Feed the buffered text directly: grep -q can close a printf pipe early,
 # producing a false SIGPIPE failure under pipefail on Linux.
 grep -Fq 'blob/v1.2.3/SECURITY.md' <<< "$warning"
-grep -Fq 'blob/v1.2.3/docs/docs/operate/orders.md' <<< "$warning"
+grep -Fq 'blob/v1.2.3/docs/operate/orders.md' <<< "$warning"
 grep -Fq 'github.com/osauer/canary/blob/v1.2.3/' <<< "$warning"
 
 if find "$test_root/dist" -maxdepth 1 -type f -name 'ibkr-*.tar.gz' | grep . >/dev/null; then

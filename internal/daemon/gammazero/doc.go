@@ -10,6 +10,6 @@
 // and persists through gammastore. The daemon binds it with Deps, starts it
 // after the first handshake and waits for it at shutdown.
 //
-// The method is in docs/docs/internals/regime-dashboard.md, the cache's rules
-// in docs/docs/internals/gamma-cache.md.
+// The method is in docs/internals/regime-dashboard.md, the cache's rules
+// in docs/internals/gamma-cache.md.
 package gammazero

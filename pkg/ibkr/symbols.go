@@ -158,7 +158,7 @@ func classifySymbol(symbol string) (string, string, string, string) {
 	// they're a different data product that IBKR doesn't appear to
 	// redistribute. The breadth.spx endpoint therefore computes the
 	// figure from the index members' daily bars (internal/breadth/spx).
-	// See the breadth row in docs/docs/internals/regime-dashboard.md.
+	// See the breadth row in docs/internals/regime-dashboard.md.
 
 	// Common ETFs
 	case "SPY", "QQQ", "IWM", "DIA", "GLD", "TLT", "HYG",

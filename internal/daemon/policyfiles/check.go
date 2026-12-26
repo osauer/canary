@@ -25,7 +25,7 @@ import (
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
-// Policy plausibility check (docs/docs/understand/policy.md, "Check a
+// Policy plausibility check (docs/understand/policy.md, "Check a
 // policy for plausibility"). Canary validates each key against its own range
 // when it loads a file; this check reads the values against each other,
 // across config.toml and the policy files, and against the live book, and

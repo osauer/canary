@@ -488,7 +488,7 @@ func (s *Server) Start(ctx context.Context) error {
 
 // storageRecoveryDoc names the operator steps for a daemon.db or preview-key
 // integrity failure at startup; the start error quotes it.
-const storageRecoveryDoc = "docs/docs/internals/storage.md#recover-from-a-failed-startup-check"
+const storageRecoveryDoc = "docs/internals/storage.md#recover-from-a-failed-startup-check"
 
 // partialFromConfig translates a config.Gateway (pointer-fielded user
 // input) into the minimal struct discover.Resolve consumes.

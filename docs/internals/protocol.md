@@ -39,7 +39,7 @@ daemon builds on it.
 
 Import `github.com/osauer/canary/v5/pkg/ibkr`, build a `Connector` with
 `NewConnector`, `Start` it, and call a method from the table below; the
-[package documentation](../../../pkg/ibkr/doc.go) describes the types. Use a
+[package documentation](../../pkg/ibkr/doc.go) describes the types. Use a
 client ID that neither Canary nor another TWS client owns. A connection
 rejects gateway server versions below 124 and negotiates up to protocol 203.
 

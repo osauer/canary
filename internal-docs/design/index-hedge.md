@@ -24,7 +24,7 @@ pending: the first live hedge sized beside a working cut.
   (`index_hedge_base`). So it spends loss room like any other line. The loss
   measure is what the book stands to lose by the mandate's count, and the
   loss room is how much more loss the mandate allows
-  ([glossary](../../docs/docs/understand/glossary.md)).
+  ([glossary](../../docs/understand/glossary.md)).
 - When the policy file has a written `[mandate]`, daemon start writes
   `[mandate.index_hedge] max_contracts = 25` and `[mandate.iv_fallback]`
   into it once, with a higher `policy_version`
@@ -82,7 +82,7 @@ The plan says how many contracts to sell and which one. It comes from
 4. Gate classification of the sale: see "At the maximum loss".
 5. From ten days before a held contract's expiry, the plan carries
    `roll_due`. While the book without its hedges reads within the mandate, it
-   carries `hedge_not_needed` (`docs/docs/operate/protection.md`).
+   carries `hedge_not_needed` (`docs/operate/protection.md`).
 6. The index gap nets the hedge. One index gap moves the future and every
    line on `mandate.BroadIndexInstruments` together, by the full
    `index_gap_shock_pct` (`gap_shock_pct` while that is not written), with no

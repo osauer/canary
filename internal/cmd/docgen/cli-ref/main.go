@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-// Cli-ref emits docs/docs/reference/cli.md from the CLI command
+// Cli-ref emits docs/reference/cli.md from the CLI command
 // registry. Source of truth is the Go code: cli.Catalog() carries the name,
 // summary, usage line, flags, subcommands, guard class, and terminal-app
 // support of every subcommand, mcp.ExcludedCLI carries the recorded
@@ -24,7 +24,7 @@ import (
 	"github.com/osauer/canary/v5/internal/mcp"
 )
 
-const defaultOutput = "docs/docs/reference/cli.md"
+const defaultOutput = "docs/reference/cli.md"
 
 // commandNotes carries the framing the registry cannot express. A command
 // that can reach the broker must not read like an ordinary lookup on a public

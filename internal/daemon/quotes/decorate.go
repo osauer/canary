@@ -192,7 +192,7 @@ func HasDelayedFeed(q *rpc.Quote) bool {
 const staleAfter = 15 * time.Minute
 
 // delayedFeedLag is how far IBKR's delayed feed trails the market: 15
-// to 20 minutes by venue (docs/docs/understand/market-data.md). A delayed
+// to 20 minutes by venue (docs/understand/market-data.md). A delayed
 // price carries its trade time, so it is held to staleAfter only beyond
 // that lag; otherwise every ordinary delayed print would read stale.
 const delayedFeedLag = 20 * time.Minute

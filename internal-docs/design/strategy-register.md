@@ -84,7 +84,7 @@ close (`core-sleeve.md`, "Decision, trend and size").
 
 A bucket is the kind of proposal row a rule serves. Neither bucket is
 pre-authorisable: neither can join the
-[pre-authorised buckets](../../docs/docs/understand/glossary.md) whose rows
+[pre-authorised buckets](../../docs/understand/glossary.md) whose rows
 Canary places by itself. The loader allows one entry per rule, so there is one
 `timed-holding-v1` entry at a time.
 

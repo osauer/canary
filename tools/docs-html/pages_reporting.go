@@ -8,7 +8,7 @@ package main
 // path rather than under an individual consumer such as Recon or Edge.
 func init() {
 	reporting := pageSpec{
-		Source:      "docs/docs/start/reporting.md",
+		Source:      "docs/start/reporting.md",
 		Section:     "start",
 		NavTitle:    "Set up broker reporting",
 		Summary:     "Create the shared IBKR Activity Flex Query, store its token safely, and prove statement-backed features are current.",
@@ -18,7 +18,7 @@ func init() {
 
 	insertAt := len(pages)
 	for i, page := range pages {
-		if page.Source == "docs/docs/start/install.md" {
+		if page.Source == "docs/start/install.md" {
 			insertAt = i + 1
 			break
 		}

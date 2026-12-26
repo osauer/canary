@@ -43,7 +43,7 @@ Nothing is written on install. It has three keys: `admission_contract`,
 `max_stock_pct_nlv` and `max_underlying_stock_pct_nlv` (NLV is the account's
 net liquidation value). A table written without all three leaves the
 constitution's capital tier unapproved
-([risk policy guide](../../docs/docs/understand/risk-policy.md)), and that
+([risk policy guide](../../docs/understand/risk-policy.md)), and that
 holds `--max` sizing. With `admission_contract = "stock-entry-v1"`, every
 long-stock increase goes through this same review.
 

@@ -14,9 +14,9 @@ For the standard CLI and local MCP server, which send no orders:
 curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh
 ~~~
 
-For Claude Desktop, download `canary.mcpb` from the assets below. For order submission, choose a `canary-trading-__VERSION__-*` archive and follow the [trading guide](https://github.com/osauer/canary/blob/__VERSION__/docs/docs/operate/orders.md) and [security guidance](https://github.com/osauer/canary/blob/__VERSION__/SECURITY.md).
+For Claude Desktop, download `canary.mcpb` from the assets below. For order submission, choose a `canary-trading-__VERSION__-*` archive and follow the [trading guide](https://github.com/osauer/canary/blob/__VERSION__/docs/operate/orders.md) and [security guidance](https://github.com/osauer/canary/blob/__VERSION__/SECURITY.md).
 
-Requires a local TWS or IB Gateway session on macOS, Linux or Windows through WSL. See the [installation guide](https://github.com/osauer/canary/blob/__VERSION__/docs/docs/start/install.md) for setup, signature verification and other MCP clients.
+Requires a local TWS or IB Gateway session on macOS, Linux or Windows through WSL. See the [installation guide](https://github.com/osauer/canary/blob/__VERSION__/docs/start/install.md) for setup, signature verification and other MCP clients.
 
 __GO_INSTALL__
 

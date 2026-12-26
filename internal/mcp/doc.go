@@ -12,6 +12,6 @@
 // the tool in the user's terms, names the overlapping tool to use instead
 // (canary_proposals sends option exercise to canary_opportunities), and
 // explains each parameter's meaning, default and good values, not only its
-// type. make docs-regen writes them to docs/docs/reference/mcp-tools.md, and
+// type. make docs-regen writes them to docs/reference/mcp-tools.md, and
 // make check fails when that page drifts.
 package mcp

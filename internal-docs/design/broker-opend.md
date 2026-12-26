@@ -11,7 +11,7 @@ trading on OpenD is designed but not built. The code is in `internal/broker`
 OpenD client) and the daemon's OpenD paths. The generated
 [broker-coverage.md](broker-coverage.md) shows what each capability does on
 each broker. The user page is
-[moomoo-opend.md](../../docs/docs/start/moomoo-opend.md).
+[moomoo-opend.md](../../docs/start/moomoo-opend.md).
 
 ## One broker per daemon
 

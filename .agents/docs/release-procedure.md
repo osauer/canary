@@ -137,12 +137,12 @@ Version stamps that must equal the target:
 |---|---|---|
 | `claude-plugin/.claude-plugin/plugin.json` | by hand | `make release` |
 | root `server.json` | by hand | `registry-version-check` (in `make check` and CI) |
-| `npm/canary-mcp/package.json` | by hand | `npm-mcp-check` (in `make check` and CI) |
-| `docs/mcp-server.json` | by hand (copied to `.well-known/mcp/server.json` at `pages-build`) | `release-site-check` |
-| `docs/.well-known/mcp/server-card.json` (`serverInfo.version`) | by hand | `release-site-check` |
+| `packaging/npm/canary-mcp/package.json` | by hand | `npm-mcp-check` (in `make check` and CI) |
+| `site/mcp-server.json` | by hand (copied to `.well-known/mcp/server.json` at `pages-build`) | `release-site-check` |
+| `site/.well-known/mcp/server-card.json` (`serverInfo.version`) | by hand | `release-site-check` |
 | `.github/ISSUE_TEMPLATE/bug_report.yml` placeholder | by hand | `release-site-check` |
 | landing and spoke-page `softwareVersion` (non-patch only; list in `internal/cmd/release-check/checks.go`) | by hand, committed (the pipeline pushes the candidate after this check) | `release-site-check` |
-| `docs/llms.txt` opening "Version X.Y" paragraph and `Updated:` date (non-patch only) | by hand | `release-site-check` |
+| `site/llms.txt` opening "Version X.Y" paragraph and `Updated:` date (non-patch only) | by hand | `release-site-check` |
 
 - Hosted CI runs `make check CHECK_DEPS=parity-check` and so skips
   `plugin-check`. A green CI run says nothing about the stamps. A local

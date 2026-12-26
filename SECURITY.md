@@ -27,7 +27,7 @@ Canary is a private project, not a funded program. Responses are best-effort, an
 v5 is the current line and receives every fix. v4, v3 and v2 receive safety,
 security, data-loss and broker-compatibility fixes; v2 maintenance releases
 are cut from `release/2.x`, and every applicable fix is forward-ported to
-`main`. The [release policy](docs/docs/reference/releases.md#which-versions-are-supported)
+`main`. The [release policy](docs/reference/releases.md#which-versions-are-supported)
 states which lines are supported and how `canary update` stays on yours.
 
 ## Scope
@@ -162,7 +162,7 @@ scheduler's exact proposal grant and a bucket explicitly listed in the active
 owner policy. The default list is empty. Agent-origin requests cannot obtain
 that grant, and standard binaries still compile out broker submission. The
 scheduler retains build, mode/account, freeze, evidence, preview and journal
-gates. See [pre-authorised buckets](docs/docs/operate/protection.md#pre-authorised-buckets)
+gates. See [pre-authorised buckets](docs/operate/protection.md#pre-authorised-buckets)
 for veto timing and the latched-brake exception.
 
 A recorded daemon alert proves registry publication, not phone delivery, and a
@@ -266,4 +266,4 @@ Opt-in environment variables write the raw IBKR wire protocol to disk. They are 
 | `IBKR_WIRE_RING_SIZE=N` | Bound on the in-memory ring (default 256 frames). |
 | `IBKR_PACKET_LOG_TEMPLATE=/path/to/packets.bin` | Independent low-level packet logger writing raw bytes (length-prefixed). Same sensitivity as the wire log; lower-level shape. |
 
-If you share a wire log for debugging, redact the `Symbol`, `ReqID`, and `Fields` columns where they carry account-level data. [Troubleshooting](docs/docs/start/troubleshooting.md) has the user-facing steps; this entry is the security-side warning.
+If you share a wire log for debugging, redact the `Symbol`, `ReqID`, and `Fields` columns where they carry account-level data. [Troubleshooting](docs/start/troubleshooting.md) has the user-facing steps; this entry is the security-side warning.

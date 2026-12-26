@@ -36,7 +36,7 @@ root [AGENTS.md](../../AGENTS.md).
 
 - Leveling never borrows one currency to repay another.
 - A paying currency spends at most its trade-date cash, less its working and
-  [armed](../../docs/docs/understand/glossary.md) buys, less the cushion.
+  [armed](../../docs/understand/glossary.md) buys, less the cushion.
 - A working or armed buy without a price bound stops its currency from
   paying.
 - A currency pays only when its cash rate is below the loan's rate.

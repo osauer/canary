@@ -284,7 +284,7 @@ type Flex struct {
 	Enabled bool `toml:"enabled"`
 	// QueryID is the IBKR Activity Flex Query id to fetch. Reconciliation needs
 	// the full generated reporting profile in
-	// docs/docs/reference/edge-flex.md. Required when enabled; the same query
+	// docs/reference/edge-flex.md. Required when enabled; the same query
 	// and token serve reconciliation, statement-derived equity, and Edge.
 	QueryID string `toml:"query_id"`
 	// TokenPath points to a file holding only the Flex Web Service token;

@@ -25,7 +25,7 @@ role permissions or second-person approval.
 
 ## Where controls live and who changes them
 
-[![Who controls policy, settings, analytical models, and the broker safety path](../../diagrams/policy-authority.svg)](../../diagrams/policy-authority.svg)
+[![Who controls policy, settings, analytical models, and the broker safety path](../../site/diagrams/policy-authority.svg)](../../site/diagrams/policy-authority.svg)
 
 | Control | Where it lives | What it does | How it changes |
 |---|---|---|---|

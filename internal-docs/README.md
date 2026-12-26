@@ -11,7 +11,7 @@ tested behaviour, the page is wrong: fix it in the same change. Details the
 code can state for itself live in package and type comments, and history
 lives in Git.
 
-The public handbook is in `docs/docs/`, and instructions for coding agents are
+The public handbook is in `docs/`, and instructions for coding agents are
 in the root `AGENTS.md`. `design/broker-coverage.md` is generated from
 `internal/daemon/coverage.go` by `make docs-regen`; do not edit it by hand.
 

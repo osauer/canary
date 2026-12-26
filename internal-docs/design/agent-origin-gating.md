@@ -17,7 +17,7 @@ statement is [SECURITY.md](../../SECURITY.md).
 
 Preview token, WhatIf (IBKR's check of an order without placing it) and
 the freeze are defined in the
-[glossary](../../docs/docs/understand/glossary.md).
+[glossary](../../docs/understand/glossary.md).
 
 The origins are the `OrderOrigin*` constants in `internal/rpc/rpc.go`:
 `agent`, `human-tty` and `human-paired-device`, and the daemon's own

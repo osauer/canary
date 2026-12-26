@@ -653,7 +653,7 @@ func (c *Connector) clearInactiveCandidate(symbol string) {
 // hiccup, contract-cache race) — observed on the currency-ledger
 // FX repair path, where one transient 200 suppressed an IDEALPRO route for
 // the connector's lifetime. Inactive means delisted/unknown contract
-// (docs/docs/internals/architecture.md), and steady pollers re-request every cycle, so a
+// (docs/internals/architecture.md), and steady pollers re-request every cycle, so a
 // genuinely dead name confirms within a couple of poll intervals.
 const (
 	inactiveConfirmations   = 2

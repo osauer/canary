@@ -17,7 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-// Spec thresholds, baked from docs/docs/internals/regime-dashboard.md, that
+// Spec thresholds, baked from docs/internals/regime-dashboard.md, that
 // band the rendered rows. The daemon carries its own copies of some of them
 // (the VIX/VIX3M and breadth bands among them) for streaks and threshold
 // labels.

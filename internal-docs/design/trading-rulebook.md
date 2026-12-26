@@ -4,7 +4,7 @@ The Rulebook is a checklist of 20 rules. Every minute the daemon checks them
 against the live book, to name operating mistakes that tend to repeat:
 concentration, oversized option premium, earnings mismatch, hedge sizing and
 margin headroom. Its verdicts are advisory. The public description is
-[docs/docs/understand/rulebook.md](../../docs/docs/understand/rulebook.md).
+[docs/understand/rulebook.md](../../docs/understand/rulebook.md).
 
 Canary compiles in a default set of thresholds, the baseline `rulebook-v5`
 (Version 5), in `internal/risk/rulebook_policy.go`. The owner's

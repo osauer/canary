@@ -19,7 +19,7 @@ canary reporting fx --json        # cached evidence, periods and dated gaps
 Flex queries are IBKR's configurable account statements. Enable these
 sections in the existing Activity Flex query. The sections that
 reconciliation and Edge need still apply
-([reporting setup](../../docs/docs/start/reporting.md)).
+([reporting setup](../../docs/start/reporting.md)).
 
 - Net Asset Value Summary in Base: all component fields, daily totals,
   currency.

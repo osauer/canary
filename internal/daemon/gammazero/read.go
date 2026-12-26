@@ -43,7 +43,7 @@ import (
 //     already exists, the cache keeps serving it and promotes the forced run
 //     only on success; otherwise force supersedes the in-flight/error state.
 //
-// Methodology lives in docs/docs/internals/regime-dashboard.md. The result
+// Methodology lives in docs/internals/regime-dashboard.md. The result
 // envelope's Method field carries gammaMethodToken; renderers can deep-link
 // to the disclosure.
 func (s *Service) Read(ctx context.Context, c *ibkrlib.Connector, p rpc.GammaZeroSPXParams) (*rpc.GammaZeroSPXResult, error) {

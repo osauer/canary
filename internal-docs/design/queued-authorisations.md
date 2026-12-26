@@ -233,7 +233,7 @@ a contract and side. Such rows are served with `queued` and counted as
 
 A pre-authorised record is one Canary may place under the owner's arming,
 after a notice and a veto window in which the owner can stop it (see the
-[glossary](../../docs/docs/understand/glossary.md)). One that prices off the
+[glossary](../../docs/understand/glossary.md)). One that prices off the
 regular session is due at `max(notice + veto window, open + offset)`. If it
 is found due while the session is closed, it is rescheduled, not attempted.
 

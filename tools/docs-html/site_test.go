@@ -33,9 +33,9 @@ func TestAnchorsMatchRenderedHeadings(t *testing.T) {
 		t.Fatal(err)
 	}
 	for source, output := range map[string]string{
-		"docs/docs/start/updating.md":      "docs/start/updating.html",
-		"docs/docs/start/comparison.md":    "docs/start/comparison.html",
-		"docs/docs/internals/go-client.md": "docs/internals/go-client.html",
+		"docs/start/updating.md":      "docs/start/updating.html",
+		"docs/start/comparison.md":    "docs/start/comparison.html",
+		"docs/internals/go-client.md": "docs/internals/go-client.html",
 	} {
 		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(source)))
 		if err != nil {

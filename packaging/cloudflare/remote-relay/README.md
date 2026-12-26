@@ -23,7 +23,7 @@ line. The token needs Workers Scripts Write on the intended account (Read
 suffices for `--check`).
 
 ```sh
-cd cloudflare/remote-relay
+cd packaging/cloudflare/remote-relay
 node deploy.js --check
 node deploy.js --deploy     # only after owner authorisation
 ```

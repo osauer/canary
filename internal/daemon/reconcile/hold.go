@@ -26,7 +26,7 @@ func (h Hold) Status() rpc.ReconEvaluationStatus {
 }
 
 // HoldFor judges the conditions a clean report must meet to extend
-// the clock (docs/docs/operate/reconciliation.md): the one judgement the
+// the clock (docs/operate/reconciliation.md): the one judgement the
 // evaluator acts on and recon status reports, so the status can never call
 // a hold the evaluator knows a failure. held is false when the report
 // extends the clock.

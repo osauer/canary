@@ -15,7 +15,7 @@ or recovering a daemon that refuses to start.
 
 ## What the daemon owns
 
-[![What the daemon storage layer owns and what remains outside it](../../diagrams/storage-overview.svg)](../../diagrams/storage-overview.svg)
+[![What the daemon storage layer owns and what remains outside it](../../site/diagrams/storage-overview.svg)](../../site/diagrams/storage-overview.svg)
 
 `daemon.db` holds current state, events, observations, order-safety records
 and views of the broker's statements; [the data model](#the-data-model) says
@@ -37,7 +37,7 @@ an event together. Several writers or hosts would need a different design.
 
 ## The data model
 
-[![Physical entity relationships in daemon.db schema version 11](../../diagrams/sqlite-data-model.svg)](../../diagrams/sqlite-data-model.svg)
+[![Physical entity relationships in daemon.db schema version 11](../../site/diagrams/sqlite-data-model.svg)](../../site/diagrams/sqlite-data-model.svg)
 
 The diagram shows schema version 11; the canonical definition is
 `internal/daemon/corestore/schema.go`, and the diagram build fails when the

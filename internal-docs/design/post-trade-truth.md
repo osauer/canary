@@ -4,13 +4,13 @@ Every day the daemon fetches the account's IBKR Flex statements, the
 broker's activity statements that IBKR's Flex Web Service serves. It then
 reconciles the declared capital ledger against them. That ledger holds the
 deposits, withdrawals and reconcile facts the owner declared to Canary
-([glossary](../../docs/docs/understand/glossary.md), "Capital event"). So
+([glossary](../../docs/understand/glossary.md), "Capital event"). So
 what was declared can be checked against what the broker recorded.
 
 This page is the post-trade authority contract: which source is the truth
 after a trade. It sits beside
 [risk-policy.md](risk-policy.md). The operator's daily procedure is in
-`docs/docs/operate/daily-desk.md`.
+`docs/operate/daily-desk.md`.
 
 Code: `internal/flexstmt` (a pure parser) and, in `internal/daemon`, the parts
 `flexfetch` (asking IBKR), `flexstatements` (the daily check and the kept
@@ -104,7 +104,7 @@ schema 1 file at `policy_version` 3 or later. On an older file, `cumFlowsBase`
 is the declared flows alone. The reconcile clock counts the
 days since the last reconciliation, against the limit
 `capital.max_unreconciled_days`
-([reconciliation](../../docs/docs/operate/reconciliation.md)). A clean, fresh
+([reconciliation](../../docs/operate/reconciliation.md)). A clean, fresh
 report whose equity check is inside `recon.max_equity_divergence_pct` extends
 the reconcile clock automatically. That extension is journaled with origin
 `daemon-auto` and the report id. Under statement reconciliation, a statement

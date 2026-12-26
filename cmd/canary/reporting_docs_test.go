@@ -14,7 +14,7 @@ import (
 )
 
 func TestManualReportingRecipePreservesTokenOnFailedRead(t *testing.T) {
-	data, err := os.ReadFile("../../docs/docs/start/reporting.md")
+	data, err := os.ReadFile("../../docs/start/reporting.md")
 	if err != nil {
 		t.Fatal(err)
 	}

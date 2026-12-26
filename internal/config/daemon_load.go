@@ -67,7 +67,7 @@ type IdentityError struct {
 
 // Error names the unreadable pin and points to the troubleshooting entry.
 func (e *IdentityError) Error() string {
-	return fmt.Sprintf("config %s: %s. The [gateway] pins and [trading].mode decide which broker account Canary acts on, so the daemon does not start until they read; see \"The daemon stops at start with a config error\" in docs/docs/start/troubleshooting.md", e.Path, e.Detail)
+	return fmt.Sprintf("config %s: %s. The [gateway] pins and [trading].mode decide which broker account Canary acts on, so the daemon does not start until they read; see \"The daemon stops at start with a config error\" in docs/start/troubleshooting.md", e.Path, e.Detail)
 }
 
 // LoadForDaemon reads config.toml the way the daemon starts from it. A

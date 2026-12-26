@@ -12,7 +12,7 @@ no order and does not prove that an alert reached a device.
 
 ## Dependencies and boundaries
 
-[![How observed sources become daemon-owned sensors, dependent decisions, and downstream alerts](../../diagrams/sensor-authority-pipeline.svg)](../../diagrams/sensor-authority-pipeline.svg)
+[![How observed sources become daemon-owned sensors, dependent decisions, and downstream alerts](../../site/diagrams/sensor-authority-pipeline.svg)](../../site/diagrams/sensor-authority-pipeline.svg)
 
 Gamma feeds Regime. Regime and market events feed Stress and the Rulebook. A
 dependent sensor receives the upstream result with its health and does not
@@ -24,7 +24,7 @@ history directly. Neither reads the Regime stage.
 
 ## Read the state before the number
 
-[![Freshness timeline from proactive refresh through expiry, not-due carry, and a fail-closed gap](../../diagrams/sensor-freshness-timeline.svg)](../../diagrams/sensor-freshness-timeline.svg)
+[![Freshness timeline from proactive refresh through expiry, not-due carry, and a fail-closed gap](../../site/diagrams/sensor-freshness-timeline.svg)](../../site/diagrams/sensor-freshness-timeline.svg)
 
 A successful refresh replaces the last-good result as a whole. A failed
 refresh leaves the older result visible with its original time and an

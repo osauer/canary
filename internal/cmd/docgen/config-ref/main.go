@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-// Config-ref emits docs/docs/reference/config.md from two kinds of
+// Config-ref emits docs/reference/config.md from two kinds of
 // sources:
 //
 //   - Struct tables (structSources): AST-parse a Go file's root struct
@@ -41,7 +41,7 @@ import (
 )
 
 const (
-	defaultOutput = "docs/docs/reference/config.md"
+	defaultOutput = "docs/reference/config.md"
 	envPrefix     = "// docgen:env "
 )
 

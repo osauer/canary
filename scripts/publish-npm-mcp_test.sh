@@ -10,7 +10,7 @@ tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/canary-publish-npm-mcp-test.XXXXXX")
 trap 'rm -rf "$tmpdir"' EXIT HUP INT TERM
 
 pkg_copy="$tmpdir/canary-mcp"
-cp -R "$repo_root/npm/canary-mcp" "$pkg_copy"
+cp -R "$repo_root/packaging/npm/canary-mcp" "$pkg_copy"
 node -e '
 const fs = require("fs");
 const p = process.argv[1];

@@ -26,9 +26,9 @@ import (
 
 const (
 	publicBaseURL = "https://osauer.dev/canary/"
-	// hubOutput is the handbook index. The site root is docs/, so the public
-	// /canary/docs/ prefix lands at docs/docs/ on disk.
-	hubOutput = "docs/docs/index.html"
+	// hubOutput is the handbook index. The static site root is site/, so the
+	// public /canary/docs/ prefix lands at site/docs/ in the virtual output tree.
+	hubOutput = "site/docs/index.html"
 	hubHref   = "docs/"
 )
 
@@ -106,20 +106,20 @@ type pageSpec struct {
 
 func (p pageSpec) planned() bool { return p.Status == statusPlanned }
 
-// output is the published HTML path. Markdown sits beside the HTML it
-// produces, so the source path is the URL and there is no mapping to keep
-// honest. Planned pages declare Page directly because they have no source yet.
+// output is the published HTML path in the virtual site/ tree. Markdown in
+// docs/<section>/<page>.md publishes to site/docs/<section>/<page>.html.
+// Planned pages declare Page directly because they have no source yet.
 func (p pageSpec) output() string {
 	if p.planned() {
 		return p.Page
 	}
-	return strings.TrimSuffix(p.Source, ".md") + ".html"
+	return "site/" + strings.TrimSuffix(p.Source, ".md") + ".html"
 }
 
 var pages = []pageSpec{
 	// ---- Start -------------------------------------------------------------
 	{
-		Source:      "docs/docs/start/install.md",
+		Source:      "docs/start/install.md",
 		Section:     "start",
 		NavTitle:    "Install and first run",
 		Summary:     "Prerequisites, the install paths, and the first commands that prove the gateway is reachable.",
@@ -127,29 +127,29 @@ var pages = []pageSpec{
 		Status:      statusPublished,
 	},
 	{
-		Source:      "docs/docs/start/hosts.md",
+		Source:      "docs/start/hosts.md",
 		Section:     "start",
 		NavTitle:    "Connect an MCP host",
 		Summary:     "Wiring Claude Desktop, Claude Code, Cursor, and Zed to the local server, and checking the connection.",
 		Description: "Connect Interactive Brokers (IBKR) via IB Gateway or TWS to Claude Desktop, Claude Code, Cursor, Zed, or any stdio MCP host with Canary or npx @osauer/canary-mcp.",
 		Status:      statusPublished,
 		Legacy: []string{
-			"docs/interactive-brokers-mcp-server/index.html",
-			"docs/claude-desktop-interactive-brokers/index.html",
-			"docs/connect-claude-to-ibkr/index.html",
+			"site/interactive-brokers-mcp-server/index.html",
+			"site/claude-desktop-interactive-brokers/index.html",
+			"site/connect-claude-to-ibkr/index.html",
 		},
 	},
 	{
-		Source:      "docs/docs/start/comparison.md",
+		Source:      "docs/start/comparison.md",
 		Section:     "start",
 		NavTitle:    "Canary vs IBKR's official MCP connector",
 		Summary:     "Row-by-row comparison of Canary, IBKR's hosted MCP connector (including Autonomous Trading), and community wrappers.",
 		Description: "Side-by-side comparison of Canary, Interactive Brokers' official hosted MCP connector (Review & Approve and Autonomous Trading), and open-source TWS wrappers.",
 		Status:      statusPublished,
-		Legacy:      []string{"docs/canary-vs-ibkr-mcp-connector/index.html"},
+		Legacy:      []string{"site/canary-vs-ibkr-mcp-connector/index.html"},
 	},
 	{
-		Source:      "docs/docs/start/your-llm.md",
+		Source:      "docs/start/your-llm.md",
 		Section:     "start",
 		NavTitle:    "Connect the LLM you already use",
 		Summary:     "Connect an Interactive Brokers account to Claude, Cursor or another MCP host, and where the data goes.",
@@ -157,7 +157,7 @@ var pages = []pageSpec{
 		Status:      statusPublished,
 	},
 	{
-		Source:      "docs/docs/start/agentic-trading.md",
+		Source:      "docs/start/agentic-trading.md",
 		Section:     "start",
 		NavTitle:    "Agentic trading",
 		Summary:     "What an AI agent can do on an Interactive Brokers account, and what it takes to send an order.",
@@ -165,16 +165,16 @@ var pages = []pageSpec{
 		Status:      statusPublished,
 	},
 	{
-		Source:      "docs/docs/start/first-session.md",
+		Source:      "docs/start/first-session.md",
 		Section:     "start",
 		NavTitle:    "Your first session",
 		Summary:     "A guided half hour: read the account, run the brief, inspect the rulebook, and interpret what comes back.",
 		Description: "A seven-step walkthrough of a first Canary session: gateway health, account, positions, the daily brief, rulebook and policy reads, named-symbol technicals, and the same reads through an agent.",
 		Status:      statusPublished,
-		Legacy:      []string{"docs/portfolio-review-with-claude-ibkr/index.html"},
+		Legacy:      []string{"site/portfolio-review-with-claude-ibkr/index.html"},
 	},
 	{
-		Source:      "docs/docs/start/ibkr-hong-kong-singapore.md",
+		Source:      "docs/start/ibkr-hong-kong-singapore.md",
 		Section:     "start",
 		NavTitle:    "Hong Kong and Singapore accounts",
 		Summary:     "The same gateway steps, base currency in HKD, SGD or yen, the Asian exchange calendars, and when to run the brief.",
@@ -182,7 +182,7 @@ var pages = []pageSpec{
 		Status:      statusPublished,
 	},
 	{
-		Source:      "docs/docs/start/moomoo-opend.md",
+		Source:      "docs/start/moomoo-opend.md",
 		Section:     "start",
 		NavTitle:    "Moomoo and Futu (experimental)",
 		Summary:     "Read a moomoo or Futu account through OpenD: set-up, what you get, what you don't, and how far it has been tested.",
@@ -190,16 +190,16 @@ var pages = []pageSpec{
 		Status:      statusPublished,
 	},
 	{
-		Source:      "docs/docs/start/updating.md",
+		Source:      "docs/start/updating.md",
 		Section:     "start",
 		NavTitle:    "Updating",
 		Summary:     "Update the binary, the Desktop extension, S&P 500 membership, calendars, and local process state.",
 		Description: "How to update the Canary binary, Desktop extension, S&P 500 membership, calendars, and local process state.",
 		Status:      statusPublished,
-		Legacy:      []string{"docs/guides/updating.html"},
+		Legacy:      []string{"site/guides/updating.html"},
 	},
 	{
-		Source:      "docs/docs/start/troubleshooting.md",
+		Source:      "docs/start/troubleshooting.md",
 		Section:     "start",
 		NavTitle:    "Troubleshooting",
 		Summary:     "Gateway not reachable, stale quotes, a daemon that will not start, and the logs that answer each one.",
@@ -209,7 +209,7 @@ var pages = []pageSpec{
 
 	// ---- Operate -----------------------------------------------------------
 	{
-		Source:      "docs/docs/operate/daily-desk.md",
+		Source:      "docs/operate/daily-desk.md",
 		Section:     "operate",
 		NavTitle:    "The daily desk",
 		Summary:     "A working routine from the morning brief through discipline and protection to the after-close read.",
@@ -217,16 +217,16 @@ var pages = []pageSpec{
 		Status:      statusPublished,
 	},
 	{
-		Source:      "docs/docs/operate/agents.md",
+		Source:      "docs/operate/agents.md",
 		Section:     "operate",
 		NavTitle:    "Working with agents",
 		Summary:     "Workflows, limits, and worked examples for driving Canary from an MCP host.",
 		Description: "Practical workflows, limits, and examples for using Canary through an MCP host.",
 		Status:      statusPublished,
-		Legacy:      []string{"docs/guides/agentic-use.html"},
+		Legacy:      []string{"site/guides/agentic-use.html"},
 	},
 	{
-		Source:      "docs/docs/operate/app.md",
+		Source:      "docs/operate/app.md",
 		Section:     "operate",
 		NavTitle:    "The paired app",
 		Summary:     "Running canary app, pairing a phone, the event stream, and opt-in push notifications.",
@@ -234,7 +234,7 @@ var pages = []pageSpec{
 		Status:      statusPublished,
 	},
 	{
-		Source:      "docs/docs/operate/alerts.md",
+		Source:      "docs/operate/alerts.md",
 		Section:     "operate",
 		NavTitle:    "Alerts and notifications",
 		Summary:     "What raises an alert, where it is delivered, how delivery is proven, and how to tune the noise down.",
@@ -242,7 +242,7 @@ var pages = []pageSpec{
 		Status:      statusPublished,
 	},
 	{
-		Source:      "docs/docs/operate/orders.md",
+		Source:      "docs/operate/orders.md",
 		Section:     "operate",
 		NavTitle:    "Constrained orders and the trading build",
 		Summary:     "The read-only default, the constrained order lifecycle that remains, and the separate opt-in trading build.",
@@ -250,7 +250,7 @@ var pages = []pageSpec{
 		Status:      statusPublished,
 	},
 	{
-		Source:      "docs/docs/operate/protection.md",
+		Source:      "docs/operate/protection.md",
 		Section:     "operate",
 		NavTitle:    "Protection and risk reduction",
 		Summary:     "Trailing-stop and risk-reduction proposals, per-row blockers, and how a proposal becomes an order.",
@@ -258,7 +258,7 @@ var pages = []pageSpec{
 		Status:      statusPublished,
 	},
 	{
-		Source:      "docs/docs/operate/cash.md",
+		Source:      "docs/operate/cash.md",
 		Section:     "operate",
 		NavTitle:    "Cash management",
 		Summary:     "The cash sweep and currency leveling: their own policy section, their own authority, and how each order is bounded.",
@@ -266,7 +266,7 @@ var pages = []pageSpec{
 		Status:      statusPublished,
 	},
 	{
-		Source:      "docs/docs/operate/cash-ledger.md",
+		Source:      "docs/operate/cash-ledger.md",
 		Section:     "operate",
 		NavTitle:    "Settlement evidence for the cash sweep",
 		Summary:     "Why a currency in the cash sweep reads settlement_unknown, which sources prove its settled cash, and how to clear it.",
@@ -274,7 +274,7 @@ var pages = []pageSpec{
 		Status:      statusPublished,
 	},
 	{
-		Source:      "docs/docs/operate/reconciliation.md",
+		Source:      "docs/operate/reconciliation.md",
 		Section:     "operate",
 		NavTitle:    "Reconciliation",
 		Summary:     "Matching broker statement flows against the declared capital ledger, and handling the lines that will not match.",
@@ -284,17 +284,17 @@ var pages = []pageSpec{
 
 	// ---- Understand --------------------------------------------------------
 	{
-		Source:      "docs/docs/understand/concepts.md",
+		Source:      "docs/understand/concepts.md",
 		Section:     "understand",
 		NavTitle:    "Concepts",
 		Summary:     "Calendars, regime, stress, market events, protective stops, gamma, and breadth in one mental model.",
 		Description: "What the load-bearing market, portfolio, and data-quality context surfaces measure, and how to read them without mis-acting on the output.",
 		Layout:      "architecture",
 		Status:      statusPublished,
-		Legacy:      []string{"docs/concepts.html"},
+		Legacy:      []string{"site/concepts.html"},
 	},
 	{
-		Source:      "docs/docs/understand/edge.md",
+		Source:      "docs/understand/edge.md",
 		Section:     "understand",
 		NavTitle:    "Canary Edge",
 		Summary:     "Broker-truth account P/L, fixed-horizon decision price impact, option actuals, and the coverage that bounds every result.",
@@ -303,27 +303,27 @@ var pages = []pageSpec{
 		Status:      statusPublished,
 	},
 	{
-		Source:      "docs/docs/understand/sensors.md",
+		Source:      "docs/understand/sensors.md",
 		Section:     "understand",
 		NavTitle:    "Sensors",
 		Summary:     "How each measurement establishes authority and freshness, and how a gap fails closed instead of guessing.",
 		Description: "How Canary Gamma, Regime, Stress, Rulebook, and market-event sensors establish authority, freshness, last-good context, and fail-closed data quality.",
 		Layout:      "architecture",
 		Status:      statusPublished,
-		Legacy:      []string{"docs/sensors.html"},
+		Legacy:      []string{"site/sensors.html"},
 	},
 	{
-		Source:      "docs/docs/understand/policy.md",
+		Source:      "docs/understand/policy.md",
 		Section:     "understand",
 		NavTitle:    "Trading policy",
 		Summary:     "Who decides the risk boundaries, what the daemon evaluates, and what never becomes submit authority.",
 		Description: "Who decides trading policy in Canary, what the daemon does today, how controls change, and what remains an explicit human decision.",
 		Layout:      "architecture",
 		Status:      statusPublished,
-		Legacy:      []string{"docs/policies.html"},
+		Legacy:      []string{"site/policies.html"},
 	},
 	{
-		Source:      "docs/docs/understand/rulebook.md",
+		Source:      "docs/understand/rulebook.md",
 		Section:     "understand",
 		NavTitle:    "The rulebook",
 		Summary:     "The advisory rules, what each one is protecting against, and how a breach is reported.",
@@ -332,7 +332,7 @@ var pages = []pageSpec{
 		Status:      statusPublished,
 	},
 	{
-		Source:      "docs/docs/understand/risk-policy.md",
+		Source:      "docs/understand/risk-policy.md",
 		Section:     "understand",
 		NavTitle:    "Writing a risk policy",
 		Summary:     "Turning a personal risk mandate into the policy file: limits, drawdown ladder, overrides, and review.",
@@ -340,7 +340,7 @@ var pages = []pageSpec{
 		Status:      statusPublished,
 	},
 	{
-		Source:      "docs/docs/understand/market-data.md",
+		Source:      "docs/understand/market-data.md",
 		Section:     "understand",
 		NavTitle:    "Market data and entitlements",
 		Summary:     "Which subscriptions produce real-time data, what delayed and frozen mean, and how freshness is reported.",
@@ -349,7 +349,7 @@ var pages = []pageSpec{
 		Status:      statusPublished,
 	},
 	{
-		Source:      "docs/docs/understand/glossary.md",
+		Source:      "docs/understand/glossary.md",
 		Section:     "understand",
 		NavTitle:    "Glossary",
 		Summary:     "One place for the terms the other pages assume: NLV, R-multiple, zero gamma, last-good, fingerprint.",
@@ -359,7 +359,7 @@ var pages = []pageSpec{
 
 	// ---- Reference ---------------------------------------------------------
 	{
-		Source:      "docs/docs/reference/cli.md",
+		Source:      "docs/reference/cli.md",
 		Section:     "reference",
 		NavTitle:    "CLI",
 		Summary:     "Every Canary subcommand with its flags and usage, generated from the command registry in the binary.",
@@ -367,25 +367,25 @@ var pages = []pageSpec{
 		Status:      statusPublished,
 	},
 	{
-		Source:      "docs/docs/reference/mcp-tools.md",
+		Source:      "docs/reference/mcp-tools.md",
 		Section:     "reference",
 		NavTitle:    "MCP tools",
 		Summary:     "Every tool exposed by canary mcp, with parameters and invocation guidance. Generated from the registry.",
 		Description: "Generated reference for every tool exposed by canary mcp, including parameters and invocation guidance.",
 		Status:      statusPublished,
-		Legacy:      []string{"docs/reference/mcp-tools.html"},
+		Legacy:      []string{"site/reference/mcp-tools.html"},
 	},
 	{
-		Source:      "docs/docs/reference/config.md",
+		Source:      "docs/reference/config.md",
 		Section:     "reference",
 		NavTitle:    "Configuration",
 		Summary:     "TOML configuration, policy files, runtime platform settings, and environment variables.",
 		Description: "Generated reference for Canary TOML configuration, policy files, runtime platform settings, and environment variables.",
 		Status:      statusPublished,
-		Legacy:      []string{"docs/reference/config.html"},
+		Legacy:      []string{"site/reference/config.html"},
 	},
 	{
-		Source:      "docs/docs/reference/edge-flex.md",
+		Source:      "docs/reference/edge-flex.md",
 		Section:     "reference",
 		NavTitle:    "Reporting Flex query",
 		Summary:     "The exact shared Flex sections and fields Canary validates, generated from the parser manifest.",
@@ -393,7 +393,7 @@ var pages = []pageSpec{
 		Status:      statusPublished,
 	},
 	{
-		Source:      "docs/docs/reference/releases.md",
+		Source:      "docs/reference/releases.md",
 		Section:     "reference",
 		NavTitle:    "Releases and support",
 		Summary:     "Version scheme, what a release contains, how signatures are verified, and which versions are supported.",
@@ -403,54 +403,54 @@ var pages = []pageSpec{
 
 	// ---- Under the hood ----------------------------------------------------
 	{
-		Source:      "docs/docs/internals/architecture.md",
+		Source:      "docs/internals/architecture.md",
 		Section:     "internals",
 		NavTitle:    "Architecture",
 		Summary:     "Runtime processes, typed contracts, external data flows, state ownership, and deployment boundaries.",
 		Description: "System architecture, protocols, external data flows, process boundaries, and local persistence for Canary.",
 		Layout:      "architecture",
 		Status:      statusPublished,
-		Legacy:      []string{"docs/architecture.html"},
+		Legacy:      []string{"site/architecture.html"},
 	},
 	{
-		Source:      "docs/docs/internals/storage.md",
+		Source:      "docs/internals/storage.md",
 		Section:     "internals",
 		NavTitle:    "Storage",
 		Summary:     "Why the daemon uses SQLite, how the data model follows from its job, and how state survives a restart.",
 		Description: "How the Canary daemon preserves state and evidence with SQLite, why the model exists, how data moves, and where the design must evolve.",
 		Layout:      "architecture",
 		Status:      statusPublished,
-		Legacy:      []string{"docs/database.html"},
+		Legacy:      []string{"site/database.html"},
 	},
 	{
-		Source:      "docs/docs/internals/protocol.md",
+		Source:      "docs/internals/protocol.md",
 		Section:     "internals",
 		NavTitle:    "TWS wire protocol",
 		Summary:     "Coverage and semantic fingerprints for the clean-room Go implementation of the TWS protocol.",
 		Description: "Coverage and semantic fingerprints for the clean-room Go implementation of the Interactive Brokers TWS wire protocol.",
 		Status:      statusPublished,
-		Legacy:      []string{"docs/reference/protocol.html"},
+		Legacy:      []string{"site/reference/protocol.html"},
 	},
 	{
-		Source:      "docs/docs/internals/regime-dashboard.md",
+		Source:      "docs/internals/regime-dashboard.md",
 		Section:     "internals",
 		NavTitle:    "Regime dashboard contract",
 		Summary:     "Source quality, cluster logic, lifecycle decisions, and the evidence required before policy changes ship.",
 		Description: "Contract for the broad-market risk dashboard, source quality, cluster logic, lifecycle decisions, and policy evidence.",
 		Status:      statusPublished,
-		Legacy:      []string{"docs/specs/risk-regime-dashboard.html"},
+		Legacy:      []string{"site/specs/risk-regime-dashboard.html"},
 	},
 	{
-		Source:      "docs/docs/internals/gamma-cache.md",
+		Source:      "docs/internals/gamma-cache.md",
 		Section:     "internals",
 		NavTitle:    "Gamma cache persistence",
 		Summary:     "Design and invalidation semantics for the daemon's persistent dealer zero-gamma cache.",
 		Description: "Design and invalidation semantics for the daemon's persistent dealer zero-gamma cache.",
 		Status:      statusPublished,
-		Legacy:      []string{"docs/design/gamma-zero-cache-persistence.html"},
+		Legacy:      []string{"site/design/gamma-zero-cache-persistence.html"},
 	},
 	{
-		Source:      "docs/docs/internals/display-stream.md",
+		Source:      "docs/internals/display-stream.md",
 		Section:     "internals",
 		NavTitle:    "Continuous display stream",
 		Summary:     "The frame contract of canary market --watch --json, the connector's lock order, and how the stream shuts down.",
@@ -458,22 +458,22 @@ var pages = []pageSpec{
 		Status:      statusPublished,
 	},
 	{
-		Source:      "docs/docs/internals/go-client.md",
+		Source:      "docs/internals/go-client.md",
 		Section:     "internals",
 		NavTitle:    "Go TWS API & daemon client",
 		Summary:     "Using pkg/ibkr, pkg/ibkr/twssim, pkg/canary, pkg/canaryrpc, and pkg/canarytest from Go programs.",
 		Description: "Clean-room Go client for Interactive Brokers TWS/IB Gateway (pkg/ibkr), loopback simulator (pkg/ibkr/twssim), and local Canary daemon Unix-socket client (pkg/canary).",
 		Status:      statusPublished,
-		Legacy:      []string{"docs/go-interactive-brokers-tws-api/index.html"},
+		Legacy:      []string{"site/go-interactive-brokers-tws-api/index.html"},
 	},
 	{
-		Source:      "docs/docs/internals/packaging.md",
+		Source:      "docs/internals/packaging.md",
 		Section:     "internals",
 		NavTitle:    "Packaging and distribution",
 		Summary:     "What each published artifact contains, how it is signed, and the boundary every channel ships with.",
 		Description: "How Canary is packaged and distributed: the plugin, the Claude Desktop bundle, directory metadata, signing, and the read-only boundary each channel ships with.",
 		Status:      statusPublished,
-		Legacy:      []string{"docs/guides/marketplace-readiness.html"},
+		Legacy:      []string{"site/guides/marketplace-readiness.html"},
 	},
 }
 
@@ -658,7 +658,7 @@ func socialHeadHTML(_ pageSpec, title, description, canonical string) string {
 // siteURL is the public URL of a repository output path. Directory indexes
 // publish as the directory.
 func siteURL(output string) string {
-	rel := strings.TrimPrefix(filepath.ToSlash(output), "docs/")
+	rel := strings.TrimPrefix(filepath.ToSlash(output), "site/")
 	return publicBaseURL + strings.TrimSuffix(rel, "index.html")
 }
 
@@ -957,7 +957,7 @@ func renderRedirect(from string, page pageSpec) ([]byte, error) {
 		Notice                   template.HTML
 	}{
 		Target:    filepath.ToSlash(target),
-		Canonical: publicBaseURL + strings.TrimPrefix(filepath.ToSlash(page.output()), "docs/"),
+		Canonical: publicBaseURL + strings.TrimPrefix(filepath.ToSlash(page.output()), "site/"),
 		Title:     page.NavTitle,
 		Notice:    generatorNotice,
 	})
@@ -1025,7 +1025,7 @@ func (r *siteRenderer) rewriteDestination(page pageSpec, output string, destinat
 			return []byte(parsed.String())
 		}
 	}
-	if strings.HasPrefix(resolved, "docs/") && !strings.HasSuffix(resolved, ".md") && r.tracked[resolved] {
+	if strings.HasPrefix(resolved, "site/") && !strings.HasSuffix(resolved, ".md") && r.tracked[resolved] {
 		if outputDir == sourceDir {
 			return destination
 		}
@@ -1087,7 +1087,7 @@ func decorateArchitecture(body string, headings []headingInfo, onThisPage string
 }
 
 func relativeRootPrefix(output string) string {
-	rel, err := filepath.Rel(filepath.Dir(output), "docs")
+	rel, err := filepath.Rel(filepath.Dir(output), "site")
 	if err != nil || rel == "." {
 		return ""
 	}
@@ -1166,7 +1166,7 @@ func validateManifest(tracked map[string]bool) error {
 				return fmt.Errorf("duplicate legacy path %s", legacy)
 			}
 			declaredOutput[legacy] = true
-			if !strings.HasPrefix(legacy, "docs/") {
+			if !strings.HasPrefix(legacy, "site/") {
 				return fmt.Errorf("legacy redirect %s is outside the published site tree", legacy)
 			}
 			if tracked[legacy] {
@@ -1180,7 +1180,7 @@ func validateManifest(tracked map[string]bool) error {
 		if !strings.HasPrefix(path, "docs/") || !strings.HasSuffix(path, ".md") {
 			continue
 		}
-		if tracked[strings.TrimSuffix(path, ".md")+".html"] && !declaredSource[path] {
+		if tracked["site/"+strings.TrimSuffix(path, ".md")+".html"] && !declaredSource[path] {
 			undeclared = append(undeclared, path)
 		}
 	}
@@ -1270,7 +1270,7 @@ func run(root, outputRoot string) (int, error) {
 		return 0, err
 	}
 	for _, item := range items {
-		relative, ok := strings.CutPrefix(filepath.ToSlash(item.path), "docs/")
+		relative, ok := strings.CutPrefix(filepath.ToSlash(item.path), "site/")
 		if !ok || relative == "" {
 			return 0, fmt.Errorf("generated path is outside the site root: %s", item.path)
 		}

@@ -685,7 +685,7 @@ var RegimeClusterNames = []string{"vol", "credit", "funding", "fx", "gamma", "br
 const RegimeVerdictFloor = 3
 
 // RegimeCurrencyPolicyVersion identifies the input-currency policy a decision
-// event was produced under (docs/docs/internals/regime-dashboard.md, "How
+// event was produced under (docs/internals/regime-dashboard.md, "How
 // inputs report currency").
 // Behaviour changes in how inputs report currency alter the daily fingerprint
 // sequence, so the calibration corpus has to be partitionable: a backtest must
@@ -928,7 +928,7 @@ func EvaluateRegimeEligibility(in RegimeEligibilityInput) *RegimeEligibility {
 	out := &RegimeEligibility{}
 	// Currency is an allowlist on fresh, never a denylist of known-bad classes:
 	// a class added later must fail closed until its authority is decided
-	// (docs/docs/internals/regime-dashboard.md, "How inputs report currency").
+	// (docs/internals/regime-dashboard.md, "How inputs report currency").
 	if !in.Fresh || !RegimeCurrencyMayConfirm(in.FreshnessClass) {
 		// A row that earned eligibility in its window keeps it through its
 		// own not-due window: no newer observation can exist, so the close

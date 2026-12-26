@@ -285,11 +285,11 @@ else
 fi
 
 # The site serves a privacy notice at the address the README names.
-privacy_page="$repo_root/docs/privacy/index.html"
+privacy_page="$repo_root/site/privacy/index.html"
 if [ -f "$privacy_page" ]; then
-	grep -q 'github.com/osauer/canary/blob/main/PRIVACY.md' "$privacy_page" || fail "docs/privacy/index.html must lead to PRIVACY.md"
+	grep -q 'github.com/osauer/canary/blob/main/PRIVACY.md' "$privacy_page" || fail "site/privacy/index.html must lead to PRIVACY.md"
 else
-	fail "docs/privacy/index.html is missing (https://osauer.dev/canary/privacy/)"
+	fail "site/privacy/index.html is missing (https://osauer.dev/canary/privacy/)"
 fi
 
 if [ "$failures" -gt 0 ]; then

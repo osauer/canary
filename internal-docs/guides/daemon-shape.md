@@ -19,7 +19,7 @@ The root is `internal/daemon` itself. A part is a package below it.
 
 | Rule | In the list |
 |---|---|
-| **One job per package.** A part says its job in its package comment and stands in the [architecture page](../../docs/docs/internals/architecture.md)'s table. | `doc` |
+| **One job per package.** A part says its job in its package comment and stands in the [architecture page](../../docs/internals/architecture.md)'s table. | `doc` |
 | **Dependencies point one way.** A part never imports the root, even from its tests. It imports another part, or a broker client, only where the list's `[edge]` section says so. That section is the design and changes by hand. | `edge` |
 | **Parts stay narrow.** A part imports at most 5 sibling parts; wider coupling is held in `[fanout]` and may only shrink. | `fanout` |
 | **A part exports only what someone uses.** A function, constant, variable or type that no other package names—tests and transitive exported signatures included—is not exported, and an exported signature names no hidden type. | `surface` |
@@ -39,7 +39,7 @@ every tracked package in both the default and `-tags trading` builds:
 
 | Pass | Enforces |
 |---|---|
-| `archlayer` (`vetrules.Layers`) | The ownership table in [architecture.md](../../docs/docs/internals/architecture.md): every `internal/...` package must belong to a declared layer (failing closed on unclassified packages); pure cores (`internal/risk`, `internal/rpc`, `internal/regime`, `internal/stress`, `internal/mandate`, `internal/core`, …) import no OS, network, database, broker or daemon package; input packages never decide policy; adapters (`internal/cli`, `internal/mcp`, `internal/app`, `pkg/canary`, …) never evaluate verdicts locally or open SQL databases; `internal/broker` and `pkg/futu` stay read-only. |
+| `archlayer` (`vetrules.Layers`) | The ownership table in [architecture.md](../../docs/internals/architecture.md): every `internal/...` package must belong to a declared layer (failing closed on unclassified packages); pure cores (`internal/risk`, `internal/rpc`, `internal/regime`, `internal/stress`, `internal/mandate`, `internal/core`, …) import no OS, network, database, broker or daemon package; input packages never decide policy; adapters (`internal/cli`, `internal/mcp`, `internal/app`, `pkg/canary`, …) never evaluate verdicts locally or open SQL databases; `internal/broker` and `pkg/futu` stay read-only. |
 | `typedrpc` | Adapters and external callers dispatch RPCs through `rpc.Call` with typed `api.<Method>` declarations instead of raw method strings or `rpc.Method*` constants. |
 | `checklocks` (`vetrules.CheckLocks`) | Control-flow-graph mutex and `RWMutex` ownership: sibling fields inside an embedded-mutex inner struct (`mu struct { sync.Mutex; ... }`) require holding that lock everywhere; in daemon parts, single-mutex structs infer guarded fields from their post-construction write set and infer caller lock preconditions across `*Locked` and unexported helpers without comments; multi-mutex structs infer unambiguous single-lock write sets and fail closed requiring `// +checklocks:<mu>` (or `// +checklocks:ignore`) when ambiguous. |
 | `wallclock` (`vetrules.NoAmbientClock`) | Pure cores and clean daemon parts never read `time.Now`, `time.Since` or `time.Until` directly; pass an observed timestamp or an injected `func() time.Time`. |

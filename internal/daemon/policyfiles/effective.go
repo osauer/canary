@@ -25,7 +25,7 @@ import (
 // key that governs behaviour with its value in force, where the value comes
 // from and what it means. Meanings come from the generated help tables
 // (policy_help_generated.go, built from the struct doc comments that also
-// write docs/docs/reference/config.md), so no description is duplicated by
+// write docs/reference/config.md), so no description is duplicated by
 // hand. The view is read-only.
 
 // EffectiveInputs is what one view is assembled from: the policies in

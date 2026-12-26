@@ -4,7 +4,7 @@ The risk constitution is the owner's file of capital numbers and per-order
 limits, `~/.config/ibkr/policies/risk-policy.toml`. The name also covers the
 daemon logic that judges orders and drawdown against that file. The guide for
 the owner is
-[docs/docs/understand/risk-policy.md](../../docs/docs/understand/risk-policy.md).
+[docs/understand/risk-policy.md](../../docs/understand/risk-policy.md).
 
 Four parts of the file can refuse an order:
 

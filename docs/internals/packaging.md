@@ -17,8 +17,8 @@ release scripts or a package manifest.
   tools read, apart from the statement setup launcher and order staging
   ([Staged orders](../operate/orders.md#staged-orders)).
 - MCP tool results can contain balances, positions and P&L.
-  [Privacy](../../../PRIVACY.md) covers where that data stays and
-  [Security](../../../SECURITY.md) covers release integrity and reporting.
+  [Privacy](../../PRIVACY.md) covers where that data stays and
+  [Security](../../SECURITY.md) covers release integrity and reporting.
 
 ## Claude Code plugin
 

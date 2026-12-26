@@ -17,7 +17,7 @@ without a daemon call.
 
 ## System overview
 
-[![Canary runtime architecture](../../diagrams/system-architecture.svg)](../../diagrams/system-architecture.svg)
+[![Canary runtime architecture](../../site/diagrams/system-architecture.svg)](../../site/diagrams/system-architecture.svg)
 
 Every local mode ships in the one `canary` binary (`cmd/canary`).
 
@@ -58,7 +58,7 @@ Every local mode ships in the one `canary` binary (`cmd/canary`).
 | `internal/cli` | Commands, local workflows and rendering. | Hold broker policy or state. |
 | `internal/mcp` | MCP tools over daemon contracts: reads, the statement setup launcher and order staging. Tool descriptions are product surface. | Expose a transmitting order, a limit or policy write, or a stream. |
 | `internal/app`, `internal/app/web` | The HTTP host, device auth, app state, SSE, Web Push, the relay connector; the embedded no-build PWA. | Re-evaluate risk or reach the broker. |
-| `cloudflare/remote-relay` | A Worker and Durable Object that forward framed HTTP and SSE. | Hold device grants, sessions, daemon access or broker credentials. |
+| `packaging/cloudflare/remote-relay` | A Worker and Durable Object that forward framed HTTP and SSE. | Hold device grants, sessions, daemon access or broker credentials. |
 | `internal/config`, `internal/dial`, `internal/discover`, `internal/update`, `internal/procinfo`, `internal/feedback`, `internal/redact`, `internal/publichttp`, `internal/loglevel`, `internal/logrotate`, `internal/logepisode`, `internal/xdgcache`, `internal/productidentity`, `internal/wording` | Support: operator TOML, the socket client, autostart and the daemon's instance lock, gateway discovery, self-update, process identity, the diagnostics report, the one text redactor, anonymous identity toward public sources, logging, file primitives, product naming, the spelling of words, numbers and codes. | Hold broker or runtime state. |
 | `pkg/canary`, `pkg/canaryrpc`, `pkg/canarytest` | The public Go client (`github.com/osauer/canary/v5/pkg/canary`): the tool catalogue plus the methods a desk console uses to act through the daemon; `canaryrpc` holds the wire types it shares with the daemon; `canarytest` serves them on a temporary socket for a client's tests. | Evaluate policy. The daemon checks every request against its own gates. |
 
@@ -140,7 +140,7 @@ Only a trading build compiles the send code. A standard build returns
 `ErrTradingDisabled` before it sends an order, and in either build the MCP
 server has no tool that sends, changes or cancels one. Staging is separate: it
 ships in every build and writes an untransmitted line to TWS for a person to
-transmit there ([order staging](../../../internal-docs/design/order-staging.md)).
+transmit there ([order staging](../../internal-docs/design/order-staging.md)).
 In a trading build an order takes these steps:
 
 1. A preview runs the broker's WhatIf check, which creates no order, and mints
@@ -231,7 +231,7 @@ The daemon protocol and MCP differ on purpose; only MCP is JSON-RPC 2.0.
 
 ## Data and persistence
 
-[![Canary state ownership and lifecycle](../../diagrams/data-and-persistence.svg)](../../diagrams/data-and-persistence.svg)
+[![Canary state ownership and lifecycle](../../site/diagrams/data-and-persistence.svg)](../../site/diagrams/data-and-persistence.svg)
 
 Configuration belongs to you. Daemon state and app state are separate
 authorities. `daemon.db` is the daemon's only live authority; it never falls

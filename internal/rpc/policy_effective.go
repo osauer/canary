@@ -13,7 +13,7 @@ package rpc
 //
 // It is read-only; none of its rows is authority to place an order.
 //
-// Stable JSON field names (documented in docs/docs/understand/policy.md):
+// Stable JSON field names (documented in docs/understand/policy.md):
 // sections[].id is one of PolicySection*; groups[].id is the dotted TOML or
 // settings table the rows belong to ("" for a file's top-level keys);
 // rows[].key is the full dotted path.

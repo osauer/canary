@@ -76,7 +76,7 @@ type Service struct {
 // When a store is attached, the cache's first use loads any persisted result
 // from today's NY session as the current one, so the first caller after a
 // restart skips the compute; failing that, the latest compatible prior result
-// is served as last-good context. See docs/docs/internals/gamma-cache.md for
+// is served as last-good context. See docs/internals/gamma-cache.md for
 // the cost/benefit rationale (cold combined runs can cross the 5-min
 // threshold).
 func New(deps Deps) *Service {

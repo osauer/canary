@@ -11,9 +11,9 @@ __pycache__/
 *.pyc
 
 # Cloudflare Worker local artifacts
-cloudflare/remote-relay/node_modules/
-cloudflare/remote-relay/.wrangler/
-cloudflare/remote-relay/.dev.vars
+packaging/cloudflare/remote-relay/node_modules/
+packaging/cloudflare/remote-relay/.wrangler/
+packaging/cloudflare/remote-relay/.dev.vars
 
 # Embedded Canary app test dependencies
 internal/app/web/node_modules/
@@ -42,7 +42,7 @@ tools/mcpb/node_modules/
 /*-*-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]/
 
 # Working artefacts that aren't part of the source tree. Root HTML is a
-# scratch page by definition: real pages live under docs/, built into
+# scratch page by definition: real pages live under site/ and docs/, built into
 # dist/pages for GitHub Pages. Scratch pages can carry real account figures,
 # so git refusing the add is the first line of defence;
 # scripts/check-no-account-data.sh in `make check` is the backstop.
