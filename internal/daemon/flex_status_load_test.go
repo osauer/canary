@@ -54,6 +54,9 @@ func TestFlexStatusUsesCommittedProjectionUnderPollingLoad(t *testing.T) {
 	if sub, ok := s.statementsSubsystemHealth(); !ok || !strings.Contains(sub.Message, name) {
 		t.Fatalf("unreadable report: %+v, want it named", sub)
 	}
+	if reporting, err := s.handleReportingStatus(t.Context()); err != nil || reporting.Evidence.State != rpc.ReportingEvidenceDegraded {
+		t.Fatalf("reporting status beside an unreadable report: %+v, %v; want degraded evidence", reporting, err)
+	}
 	if err := os.Remove(filepath.Join(dir, name)); err != nil {
 		t.Fatal(err)
 	}

@@ -110,6 +110,9 @@ func (s *Server) handleReportingStatus(ctx context.Context) (*rpc.ReportingStatu
 	switch {
 	case loadErr != nil:
 		result.Evidence.State = rpc.ReportingEvidenceDegraded
+	case s != nil && len(s.flex.retainedFlex.SetAside()) > 0:
+		// A saved report cannot be read: the evidence may miss what it stated.
+		result.Evidence.State = rpc.ReportingEvidenceDegraded
 	case len(allStatements) == 0:
 		result.Evidence.State = rpc.ReportingEvidenceNotReceived
 	default:
