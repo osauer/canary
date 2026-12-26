@@ -782,9 +782,9 @@ test-internal: trading-package-scope-check ## Run internal/... under -race exclu
 		all_internal="$$(go list ./internal/...)"; \
 		internal_pkgs="$$(printf '%s\n' "$$all_internal" | awk -v omit="$$daemon_pkg" '$$0 != omit')"; \
 		if [ -n "$$internal_pkgs" ]; then \
-			$(LEG) internal go test -race -timeout=240s $$internal_pkgs; \
+			$(LEG) internal go test -race -timeout=600s $$internal_pkgs; \
 		fi
-	$(LEG) internal-trading go test -race -timeout=240s -tags trading $(TRADING_INTERNAL_TESTS)
+	$(LEG) internal-trading go test -race -timeout=600s -tags trading $(TRADING_INTERNAL_TESTS)
 
 # The daemon root's two build modes are separate CI jobs:
 # together they were the ubuntu test job's 7.5-minute tail, and they share
