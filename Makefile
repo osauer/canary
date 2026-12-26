@@ -115,12 +115,12 @@ MCP_REGISTRY_AUTO_LOGIN ?= 1
 MCP_REGISTRY_LOGIN_METHOD ?= github
 STORE_COMPAT_PREVIOUS ?=
 
-.PHONY: help help-all test-sim test-sim-race test-sim-scoped test-sim-scope-check store-compat-check ci-gate-scope-check repo-layout-check commit-graph-check broker-reach-check daemon-shape-check opend-sim futu-proto-check futu-proto-regen regression-spine-check regression-spine-contract-check build install _install-built restart-daemon uninstall test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live trading-package-scope-check clean install-plugin install-plugin-refresh install-skill uninstall-skill all check check-fast commit-check go-dependencies-check consumer-listing-check consumer-build-check listing-image-check gofmt-check vet-check staticcheck-check deadcode-check govulncheck-check fmt app-check app-syntax-check app-render-check remote-relay-check npm-mcp-check release-packaging-check app-refresh app-refresh-smoke app-smoke app-smoke-read-only release _release-run _release-publish release-resume _release-resume-run release-binaries release-mcpb release-checksums release-payload-inventory-check release-registry-server registry-login homebrew-tap-update release-auth-preflight release-origin-check release-ci-wait _release-ci-wait-historical release-main-candidate-check release-controller-source-check release-source-mode-check release-tag-candidate-check release-plugin-tag-candidate-check release-github-candidate-check release-github-assets registry-publish registry-publish-verify-first release-site-check smoke smoke-build smoke-only smoke-fast version plugin-check plugin-listing-check parity-check modernize modernize-check docs-regen docs-check refresh-spx-members refresh-fund-sectors hook-version-check registry-version-check changelog-check changelog-lint changelog-lint-historical docs-html-check tracked-media-check pages-build pages-coverage earnings-list earnings-list-carry earnings-list-replace earnings-backtest account-data-check hook-behavior-check agent-config-check
+.PHONY: help help-all test-sim test-sim-race test-sim-scoped test-sim-scope-check store-compat-check ci-gate-scope-check repo-layout-check commit-graph-check broker-reach-check daemon-shape-check opend-sim futu-proto-check futu-proto-regen regression-spine-check regression-spine-contract-check build install _install-built restart-daemon uninstall test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live trading-package-scope-check clean install-plugin install-plugin-refresh install-skill uninstall-skill all check check-fast commit-check go-dependencies-check consumer-listing-check consumer-build-check listing-image-check gofmt-check vet-check staticcheck-check deadcode-check govulncheck-check fmt app-check app-syntax-check app-render-check remote-relay-check npm-mcp-check release-packaging-check app-refresh app-refresh-smoke app-smoke app-smoke-read-only release release-candidate _release-checks _release-candidate-run _release-run _release-publish release-resume _release-resume-run release-binaries release-mcpb release-checksums release-payload-inventory-check release-registry-server registry-login homebrew-tap-update release-auth-preflight release-origin-check release-ci-wait _release-ci-wait-historical release-main-candidate-check release-controller-source-check release-source-mode-check release-tag-candidate-check release-plugin-tag-candidate-check release-github-candidate-check release-github-assets registry-publish registry-publish-verify-first release-site-check smoke smoke-build smoke-only smoke-fast version plugin-check plugin-listing-check parity-check modernize modernize-check docs-regen docs-check refresh-spx-members refresh-fund-sectors hook-version-check registry-version-check changelog-check changelog-lint changelog-lint-historical docs-html-check tracked-media-check pages-build pages-coverage earnings-list earnings-list-carry earnings-list-replace earnings-backtest account-data-check hook-behavior-check agent-config-check
 
 HELP_PRIMARY := build install restart-daemon uninstall clean fmt version \
 	check-fast check test test-sim store-compat-check smoke smoke-fast \
 	docs-regen docs-check docs-html-check app-check app-render-check app-refresh \
-	release release-resume help-all
+	release-candidate release release-resume help-all
 
 help: ## List common targets (use help-all for every internal target)
 	@awk -v allow=" $(HELP_PRIMARY) " 'BEGIN {FS = ":.*##"; print "Common targets (default: help; run `make help-all` for every target):\n"} \
@@ -129,7 +129,7 @@ help: ## List common targets (use help-all for every internal target)
 	@echo
 	@echo "Common flow:  make fmt && make test && make build   (test already runs check)"
 	@echo "Daemon flow:  make restart-daemon   (builds, installs, and activates; FORCE=1 adds canary restart --force)"
-	@echo "Release flow: make release RELEASE_VERSION=vX.Y.Z   (clean committed HEAD; origin/$(MAIN_BRANCH) not ahead)"
+	@echo "Release flow: make release-candidate RELEASE_VERSION=vX.Y.Z   (checks, pushes HEAD, waits for green CI), then make release RELEASE_VERSION=vX.Y.Z"
 	@echo "              tags + pushes + cross-compiles + creates GitHub Release with binaries attached"
 
 help-all: ## List every target, including internal gate legs and release plumbing
@@ -722,7 +722,7 @@ test-support: ## Run command and Go client support tests under -race
 # only their smoke. The whole tier (about two minutes) runs in `make check`
 # when the change touches a package the daemon links (test-sim-scoped,
 # scripts/test-sim-scope.sh) and in the release body before every tag.
-# Hosted CI does not run it: a shallow clone has no local main to compare with.
+# On main the change is what the last release lacks. Hosted CI sets CHECK_SIM=0.
 test-sim: ## Run every TWS simulator scenario (real daemon against pkg/ibkr/twssim; about two minutes)
 	@# One process once took 3492.8 s; scripts/test-sim.sh runs
 	@# TEST_SIM_JOBS copies side by side, each scenario in one of them.
@@ -1158,23 +1158,30 @@ version: ## Print the version string the next build would embed
 # - origin/<MAIN_BRANCH> contains commits HEAD lacks (release would omit
 #   already-landed work)
 # - tag already exists locally or on origin
-# Sequence: local stamps, fast static lint/docs parity & TWS simulator →
-# candidate push (starts the exact full Actions matrix) → store-compat +
-# stamped build → exact-SHA Actions wait → recoverable local tag/artifact
-# assembly → final Actions/main recheck → atomic tag publish → plugin tag →
+# release-candidate: privacy gate, stamps, static lint/docs parity & TWS
+# simulator → push (starts the exact full Actions matrix) → Actions wait.
+# release: refuse a commit not on origin or not green → the same local checks
+# → store-compat + stamped build → recoverable local tag/artifact assembly → final Actions/main recheck → atomic tag publish → plugin tag →
 # staged draft GitHub release → MCP Registry & self-update proof → Homebrew tap.
 # The pipeline body (_release-run) executes in a detached worktree checked out
 # at the operator's committed HEAD, so this checkout stays free for concurrent
-# work and local edits can never leak into release artifacts. It
-# fast-forward-pushes that candidate to origin/MAIN_BRANCH once its local
-# checks have passed.
-release: ## Cut a release from an isolated worktree of committed HEAD: make release RELEASE_VERSION=vX.Y.Z [MESSAGE="..."]
+# work and local edits can never leak into release artifacts.
+release-candidate: ## Check committed HEAD, push it to its release branch and wait for green hosted CI: make release-candidate RELEASE_VERSION=vX.Y.Z
 	$(call release-guard,$@)
 	$(call require-release-version,$@)
 	@GOFLAGS= go run ./internal/cmd/release-check preflight-release "$(RELEASE_VERSION)" "$(MAIN_BRANCH)"
-	@# Nothing is pushed from this checkout. _release-run pushes the candidate
-	@# from the worktree, after the local checks that need no network have
-	@# passed on exactly that commit.
+	@GOFLAGS= go run ./internal/cmd/release-check with-release-worktree "$(RELEASE_VERSION)" "$(RELEASE_WORKTREE_ROOT)" -- \
+		$(MAKE) -C __WORKTREE__ _release-candidate-run RELEASE_PIPELINE_ENTRY=release-candidate RELEASE_VERSION=$(RELEASE_VERSION) \
+		$(if $(wildcard bin/mcp-publisher),MCP_PUBLISHER=$(CURDIR)/bin/mcp-publisher)
+
+release: ## Cut a release of a commit release-candidate proved: make release RELEASE_VERSION=vX.Y.Z [MESSAGE="..."]
+	$(call release-guard,$@)
+	$(call require-release-version,$@)
+	@GOFLAGS= go run ./internal/cmd/release-check preflight-release "$(RELEASE_VERSION)" "$(MAIN_BRANCH)"
+	@# Nothing is pushed from this checkout, and nothing starts for a commit
+	@# hosted CI has not passed: a red or unpushed one is refused here.
+	@$(MAKE) release-main-candidate-check || { echo "release: run make release-candidate RELEASE_VERSION=$(RELEASE_VERSION) first" >&2; exit 1; }
+	$(MAKE) release-ci-wait
 	@MESSAGE="$${MESSAGE:-$(RELEASE_VERSION)}" GOFLAGS= go run ./internal/cmd/release-check with-release-worktree \
 		"$(RELEASE_VERSION)" "$(RELEASE_WORKTREE_ROOT)" -- \
 		$(MAKE) -C __WORKTREE__ _release-run RELEASE_PIPELINE_ENTRY=release RELEASE_VERSION=$(RELEASE_VERSION) \
@@ -1251,7 +1258,7 @@ _release-resume-run:
 
 # Internal: release pipeline body; runs inside the worktree created by
 # `make release`. Deliberately not advertised in `make help`.
-# The release's checks before the push; _release-run holds the gate lock around
+# The static and simulator legs of _release-checks, which holds the gate lock around
 # all of them.
 _release-local-gates:
 	@# Hosted exact-SHA CI owns the complete check and test matrix. Its static
@@ -1279,23 +1286,15 @@ _release-local-gates:
 	@# run it, so a tag never ships an order path it has not driven.
 	$(MAKE) test-sim
 
-_release-run:
-	$(call release-guard,$@)
-	@if [ "$(MAKELEVEL)" -lt 1 ] || [ "$(RELEASE_PIPELINE_ENTRY)" != "release" ]; then \
-		echo "_release-run: internal pipeline body; invoke 'make release RELEASE_VERSION=vX.Y.Z'" >&2; \
-		exit 1; \
-	fi
-	$(call require-release-version,$@)
+# What a release commit must pass on this machine, before it is pushed and
+# again before it is tagged.
+_release-checks:
 	@GOFLAGS= go run ./internal/cmd/release-check plugin-version claude-plugin/.claude-plugin/plugin.json "$(RELEASE_VERSION)"
 	@if [ -n "$$(git status --porcelain)" ]; then \
-		echo "_release-run: release worktree is unexpectedly dirty" >&2; \
+		echo "_release-checks: release worktree is unexpectedly dirty" >&2; \
 		git status --short >&2; \
 		exit 1; \
 	fi
-	@# Every check from here to the push reads this worktree, whose index is
-	@# the release commit, and none changes anything outside this machine.
-	$(MAKE) release-origin-check
-	$(MAKE) account-data-check
 	@# Auth preflight before any expensive step: gh auth goes stale
 	@# between releases and used to surface only at the LAST pipeline
 	@# legs (v2.0.0 stranded twice on registry-publish). Actions OIDC is
@@ -1320,18 +1319,36 @@ _release-run:
 	@# dirty tree to the refresh, not to stray edits.
 	$(MAKE) refresh-spx-members
 	@if [ -n "$$(git status --porcelain)" ]; then \
-		echo "_release-run: refresh-spx-members produced uncommitted changes." >&2; \
-		echo "        in your main checkout: make refresh-spx-members, commit, push, then re-run \`make release\`." >&2; \
+		echo "_release-checks: refresh-spx-members produced uncommitted changes." >&2; \
+		echo "        in your main checkout: make refresh-spx-members, commit, then run \`make release-candidate\` again." >&2; \
 		git status --short >&2; \
 		exit 1; \
 	fi
 	@# Under the gate lock as one step, so no other gate starts between them.
 	./scripts/with-gate-lock.sh release $(MAKE) _release-local-gates
-	@# Land the release commit before anything expensive: the release ships
-	@# exactly this commit, and origin/$(MAIN_BRANCH) must carry it. The push
-	@# starts hosted CI, which runs while the store check and build do. Plain
-	@# push refuses non-fast-forward, so origin moving since fire aborts here.
+
+# Internal: the body of `make release-candidate`. The push publishes the
+# commit and starts hosted CI, so the privacy gate comes first.
+_release-candidate-run:
+	$(call release-guard,$@)
+	@[ "$(RELEASE_PIPELINE_ENTRY)" = release-candidate ] || { echo "$@: internal; run make release-candidate RELEASE_VERSION=vX.Y.Z" >&2; exit 1; }
+	$(call require-release-version,$@)
+	$(MAKE) release-origin-check
+	$(MAKE) account-data-check
+	$(MAKE) _release-checks
 	git push --no-follow-tags origin HEAD:$(MAIN_BRANCH)
+	$(MAKE) release-ci-wait
+
+_release-run:
+	$(call release-guard,$@)
+	@if [ "$(MAKELEVEL)" -lt 1 ] || [ "$(RELEASE_PIPELINE_ENTRY)" != "release" ]; then \
+		echo "_release-run: internal pipeline body; invoke 'make release RELEASE_VERSION=vX.Y.Z'" >&2; \
+		exit 1; \
+	fi
+	$(call require-release-version,$@)
+	$(MAKE) release-origin-check
+	$(MAKE) account-data-check
+	$(MAKE) _release-checks
 	@# Hosted CI runs no daemon against a store another build wrote. Prove
 	@# here, before the tag, that this commit starts on the previous
 	@# release's store and that release on this commit's (hermetic, the TWS
@@ -1339,34 +1356,12 @@ _release-run:
 	@# neither the environment nor the command line can name another: it is
 	@# the previous release.
 	./scripts/with-gate-lock.sh release $(MAKE) store-compat-check STORE_COMPAT_PREVIOUS=
-	@# No paper-session gate runs here. Both the place/ack/cancel round-trip
-	@# and the read-only WhatIf preflight were removed: each demanded a paper TWS login and a human dialog
-	@# click on every cut. The release no longer touches the order path at
-	@# all — neither transmit nor preview — and performs no broker write.
-	@# Build the release binary with the target version stamped BEFORE
-	@# tagging — pass VERSION explicitly so the build doesn't fall back
-	@# to `git describe` (which wouldn't see the tag yet). The smoke
-	@# script asserts `bin/canary version == $(RELEASE_VERSION)`, so the
-	@# stamp has to match.
+	@# The release is hermetic: no broker session, order or preview. What it
+	@# therefore leaves unproven is that the shipped binary talks to IBKR; run
+	@# `make smoke-fast` when the release touched the wire path.
+	@# Stamp the version explicitly: git describe cannot see the tag yet.
 	$(MAKE) build VERSION=$(RELEASE_VERSION)
-	@# No broker gate runs here. release-smoke was removed from the pipeline
-	@# with the paper round-trip and the WhatIf preflight: the release is now
-	@# hermetic and depends on no external service.
-	@#
-	@# What it asserted is not deleted — `make smoke` and `make smoke-fast`
-	@# run the identical wire invariants (quote-spy, chain-iv-source,
-	@# regime-subs, account-summary, gamma-no-wait-envelope,
-	@# status-handshake) and stay available. The reasoning: four of the six
-	@# check failures a daily operator hits within minutes, and gating a
-	@# mechanical publishing step on a live market session made releases
-	@# non-deterministic. The two that catch silently-wrong data
-	@# (chain-iv-source, regime-subs) are better run on a cadence than once
-	@# per cut, which is what the manual targets are for.
-	@#
-	@# What is no longer proven before a publish: that the shipped binary
-	@# talks to IBKR correctly at all. Run `make smoke-fast` after a release
-	@# that touched the wire path.
-	@# The push-triggered workflows have run in parallel with the local gates.
+	@# The workflows passed before this pipeline started; one may have been re-run.
 	@# Before crossing the tag boundary, require the exact candidate SHA,
 	@# workflow identity, latest rerun state, and the complete source-controlled
 	@# CI + pages job inventory to be completed/success. Missing or unavailable

@@ -119,8 +119,8 @@ incident triage (`scripts/commit-msg` and `make check` enforce this).
 
 ## Releases and publication
 
-- Release only with `make release RELEASE_VERSION=vX.Y.Z` or `make
-  release-resume`, following the [release procedure](.agents/docs/release-procedure.md),
+- Release only with `make release-candidate RELEASE_VERSION=vX.Y.Z`, then
+  `make release` once hosted CI is green, or `make release-resume`, following the [release procedure](.agents/docs/release-procedure.md),
   which also covers the older lines. Never bypass a gate, publish a tag or release
   directly, or touch the order path in a release.
 - Review every outgoing commit in the shared tree. Verify publication

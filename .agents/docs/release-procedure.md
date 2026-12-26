@@ -1,8 +1,9 @@
 # Release procedure
 
-The operating procedure for a supervised release. `make release
-RELEASE_VERSION=vX.Y.Z` is the only mechanism that tags, builds, signs,
-publishes and registers. Everything before the GO/NO-GO runs autonomously, the
+The operating procedure for a supervised release. `make release-candidate
+RELEASE_VERSION=vX.Y.Z` checks the commit, pushes it and waits for hosted CI;
+`make release RELEASE_VERSION=vX.Y.Z` is the only mechanism that tags, builds,
+signs, publishes and registers. Everything before the GO/NO-GO runs autonomously, the
 user decides once, then execution and verification run unattended. The
 Makefile is the authority for the pipeline order; where this page differs,
 the Makefile is right and this page is fixed.
@@ -87,12 +88,18 @@ last tag of that major, before its first fix:
 - `make release` ships exactly the committed HEAD. It fetches, refuses when
   the release branch has commits the checkout lacks (pull or rebase first),
   creates a detached worktree (`../canary-release-vX.Y.Z`) and runs the
-  pipeline there. The pipeline fast-forward-pushes HEAD to the release branch
-  only after its local checks have passed on that commit (stamps, changelog,
-  site, membership refresh, plugin, spine contract), so a failed check leaves nothing on the public branch. Dirty files and
+  pipeline there. It refuses a commit that is not the release branch's tip on
+  origin or that hosted CI has not passed.
+- `make release-candidate` gets a commit there, from a worktree of the same
+  name. It fast-forward-pushes HEAD only after the privacy scan and the local
+  checks have passed on it (stamps, changelog, site, membership refresh,
+  plugin, spine contract, simulator tier), so a failed check leaves nothing on
+  the public branch; then it waits for hosted CI. Fix a red run with a new
+  commit and run it again. Never push the release branch by hand instead: only
+  this target scans before the first push. Dirty files and
   later commits never ship. The worktree runs the pinned commit's Makefile, so
   a pipeline change takes effect once committed.
-- A fire lands and publishes every local commit. Snapshot `git status` and
+- A candidate lands and publishes every local commit. Snapshot `git status` and
   `git log --oneline origin/<branch>..HEAD` first.
 - Shared tree: uncommitted files or unpushed commits that are not yours mean
   another session is live. Wait, or push on its behalf; never stash its work.
@@ -141,11 +148,11 @@ Version stamps that must equal the target:
 | `site/mcp-server.json` | by hand (copied to `.well-known/mcp/server.json` at `pages-build`) | `release-site-check` |
 | `site/.well-known/mcp/server-card.json` (`serverInfo.version`) | by hand | `release-site-check` |
 | `.github/ISSUE_TEMPLATE/bug_report.yml` placeholder | by hand | `release-site-check` |
-| landing and spoke-page `softwareVersion` (non-patch only; list in `internal/cmd/release-check/checks.go`) | by hand, committed (the pipeline pushes the candidate after this check) | `release-site-check` |
+| landing and spoke-page `softwareVersion` (non-patch only; list in `internal/cmd/release-check/checks.go`) | by hand, committed (the candidate is pushed after this check) | `release-site-check` |
 | `site/llms.txt` opening "Version X.Y" paragraph and `Updated:` date (non-patch only) | by hand | `release-site-check` |
 
-- Hosted CI runs `make check CHECK_DEPS=parity-check` and so skips
-  `plugin-check`. A green CI run says nothing about the stamps. A local
+- Hosted CI runs `make check CHECK_DEPS=parity-check CHECK_SIM=0` and so skips
+  `plugin-check` and the simulator tier. A green CI run says nothing about the stamps. A local
   `make check` catches a stale root `server.json` and hook semver; the
   `release-site-check` rows are caught before the fire only by
   `make release-site-check RELEASE_VERSION=vX.Y.Z`.
@@ -168,7 +175,7 @@ Version stamps that must equal the target:
   not release evidence; it reaches the stamp gates hosted CI skips. Do not add
   a generic live-Gateway gate. Do not run the full local `make test` before
   firing: hosted CI's exact-SHA run is the
-  binding test authority, and a red suite stops the pipeline before the tag.
+  binding test authority, and `make release` does not start on a red suite.
   Hosted tests run on ubuntu only, so a suspected darwin-specific regression
   warrants a deliberate local `make test`.
 - The pipeline runs `make store-compat-check` before the tag: the release commit must start on the store the previous release
@@ -217,7 +224,8 @@ and wait. Code fixes land and re-gate first; policy questions go to the user.
 
 ## Stage 6: fire and supervise
 
-Run the pipeline in the background with its exit recorded in the log. The `;`
+The candidate goes first, and its push needs the same GO as the release. Run
+`make release-candidate`, then the pipeline, in the background with the exit recorded in the log. The `;`
 here records the status; it is the one sanctioned use:
 
 ```
@@ -227,7 +235,7 @@ make release RELEASE_VERSION=vX.Y.Z > "$LOG" 2>&1; echo "make-exit=$?" >> "$LOG"
 Success is `grep -x 'make-exit=0' "$LOG"`, never the tail's exit status. Watch the log for the first failure
 and for "Enter code"; give a device code to the user at once.
 
-What the pipeline does, in order: `account-data-check` before each branch
+Both run the same local checks, in order: `account-data-check` before any
 push, `release-auth-preflight`, `changelog-lint`, `release-site-check`,
 `refresh-spx-members`, `plugin-check`, `npm-mcp-check`,
 `regression-spine-contract-check`, fast static lint and docs parity
@@ -236,8 +244,9 @@ push, `release-auth-preflight`, `changelog-lint`, `release-site-check`,
 `daemon-shape-check`,
 `futu-proto-check`, `ci-gate-scope-check`, `changelog-check`,
 `test-sim-scope-check`, and `docs-html-check` into a temporary directory),
-`test-sim`, lands the commit on the release branch, `store-compat-check`,
-build, `release-ci-wait`, a local tag, artifact assembly, `release-ci-wait`
+`test-sim`. The candidate then pushes the commit and runs `release-ci-wait`.
+The release, which began by requiring that push and that result, goes on with
+`store-compat-check`, build, `release-ci-wait`, a local tag, artifact assembly, `release-ci-wait`
 again, an atomic push of the branch and tag, the plugin tag, a staged draft
 GitHub release that is verified and then published, the registry, a public
 self-update proof, and the Homebrew tap update (`osauer/homebrew-tap`
@@ -267,8 +276,8 @@ the trading asset.
   `canary-resume-vX.Y.Z-controller` and `-source` worktrees are kept and
   block the next resume until removed.
 - On failure the release worktree is kept and its path printed. Inspect it,
-  then `git worktree remove <path>`; a fresh `make release` pushes HEAD to
-  the branch and then refuses while it exists. The plain form succeeds on a
+  then `git worktree remove <path>`; a fresh `make release-candidate` or
+  `make release` refuses while it exists. The plain form succeeds on a
   clean worktree; if it refuses, show the owner what is left rather than
   forcing it.
 
