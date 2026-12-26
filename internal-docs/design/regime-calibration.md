@@ -160,9 +160,10 @@ warning. These rules are not visible in the tables:
   reds counted, is confirmed stress. Then the stage blanks (`stage_blanked`,
   `outage_hides_confirmation`). The rulebook latches the worse of its held
   bucket and the bucket of the stage the blank replaced
-  (`raisedByOutageFloor`). The raise proves no stage, so the latch keeps its
-  age, and what stops on an old or missing stage still stops. It stays until a
-  trading-date snapshot reads a stage again. On a closed date the latch holds
+  (`raisedByOutageFloor`). The raise reads no stage, so the raised latch
+  has no time and counts as carried: a rule applies the worse of its limits
+  and the calm ones, and stock additions and plan entries wait. It stays until
+  a trading-date snapshot reads a stage again. On a closed date the latch holds
   as it is.
 
 The severity governor (`applyRegimeSeverityGovernor`) decides how loudly a
