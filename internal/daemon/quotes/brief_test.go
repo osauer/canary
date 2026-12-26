@@ -38,10 +38,10 @@ func TestBriefPriceTakesTheBestTick(t *testing.T) {
 		dataType string
 	}{
 		{"last", Ticks{Last: 10, Bid: 8, Ask: 9, Mark: 7, Close: 6, DataType: rpc.MarketDataDelayed}, 10, rpc.MarketDataDelayed},
-		{"mid", Ticks{Bid: 8, Ask: 9, Mark: 7, Close: 6}, 8.5, rpc.MarketDataLive},
-		{"bid", Ticks{Bid: 8, Mark: 7, Close: 6}, 8, rpc.MarketDataLive},
-		{"ask", Ticks{Ask: 9, Mark: 7, Close: 6}, 9, rpc.MarketDataLive},
-		{"mark", Ticks{Mark: 7, Close: 6}, 7, rpc.MarketDataLive},
+		{"mid", Ticks{Bid: 8, Ask: 9, Mark: 7, Close: 6}, 8.5, rpc.MarketDataUnknown},
+		{"bid", Ticks{Bid: 8, Mark: 7, Close: 6}, 8, rpc.MarketDataUnknown},
+		{"ask", Ticks{Ask: 9, Mark: 7, Close: 6}, 9, rpc.MarketDataUnknown},
+		{"mark", Ticks{Mark: 7, Close: 6}, 7, rpc.MarketDataUnknown},
 		{"close", Ticks{Close: 6, DataType: rpc.MarketDataLive}, 6, rpc.MarketDataPrevClose},
 		{"nothing", Ticks{DataType: rpc.MarketDataLive}, 0, ""},
 	} {
@@ -78,5 +78,29 @@ func TestBriefLookTellsARefusalFromAFault(t *testing.T) {
 		if warned != tc.warns || (got.Refusal != nil) != (tc.warns == 0) {
 			t.Errorf("%s: %d warnings, refusal %v", tc.name, warned, got.Refusal)
 		}
+	}
+}
+
+// A print read before the gateway has said what feed it is on is of unknown
+// freshness: it is never called live, since a frozen quote on a closed market
+// arrives the same way.
+func TestBriefPriceWithoutAFeedNoticeIsNotLive(t *testing.T) {
+	got := BriefPriceOf(ReadTicksFrom(t.Context(), lookOf(nil, broker.BriefQuote{Last: 10}), "SYNX", time.Second, nil))
+	if got.Price != 10 {
+		t.Fatalf("price = %v, want the print 10", got.Price)
+	}
+	if rpc.IsLiveDataType(got.DataType) {
+		t.Errorf("data type %q reads as live for a print with no feed notice", got.DataType)
+	}
+
+	high := ReadWith52WeekHigh(t.Context(), lookOf(nil, broker.BriefQuote{Last: 10, Week52High: 12}), "SYNX", time.Second, nil)
+	if high.Price != 10 || rpc.IsLiveDataType(high.DataType) {
+		t.Errorf("52-week read: price %v, data type %q; want 10 and not live", high.Price, high.DataType)
+	}
+
+	// The control: the same print on a feed the gateway called live is live.
+	live := BriefPriceOf(ReadTicksFrom(t.Context(), lookOf(nil, broker.BriefQuote{Last: 10, FeedType: 1}), "SYNX", time.Second, nil))
+	if live.DataType != rpc.MarketDataLive {
+		t.Errorf("data type %q on a live feed, want %q", live.DataType, rpc.MarketDataLive)
 	}
 }

@@ -4,6 +4,7 @@
 package optionchain
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"time"
@@ -26,10 +27,7 @@ type Spot struct {
 // spotFromTicks resolves a brief look to a spot: last, mid, bid, ask, mark, then
 // the previous close.
 func spotFromTicks(t quotes.Ticks, asOf time.Time) Spot {
-	dataType := t.DataType
-	if dataType == "" {
-		dataType = rpc.MarketDataLive
-	}
+	dataType := cmp.Or(t.DataType, rpc.MarketDataUnknown)
 	switch {
 	case t.Last > 0:
 		return Spot{Price: t.Last, DataType: dataType, Source: "last", AsOf: asOf}
@@ -53,10 +51,7 @@ func spotFromQuote(q *rpc.Quote) Spot {
 	if q == nil || q.Price == nil || *q.Price <= 0 {
 		return Spot{}
 	}
-	dataType := q.DataType
-	if dataType == "" {
-		dataType = rpc.MarketDataLive
-	}
+	dataType := cmp.Or(q.DataType, rpc.MarketDataUnknown)
 	source := q.PriceSource
 	if source == "" {
 		source = "quote"

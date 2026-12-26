@@ -4,6 +4,7 @@
 package quotes
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"strings"
@@ -97,11 +98,10 @@ func ReadBriefPrice(ctx context.Context, c *ibkrlib.Connector, symbol string, ti
 	return BriefPriceOf(ReadTicksFrom(ctx, connectorLook(c), symbol, timeout, warnf))
 }
 
-// BriefPriceOf resolves a look's ticks to a price by the ladder above.
+// BriefPriceOf resolves a look's ticks to a price by the ladder above. A
+// price read before the gateway named its feed is labelled unknown, never live.
 func BriefPriceOf(t Ticks) BriefPrice {
-	if t.DataType == "" {
-		t.DataType = "live"
-	}
+	t.DataType = cmp.Or(t.DataType, rpc.MarketDataUnknown)
 	var price float64
 	switch {
 	case t.Last > 0:
@@ -181,6 +181,9 @@ func ReadWith52WeekHigh(ctx context.Context, look Look, symbol string, timeout t
 		out.Price = mark
 	case out.PrevClose > 0:
 		out.Price, out.DataType = out.PrevClose, rpc.MarketDataPrevClose
+	}
+	if out.Price > 0 {
+		out.DataType = cmp.Or(out.DataType, rpc.MarketDataUnknown)
 	}
 	return out
 }
