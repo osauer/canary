@@ -33,21 +33,23 @@ var ArchLayerAnalyzer = &analysis.Analyzer{
 // pureCorePackages are deterministic domain evaluators and shared contracts:
 // they perform no OS, network, database, subprocess, or broker I/O.
 var pureCorePackages = map[string]bool{
-	"internal/risk":       true,
-	"internal/rpc":        true,
-	"internal/rpc/api":    true,
-	"internal/regime":     true,
-	"internal/stress":     true,
-	"internal/edge":       true,
-	"internal/mandate":    true,
-	"internal/core":       true,
-	"internal/register":   true,
-	"internal/strategy":   true,
-	"internal/setups":     true,
-	"internal/scorecard":  true,
-	"internal/financing":  true,
-	"internal/regimerows": true,
-	"pkg/canaryrpc":       true,
+	"internal/core":          true,
+	"internal/earningsdates": true,
+	"internal/edge":          true,
+	"internal/financing":     true,
+	"internal/mandate":       true,
+	"internal/regime":        true,
+	"internal/regimerows":    true,
+	"internal/register":      true,
+	"internal/risk":          true,
+	"internal/rpc":           true,
+	"internal/rpc/api":       true,
+	"internal/scorecard":     true,
+	"internal/setups":        true,
+	"internal/strategy":      true,
+	"internal/stress":        true,
+	"internal/wording":       true,
+	"pkg/canaryrpc":          true,
 }
 
 // pureCoreForbiddenStdImports are standard-library and x/sys packages that
@@ -65,6 +67,17 @@ var pureCoreForbiddenStdImports = map[string]bool{
 	"path/filepath":       true,
 	"plugin":              true,
 	"syscall":             true,
+}
+
+// inputPackages parse or fetch raw external feeds/statements without deciding
+// trading or risk policy (docs/docs/internals/architecture.md).
+var inputPackages = map[string]bool{
+	"internal/breadth/spx": true,
+	"internal/chainrec":    true,
+	"internal/flexstmt":    true,
+	"internal/ibkrledger":  true,
+	"internal/macrosource": true,
+	"internal/marketcal":   true,
 }
 
 // supportPackages are low-level utilities that hold no broker, risk, or daemon state.
@@ -139,9 +152,15 @@ func runArchLayer(pass *analysis.Pass) (any, error) {
 		return nil, nil
 	}
 
+	unclassifiedInternal := hasPkgPrefix(relPkg, "internal") && !isClassifiedInternalPackage(relPkg)
+
 	for _, file := range pass.Files {
 		if _, ok := isNonTestProdFile(pass, file); !ok {
 			continue
+		}
+		if unclassifiedInternal {
+			pass.Reportf(file.Name.Pos(), "unclassified internal package %q; declare its layer in tools/canaryvet/archlayer.go (architecture.md)", relPkg)
+			unclassifiedInternal = false
 		}
 		checkFileImports(pass, relPkg, file)
 		checkVerdictAuthority(pass, relPkg, file)
@@ -149,6 +168,16 @@ func runArchLayer(pass *analysis.Pass) (any, error) {
 		checkTypedRPCSends(pass, relPkg, file)
 	}
 	return nil, nil
+}
+
+func isClassifiedInternalPackage(relPkg string) bool {
+	return pureCorePackages[relPkg] ||
+		inputPackages[relPkg] ||
+		supportPackages[relPkg] ||
+		isAdapterPackage(relPkg) ||
+		hasPkgPrefix(relPkg, "internal/broker") ||
+		hasPkgPrefix(relPkg, "internal/daemon") ||
+		hasPkgPrefix(relPkg, "internal/cmd")
 }
 
 func checkFileImports(pass *analysis.Pass, relPkg string, file *ast.File) {
@@ -222,6 +251,21 @@ func checkFileImports(pass *analysis.Pass, relPkg string, file *ast.File) {
 				pass.Reportf(imp.Pos(), "adapter %s must communicate through RPC contracts, never import %q directly (architecture.md)", relPkg, relImp)
 			}
 
+		case inputPackages[relPkg]:
+			if impInMod && relPkg == "internal/breadth/spx" && relImp == "internal/daemon/corestore" {
+				continue // recorded in shape-debt.txt [edge]
+			}
+			if impInMod && (hasPkgPrefix(relImp, "internal/risk") ||
+				hasPkgPrefix(relImp, "internal/daemon") ||
+				hasPkgPrefix(relImp, "internal/broker") ||
+				hasPkgPrefix(relImp, "pkg/ibkr") ||
+				hasPkgPrefix(relImp, "pkg/futu") ||
+				hasPkgPrefix(relImp, "internal/cli") ||
+				hasPkgPrefix(relImp, "internal/mcp") ||
+				hasPkgPrefix(relImp, "internal/app")) {
+				pass.Reportf(imp.Pos(), "input package %s must not decide policy or import %q (architecture.md)", relPkg, relImp)
+			}
+
 		case supportPackages[relPkg]:
 			if impInMod && (hasPkgPrefix(relImp, "internal/daemon") ||
 				hasPkgPrefix(relImp, "internal/broker") ||
@@ -238,6 +282,9 @@ func isAdapterPackage(relPkg string) bool {
 	return relPkg == "internal/cli" ||
 		relPkg == "internal/mcp" ||
 		hasPkgPrefix(relPkg, "internal/app") ||
+		relPkg == "internal/reportingsetup" ||
+		relPkg == "internal/agentconfig" ||
+		relPkg == "internal/agentguard" ||
 		relPkg == "pkg/canary"
 }
 
@@ -250,6 +297,7 @@ func isLegacyCLIPolicyFile(pass *analysis.Pass, file *ast.File) bool {
 }
 
 func hasPkgPrefix(pkg, prefix string) bool {
+	prefix = strings.TrimSuffix(prefix, "/")
 	return pkg == prefix || strings.HasPrefix(pkg, prefix+"/")
 }
 

@@ -321,11 +321,11 @@ type Cache struct {
 	// keep the last verdict (guarded by mu); secondaryProbeMu lets one
 	// refresh check while the others wait for its answer.
 	secondaryProbe     SecondaryProbe
-	secondaryAccess    SecondaryAccess
-	secondaryCheckedAt time.Time
+	secondaryAccess    SecondaryAccess // +checklocks:mu
+	secondaryCheckedAt time.Time       // +checklocks:mu
 	secondaryProbeMu   sync.Mutex
 	// secondaryRechecking marks a background account check in flight.
-	secondaryRechecking bool
+	secondaryRechecking bool // +checklocks:mu
 	identityFetch       IdentityFetcher
 	// authorityRetryNotBefore is an ephemeral publication-failure gate. It
 	// prevents a due provider result from being fetched on every snapshot while
