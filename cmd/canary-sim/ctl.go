@@ -70,6 +70,8 @@ Commands (against a running canary-sim in DIR):
   orders                          the broker's orders (JSON)
   drop                            end every broker connection, as a TWS restart does
   account CODE                    log the broker in to another account (ends every connection)
+  withhold KEY [off]              leave an account key (LookAheadExcessLiquidity) out of every
+                                  account answer, or send it again (ends every connection)
   position SYM|CONID QTY [AVGCOST] set a holding (QTY 0 removes it; an option by its con id)
   options SYM [STRIKE...]         list a stock's option chain (Fridays near 5-120 days; default
                                   strikes 80-120% of the price in 5% steps, distinct, on a
@@ -127,7 +129,7 @@ func number(args []string, i int) (float64, error) {
 // listed runs without any.
 var ctlMinArgs = map[string]int{
 	"quote": 2, "session": 2, "feed": 2, "spread": 2, "outside-order": 4, "transmit": 1, "churn": 1, "fault": 1,
-	"cancel-confirm": 1, "link": 1, "fill": 1, "cash": 2, "position": 2, "options": 1, "account": 1,
+	"cancel-confirm": 1, "link": 1, "fill": 1, "cash": 2, "position": 2, "options": 1, "account": 1, "withhold": 1,
 }
 
 // control applies one command to the simulator.
@@ -226,6 +228,15 @@ func control(sim *twssim.Server, args []string, now time.Time) (any, error) {
 		return simulatedClock(args[1:])
 	case "account":
 		sim.Book().SetAccount(strings.ToUpper(args[1]))
+		sim.DropSessions()
+		return nil, nil
+	case "withhold":
+		if len(args) > 3 || (len(args) == 3 && args[2] != "off") {
+			return nil, fmt.Errorf("withhold KEY [off]\n%s", ctlUsage)
+		}
+		if err := sim.Book().WithholdAccountValue(args[1], len(args) == 2); err != nil {
+			return nil, err
+		}
 		sim.DropSessions()
 		return nil, nil
 	}
