@@ -476,6 +476,9 @@ func (e *opportunityEngine) previewRevalidatedOpportunity(p rpc.OpportunityExerc
 	if opp.PortfolioGeneration == 0 || strings.TrimSpace(opp.PortfolioAccount) == "" {
 		blockers = appendTradingBlockerOnce(blockers, rpc.TradingBlocker{Code: "exercise_portfolio_authority_unavailable", Message: "exercise requires a current account-scoped portfolio generation"})
 	}
+	if opp.BrokerSession == "" {
+		blockers = appendTradingBlockerOnce(blockers, rpc.TradingBlocker{Code: previewBrokerSessionChangedCode, Message: "the opportunity was read without a broker session; refresh the opportunities and preview again"})
+	}
 	auth := e.exerciseAuthorization(p.Origin)
 	if !auth.Allowed {
 		blockers = proposalrow.MergeBlockers(blockers, auth.Blockers)

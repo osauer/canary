@@ -221,6 +221,24 @@ func installAuthorityFailureAfterStage(t *testing.T, srv *Server) {
 	}
 }
 
+// An exercise opportunity read without a broker session mints nothing: its
+// token could bind no session and every submit would refuse it.
+func TestOptionExercisePreviewWithoutABrokerSessionMintsNothing(t *testing.T) {
+	t.Parallel()
+	now := opportunityTestRTH()
+	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
+	e := &opportunityEngine{server: srv, now: func() time.Time { return now }}
+	opp := testOptionExerciseOpportunity()
+	opp.Key, opp.Revision, opp.BrokerSession = "option_exercise:test", "sha256:test", ""
+	opp.UnderlyingQuantityBefore, opp.UnderlyingQuantityAfter = -100, 0
+	res := e.previewRevalidatedOpportunity(rpc.OpportunityExercisePreviewParams{
+		Key: opp.Key, Revision: opp.Revision, Quantity: 1, Origin: rpc.OrderOriginHumanTTY,
+	}, opp, nil, now)
+	if res.Accepted || res.TokenMinted || res.PreviewToken != "" {
+		t.Fatalf("a preview without a broker session minted authority: %+v", res)
+	}
+}
+
 func testOptionExerciseOpportunity() rpc.Opportunity {
 	return rpc.Opportunity{
 		Symbol:              "SPY",
@@ -233,6 +251,7 @@ func testOptionExerciseOpportunity() rpc.Opportunity {
 		PositionEffect:      rpc.ExercisePositionEffectClose,
 		PortfolioGeneration: 7,
 		PortfolioAccount:    "DU1234567",
+		BrokerSession:       "test-session",
 		Contract: rpc.ContractParams{
 			ConID:        756733611,
 			Symbol:       "SPY",
