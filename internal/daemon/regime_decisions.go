@@ -100,24 +100,6 @@ type regimeDecisionIndicator struct {
 	ThresholdsLabel string   `json:"thresholds_label,omitempty"`
 }
 
-func (s *Server) journalRegimeDecisionPublicationContext(ctx context.Context, res *rpc.RegimeSnapshotResult, publication regimecore.SnapshotPublication) error {
-	if s == nil || s.regime.regimeDecisions == nil || res == nil {
-		return nil
-	}
-	if !s.regimeJournalEnabled() {
-		return nil
-	}
-	when := publication.PublishedAt.UTC()
-	if when.IsZero() {
-		when = time.Now().UTC()
-	}
-	if err := s.regime.regimeDecisions.appendPublicationContext(ctx, when, res, publication); err != nil {
-		s.logger.Warnf("regime: decisions journal append failed: %v", err)
-		return err
-	}
-	return nil
-}
-
 func (s *Server) regimeJournalEnabled() bool {
 	return regimeJournalEnabledFrom(s.policies.platformSettings.snapshot())
 }
