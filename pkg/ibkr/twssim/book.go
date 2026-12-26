@@ -155,14 +155,16 @@ type Book struct {
 	base    string
 	cash    map[string]float64 // native cash per currency
 	fx      map[string]float64 // base per unit of the currency
-	pos     map[int]*Position
-	instr   map[int]*Instrument
-	orders  map[int]*Order // by order id
-	borrow  map[int]Borrow // by contract id
-	margin  map[int]Margin // by contract id, where a test set one
-	execs   []Execution
-	permID  int
-	execSeq int
+	// withheld are the account keys the broker does not send (WithholdAccountValue).
+	withheld map[string]bool
+	pos      map[int]*Position
+	instr    map[int]*Instrument
+	orders   map[int]*Order // by order id
+	borrow   map[int]Borrow // by contract id
+	margin   map[int]Margin // by contract id, where a test set one
+	execs    []Execution
+	permID   int
+	execSeq  int
 
 	// now is the clock options are priced at; nil is the wall clock (a
 	// server sets its own).
@@ -654,7 +656,31 @@ func (b *Book) accountValuesLocked() []accountValue {
 		accountValue{"CashBalance", num2(f.cashBase), "BASE"},
 		accountValue{"NetLiquidationByCurrency", num2(f.nlv), "BASE"},
 	)
-	return rows
+	return slices.DeleteFunc(rows, func(row accountValue) bool { return b.withheld[row.key] })
+}
+
+// WithholdAccountValue makes the broker leave an account key out of every
+// account answer from now on (or send it again): IBKR sends some keys, the
+// look-ahead ones among them, only for some accounts and hours. A client
+// that already heard the key keeps what it heard, so end its connection
+// ([Server.DropSessions]) to have it read the account without the key. The
+// account's identity is always sent.
+func (b *Book) WithholdAccountValue(key string, withhold bool) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	known := key != "AccountCode" && key != "AccountType" && slices.ContainsFunc(b.accountValuesLocked(), func(row accountValue) bool { return row.key == key })
+	if !known && !b.withheld[key] {
+		return fmt.Errorf("twssim: %q is not an account key the broker sends", key)
+	}
+	if b.withheld == nil {
+		b.withheld = map[string]bool{}
+	}
+	if withhold {
+		b.withheld[key] = true
+	} else {
+		delete(b.withheld, key)
+	}
+	return nil
 }
 
 // summaryRowsLocked lists the reqAccountSummary answer: the requested account

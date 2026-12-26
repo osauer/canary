@@ -4,8 +4,10 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -13,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A stock add from plan to fill. Planning and reviewing send the broker no
@@ -266,8 +269,7 @@ func TestCLIChangeOfAnOrderFromTWSNeedsItsProof(t *testing.T) {
 }
 
 // An amount the broker sent as zero is 0, for a script and for an assistant,
-// and never null: the book has realised nothing. The other half, an amount the
-// broker did not send, needs a control the simulator does not have.
+// and never null: the book has realised nothing.
 func TestAccountZeroIsZero(t *testing.T) {
 	s := startE2E(t)
 	check := func(t *testing.T, raw []byte) {
@@ -297,6 +299,58 @@ func TestAccountZeroIsZero(t *testing.T) {
 		}
 		check(t, []byte(text))
 	})
+}
+
+// An amount the broker did not send is null, for a script and for an
+// assistant, and never 0: nobody measured it. The amounts it did send stay,
+// and a real zero stays 0.
+func TestAccountAmountNotSentIsNull(t *testing.T) {
+	s := startE2E(t)
+	var stdout, stderr bytes.Buffer
+	if code := runCtl([]string{"-dir", s.dir, "withhold", "NoSuchAccountKey"}, &stdout, &stderr); code == 0 {
+		t.Fatalf("withholding a key the broker never sends was accepted: %s", stdout.String())
+	}
+	s.ctl(t, "withhold", "LookAheadExcessLiquidity")
+	check := func(raw []byte) error {
+		var account map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &account); err != nil {
+			return err
+		}
+		if got := string(account["look_ahead_excess_liquidity"]); got != "null" {
+			return fmt.Errorf("look_ahead_excess_liquidity is %q, want null", got)
+		}
+		if got := string(account["realized_pnl"]); got != "0" {
+			return fmt.Errorf("realized_pnl is %q, want 0", got)
+		}
+		for _, key := range []string{"net_liquidation", "maintenance_margin", "look_ahead_maint_margin"} {
+			if v, err := strconv.ParseFloat(string(account[key]), 64); err != nil || v <= 0 {
+				return fmt.Errorf("%s is %q, want the amount the broker sent", key, account[key])
+			}
+		}
+		return nil
+	}
+	// The daemon reads the account anew on the connection that follows the
+	// one the control ended.
+	var raw json.RawMessage
+	var err error
+	for deadline := time.Now().Add(45 * time.Second); ; time.Sleep(250 * time.Millisecond) {
+		if res := s.run(t, "account", "--json"); res.exit == 0 {
+			res.result(t, &raw)
+			if err = check(raw); err == nil {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the account without the amount: %v\n%s", err, raw)
+		}
+	}
+	text, refused := s.mcp(t, "2025-06-18").call("canary_account", nil)
+	if refused {
+		t.Fatal(text)
+	}
+	if err := check([]byte(text)); err != nil {
+		t.Fatalf("mcp: %v\n%s", err, text)
+	}
 }
 
 // The failures a command meets before any daemon answers are one JSON object

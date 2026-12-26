@@ -92,6 +92,9 @@ While it runs, control it with `canary-sim ctl -dir D COMMAND`.
 - `options SYM [STRIKES]`
 - `frames [SINCE]`, `orders`
 - `drop`, `account CODE`
+- `withhold KEY [off]` leaves an account key, such as
+  `LookAheadExcessLiquidity`, out of every account answer and ends every
+  connection, so the daemon reads the account without it.
 - `clock`, `clock advance SECS` and `clock to TIME` read and move the
   executor's simulated clock (see below).
 
