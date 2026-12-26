@@ -10,11 +10,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/osauer/vetrules"
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/analysistest"
 )
 
-func writeFixture(t *testing.T, files map[string]string) string {
+func runFixture(t *testing.T, a *analysis.Analyzer, files map[string]string, pkgs ...string) {
 	t.Helper()
 	dir := t.TempDir()
 	for rel, content := range files {
@@ -26,17 +27,11 @@ func writeFixture(t *testing.T, files map[string]string) string {
 			t.Fatal(err)
 		}
 	}
-	return dir
-}
-
-func runFixture(t *testing.T, a *analysis.Analyzer, files map[string]string, pkgs ...string) {
-	t.Helper()
-	dir := writeFixture(t, files)
 	analysistest.Run(t, dir, a, pkgs...)
 }
 
-func TestArchLayerAnalyzer(t *testing.T) {
-	runFixture(t, ArchLayerAnalyzer, map[string]string{
+func TestCanaryLayersAndTypedRPC(t *testing.T) {
+	runFixture(t, vetrules.Layers(canaryConfig, canaryLayers()), map[string]string{
 		"src/canary.test/internal/risk/pure_bad.go": `package risk
 
 import (
@@ -53,6 +48,37 @@ const Limit = 1
 
 func ComputeStress() int { return 42 }
 `,
+		"src/canary.test/internal/cli/adapter_bad.go": `package cli
+
+import (
+	"database/sql" // want "adapter internal/cli must not import \"database/sql\"; state belongs to the daemon"
+
+	"canary.test/internal/stress"
+)
+
+var _ *sql.DB
+
+func BadAdapter() {
+	_ = stress.ComputeStress() // want "internal/cli references stress.ComputeStress; readers must fetch"
+}
+`,
+		"src/canary.test/internal/macrosource/input_bad.go": `package macrosource
+
+import "canary.test/internal/risk" // want "input package internal/macrosource must not import \"internal/risk\""
+
+var _ = risk.Limit
+`,
+		"src/canary.test/internal/mystery/mystery.go": `package mystery // want "unclassified package \"internal/mystery\"; declare its layer in tools/canaryvet/main.go"
+`,
+	},
+		"canary.test/internal/risk",
+		"canary.test/internal/stress",
+		"canary.test/internal/cli",
+		"canary.test/internal/macrosource",
+		"canary.test/internal/mystery",
+	)
+
+	runFixture(t, TypedRPCSendsAnalyzer, map[string]string{
 		"src/canary.test/internal/rpc/rpc.go": `package rpc
 
 import "context"
@@ -63,222 +89,49 @@ type Client struct{}
 
 func (c *Client) Call(ctx context.Context, method string, req, out any) error { return nil }
 `,
-		"src/canary.test/internal/cli/adapter_bad.go": `package cli
+		"src/canary.test/internal/cli/rpc_bad.go": `package cli
 
 import (
 	"context"
-	"database/sql" // want "adapter internal/cli must not open SQL databases directly"
 
 	"canary.test/internal/rpc"
-	"canary.test/internal/stress"
 )
 
-var _ *sql.DB
-
-func BadAdapter(ctx context.Context, c *rpc.Client) {
-	_ = stress.ComputeStress() // want "internal/cli calls stress.ComputeStress; readers must fetch"
+func BadCalls(ctx context.Context, c *rpc.Client) {
 	_ = c.Call(ctx, rpc.MethodAccountSummary, nil, nil) // want "sends rpc.MethodAccountSummary directly; use rpc.Call"
 	_ = c.Call(ctx, "account.summary", nil, nil) // want "sends RPC method \"account.summary\" by raw string"
 }
 `,
-		"src/canary.test/internal/macrosource/input_bad.go": `package macrosource
-
-import "canary.test/internal/risk" // want "input package internal/macrosource must not decide policy or import \"internal/risk\""
-
-var _ = risk.Limit
-`,
-		"src/canary.test/internal/mystery/mystery.go": `package mystery // want "unclassified internal package \"internal/mystery\""
-`,
 	},
-		"canary.test/internal/risk",
-		"canary.test/internal/stress",
 		"canary.test/internal/rpc",
 		"canary.test/internal/cli",
-		"canary.test/internal/macrosource",
-		"canary.test/internal/mystery",
 	)
 }
 
-func TestCheckLocksAnalyzer(t *testing.T) {
-	runFixture(t, CheckLocksAnalyzer, map[string]string{
+func TestCanaryBoundVetrules(t *testing.T) {
+	runFixture(t, vetrules.CheckLocks(canaryConfig, "internal/daemon/"), map[string]string{
 		"src/canary.test/internal/daemon/autopart/store.go": `package autopart
 
-import (
-	"sync"
-	"sync/atomic"
-)
+import "sync"
 
-// Store has zero +checklocks comments: mutable fields and helper preconditions
-// are inferred automatically from its post-construction write set.
 type Store struct {
 	mu    sync.RWMutex
-	name  string
 	count int
-	ready uint32
-}
-
-func NewStore(name string) *Store {
-	return &Store{name: name, count: 1}
-}
-
-func NewStoreWithCount(name string, n int) *Store {
-	s := NewStore(name)
-	s.count = n
-	return s
-}
-
-func (s *Store) SetName(name string) {
-	s.name = name
-}
-
-func (s *Store) Name() string {
-	return s.name
-}
-
-func (s *Store) MarkReady() {
-	atomic.StoreUint32(&s.ready, 1)
-}
-
-func (s *Store) Ready() bool {
-	return atomic.LoadUint32(&s.ready) == 1
 }
 
 func (s *Store) Inc() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.bumpLocked()
-}
-
-func (s *Store) bumpLocked() {
 	s.count++
 }
 
-func (s *Store) ExportedStepLocked() { // want ExportedStepLocked:"checklocks:mu"
-	s.count++
-}
-
-func (s *Store) GoodRead() int {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	var out int
-	withSyncCallback(func() {
-		out = s.count
-	})
-	return out
-}
-
-func withSyncCallback(fn func()) {
-	if fn != nil {
-		fn()
-	}
-}
-
-func (s *Store) BadUnlockedRead() int {
+func (s *Store) BadRead() int {
 	return s.count // want "reading field count without holding mu"
 }
-
-func (s *Store) BadWriteUnderRLock() {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	s.count = 2 // want "mutating field count \\(guarded by mu\\) requires exclusive Lock, but only RLock is held"
-}
-
-func (s *Store) BadBranchUnlock(cond bool) int {
-	s.mu.RLock()
-	if cond {
-		s.mu.RUnlock()
-	}
-	return s.count // want "reading field count without holding mu"
-}
-
-func (s *Store) BadHelperCall() {
-	s.bumpLocked() // want "calling bumpLocked without holding mu"
-}
-
-func (s *Store) BadGoroutineCapture() {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	go func() {
-		_ = s.count // want "reading field count without holding mu"
-	}()
-}
 `,
-		"src/canary.test/internal/daemon/callerpart/caller.go": `package callerpart
+	}, "canary.test/internal/daemon/autopart")
 
-import "canary.test/internal/daemon/autopart"
-
-func BadCrossPkgLockedCall(s *autopart.Store) {
-	s.ExportedStepLocked() // want "calling ExportedStepLocked without holding mu"
-}
-`,
-		"src/canary.test/internal/cli/grouped.go": `package cli
-
-import "sync"
-
-type GroupedCache struct {
-	mu struct {
-		sync.Mutex
-		items []string
-	}
-}
-
-func (c *GroupedCache) Add(v string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.mu.items = append(c.mu.items, v)
-}
-
-func (c *GroupedCache) BadLen() int {
-	return len(c.mu.items) // want "reading field items without holding mu"
-}
-`,
-		"src/canary.test/internal/daemon/multipart/dual.go": `package multipart
-
-import "sync"
-
-type Dual struct {
-	muA       sync.Mutex
-	muB       sync.Mutex
-	onlyA     int
-	ambiguous int // want "field ambiguous on multi-mutex struct Dual \\(muA, muB\\) is mutated without an unambiguous lock"
-	tagged    int // +checklocks:muB
-}
-
-func (d *Dual) WriteA(v int) {
-	d.muA.Lock()
-	defer d.muA.Unlock()
-	d.onlyA = v
-}
-
-func (d *Dual) WriteBoth(v int) {
-	d.muA.Lock()
-	d.muB.Lock()
-	d.ambiguous = v
-	d.tagged = v
-	d.muB.Unlock()
-	d.muA.Unlock()
-}
-
-func (d *Dual) BadReadA() int {
-	return d.onlyA // want "reading field onlyA without holding muA"
-}
-
-func (d *Dual) BadReadTagged() int {
-	d.muA.Lock()
-	defer d.muA.Unlock()
-	return d.tagged // want "reading field tagged without holding muB"
-}
-`,
-	},
-		"canary.test/internal/daemon/autopart",
-		"canary.test/internal/daemon/callerpart",
-		"canary.test/internal/cli",
-		"canary.test/internal/daemon/multipart",
-	)
-}
-
-func TestWallClockAnalyzer(t *testing.T) {
-	runFixture(t, WallClockAnalyzer, map[string]string{
+	runFixture(t, vetrules.NoAmbientClock(canaryConfig, canaryClockRules()), map[string]string{
 		"src/canary.test/internal/risk/clock.go": `package risk
 
 import "time"
@@ -299,41 +152,19 @@ func Elapsed(t time.Time) time.Duration {
 		"canary.test/internal/risk",
 		"canary.test/internal/daemon/cleanpart",
 	)
-}
 
-func TestJunkDrawerAnalyzer(t *testing.T) {
-	runFixture(t, JunkDrawerAnalyzer, map[string]string{
-		"src/canary.test/internal/daemon/part/utils.go": `package part // want "generic dumping-ground filename \"utils.go\""
+	runFixture(t, vetrules.NoJunkDrawer(canaryConfig, legacyJunkFiles...), map[string]string{
+		"src/canary.test/internal/daemon/part/utils.go": `package part // want "catch-all file name \"utils.go\""
 `,
-		"src/canary.test/internal/common/stuff.go": `package common // want "generic dumping-ground package name \"common\""
-`,
-	},
-		"canary.test/internal/daemon/part",
-		"canary.test/internal/common",
-	)
-}
+	}, "canary.test/internal/daemon/part")
 
-func TestDomainSafetyAnalyzer(t *testing.T) {
-	runFixture(t, DomainSafetyAnalyzer, map[string]string{
+	runFixture(t, vetrules.NoContextTODO(canaryConfig), map[string]string{
 		"src/canary.test/internal/cli/safety.go": `package cli
 
-import (
-	"context"
-	"database/sql"
-)
+import "context"
 
 func Todo() {
-	_ = context.TODO() // want "context.TODO\\(\\) in production code"
-}
-
-// Detached work and an unlisted transaction are left to review.
-func Quiet(ctx context.Context, db *sql.DB) error {
-	_ = context.Background()
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	return tx.Commit()
+	_ = context.TODO() // want "context.TODO in shipped code"
 }
 `,
 	}, "canary.test/internal/cli")
@@ -466,7 +297,7 @@ func TestAllowlistsMatchCurrentDebt(t *testing.T) {
 			t.Errorf("legacyPureCoreClockCaps: %v", err)
 		}
 	}
-	for file := range legacyJunkFiles {
+	for _, file := range legacyJunkFiles {
 		if _, err := os.Stat(filepath.Join(repoRoot, filepath.FromSlash(file))); err != nil {
 			t.Errorf("legacyJunkFiles: %v", err)
 		}

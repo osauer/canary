@@ -7,47 +7,35 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
-	"strings"
 
+	"github.com/osauer/vetrules"
 	"golang.org/x/tools/go/analysis"
 )
 
-// DomainSafetyAnalyzer holds production code to the caller's context: it never
-// calls context.TODO().
-//
-// With -domainsafety.transactions it also lists database/sql transactions that
-// nothing rolls back. That is a reader's aid and off by default: a vet finding
-// fails the build, and this one has too few real cases to show how often it is
-// right.
+// DomainSafetyAnalyzer optionally lists database/sql transactions that nothing
+// rolls back when invoked with -domainsafety.transactions. That is a reader's
+// aid and off by default. (context.TODO is enforced by vetrules.NoContextTODO.)
 var DomainSafetyAnalyzer = &analysis.Analyzer{
 	Name: "domainsafety",
-	Doc:  "refuse context.TODO in production code; optionally list SQL transactions without a rollback",
+	Doc:  "optionally list SQL transactions without a rollback (-domainsafety.transactions)",
 	Run:  runDomainSafety,
 }
 
 var listTransactions bool
 
 func init() {
-	DomainSafetyAnalyzer.Flags.BoolVar(&listTransactions, "transactions", false, "also list SQL transactions that nothing rolls back")
+	DomainSafetyAnalyzer.Flags.BoolVar(&listTransactions, "transactions", false, "list SQL transactions that nothing rolls back")
 }
 
 func runDomainSafety(pass *analysis.Pass) (any, error) {
-	relPkg, inMod := relModulePath(pass.Pkg.Path())
-	if !inMod || strings.HasPrefix(relPkg, "pkg/futu/internal/pb/") {
+	if !listTransactions {
 		return nil, nil
 	}
-	var finishers map[types.Object]map[int]bool
-	if listTransactions {
-		finishers = txFinishers(pass)
+	if _, ok := canaryConfig.Rel(pass.Pkg.Path()); !ok {
+		return nil, nil
 	}
-	for _, file := range pass.Files {
-		if _, ok := isNonTestProdFile(pass, file); !ok {
-			continue
-		}
-		checkTodoContext(pass, file)
-		if !listTransactions {
-			continue
-		}
+	finishers := txFinishers(pass)
+	for _, file := range vetrules.ProdFiles(pass) {
 		for _, decl := range file.Decls {
 			if fd, ok := decl.(*ast.FuncDecl); ok && fd.Body != nil {
 				checkSQLTxRollback(pass, fd.Body, finishers)
@@ -55,28 +43,6 @@ func runDomainSafety(pass *analysis.Pass) (any, error) {
 		}
 	}
 	return nil, nil
-}
-
-func checkTodoContext(pass *analysis.Pass, file *ast.File) {
-	ast.Inspect(file, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
-		if isContextFuncCall(pass, call, "TODO") {
-			pass.Reportf(call.Pos(), "context.TODO() in production code; propagate the caller's context.Context or bind to the owner's lifecycle context")
-		}
-		return true
-	})
-}
-
-func isContextFuncCall(pass *analysis.Pass, call *ast.CallExpr, name string) bool {
-	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-	if !ok || sel.Sel.Name != name {
-		return false
-	}
-	fn, ok := pass.TypesInfo.Uses[sel.Sel].(*types.Func)
-	return ok && fn.Pkg() != nil && fn.Pkg().Path() == "context"
 }
 
 // txFinishers finds the package's own functions that roll back a transaction
