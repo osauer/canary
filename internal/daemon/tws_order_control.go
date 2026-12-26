@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
@@ -315,10 +316,29 @@ func (s *Server) twsOrderControl(ctx context.Context, action string, p rpc.Order
 }
 
 // twsOrderControlWireGuard retains the ordinary first-byte authority and
-// additionally holds the manual-control switch stable through the send.
+// additionally holds the manual-control switch stable through the send. A
+// guard that runs after its release, or twice, refuses and keeps no lease:
+// the caller may have given up while the send still waited for its turn.
 func (s *Server) twsOrderControlWireGuard(binding brokerWriteTransactionBinding, status rpc.TradingStatus, cancel bool) (func() error, func()) {
 	guard, release := s.brokerWireGuard(binding, status, cancel)
-	var unlockControl func()
+	var (
+		leaseMu  sync.Mutex
+		released bool
+		unlock   func()
+	)
+	// takeLease holds the switch for a cancel, which passes the freeze and so
+	// takes no lease in the ordinary guard. A change already holds it there.
+	takeLease := func() error {
+		s.policies.platformSettings.mu.RLock()
+		leaseMu.Lock()
+		defer leaseMu.Unlock()
+		if released || unlock != nil {
+			s.policies.platformSettings.mu.RUnlock()
+			return fmt.Errorf("%w: manual order control guard is spent", ErrTradingDisabled)
+		}
+		unlock = s.policies.platformSettings.mu.RUnlock
+		return nil
+	}
 	return func() error {
 			if err := guard(); err != nil {
 				return err
@@ -326,11 +346,10 @@ func (s *Server) twsOrderControlWireGuard(binding brokerWriteTransactionBinding,
 			if s.policies.platformSettings == nil {
 				return fmt.Errorf("%w: manual order control unavailable", ErrTradingDisabled)
 			}
-			// The ordinary modify guard already holds this lease. Cancel bypasses
-			// freeze, so acquire its switch lease separately without a generation check.
 			if cancel {
-				s.policies.platformSettings.mu.RLock()
-				unlockControl = s.policies.platformSettings.mu.RUnlock
+				if err := takeLease(); err != nil {
+					return err
+				}
 			}
 			ctl := s.policies.platformSettings.data.Trading.TWSOrderControl
 			if ctl.Enabled == nil || !*ctl.Enabled || (status.Mode == rpc.AccountModeLive && (ctl.PaperProvenAt == nil || ctl.PaperProvenAt.IsZero())) {
@@ -338,10 +357,13 @@ func (s *Server) twsOrderControlWireGuard(binding brokerWriteTransactionBinding,
 			}
 			return nil
 		}, func() {
-			if unlockControl != nil {
-				unlockControl()
-				unlockControl = nil
+			leaseMu.Lock()
+			released = true
+			if unlock != nil {
+				unlock()
+				unlock = nil
 			}
+			leaseMu.Unlock()
 			release()
 		}
 }

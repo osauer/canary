@@ -6,6 +6,7 @@
 package daemon
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 
@@ -39,6 +40,46 @@ func TestBrokerWireGuardReleaseBeforeGuardDoesNotLeakControlLock(t *testing.T) {
 		t.Fatal("platformSettings.mu is still locked: brokerWireGuard leaked RLock after release")
 	}
 	srv.policies.platformSettings.mu.Unlock()
+}
+
+// A cancel of an order placed by hand in TWS takes the settings lease itself.
+// When its caller gives up before the transport reaches the guard, or the
+// guard runs twice, the lease must not outlive the release: every later
+// settings write waits for it, a freeze included.
+func TestTWSCancelGuardNeverKeepsTheSettingsLease(t *testing.T) {
+	for name, use := range map[string]func(guard func() error, release func()) error{
+		"released before the guard ran": func(guard func() error, release func()) error {
+			release()
+			return guard()
+		},
+		"guard ran twice": func(guard func() error, release func()) error {
+			defer release()
+			if err := guard(); err != nil {
+				t.Errorf("first guard refused: %v", err)
+			}
+			return guard()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := newTWSControlRig(t)
+			var refused error
+			rig.srv.testSeams.twsOrderControlRun = func(_ context.Context, cfg ibkrlib.TWSOrderControlConfig, _ string, _ ibkrlib.TWSOrderControlTarget, _ ibkrlib.TWSOrderControlReplacement) (ibkrlib.TWSOrderControlReceipt, error) {
+				refused = use(cfg.NewWireGuard())
+				return ibkrlib.TWSOrderControlReceipt{}, refused
+			}
+			if _, err := rig.srv.twsOrderControl(t.Context(), ibkrlib.TWSOrderControlCancel, twsControlTestParams("lease-1")); err != nil {
+				t.Fatal(err)
+			}
+			if refused == nil {
+				t.Error("the guard let a send through")
+			}
+			mu := &rig.srv.policies.platformSettings.mu
+			if !mu.TryLock() {
+				t.Fatal("the settings lease is still held: a freeze would wait for good")
+			}
+			mu.Unlock()
+		})
+	}
 }
 
 // Desk's device-confirmed path runs the CLI with no terminal, so its cancel and
