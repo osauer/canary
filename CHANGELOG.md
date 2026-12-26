@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v4.6.4 — 2026-12-26 07:10 CET
+
+### What's new
+
+- This release fixes two faults in Canary's safety rules. If you trade through Canary or rely on its rulebook, update now.
+
+### Fixed
+
+- A trading freeze could hang. If canceling an order placed by hand in TWS timed out at the moment it was being sent, every later settings change waited until the daemon was restarted, the freeze included. The timing has to be very unlucky. A send that comes after its timeout is now refused and holds nothing up. This affects every release since v3.22.2. If a freeze or another setting ever does not return, `canary restart` clears it.
+- When a data outage hid a confirmed market stress, the rules could stay on their calm limits although the inputs still working already showed an early warning. Each rule now applies the stricter of its calm and early-warning limits, and stock additions and portfolio plan entries wait, until the market stage can be read again. This affects every release since v3.42.0.
+
 ## v4.6.3 — 2026-12-25 07:19 CET
 
 ### What's new
