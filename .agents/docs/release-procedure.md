@@ -138,18 +138,25 @@ last tag of that major, before its first fix:
 
 ## Stage 2: tree readiness
 
-Version stamps that must equal the target:
+`make stamp VERSION=vX.Y.Z` sets every stamp marked `make stamp` below. It
+changes only the version text, writes nothing when a stamp is missing or
+ambiguous, is safe to run again, and ends by naming what is still by hand.
+Run it before the Stage 3 gates and review the diff. Version stamps that must
+equal the target:
 
 | Stamp | How it is set | Gate |
 |---|---|---|
-| `claude-plugin/.claude-plugin/plugin.json` | by hand | `make release` |
-| root `server.json` | by hand | `registry-version-check` (in `make check` and CI) |
-| `packaging/npm/canary-mcp/package.json` | by hand | `npm-mcp-check` (in `make check` and CI) |
-| `site/mcp-server.json` | by hand (copied to `.well-known/mcp/server.json` at `pages-build`) | `release-site-check` |
-| `site/.well-known/mcp/server-card.json` (`serverInfo.version`) | by hand | `release-site-check` |
-| `.github/ISSUE_TEMPLATE/bug_report.yml` placeholder | by hand | `release-site-check` |
-| landing and spoke-page `softwareVersion` (non-patch only; list in `internal/cmd/release-check/checks.go`) | by hand, committed (the candidate is pushed after this check) | `release-site-check` |
-| `site/llms.txt` opening "Version X.Y" paragraph and `Updated:` date (non-patch only) | by hand | `release-site-check` |
+| `claude-plugin/.claude-plugin/plugin.json` | `make stamp` | `make release` |
+| root `server.json` | `make stamp` | `registry-version-check` (in `make check` and CI) |
+| `packaging/npm/canary-mcp/package.json` | `make stamp` | `npm-mcp-check` (in `make check` and CI) |
+| `site/mcp-server.json` | `make stamp` (copied to `.well-known/mcp/server.json` at `pages-build`) | `release-site-check` |
+| `site/.well-known/mcp/server-card.json` (`serverInfo.version`) | `make stamp` | `release-site-check` |
+| `.github/ISSUE_TEMPLATE/bug_report.yml` placeholder | `make stamp` | `release-site-check` |
+| `site/index.html` `softwareVersion` (non-patch only) | `make stamp`, committed (the candidate is pushed after this check) | `release-site-check` |
+| `site/index.html` `dateModified` (non-patch only; moves to today with `softwareVersion`) | `make stamp` | none; Stage 7 looks at it |
+| `claude-plugin/hooks/session-start.sh` fallback semver (major.minor only, so a patch leaves it) | `make stamp`, as a code edit (below) | `hook-version-check` (in `make check` and CI) |
+| `site/llms.txt` "Version X.Y" paragraph (non-patch only) | by hand | `release-site-check` |
+| `site/llms.txt` `Updated:` and `Current release:` line | by hand | none |
 
 - Hosted CI runs `make check CHECK_DEPS=parity-check CHECK_SIM=0` and so skips
   `plugin-check` and the simulator tier. A green CI run says nothing about the stamps. A local
@@ -157,7 +164,9 @@ Version stamps that must equal the target:
   `release-site-check` rows are caught before the fire only by
   `make release-site-check RELEASE_VERSION=vX.Y.Z`.
 - The `claude-plugin/hooks/session-start.sh` fallback semver is major.minor only. A real
-  bump there is a code edit (hard policy).
+  bump there is a code edit (hard policy), also when `make stamp` makes it:
+  the command says so, and the bump lands and passes `make check` before the
+  release flow starts.
 - Changelog: rename the accumulated heading to `## vX.Y.Z — <ts>`; no
   `## Unreleased` may survive. The entry needs a non-empty `### What's new`
   section. Run `make changelog-lint RELEASE_VERSION=vX.Y.Z`.
