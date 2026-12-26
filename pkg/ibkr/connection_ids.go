@@ -121,6 +121,7 @@ func (c *Connection) resetOrderIDReadiness() {
 	c.invalidateUnstampedObservationAuthority()
 	c.mktDataTypeMu.Lock()
 	clear(c.mktDataType)
+	clear(c.mktLiveSince)
 	c.mktDataTypeMu.Unlock()
 	c.lastHeartbeatNano.Store(0)
 }

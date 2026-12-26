@@ -78,8 +78,8 @@ func TestHistoryRefusedForPermissionReadsDelayed(t *testing.T) {
 	}
 }
 
-func TestBriefQuoteAllowsNilDoneCallback(t *testing.T) {
-	sim := twssim.Start(t, twssim.Options{})
+func simConnector(t *testing.T, sim *twssim.Server) *ibkrlib.Connector {
+	t.Helper()
 	base := ibkrlib.DefaultConfig()
 	base.Host = "127.0.0.1"
 	base.Port = sim.Port()
@@ -91,10 +91,32 @@ func TestBriefQuoteAllowsNilDoneCallback(t *testing.T) {
 		t.Fatalf("Start connector: %v", err)
 	}
 	t.Cleanup(func() { _ = conn.Stop() })
+	return conn
+}
 
-	a := New(conn, 1, nil)
+func TestBriefQuoteAllowsNilDoneCallback(t *testing.T) {
+	a := New(simConnector(t, twssim.Start(t, twssim.Options{})), 1, nil)
 	got, err := a.BriefQuote(t.Context(), broker.Instrument{Symbol: "SYNB"}, nil, 2*time.Second, nil)
 	if err != nil || (got.Bid <= 0 && got.Ask <= 0 && got.Last <= 0) {
 		t.Fatalf("BriefQuote with nil done = %+v, %v; want populated quote without panic", got, err)
+	}
+}
+
+// A look says when the feed may still be corrected, and names no mode until
+// then: the caller decides whether to wait.
+func TestBriefQuoteNamesNoModeWhileTheFeedMayBeCorrected(t *testing.T) {
+	a := New(simConnector(t, twssim.Start(t, twssim.Options{})), 1, nil)
+	var pending bool
+	got, err := a.BriefQuote(t.Context(), broker.Instrument{Symbol: "SYNB"}, nil, 5*time.Second, func(q broker.BriefQuote) bool {
+		if q.FeedPending {
+			pending = true
+			if q.FeedType != 0 {
+				t.Errorf("mode %d named while it may be corrected", q.FeedType)
+			}
+		}
+		return q.Last > 0 && !q.FeedPending
+	})
+	if err != nil || !pending || got.FeedType != 1 || got.FeedPending {
+		t.Fatalf("look = %+v, %v, pending seen %v; want a live line after a pending one", got, err, pending)
 	}
 }

@@ -625,30 +625,44 @@ func (c *Connector) lockMarketDataMode(ctx context.Context) error {
 // symbol's active subscription: 1=live, 2=frozen, 3=delayed,
 // 4=delayed-frozen, or 0 when the subscription or notice is absent.
 func (c *Connector) MarketDataTypeForSymbol(symbol string) int {
+	dataType, _ := c.SettledMarketDataType(symbol)
+	return dataType
+}
+
+// SettledMarketDataType is MarketDataTypeForSymbol, and whether that notice can
+// be relied on. The gateway can call a new line live and correct it to frozen a
+// moment later, after its price has arrived; until that moment has passed a
+// live notice is not settled.
+func (c *Connector) SettledMarketDataType(symbol string) (dataType int, settled bool) {
 	c.subMu.RLock()
 	defer c.subMu.RUnlock()
 	sub := c.subscriptions[strings.ToUpper(symbol)]
 	if sub == nil || sub.ReqID == 0 {
-		return 0
+		return 0, true
 	}
 	if sub.previousQuote != nil && sub.LastPriceTickAt.IsZero() {
-		return sub.previousDataType
+		return sub.previousDataType, true
 	}
-	return c.subscriptionDataType(sub)
+	return c.subscriptionFeed(sub)
 }
 
 func (c *Connector) subscriptionDataType(sub *Subscription) int {
-	notice := 0
+	dataType, _ := c.subscriptionFeed(sub)
+	return dataType
+}
+
+func (c *Connector) subscriptionFeed(sub *Subscription) (dataType int, settled bool) {
+	notice, settled := 0, true
 	c.mu.RLock()
 	conn := c.conn
 	c.mu.RUnlock()
 	if conn != nil {
-		notice = conn.MarketDataType(sub.ReqID)
+		notice, settled = conn.marketDataTypeSettled(sub.ReqID)
 	}
 	if sub.delayedTicks && notice != 3 && notice != 4 {
-		return 3
+		return 3, true
 	}
-	return notice
+	return notice, settled
 }
 
 // MarketDataKeyForContract returns the normalized cache and subscription key

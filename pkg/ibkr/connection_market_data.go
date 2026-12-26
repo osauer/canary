@@ -217,12 +217,22 @@ func (c *Connection) setMarketDataTypeAtEpoch(dataType int, epoch uint64) error 
 // MarketDataType returns the current market data type for a reqID.
 // 1=RealTime, 2=Frozen, 3=Delayed, 4=DelayedFrozen. 0 if unknown.
 func (c *Connection) MarketDataType(reqID int) int {
+	dataType, _ := c.marketDataTypeSettled(reqID)
+	return dataType
+}
+
+// liveFeedSettle is how long a line called live can still be corrected. On a
+// closed market the gateway calls about half of new lines live, sends the last
+// price and calls them frozen up to 280 ms later.
+const liveFeedSettle = 500 * time.Millisecond
+
+// marketDataTypeSettled is MarketDataType, and whether the notice can be relied
+// on: a line called live within liveFeedSettle cannot.
+func (c *Connection) marketDataTypeSettled(reqID int) (dataType int, settled bool) {
 	c.mktDataTypeMu.RLock()
 	defer c.mktDataTypeMu.RUnlock()
-	if v, ok := c.mktDataType[reqID]; ok {
-		return v
-	}
-	return 0
+	dataType = c.mktDataType[reqID]
+	return dataType, dataType != 1 || time.Since(c.mktLiveSince[reqID]) >= liveFeedSettle
 }
 
 func (c *Connection) recordHeartbeatAtEpoch(epoch uint64, heartbeatNano int64) bool {
@@ -256,6 +266,9 @@ func (c *Connection) processMarketDataTypeAtEpoch(fields []string, epoch uint64)
 		return false
 	}
 	c.mktDataTypeMu.Lock()
+	if dt == 1 && c.mktDataType[rid] != 1 {
+		c.mktLiveSince[rid] = time.Now()
+	}
 	c.mktDataType[rid] = dt
 	c.mktDataTypeMu.Unlock()
 	ibkrLogger.Debugf("[cid=%d] MarketDataType notice: reqID=%d, type=%d", c.config.ClientID, rid, dt)

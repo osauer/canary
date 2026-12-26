@@ -6,6 +6,7 @@ package twssim
 import (
 	"fmt"
 	"sync"
+	"time"
 )
 
 // Market-data feed modes a test or canary-sim's ctl feed command sets per
@@ -15,13 +16,20 @@ import (
 // needs live data refuses it. None answers nothing at all, as a line whose
 // data never arrives. OneSided sends the bid alone. NoGreeks sends the
 // quote without option computations, so an option's delta is unknown.
+// CorrectedFrozen first calls the line live and sends the quote, then calls it
+// frozen (type 2) 200 ms later, as the gateway does on a closed market.
 const (
-	FeedLive     = "live"
-	FeedDelayed  = "delayed"
-	FeedNone     = "none"
-	FeedOneSided = "one-sided"
-	FeedNoGreeks = "no-greeks"
+	FeedLive            = "live"
+	FeedDelayed         = "delayed"
+	FeedNone            = "none"
+	FeedOneSided        = "one-sided"
+	FeedNoGreeks        = "no-greeks"
+	FeedCorrectedFrozen = "corrected-frozen"
 )
+
+// frozenCorrection is how long after the quote a FeedCorrectedFrozen line is
+// called frozen.
+const frozenCorrection = 200 * time.Millisecond
 
 // quoteFeeds holds the per-contract feed modes and spread overrides.
 type quoteFeeds struct {
@@ -76,9 +84,9 @@ func (s *Server) midFills(conID int) bool {
 // SetFeed sets how a contract's market data is answered from now on.
 func (s *Server) SetFeed(conID int, mode string) error {
 	switch mode {
-	case FeedLive, FeedDelayed, FeedNone, FeedOneSided, FeedNoGreeks:
+	case FeedLive, FeedDelayed, FeedNone, FeedOneSided, FeedNoGreeks, FeedCorrectedFrozen:
 	default:
-		return fmt.Errorf("twssim: feed %q: live, delayed, none, one-sided or no-greeks", mode)
+		return fmt.Errorf("twssim: feed %q: live, delayed, none, one-sided, no-greeks or corrected-frozen", mode)
 	}
 	if _, ok := s.book.instrument(conID); !ok {
 		return fmt.Errorf("twssim: contract %d is not listed", conID)

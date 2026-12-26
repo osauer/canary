@@ -32,8 +32,9 @@ Commands (against a running canary-sim in DIR):
                                   repeating it)
   feed SYM|CONID MODE             answer a contract's market data as MODE from now on:
                                   live (default), delayed, none (nothing arrives),
-                                  one-sided (bid only) or no-greeks (an option's quote
-                                  without its delta)
+                                  one-sided (bid only), no-greeks (an option's quote
+                                  without its delta) or corrected-frozen (called live
+                                  with its quote, then frozen 200 ms later)
   spread CONID PCT                quote a contract PCT percent of its price wide (an
                                   option keeps following its stock); 0 restores it
   outside-order CONID BUY|SELL QTY LIMIT

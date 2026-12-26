@@ -414,7 +414,10 @@ type Connection struct {
 	inboundTaps atomic.Int32
 
 	// Market data type per reqID (1=RealTime,2=Frozen,3=Delayed,4=DelayedFrozen)
-	mktDataType   map[int]int
+	mktDataType map[int]int
+	// mktLiveSince is when each reqID was last called live after not being so
+	// (see liveFeedSettle).
+	mktLiveSince  map[int]time.Time
 	mktDataTypeMu sync.RWMutex
 
 	optionContractMu     sync.RWMutex
@@ -606,6 +609,7 @@ func NewConnection(config *ConnectionConfig) *Connection {
 		stopChan:             make(chan struct{}),
 		msgHandlers:          make(map[int][]handlerEntry),
 		mktDataType:          make(map[int]int),
+		mktLiveSince:         make(map[int]time.Time),
 		positions:            make(map[string]*RawPosition),
 		accountSummary:       make(map[string]string),
 		summarySnapshots:     make(map[int]*summarySnapshot),

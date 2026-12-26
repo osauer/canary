@@ -159,11 +159,11 @@ func ReadWith52WeekHigh(ctx context.Context, look Look, symbol string, timeout t
 		if out.DataType == "" && (bid > 0 || ask > 0 || last > 0 || mark > 0 || out.PrevClose > 0) {
 			out.DataType = ibkrpoll.DataTypeName(d.FeedType)
 		}
-		// Done only when both the price triple is summarised AND
-		// Week52High has arrived. On timeout the look ends and the caller
+		// Done only when the price triple is summarised, the feed is settled
+		// AND Week52High has arrived. On timeout the look ends and the caller
 		// gets whatever did land (price may be set even if Week52High
 		// didn't).
-		return (last > 0 || (bid > 0 && ask > 0) || mark > 0) && out.Week52High > 0
+		return !d.FeedPending && (last > 0 || (bid > 0 && ask > 0) || mark > 0) && out.Week52High > 0
 	})
 	warnLook(warnf, symbol, err)
 	out.Refusal = BrokerRefusal(err)
@@ -217,7 +217,8 @@ func ReadTicks(ctx context.Context, c *ibkrlib.Connector, symbol string, timeout
 }
 
 // ReadTicksFrom is ReadTicks over any brief look: each read replaces the
-// ticks, and only a live tick ends the wait.
+// ticks, and only a live tick whose feed is settled ends the wait: the gateway
+// can call a line live and correct it to frozen just after its price.
 func ReadTicksFrom(ctx context.Context, look Look, symbol string, timeout time.Duration, warnf func(string, ...any)) Ticks {
 	var out Ticks
 	_, err := look(ctx, symbol, []string{"100", "101", "104"}, timeout, func(d broker.BriefQuote) bool {
@@ -231,9 +232,10 @@ func ReadTicksFrom(ctx context.Context, look Look, symbol string, timeout time.D
 			// mapping can be gone and the type would read "".
 			out.DataType = ibkrpoll.DataTypeName(d.FeedType)
 		}
-		// Only a true live tick terminates the wait; close alone keeps
-		// us polling so a slow bid/ask still wins if it lands in time.
-		return out.Bid > 0 || out.Ask > 0 || out.Last > 0 || out.Mark > 0
+		// Only a true live tick on a settled feed terminates the wait; close
+		// alone keeps us polling so a slow bid/ask still wins if it lands in
+		// time.
+		return !d.FeedPending && (out.Bid > 0 || out.Ask > 0 || out.Last > 0 || out.Mark > 0)
 	})
 	warnLook(warnf, symbol, err)
 	out.refusal = BrokerRefusal(err)
@@ -252,16 +254,18 @@ func ReadHeldTicks(ctx context.Context, c *ibkrlib.Connector, symbol string, tim
 		// iteration's values are what the caller observes.
 		out.Bid, out.Ask, out.Last, out.Mark, out.Close = d.Bid, d.Ask, d.Last, d.MarkPrice, d.Close
 		out.observedAt = d.LastPriceTickAt
-		if out.DataType == "" && (out.Bid > 0 || out.Ask > 0 || out.Last > 0 || out.Mark > 0 || out.Close > 0) {
+		feed, settled := c.SettledMarketDataType(sym)
+		if out.DataType == "" && settled && (out.Bid > 0 || out.Ask > 0 || out.Last > 0 || out.Mark > 0 || out.Close > 0) {
 			// Capture data-type while the subscription is still live;
 			// once UnsubscribeMarketData fires (defer above), the
 			// connector's symbol→reqID mapping is gone and the type
 			// would always read "unknown".
-			out.DataType = ibkrpoll.DataTypeName(c.MarketDataTypeForSymbol(sym))
+			out.DataType = ibkrpoll.DataTypeName(feed)
 		}
-		// Only a true live tick terminates the wait; close alone keeps
-		// us polling so a slow bid/ask still wins if it lands in time.
-		return out.Bid > 0 || out.Ask > 0 || out.Last > 0 || out.Mark > 0
+		// Only a true live tick on a settled feed terminates the wait; close
+		// alone keeps us polling so a slow bid/ask still wins if it lands in
+		// time.
+		return settled && (out.Bid > 0 || out.Ask > 0 || out.Last > 0 || out.Mark > 0)
 	})
 	return out
 }

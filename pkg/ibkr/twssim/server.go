@@ -868,6 +868,9 @@ func (ss *session) marketData(reqID int, cq contractQuery, genericTicks string, 
 		out = append(out, textMessage(msgTickSnapshotEnd, "1", id))
 	}
 	ss.send(out...)
+	if feed == FeedCorrectedFrozen {
+		time.AfterFunc(frozenCorrection, func() { ss.send(textMessage(msgMarketDataType, "1", id, "2")) })
+	}
 }
 
 // history answers reqHistoricalData with daily bars (dailyBars). The bars

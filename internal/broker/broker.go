@@ -449,7 +449,10 @@ type BriefQuote struct {
 	// can still quote the previous session's.
 	Bid, Ask, Last, Mark, Close, Open, Week52High float64
 	FeedType                                      int
-	ObservedAt                                    time.Time
+	// FeedPending says the broker may still correct the line's mode; FeedType
+	// is 0, unknown, until it cannot. A look that needs the mode waits for it.
+	FeedPending bool
+	ObservedAt  time.Time
 	// TradeAt is the broker's time of the last trade, when it sends one.
 	TradeAt time.Time
 }

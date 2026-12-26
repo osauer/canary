@@ -44,11 +44,16 @@ func BriefQuote(ctx context.Context, c *ibkrlib.Connector, symbol string, fields
 		if !ok {
 			return false
 		}
+		feed, settled := c.SettledMarketDataType(sym)
+		if !settled {
+			feed = 0
+		}
 		seen = broker.BriefQuote{
 			Bid: d.Bid, Ask: d.Ask, Last: d.Last, Mark: d.MarkPrice, Close: d.Close, Open: d.Open, Week52High: d.Week52High,
-			FeedType:   c.MarketDataTypeForSymbol(sym),
-			ObservedAt: d.LastPriceTickAt,
-			TradeAt:    d.LastTradeTime,
+			FeedType:    feed,
+			FeedPending: !settled,
+			ObservedAt:  d.LastPriceTickAt,
+			TradeAt:     d.LastTradeTime,
 		}
 		if done == nil {
 			return !seen.ObservedAt.IsZero() || seen.Bid > 0 || seen.Ask > 0 || seen.Last > 0 || seen.Mark > 0 || seen.Close > 0
