@@ -199,11 +199,16 @@ unchecked='VIX VVIX VIX3M SPX NDX RUT DJI DJX DXY SPY QQQ IWM DIA GLD TLT HYG SM
 XLY XLP XLU XLB XLRE IBIT IBKR CBOE CME ICE OPT CASH LMT DAY DTE DD ET PATH KEY CI ON AI UI'
 public_lists=':!internal/breadth/spx/members_data.go :!internal/breadth/spx/sectors_data.go
 :!internal/daemon/market_tape_leaders.go :!internal/daemon/markettape/leaders.go'
-# Released CHANGELOG sections are published record (tags and GitHub
-# releases); only the section being prepared above them is checked.
-cut=$(git show :CHANGELOG.md 2>/dev/null | awk '/^## v[0-9]/ { print NR, $2 }' | while read -r n v; do
-	if git rev-parse -q --verify "refs/tags/$v" >/dev/null; then echo "$n" && break; fi
-done)
+# Released CHANGELOG sections (and their archived pre-v4 counterpart) are
+# published record (tags and GitHub releases); only sections above the first
+# verified release tag are checked.
+released_cut() {
+	git show ":$1" 2>/dev/null | awk '/^## v[0-9]/ { print NR, $2 }' | while read -r n v; do
+		if git rev-parse -q --verify "refs/tags/$v" >/dev/null; then echo "$n" && break; fi
+	done
+}
+cut=$(released_cut CHANGELOG.md)
+archive_cut=$(released_cut docs/reference/changelog-archive.md)
 if [ -n "$source" ]; then
 	checked=$(printf '%s\n' "$held" | grep -vxF "$(printf '%s\n' $unchecked)" | grep -xE '..+' || true)
 	skipped=$(($(printf '%s\n' "$held" | grep -c .) - $(printf '%s\n' "$checked" | grep -c . || true)))
@@ -224,8 +229,8 @@ if [ -n "$source" ]; then
 	fi
 	# Only path and line leave the script: gate output travels into commit
 	# messages, reports and CI logs, so the ticker is withheld.
-	hits=$(printf '%s\n' "$raw" | awk -F: -v cut="${cut:-0}" \
-		'NF > 2 && !($1 == "CHANGELOG.md" && cut > 0 && $2 >= cut) { l[$1] = l[$1] (l[$1] == "" ? "" : ",") $2 }
+	hits=$(printf '%s\n' "$raw" | awk -F: -v cut="${cut:-0}" -v acut="${archive_cut:-0}" \
+		'NF > 2 && !($1 == "CHANGELOG.md" && cut > 0 && $2 >= cut) && !($1 == "docs/reference/changelog-archive.md" && acut > 0 && $2 >= acut) { l[$1] = l[$1] (l[$1] == "" ? "" : ",") $2 }
 		END { for (f in l) print "check-no-account-data: " f " names a current holding on line(s) " l[f] }' | sort)
 	if [ -n "$hits" ]; then
 		printf '%s\n' "$hits" >&2
@@ -369,7 +374,7 @@ if [ -e "$state" ]; then
 		# The spellings reach awk through a private file: an environment
 		# variable or argument would show the figures to other processes.
 		printf '%s\n' "$spellings" >"$work/spellings"
-		hits=$(printf '%s\n' "$raw" | awk -v cut="${cut:-0}" -v all="$all" -v added="$added" -v spellings="$work/spellings" '
+		hits=$(printf '%s\n' "$raw" | awk -v cut="${cut:-0}" -v acut="${archive_cut:-0}" -v all="$all" -v added="$added" -v spellings="$work/spellings" '
 			function digit(c) { return c ~ /[0-9]/ }
 			BEGIN {
 				while ((getline x < spellings) > 0) if (x != "") { T[++n] = substr(x, 1, 3); P[n] = substr(x, 5) }
@@ -379,7 +384,7 @@ if [ -e "$state" ]; then
 				if (!(i = index($0, ":"))) next
 				f = substr($0, 1, i - 1); r = substr($0, i + 1); i = index(r, ":")
 				l = substr(r, 1, i - 1); t = tolower(substr(r, i + 1))
-				if (f == "CHANGELOG.md" && cut > 0 && l + 0 >= cut) next
+				if ((f == "CHANGELOG.md" && cut > 0 && l + 0 >= cut) || (f == "docs/reference/changelog-archive.md" && acut > 0 && l + 0 >= acut)) next
 				for (k = 1; k <= n; k++) {
 					if (T[k] == "new" && !all && !((f ":" l) in C) && f !~ /^commit [0-9a-f]+$/) continue
 					p = P[k]; kf = p ~ /k$/; g = substr(p, length(p) - 3, 1); sep = !kf && g ~ /[.,_]/ ? g : ""

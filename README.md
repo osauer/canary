@@ -20,9 +20,9 @@ your past trades, from your broker statements. The same readings come as text,
 as JSON, in a paired phone app, and as MCP tools for hosts such as Claude
 Desktop, Claude Code, Cursor or Zed.
 
-**[Handbook](https://osauer.dev/canary/docs/)** · [Install](docs/docs/start/install.md) · [Broker reporting](docs/docs/start/reporting.md) · [First session](docs/docs/start/first-session.md) · [MCP hosts](docs/docs/start/hosts.md) · [CLI reference](docs/docs/reference/cli.md) · [MCP tools](docs/docs/reference/mcp-tools.md) · [Canary vs IBKR MCP](docs/docs/start/comparison.md) · [Go TWS API library](docs/docs/internals/go-client.md) · [`llms.txt`](https://osauer.dev/canary/llms.txt) · [Troubleshooting](docs/docs/start/troubleshooting.md)
+**[Handbook](https://osauer.dev/canary/docs/)** · [Install](docs/start/install.md) · [Broker reporting](docs/start/reporting.md) · [First session](docs/start/first-session.md) · [MCP hosts](docs/start/hosts.md) · [CLI reference](docs/reference/cli.md) · [MCP tools](docs/reference/mcp-tools.md) · [Canary vs IBKR MCP](docs/start/comparison.md) · [Go TWS API library](docs/internals/go-client.md) · [`llms.txt`](https://osauer.dev/canary/llms.txt) · [Troubleshooting](docs/start/troubleshooting.md)
 
-![Canary daily brief terminal output showing portfolio risk status, policy adherence, mandate budget, market regime, breadth, and dealer gamma](docs/screens/cli-brief.webp)
+![Canary daily brief terminal output showing portfolio risk status, policy adherence, mandate budget, market regime, breadth, and dealer gamma](site/screens/cli-brief.webp)
 
 ## Canary vs IBKR's official MCP connector
 
@@ -37,7 +37,7 @@ both side by side.
 | Evidence & statements | Live balances, positions, quotes, orders | Adds source & age on every figure, Flex reconciliation, FX, lending fees, Edge, regime & breadth |
 | Surfaces | Browser, phone & remote MCP clients | Same local figures across MCP, `--json` CLI, paired phone app & Go client |
 
-Full comparison: [Canary vs IBKR's official MCP connector and community wrappers](docs/docs/start/comparison.md).
+Full comparison: [Canary vs IBKR's official MCP connector and community wrappers](docs/start/comparison.md).
 
 ## Install
 
@@ -45,17 +45,26 @@ You need IB Gateway 10.37 or newer, or TWS, with API socket access enabled;
 an IBKR Pro account; and macOS or Linux on arm64 or amd64. Paper and live
 accounts both work. There is no Windows build; use WSL.
 
-The installer puts one signed binary in `~/.local/bin` (or install via Homebrew):
+Install the signed read-only binary via Homebrew (or download and inspect the
+release installer first):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh
-# or: brew install osauer/tap/canary
+brew install osauer/tap/canary
+# or without Homebrew (verifies the PGP-signed release archive):
+curl -fsSLO https://raw.githubusercontent.com/osauer/canary/main/install.sh
+less install.sh && sh install.sh
+
 canary status    # which Gateway and account Canary reached
 canary brief     # what changed and what needs attention
 ```
 
-The [install guide](docs/docs/start/install.md) shows how to read the script
-first and covers the other installation paths.
+The [install guide](docs/start/install.md) covers manual signature checks
+and all other installation paths.
+
+**Upgrading from v4.** Commands, policy files and stored state stay in place
+(and you can roll back to v4.6.4), while `--json` errors, unavailable account
+amounts (`null` instead of `0`), unknown MCP arguments and the `/v5` Go module
+path tightened: see [Moving from v4 to v5](https://osauer.dev/canary/docs/reference/releases.html#moving-from-v4-to-v5).
 
 **Claude Desktop.** Download
 [`canary.mcpb`](https://github.com/osauer/canary/releases/latest/download/canary.mcpb),
@@ -68,12 +77,9 @@ claude plugin marketplace add osauer/canary
 claude plugin install canary@canary
 ```
 
-Or register the MCP server directly without the plugin:
-`claude mcp add canary -- /ABSOLUTE/PATH/TO/canary mcp`.
-
-**Any other MCP host.** With Node 20 or newer, the `npx` launcher downloads the
-standard binary, checks its release signature and keeps it for next time
-(macOS, Linux and WSL):
+**Cursor, Zed and other MCP hosts.** With Node 20 or newer, the `npx` launcher
+downloads the standard binary, verifies its Ed25519 release signature and
+caches it (macOS, Linux and WSL):
 
 ```json
 {
@@ -86,19 +92,8 @@ standard binary, checks its release signature and keeps it for next time
 }
 ```
 
-Or install the binary above and point the host at its absolute path, which
-`which canary` prints:
-
-```json
-{
-  "mcpServers": {
-    "canary": {
-      "command": "/ABSOLUTE/PATH/TO/canary",
-      "args": ["mcp"]
-    }
-  }
-}
-```
+To point an MCP host directly at `/ABSOLUTE/PATH/TO/canary` with `"args": ["mcp"]`
+without Node, see [MCP hosts](docs/start/hosts.md).
 
 Ask plain questions, for example: "What needs attention today, and which data
 is missing or stale?" In a terminal, every data command takes `--json`;
@@ -114,7 +109,7 @@ and broker cash rates read an IBKR Activity Flex Query. Run
 `canary setup reporting` (or ask Claude to set up Canary broker reporting) to open
 a local setup page in your browser on `127.0.0.1` that walks through the IBKR
 steps, checks your Query ID and token against IBKR, and saves them privately on
-your machine. [Set up broker reporting](docs/docs/start/reporting.md) has the
+your machine. [Set up broker reporting](docs/start/reporting.md) has the
 full steps and the terminal fallback.
 
 ## Safety
@@ -141,7 +136,7 @@ final send.
 
 An agent trades only through the gated CLI. The MCP server has no tool that
 sends, changes or cancels an order in any build; it can stage one in TWS for
-you to transmit there, within two caps in your risk policy. [Gated orders](docs/docs/operate/orders.md) has
+you to transmit there, within two caps in your risk policy. [Gated orders](docs/operate/orders.md) has
 the detail, and [SECURITY.md](SECURITY.md) covers the threat model and signed
 releases.
 
@@ -160,19 +155,19 @@ it refuses the request and sends nothing to the broker. Its exposure figures
 and limit checks count stocks and ETFs only, so they do not cover the whole
 account. This support has been tested only against a stand-in for OpenD, so
 check what Canary shows against your broker.
-[Canary with moomoo and Futu](docs/docs/start/moomoo-opend.md) has the details.
+[Canary with moomoo and Futu](docs/start/moomoo-opend.md) has the details.
 
 **Go.** The module `github.com/osauer/canary/v5` holds the daemon's Go client,
 `pkg/canary`, and `pkg/ibkr`, a clean-room library for the TWS wire protocol that carries no
 policy, authorisation or journal (plus `pkg/ibkr/twssim`, a loopback TWS
 simulator for tests). Use the module version that matches your daemon (`canary version`): a
 newer client can send fields an older daemon refuses. See the
-[Go TWS API guide](docs/docs/internals/go-client.md)
+[Go TWS API guide](docs/internals/go-client.md)
 and [`pkg.go.dev`](https://pkg.go.dev/github.com/osauer/canary/v5/pkg/ibkr).
 
 ## Project and legal
 
-[Releases and support](docs/docs/reference/releases.md) ·
+[Releases and support](docs/reference/releases.md) ·
 [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
 Canary is an independent third-party client for Interactive Brokers' publicly

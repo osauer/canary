@@ -4,7 +4,7 @@ Canary is a daemon, CLI and MCP server for one IBKR account. The daemon owns
 broker state, `internal/risk` owns risk semantics, `internal/rpc` owns the
 contracts between surfaces. CLI, MCP and the app are adapters; none owns
 broker, risk or order state. Desk, the owner's separate console, is an RPC
-client. The [architecture page](docs/docs/internals/architecture.md) maps the
+client. The [architecture page](docs/internals/architecture.md) maps the
 rest.
 
 Before changing a subsystem, read its contract in the
@@ -102,14 +102,20 @@ wait.
 - A handoff restates the gateway pins, the freeze, and what is committed
   versus in flight.
 
-Every key and variable: [configuration reference](docs/docs/reference/config.md).
+Every key and variable: [configuration reference](docs/reference/config.md).
 
-## Worktrees
+## Worktrees and commits
 
 The session that creates a worktree removes it once its branch is on local
 main: `git worktree remove <dir>` (never `--force`), then `git branch -d`; `-D`
 only after `git cherry main <branch>` shows the work on main. Leave other
 sessions' worktrees alone. Scratch and backups live outside the checkout.
+
+Land work on `main` linearly (rebase or fast-forward; never merge local
+worktree scratch branches or commit `# Conflicts:` blocks). Commit subjects
+(`<= 72` characters) start with the concrete area prefix and name the affected
+subpackage, command or type so `git log --oneline` stays searchable during
+incident triage (`scripts/commit-msg` and `make check` enforce this).
 
 ## Releases and publication
 

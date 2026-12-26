@@ -75,14 +75,23 @@ They bind every contributor, human or agent.
 
 ## Pull requests
 
-- One concern per pull request, with the tests that prove it.
+- One concern per pull request, with the tests that prove it, rebased onto a
+  linear commit history without local scratch-branch merge commits or duplicate
+  cherry-picks.
 - Match the surrounding code.
-- A commit subject names the area, then says what is now true, for example
-  `Orders: a change to an outside-hours order is refused at night`. Keep it to
-  72 characters and one concern per commit. The body, wrapped at 72, gives the
-  symptom, the cause, and what changed and what did not.
-- A user-visible change needs a `CHANGELOG.md` entry under the right Keep a
-  Changelog heading. An internal refactor does not.
+- A commit subject (`<= 72` characters) names the concrete area (`daemon`,
+  `daemon/<part>`, `rpc`, `risk`, `cli`, `mcp`, `app`, `ibkr`, `twssim`,
+  `futu`, `tools/<name>`, `docs`, `release`, `changelog`), then states what is
+  now true using the concrete subpackage, command or type affected — never
+  oblique prose that hides what changed in `git log --oneline` (good:
+  `daemon/setuprecord: isolate evaluation coverage store locks`; avoid:
+  `daemon: what the setup evaluations leave behind is one part`). The body,
+  wrapped at 72, gives the symptom, the cause, and what changed and what did
+  not.
+- A user-visible change needs a `CHANGELOG.md` entry under `## Unreleased` and
+  the right Keep a Changelog heading, written in plain operator language
+  without internal Go struct, lock or `internal/...` package names. An internal
+  refactor does not get a changelog entry.
 - Say what you verified and what you could not run. "No gateway available,
   integration skipped" is a useful sentence.
 - Agent-written issues and pull requests are welcome when a person stands
