@@ -168,7 +168,7 @@ and [`pkg.go.dev`](https://pkg.go.dev/github.com/osauer/canary/v5/pkg/ibkr).
 ## Project and legal
 
 [Releases and support](docs/reference/releases.md) ·
-[Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
+[Contributing](.github/CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
 Canary is an independent third-party client for Interactive Brokers' publicly
 documented TWS API. It is not built, endorsed, sponsored, or supported by

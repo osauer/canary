@@ -79,7 +79,7 @@ Local Go daemon, stdio MCP server (`canary mcp`), JSON CLI (`canary`), paired ap
 
 - `AGENTS.md` and `.agents/docs/` hold the engineering and safety contracts; `internal/daemon` owns broker state, `internal/risk` owns risk semantics, `internal/rpc` owns cross-surface contracts, and `internal/cli`, `internal/mcp` and `internal/app` are stateless adapters.
 - `pkg/ibkr` is the clean-room TWS wire-protocol package (`pkg/ibkr/twssim` is its loopback simulator); `pkg/futu` is the experimental OpenD reader; `cmd/canary` is the binary.
-- Read `CONTRIBUTING.md` before opening a pull request: run `make check`, sign the CLA, and never include account IDs, balances, positions, order references, hostnames or home paths.
+- Read `.github/CONTRIBUTING.md` before opening a pull request: run `make check`, sign the CLA, and never include account IDs, balances, positions, order references, hostnames or home paths.
 - File reproducible bugs at https://github.com/osauer/canary/issues/new/choose, private gateway/account reports at https://osauer.dev/canary/feedback/#private, and security disclosures per https://github.com/osauer/canary/blob/main/SECURITY.md.
 
 ## Recent releases

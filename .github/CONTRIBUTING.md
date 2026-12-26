@@ -14,7 +14,7 @@ pull requests are welcome; responses are best-effort.
   request that arrives after the fix is on main may be closed as superseded.
 - `canary feedback` composes a redacted diagnostic report and prints the link
   that opens the bug report form prefilled with it. It files nothing.
-- Security problems go through [SECURITY.md](SECURITY.md), never a public
+- Security problems go through [SECURITY.md](../SECURITY.md), never a public
   issue.
 
 ## Never include account data
@@ -23,7 +23,7 @@ Wire captures, daemon logs, `--json` output and screenshots carry account IDs,
 balances, positions and order references. Redact ids, balances, positions,
 order references, hostnames and home paths before you paste anything into an
 issue, a pull request or a test fixture. See
-[SECURITY.md](SECURITY.md#diagnostic-data-sensitivity). Assume every file you
+[SECURITY.md](../SECURITY.md#diagnostic-data-sensitivity). Assume every file you
 attach is permanent.
 
 ## The Contributor License Agreement
@@ -56,7 +56,7 @@ make help                                        # every target
 standard-library vulnerabilities, so an outdated Go toolchain fails the build.
 `make test-integration-live` fails when the Gateway is absent or cannot
 complete its handshake; it never turns missing live evidence into a green
-skip. [AGENTS.md](AGENTS.md) names the contracts to read before changing
+skip. [AGENTS.md](../AGENTS.md) names the contracts to read before changing
 behaviour and the rules for dependencies, releases and Markdown-only edits.
 They bind every contributor, human or agent.
 

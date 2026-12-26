@@ -43,8 +43,6 @@ var canonicalRootTrackedEntries = []string{
 	".gitignore",
 	"AGENTS.md",
 	"CHANGELOG.md",
-	"CLA.md",
-	"CONTRIBUTING.md",
 	"Dockerfile",
 	"LICENSE",
 	"Makefile",
