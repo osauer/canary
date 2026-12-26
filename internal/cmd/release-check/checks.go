@@ -489,14 +489,14 @@ func checkSiteSync(root, version string, stdout io.Writer) error {
 	major, minor := m[1], m[2]
 	patch, _ := strconv.Atoi(m[3])
 	plain := strings.TrimPrefix(strings.Split(version, "-")[0], "v")
-	if info, err := os.Stat(filepath.Join(root, "docs")); err != nil || !info.IsDir() {
+	if info, err := os.Stat(filepath.Join(root, "site")); err != nil || !info.IsDir() {
 		return errors.New("docs/ missing; run from the Canary repo root")
 	}
 	for _, f := range []struct {
 		rel, hint string
 	}{
-		{"docs/mcp-server.json", `bump "version" in docs/mcp-server.json — it is the canonical stamp`},
-		{"docs/.well-known/mcp/server-card.json", `edit "serverInfo"."version" in docs/.well-known/mcp/server-card.json by hand`},
+		{"site/mcp-server.json", `bump "version" in site/mcp-server.json — it is the canonical stamp`},
+		{"site/.well-known/mcp/server-card.json", `edit "serverInfo"."version" in site/.well-known/mcp/server-card.json by hand`},
 	} {
 		raw, err := os.ReadFile(filepath.Join(root, f.rel))
 		if err != nil || !strings.Contains(string(raw), fmt.Sprintf(`"version": "%s"`, plain)) {
@@ -519,11 +519,11 @@ func checkSiteSync(root, version string, stdout io.Writer) error {
 	if strings.TrimSpace(dirty) != "" {
 		return fmt.Errorf("working tree is dirty; commit the docs/ website update before releasing %s", version)
 	}
-	idx, err := os.ReadFile(filepath.Join(root, "docs/index.html"))
+	idx, err := os.ReadFile(filepath.Join(root, "site/index.html"))
 	if err != nil || !strings.Contains(string(idx), fmt.Sprintf(`"softwareVersion": "%s"`, plain)) {
-		return fmt.Errorf("docs/index.html softwareVersion is not %s", plain)
+		return fmt.Errorf("site/index.html softwareVersion is not %s", plain)
 	}
-	llms, err := os.ReadFile(filepath.Join(root, "docs/llms.txt"))
+	llms, err := os.ReadFile(filepath.Join(root, "site/llms.txt"))
 	wantPrefix := fmt.Sprintf("Version %s.%s ", major, minor)
 	found := false
 	if err == nil {
@@ -535,7 +535,7 @@ func checkSiteSync(root, version string, stdout io.Writer) error {
 		}
 	}
 	if !found {
-		return fmt.Errorf("docs/llms.txt does not describe version %s.%s", major, minor)
+		return fmt.Errorf("site/llms.txt does not describe version %s.%s", major, minor)
 	}
 	fmt.Fprintf(stdout, "release-site-check: %s site stamps OK\n", version)
 	return nil
@@ -654,6 +654,10 @@ func cmdChangelogPublic(args []string, stdout io.Writer) (int, error) {
 }
 
 func checkChangelogPublic(path string) error {
+	return checkChangelogPublicWithCap(path, true)
+}
+
+func checkChangelogPublicWithCap(path string, checkSizeCap bool) error {
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() {
 		return fmt.Errorf("changelog is missing or unsafe: %s", path)
@@ -665,7 +669,7 @@ func checkChangelogPublic(path string) error {
 	lines := strings.Split(string(raw), "\n")
 	var preamble []string
 	for _, line := range lines {
-		if strings.HasPrefix(line, "## v") && len(line) > 4 && line[4] >= '0' && line[4] <= '9' {
+		if line == "## Unreleased" || (strings.HasPrefix(line, "## v") && len(line) > 4 && line[4] >= '0' && line[4] <= '9') {
 			break
 		}
 		if strings.TrimSpace(line) != "" {
@@ -683,7 +687,7 @@ func checkChangelogPublic(path string) error {
 			return fmt.Errorf("%s:%d contains maintainer-process wording", path, i+1)
 		}
 	}
-	return nil
+	return checkChangelogAntiDrift(raw, checkSizeCap)
 }
 
 // cmdChangelogEntry validates the topmost CHANGELOG entry for a release.
@@ -719,7 +723,7 @@ func cmdChangelogEntry(args []string, stdout io.Writer) (int, error) {
 }
 
 func checkChangelogEntry(path, ver string, historical bool, today string) error {
-	if err := checkChangelogPublic(path); err != nil {
+	if err := checkChangelogPublicWithCap(path, !historical); err != nil {
 		return err
 	}
 	raw, err := os.ReadFile(path)
@@ -729,7 +733,7 @@ func checkChangelogEntry(path, ver string, historical bool, today string) error 
 	lines := strings.Split(string(raw), "\n")
 	topIdx := -1
 	for i, line := range lines {
-		if strings.HasPrefix(line, "## v") {
+		if strings.HasPrefix(line, "## ") {
 			topIdx = i
 			break
 		}

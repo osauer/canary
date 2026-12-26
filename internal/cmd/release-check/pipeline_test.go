@@ -69,12 +69,15 @@ func TestRenderReleaseNotesContracts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if archiveBytes, err := os.ReadFile(filepath.Join(root, "docs/reference/changelog-archive.md")); err == nil {
+		changelogBytes = append(append(changelogBytes, '\n'), archiveBytes...)
+	}
 	tmplBytes, err := os.ReadFile(filepath.Join(root, ".github/release-notes-template.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	tmpl := string(tmplBytes)
-	for _, pinned := range []string{"blob/__VERSION__/SECURITY.md", "blob/__VERSION__/docs/docs/operate/orders.md", "raw.githubusercontent.com/osauer/canary/main/install.sh"} {
+	for _, pinned := range []string{"blob/__VERSION__/SECURITY.md", "blob/__VERSION__/docs/operate/orders.md", "raw.githubusercontent.com/osauer/canary/main/install.sh"} {
 		if !strings.Contains(tmpl, pinned) {
 			t.Errorf("release-notes-template.md missing %q", pinned)
 		}

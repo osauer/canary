@@ -119,7 +119,7 @@ func checkHookVersion(root string) error {
 }
 
 func checkNPMVersion(root string) error {
-	npmDoc, err := readJSONObject(filepath.Join(root, "npm", "canary-mcp", "package.json"))
+	npmDoc, err := readJSONObject(filepath.Join(root, "packaging", "npm", "canary-mcp", "package.json"))
 	if err != nil {
 		return err
 	}
@@ -130,7 +130,7 @@ func checkNPMVersion(root string) error {
 	npmVer := jsonStringField(npmDoc, "version")
 	plgVer := jsonStringField(plgDoc, "version")
 	if npmVer == "" || plgVer == "" || npmVer != plgVer {
-		return fmt.Errorf("npm/canary-mcp/package.json version (%s) != claude-plugin/.claude-plugin/plugin.json version (%s); keep them in lockstep", npmVer, plgVer)
+		return fmt.Errorf("packaging/npm/canary-mcp/package.json version (%s) != claude-plugin/.claude-plugin/plugin.json version (%s); keep them in lockstep", npmVer, plgVer)
 	}
 	return nil
 }

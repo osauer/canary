@@ -18,7 +18,7 @@ func main() {
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: release-check <line|latest|major|origin|source|tag|site-sync|payload-inventory|changelog-public|changelog-entry|github-state|prune-drafts|go-deps|go-imports|tag-file|render-notes|auth-preflight|with-tag|upload-assets|hydrate-assets|github-release|retry-transport|registry-server|registry-verify-first|registry-publish|homebrew-tap|public-self-update|plugin-version|registry-version|hook-version|npm-version> [args...]")
+		fmt.Fprintln(stderr, "usage: release-check <line|latest|major|origin|source|tag|site-sync|payload-inventory|changelog-public|changelog-entry|github-state|prune-drafts|go-deps|go-imports|tag-file|render-notes|auth-preflight|with-tag|upload-assets|hydrate-assets|github-release|retry-transport|registry-server|registry-verify-first|registry-publish|homebrew-tap|public-self-update|plugin-version|registry-version|hook-version|npm-version|ci-gate-scope|docs-sync|trading-scope|pages-coverage|main-candidate|build-registry-server|publish-github-release|preflight-release|preflight-resume|repo-layout|commit-msg|commit-graph|worktrees> [args...]")
 		return 2
 	}
 	sub, rest := args[0], args[1:]
@@ -87,6 +87,32 @@ func run(args []string, stdout, stderr io.Writer) int {
 		code, err = cmdHookVersion(rest)
 	case "npm-version":
 		code, err = cmdNPMVersion(rest)
+	case "ci-gate-scope":
+		code, err = cmdCIGateScope(rest, stdout)
+	case "docs-sync":
+		code, err = cmdDocsSync(rest, stdout)
+	case "trading-scope":
+		code, err = cmdTradingScope(rest)
+	case "pages-coverage":
+		code, err = cmdPagesCoverage(rest, stdout)
+	case "main-candidate":
+		code, err = cmdMainCandidate(rest)
+	case "build-registry-server":
+		code, err = cmdBuildRegistryServer(rest, stdout, stderr)
+	case "publish-github-release":
+		code, err = cmdPublishGitHubRelease(rest, stdout)
+	case "preflight-release":
+		code, err = cmdPreflightRelease(rest, stdout)
+	case "preflight-resume":
+		code, err = cmdPreflightResume(rest, stdout)
+	case "repo-layout":
+		code, err = cmdRepoLayout(rest, stdout)
+	case "commit-msg":
+		code, err = cmdCommitMsg(rest)
+	case "commit-graph":
+		code, err = cmdCommitGraph(rest, stdout)
+	case "worktrees":
+		code, err = cmdWorktrees(rest, stdout)
 	default:
 		fmt.Fprintf(stderr, "release-check: unknown subcommand %q\n", sub)
 		return 2

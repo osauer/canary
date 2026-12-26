@@ -151,7 +151,7 @@ func TestCheckChangelogEntry(t *testing.T) {
 
 func TestCheckSiteSync(t *testing.T) {
 	root := t.TempDir()
-	for _, rel := range []string{"docs/.well-known/mcp", ".github/ISSUE_TEMPLATE"} {
+	for _, rel := range []string{"site/.well-known/mcp", ".github/ISSUE_TEMPLATE"} {
 		if err := os.MkdirAll(filepath.Join(root, rel), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -161,14 +161,14 @@ func TestCheckSiteSync(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("docs/mcp-server.json", `{"version": "4.0.3"}`)
-	write("docs/.well-known/mcp/server-card.json", `{"serverInfo": {"version": "4.0.3"}}`)
+	write("site/mcp-server.json", `{"version": "4.0.3"}`)
+	write("site/.well-known/mcp/server-card.json", `{"serverInfo": {"version": "4.0.3"}}`)
 	write(".github/ISSUE_TEMPLATE/bug_report.yml", `placeholder: "v4.0.3"`)
 	var out bytes.Buffer
 	if err := checkSiteSync(root, "v4.0.3", &out); err != nil {
 		t.Fatalf("valid patch site-sync failed: %v", err)
 	}
-	write("docs/.well-known/mcp/server-card.json", `{"serverInfo": {"version": "4.0.2"}}`)
+	write("site/.well-known/mcp/server-card.json", `{"serverInfo": {"version": "4.0.2"}}`)
 	if err := checkSiteSync(root, "v4.0.3", &out); err == nil {
 		t.Error("stale server-card unexpectedly passed")
 	}
@@ -191,7 +191,7 @@ func TestCheckManifestLocksteps(t *testing.T) {
 	for _, rel := range []string{
 		"claude-plugin/.claude-plugin",
 		"claude-plugin/hooks",
-		"npm/canary-mcp",
+		"packaging/npm/canary-mcp",
 	} {
 		if err := os.MkdirAll(filepath.Join(root, rel), 0o755); err != nil {
 			t.Fatal(err)
@@ -207,7 +207,7 @@ func TestCheckManifestLocksteps(t *testing.T) {
 
 	pluginPath := write("claude-plugin/.claude-plugin/plugin.json", `{"name":"canary","version":"4.3.1"}`)
 	write("server.json", `{"version":"4.3.1","description":"Read-only IBKR market and portfolio desk."}`)
-	write("npm/canary-mcp/package.json", `{"name":"@osauer/canary-mcp","version":"4.3.1"}`)
+	write("packaging/npm/canary-mcp/package.json", `{"name":"@osauer/canary-mcp","version":"4.3.1"}`)
 	write("claude-plugin/hooks/session-start.sh", "#!/usr/bin/env bash\nplugin_semver=\"4.3.0\"\n")
 
 	if err := checkPluginVersion(pluginPath, "v4.3.1"); err != nil {
@@ -251,7 +251,7 @@ func TestCheckManifestLocksteps(t *testing.T) {
 	if err := checkNPMVersion(root); err != nil {
 		t.Fatalf("checkNPMVersion valid: %v", err)
 	}
-	write("npm/canary-mcp/package.json", `{"name":"@osauer/canary-mcp","version":"4.3.0"}`)
+	write("packaging/npm/canary-mcp/package.json", `{"name":"@osauer/canary-mcp","version":"4.3.0"}`)
 	if err := checkNPMVersion(root); err == nil {
 		t.Error("checkNPMVersion skew unexpectedly passed")
 	}

@@ -1,0 +1,17 @@
+#!/bin/sh
+# Copyright (c) 2026 Oliver Sauer
+# SPDX-License-Identifier: MIT
+
+# Git commit-msg hook: enforce Canary's commit subject area prefix, 72-character
+# wrap, conflict-marker ban, and Co-Authored-By trailer syntax at commit time.
+# Link beside scripts/pre-commit in the shared git hooks directory:
+#   ln -s ../../scripts/commit-msg "$(git rev-parse --git-common-dir)/hooks/commit-msg"
+set -eu
+
+if [ "$#" -lt 1 ]; then
+	echo "commit-msg: missing commit message file argument" >&2
+	exit 2
+fi
+
+root="$(git rev-parse --show-toplevel)"
+exec env GOFLAGS= go run "$root/internal/cmd/release-check" commit-msg "$1"
