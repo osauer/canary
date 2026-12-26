@@ -239,7 +239,10 @@ func (c *Cache) heldShortFeeRateCoverage(
 	scopeFingerprint := FeeRateScopeFingerprint(expectedScope)
 	relevanceFingerprint := feeRateRelevanceFingerprint(raw, symbols)
 	targets, gaps := exactHeldShortFeeRateTargets(raw, symbols, scopeFingerprint)
+	c.mu.Lock()
 	state := cloneFeeRateState(c.borrowFeeFallback)
+	baseRevision := c.borrowFeeFallbackRevision
+	c.mu.Unlock()
 	if state.Version == 0 {
 		state = newFeeRateState()
 	}
@@ -363,7 +366,7 @@ func (c *Cache) heldShortFeeRateCoverage(
 		if !c.feeRateEvaluationStillCurrent(readPositions, expectedScope, scopeProvider, symbols, relevanceFingerprint, connector, expectedSession, c.now().UTC()) {
 			return feeRateGapResult(primaryHealth, symbols, "scope_changed_before_authority_persist", c.now().UTC())
 		}
-		revision, persistErr := c.persistFeeRateState(ctx, state, c.borrowFeeFallbackRevision, observations)
+		revision, persistErr := c.persistFeeRateState(ctx, state, baseRevision, observations)
 		if persistErr != nil {
 			failure := &rpc.SourceFailure{Code: rpc.SourceFailureAuthorityWriteFailed, Stage: rpc.SourceFailureStageAuthorityPersist, FailedAt: now, Retryable: false}
 			failedRows := feeRateSymbolGaps(symbols, "authority_write_failed")

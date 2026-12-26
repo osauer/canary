@@ -77,7 +77,10 @@ func (c *Cache) fetchOne(ctx context.Context, sym string) (Entry, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
-	url := fmt.Sprintf(c.fetchURL, providerSymbol)
+	c.mu.Lock()
+	fetchURL := c.fetchURL
+	c.mu.Unlock()
+	url := fmt.Sprintf(fetchURL, providerSymbol)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return Entry{}, providerOutcomeError(rpc.EarningsStatusTransportFailure, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageNasdaqRequest, false, err)

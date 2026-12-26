@@ -71,12 +71,13 @@ func (st *Store) IncorporateStatementSnapshotForScope(snap StatementCapitalSnaps
 	st.resolveLegacyLatchLocked(snap, c)
 	persistErr := st.persistLocked(true)
 	persisted := persistErr == nil
+	observeFlows := st.observeConfirmedFlows
 	st.mu.Unlock()
 	// The nudge store has its own lock and persistence boundary. Observe only
 	// after capital state is installed so neither store is held while writing
 	// the other, and never let advisory nudge persistence alter capital truth.
-	if persisted && st.observeConfirmedFlows != nil {
-		st.observeConfirmedFlows(snap.NudgeConfirmedFlows)
+	if persisted && observeFlows != nil {
+		observeFlows(snap.NudgeConfirmedFlows)
 	}
 	if !persisted {
 		return persistErr

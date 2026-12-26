@@ -154,9 +154,9 @@ func (c *HistoryCache) CachedUsable(sym string, days int, now time.Time, require
 
 // Get returns a copy of the cached entry, whatever its age.
 func (c *HistoryCache) Get(sym string, days int) (HistoryCacheEntry, bool) {
-	key := c.key(sym, days)
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	key := c.key(sym, days)
 	if entry, ok := c.mem[key]; ok {
 		return cloneRegimeHistoryEntry(entry), true
 	}
@@ -173,15 +173,16 @@ func (c *HistoryCache) Put(sym string, days int, bars []ibkrlib.HistoricalBar, f
 	if len(bars) == 0 {
 		return
 	}
+	clonedBars := cloneHistoricalBars(bars)
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	entry := HistoryCacheEntry{
 		Key:       c.key(sym, days),
 		Symbol:    sym,
 		Days:      days,
 		FetchedAt: fetchedAt,
-		Bars:      cloneHistoricalBars(bars),
+		Bars:      clonedBars,
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	c.mem[entry.Key] = cloneRegimeHistoryEntry(entry)
 	_ = c.saveLocked(entry)
 }
