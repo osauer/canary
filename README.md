@@ -62,9 +62,9 @@ The [install guide](docs/start/install.md) covers manual signature checks
 and all other installation paths.
 
 **Upgrading from v4.** Commands, policy files and stored state stay in place
-(and you can roll back to v4.6.4), while `--json` errors, unavailable account
-amounts (`null` instead of `0`), unknown MCP arguments and the `/v5` Go module
-path tightened: see [Moving from v4 to v5](https://osauer.dev/canary/docs/reference/releases.html#moving-from-v4-to-v5).
+(and you can roll back to v4.6.4). What changed is `--json` errors,
+unavailable account amounts (`null` instead of `0`), unknown MCP arguments and
+the `/v5` Go module path: see [Moving from v4 to v5](https://osauer.dev/canary/docs/reference/releases.html#moving-from-v4-to-v5).
 
 **Claude Desktop.** Download
 [`canary.mcpb`](https://github.com/osauer/canary/releases/latest/download/canary.mcpb),
