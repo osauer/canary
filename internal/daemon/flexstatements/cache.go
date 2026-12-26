@@ -7,11 +7,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
-	"io"
-	"os"
-	"path/filepath"
+	"maps"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/osauer/canary/v5/internal/flexstmt"
 )
@@ -24,6 +23,8 @@ type Cache struct {
 	once sync.Once
 	gate chan struct{}
 	rows map[string]cacheEntry
+	// prints holds what ingestion last read of each selected file (fingerprint).
+	prints map[string]filePrint
 	// shared is nil until the next parse once a file has been dropped, so rows
 	// that only the dropped file stated are released with it.
 	shared *sharedRows
@@ -57,8 +58,7 @@ func (c *Cache) Load(ctx context.Context, checkpoint func(string) error, selecti
 		return nil, nil, err
 	}
 	defer func() { <-c.gate }()
-	// Hash unchanged files with one reusable buffer, without allocating their
-	// complete XML or trusting names, size, modification time or broker dates.
+	// Hash files with one reusable buffer, without allocating their complete XML.
 	buffer := make([]byte, 32*1024)
 	return loadStatements(ctx, checkpoint, selection, c.retainFiles, func(ctx context.Context, path string) ([]flexstmt.Statement, error) {
 		entry, err := c.read(ctx, path, buffer)
@@ -85,6 +85,7 @@ func (c *Cache) retainFiles(names []string) {
 			c.drop(name)
 		}
 	}
+	maps.DeleteFunc(c.prints, func(name string, _ filePrint) bool { return !selected[name] })
 }
 
 func (c *Cache) drop(name string) {
@@ -211,59 +212,21 @@ func (c *Cache) parseMissing(ctx context.Context, files []reportFile) error {
 
 func (c *Cache) read(ctx context.Context, path string, buffer []byte) (cacheEntry, error) {
 	var empty cacheEntry
-	info, err := os.Lstat(path)
+	file, err := c.fingerprint(ctx, path, time.Time{}, buffer)
 	if err != nil {
 		return empty, err
 	}
-	if !info.Mode().IsRegular() {
-		return empty, fmt.Errorf("statement source is not a regular non-symlink file")
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return empty, err
-	}
-	defer f.Close()
-	opened, err := f.Stat()
-	if err != nil {
-		return empty, err
-	}
-	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
-		return empty, fmt.Errorf("statement source identity changed while opening")
-	}
-	hash := sha256.New()
-	for {
-		if err := ctx.Err(); err != nil {
-			return empty, err
-		}
-		n, err := f.Read(buffer)
-		_, _ = hash.Write(buffer[:n])
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return empty, err
-		}
-	}
-	var digest [sha256.Size]byte
-	hash.Sum(digest[:0])
-	name := filepath.Base(path)
-	if entry, ok := c.rows[name]; ok && entry.digest == digest {
+	if entry, ok := c.rows[file.name]; ok && entry.digest == file.digest {
 		return entry, ctx.Err()
 	}
-	c.drop(name)
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return empty, err
-	}
-	data, err := io.ReadAll(f)
+	c.drop(file.name)
+	data, err := file.load()
 	if err != nil {
 		return empty, err
-	}
-	if sha256.Sum256(data) != digest {
-		return empty, fmt.Errorf("statement source changed while reading")
 	}
 	statements, err := flexstmt.ParseContext(ctx, data)
 	if err != nil {
 		return empty, err
 	}
-	return c.retain(name, digest, statements), nil
+	return c.retain(file.name, file.digest, statements), nil
 }

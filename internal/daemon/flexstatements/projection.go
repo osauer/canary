@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -88,6 +87,7 @@ type Metadata struct {
 // A report that does not parse is set aside (SetAside): the others are
 // projected without it, and it is tried again on the next Refresh. A failure
 // to read leaves the last complete SQLite projection intact.
+// Every byte is read again, whatever the reads between refreshes reused.
 // Same-name, same-size restatements are detected by SHA-256, and a removed file
 // retracts the rows that only that file supplied.
 func (c *Cache) Refresh(ctx context.Context, core *corestore.Store, selection Selection, now func() time.Time) error {
@@ -96,7 +96,7 @@ func (c *Cache) Refresh(ctx context.Context, core *corestore.Store, selection Se
 		return err
 	}
 	defer func() { <-c.gate }()
-	files, err := readFiles(ctx, selection)
+	files, err := c.readFiles(ctx, selection, now())
 	if err != nil {
 		return err
 	}
@@ -136,8 +136,9 @@ func (c *Cache) Refresh(ctx context.Context, core *corestore.Store, selection Se
 // readFiles fingerprints the selected regular, non-symlink
 // files. Parsing reuses the cached entry of a file whose fingerprint it knows
 // and loads any other. All consumers, including ingestion, use this path so a
-// refresh cannot bypass warm reuse.
-func readFiles(ctx context.Context, selection Selection) ([]reportFile, error) {
+// refresh cannot bypass warm reuse. ingestAt and the caller's lock are as for
+// fingerprint.
+func (c *Cache) readFiles(ctx context.Context, selection Selection, ingestAt time.Time) ([]reportFile, error) {
 	dir, err := Dir()
 	if err != nil {
 		return nil, err
@@ -183,73 +184,13 @@ func readFiles(ctx context.Context, selection Selection) ([]reportFile, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		path := filepath.Join(dir, name)
-		info, err := os.Lstat(path)
+		file, err := c.fingerprint(ctx, filepath.Join(dir, name), ingestAt, buffer)
 		if err != nil {
-			return nil, fmt.Errorf("inspect statement %q: %w", name, err)
+			return nil, err
 		}
-		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
-			return nil, fmt.Errorf("statement source %q is not a regular non-symlink file", name)
-		}
-		f, err := os.Open(path)
-		if err != nil {
-			return nil, fmt.Errorf("open statement %q: %w", name, err)
-		}
-		opened, statErr := f.Stat()
-		if statErr != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
-			_ = f.Close()
-			if statErr == nil {
-				statErr = fmt.Errorf("source identity changed while opening")
-			}
-			return nil, fmt.Errorf("inspect opened statement %q: %w", name, statErr)
-		}
-		size, digest, readErr := fingerprintStatement(ctx, f, buffer)
-		afterRead, afterStatErr := f.Stat()
-		if readErr == nil {
-			readErr = afterStatErr
-		}
-		closedErr := f.Close()
-		if readErr == nil {
-			readErr = closedErr
-		}
-		if readErr != nil {
-			return nil, fmt.Errorf("read statement %q: %w", name, readErr)
-		}
-		current, currentErr := os.Lstat(path)
-		if currentErr != nil || !os.SameFile(afterRead, current) ||
-			size != opened.Size() || afterRead.Size() != opened.Size() || !afterRead.ModTime().Equal(opened.ModTime()) {
-			return nil, fmt.Errorf("statement %q changed while reading", name)
-		}
-		files = append(files, reportFile{
-			name: name, size: size, digest: digest, path: path,
-		})
+		files = append(files, file)
 	}
 	return files, nil
-}
-
-// fingerprintStatement hashes every byte on every read, including same-size and
-// same-time restatements. It keeps none of them: a file the cache has parsed is
-// not needed again, and parsing loads any other when its turn comes.
-func fingerprintStatement(ctx context.Context, f *os.File, buffer []byte) (int64, [sha256.Size]byte, error) {
-	h := sha256.New()
-	var size int64
-	var digest [sha256.Size]byte
-	for {
-		if err := ctx.Err(); err != nil {
-			return 0, digest, err
-		}
-		n, err := f.Read(buffer)
-		size += int64(n)
-		_, _ = h.Write(buffer[:n])
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return 0, digest, err
-		}
-	}
-	h.Sum(digest[:0])
-	return size, digest, nil
 }
 
 func inventoryMatches(recorded []corestore.StatementFileRecord, files []reportFile) bool {

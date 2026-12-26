@@ -54,7 +54,7 @@ func (c *Cache) Accepted(ctx context.Context, core *corestore.Store, selection S
 	if err := c.lock(ctx); err != nil {
 		return nil, err
 	}
-	a.files, err = readFiles(ctx, selection)
+	a.files, err = c.readFiles(ctx, selection, time.Time{})
 	if err != nil || !inventoryMatches(a.recorded, a.files) {
 		a.Close()
 		return nil, ErrInventoryChanged

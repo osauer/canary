@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A start reads every retained report. It once held the bytes of all of them
@@ -22,7 +23,7 @@ func TestStatementFilesAreLoadedWhenTheyAreParsed(t *testing.T) {
 	cache := &Cache{}
 	read := func() []reportFile {
 		t.Helper()
-		files, err := readFiles(t.Context(), Selection{})
+		files, err := new(Cache).readFiles(t.Context(), Selection{}, time.Time{})
 		if err != nil || len(files) != reports {
 			t.Fatalf("%d files, %v", len(files), err)
 		}

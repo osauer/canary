@@ -214,7 +214,7 @@ func (s *Server) latestFlexEvidence(ctx context.Context) (coverage, generated ti
 }
 
 // loadCachedRetainedFlexStatements is the active query's retained statements
-// from the daemon's parsed cache; every file is still hashed on each call.
+// from the daemon's parsed cache; a file changed since its last read is read again.
 func (s *Server) loadCachedRetainedFlexStatements(ctx context.Context) ([]flexstmt.Statement, []string, error) {
 	return s.loadActiveRetainedFlexStatementsContext(ctx, nil)
 }
