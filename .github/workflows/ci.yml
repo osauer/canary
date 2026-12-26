@@ -38,7 +38,9 @@ jobs:
           node-version: "24"
 
       - name: make check
-        run: make check CHECK_DEPS=parity-check
+        # The simulator tier runs 32 daemons side by side: `make check` on a
+        # developer machine and every release run it, not a hosted runner.
+        run: make check CHECK_DEPS=parity-check CHECK_SIM=0
 
       # An outside program's view of the commit: the public packages built
       # from a git archive of HEAD, offline, against the module cache the

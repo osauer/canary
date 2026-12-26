@@ -409,7 +409,8 @@ and can fill.
 - The daemon's trading leg runs only the scenarios listed in `simSmoke`.
 - `make test-sim` runs every scenario (`CANARY_TEST_SIM=1`). `make check`
   runs it after its other legs when the change since local main touches the
-  order path. A release runs it before every tag. Hosted CI does not
+  order path; on main itself, when a commit since the last release does. A
+  release runs it before every tag. Hosted CI does not
   run the tier.
 - The order path is every package the daemon's trading build links, read
   from the build by `scripts/test-sim-scope.sh`: a rule or a wire decoder

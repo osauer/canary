@@ -17,7 +17,9 @@
 #                                       WhatIf lies outside the scope
 #
 # A change is what differs from the merge base with local main (the source
-# of truth; never origin), uncommitted and untracked files included. Without
+# of truth; never origin), uncommitted and untracked files included. On main
+# itself that would be nothing, so there it is what the last release tag
+# lacks: commits that landed one by one are proven together. Without
 # a local main, as in a shallow CI clone, only uncommitted files count.
 # `make check` runs the tier when `changed` finds a file and runs `check`
 # always. When the daemon's packages cannot be listed (a tree that does not
@@ -53,6 +55,10 @@ writes='\.(Submit(Paper)?Order|Cancel(Paper)?Order|StageOrder|PlaceOrder|Preview
 case "${1:-}" in
 changed)
 	base=$(git merge-base HEAD main 2>/dev/null) || base=HEAD
+	# main, or a detached checkout of one of its commits (an install tree)
+	if [ "$base" = "$(git rev-parse HEAD)" ] && [ "$(git symbolic-ref -q --short HEAD || echo main)" = main ]; then
+		base=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2>/dev/null) || base=HEAD
+	fi
 	hits=$({ git diff --name-only "$base" --; git ls-files --others --exclude-standard; } | sort -u |
 		while IFS= read -r f; do if in_scope "$f"; then printf '%s\n' "$f"; fi; done)
 	[ -n "$hits" ] || exit 1
