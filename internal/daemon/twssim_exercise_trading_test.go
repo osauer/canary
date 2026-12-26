@@ -124,7 +124,7 @@ func (d *simDesk) requireExercised(put int, expiry, ref string, cash float64) {
 	}
 	req, err := twssim.DecodeExerciseOptions(frames[0])
 	if err != nil {
-		t.Skipf("product defect: encodeExerciseOptionsMessage (pkg/ibkr/option_exercise.go) leaves out the fields IBKR's client sends last, so the broker cannot read the request: %v", err)
+		t.Fatal(err)
 	}
 	if req.TickerID <= 0 || req.ConID != put || req.Symbol != "SYNA" || req.SecType != "OPT" || req.Expiry != expiry || req.Strike != exerciseStrike || req.Right != "P" || req.Multiplier != "100" ||
 		req.Exchange != "SMART" || req.Currency != "USD" || req.Action != 1 || req.Quantity != 1 || req.Account != SimulatorAccount || req.Override != 0 || req.CustomerAccount != "" || req.ProfessionalCustomer {
@@ -166,9 +166,6 @@ func TestSimulatedTWSExercisesAHeldPut(t *testing.T) {
 		return row.ConID == put && row.Underlying != nil
 	})
 	opp, listed := d.exerciseListed(put)
-	if !listed && row.OptionBid == nil {
-		t.Skip("product defect: no option row of the positions carries its bid or quote time, so ExerciseOpportunity (internal/daemon/optionexit/exercise.go) never lists an exercise and none can be previewed or submitted")
-	}
 	if !listed || len(opp.Blockers) != 0 || opp.Quantity != 1 || opp.PositionEffect != rpc.ExercisePositionEffectClose || opp.UnderlyingQuantityAfter != 0 {
 		t.Fatalf("listed %t: %+v", listed, opp)
 	}

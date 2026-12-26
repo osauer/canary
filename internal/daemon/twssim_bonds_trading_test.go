@@ -10,7 +10,6 @@ import (
 	"errors"
 	"math"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -173,12 +172,6 @@ func TestSimulatedTWSHeldBondSaleByIdentifier(t *testing.T) {
 	d.heldUnits(twssim.BondNote, 2*units)
 
 	sale, rerr := d.bondPreview("SELL", twssim.BondNote, face)
-	if rerr != nil && strings.Contains(rerr.Message, "conflicting symbol") {
-		if len(d.allPlaces()) != 0 {
-			t.Fatalf("the refused sale reached the broker: %+v", d.allPlaces())
-		}
-		t.Skipf("product defect: a held bond named by CUSIP cannot be sold, because the order carries the CUSIP as its symbol and the position check wants the broker's own: %s", rerr.Message)
-	}
 	if rerr != nil || !sale.TokenMinted || !sale.SubmitEligible {
 		t.Fatalf("sale preview: %+v whatif %+v", rerr, sale.WhatIf)
 	}

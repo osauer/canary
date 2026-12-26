@@ -181,7 +181,7 @@ func render(specs []cli.CommandSpec) string {
 	out.WriteString("| `hint` | What to run next, when there is something to run. |\n\n")
 	out.WriteString("A line that carries `warning` instead is not a failure: for example a CLI and a daemon of different versions. ")
 	out.WriteString("The exit status is 0 for success, 1 for a failure at run time and 2 for a command line that could not be read. ")
-	out.WriteString("`canary restart` and `canary stop` can also print, on standard output, the result of the stages that ran before a later one failed. A command whose result is itself bad news prints that result and exits 1 without an `error` line, as `canary status` does while the gateway is not connected. `canary app` and its subcommands still report failures as text.\n\n")
+	out.WriteString("`canary restart` and `canary stop` can also print, on standard output, the result of the stages that ran before a later one failed. A command whose result is itself bad news prints that result and exits 1 without an `error` line, as `canary status` does while the gateway is not connected. A refused order is an answer too, but it exits 0 with `--json`: read `accepted` in the reply.`canary app` and its subcommands still report failures as text.\n\n")
 
 	out.WriteString("## Command summary\n\n")
 	out.WriteString("| Command | Group | Summary | Guard | MCP tool |\n")

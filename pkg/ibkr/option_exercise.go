@@ -216,8 +216,14 @@ func (c *Connection) encodeExerciseOptionsMessage(req OptionExerciseRequest) ([]
 		strings.TrimSpace(req.Account),
 		req.Override,
 	}
-	if c.serverVersion >= minServerVerManualOrderTime {
+	if c.serverVersion >= minServerVerExerciseManualOrderTime {
 		fields = append(fields, strings.TrimSpace(req.ManualOrderTime))
+	}
+	if c.serverVersion >= minServerVerCustomerAccount {
+		fields = append(fields, "") // customerAccount
+	}
+	if c.serverVersion >= minServerVerProfessionalCustomer {
+		fields = append(fields, false) // professionalCustomer
 	}
 	return c.encodeMsg(fields...), nil
 }

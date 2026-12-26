@@ -205,6 +205,13 @@ func (s *Server) previewResolveContract(ctx context.Context, pv *orderPreviewRun
 		if err := bondSessionRefusal(session, s.orderNow()); err != nil {
 			return err
 		}
+		if pv.previewAuthority != nil {
+			projection, ok := pv.previewAuthority.connector.CapturePortfolioProjectionForSession(pv.previewAuthority.session)
+			if !ok {
+				return previewStageRefusal(previewContractUnresolvedCode, brokerSessionChangedError("during bond contract details"))
+			}
+			pv.contract.Symbol = heldBondSymbol(projection.Positions, pv.contract, terms)
+		}
 		terms.FaceValue = float64(pv.p.Quantity) * terms.FacePerUnit
 		pv.bondTerms = &terms
 	} else {

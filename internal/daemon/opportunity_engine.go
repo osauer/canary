@@ -17,11 +17,13 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/optionexit"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -276,6 +278,7 @@ func (e *opportunityEngine) refresh(ctx context.Context, show bool) (rpc.Opportu
 	accountFP := rpc.BuildAccountFingerprint(acct)
 	positionsFP := rpc.BuildPositionsFingerprint(pos, acct.NetLiquidation)
 	sources := rpc.OpportunitySourceFingerprints{Account: &accountFP, Positions: &positionsFP}
+	pos = e.withExerciseQuotes(ctx, policy, policyStatus, pos, now)
 	opportunities := e.generate(policy, policyStatus, pos, sources, scope, now)
 	for i := range opportunities {
 		opportunities[i].PortfolioGeneration = portfolioHealth.ProjectionGeneration
@@ -343,17 +346,52 @@ func (e *opportunityEngine) installScoped(snap rpc.OpportunitySnapshot, scope st
 	return snap, nil
 }
 
+// withExerciseQuotes gives the held options an exercise could be worth more
+// than selling an exact quote of their own contract, read now on the broker
+// session. The positions carry no option bid, and the exercise rule compares
+// with nothing older or keyed by symbol. An option whose exercise fails the
+// policy even against a bid of zero is not asked for, and none is while the
+// policy requires an open options session and there is none.
+func (e *opportunityEngine) withExerciseQuotes(ctx context.Context, policy policyfiles.Opportunity, status rpc.OpportunityPolicyStatus, pos *rpc.PositionsResult, now time.Time) *rpc.PositionsResult {
+	bucket := policy.Buckets.OptionExercise
+	if pos == nil || !bucket.Enabled || e.server == nil || e.server.engines.tradeProposals == nil || bucket.RequireRTH && !marketcal.USOptionsOpen(now) {
+		return pos
+	}
+	stocks := exerciseStocks(pos)
+	out := *pos
+	out.Options = slices.Clone(pos.Options)
+	var asked []int
+	for i, row := range out.Options {
+		row.OptionBid = new(0.0)
+		if _, ok := optionexit.ExerciseOpportunity(policy, status, row, stocks[strings.ToUpper(strings.TrimSpace(row.Symbol))], rpc.OpportunitySourceFingerprints{}, now); ok {
+			asked = append(asked, i)
+		}
+	}
+	ibkrpoll.RunBounded(asked, exerciseQuoteWorkers, func(i int) {
+		out.Options[i], _ = e.server.engines.tradeProposals.optionExitExactQuote(ctx, out.Options[i])
+	})
+	return &out
+}
+
+// exerciseQuoteWorkers bounds the option quotes one refresh reads at a time.
+const exerciseQuoteWorkers = 4
+
+// exerciseStocks are the held shares an exercise delivers or adds to, by symbol.
+func exerciseStocks(pos *rpc.PositionsResult) map[string]rpc.PositionView {
+	stocks := map[string]rpc.PositionView{}
+	for _, row := range pos.Stocks {
+		if positionCanAnchorUnderlyingGroup(row) {
+			stocks[strings.ToUpper(strings.TrimSpace(row.Symbol))] = row
+		}
+	}
+	return stocks
+}
+
 func (e *opportunityEngine) generate(policy policyfiles.Opportunity, status rpc.OpportunityPolicyStatus, pos *rpc.PositionsResult, sources rpc.OpportunitySourceFingerprints, scope stateio.BrokerScope, now time.Time) []rpc.Opportunity {
 	if pos == nil || !policy.Buckets.OptionExercise.Enabled {
 		return nil
 	}
-	stocks := map[string]rpc.PositionView{}
-	for _, row := range pos.Stocks {
-		if !positionCanAnchorUnderlyingGroup(row) {
-			continue
-		}
-		stocks[strings.ToUpper(strings.TrimSpace(row.Symbol))] = row
-	}
+	stocks := exerciseStocks(pos)
 	coverage := optionexit.CoverageByUnderlying(pos.ProtectionCoverage)
 	var out []rpc.Opportunity
 	for _, row := range pos.Options {

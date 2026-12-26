@@ -138,9 +138,6 @@ func TestCLIRefusalNamesItsReasonAndChecks(t *testing.T) {
 		if f.Code != "trading_disabled" || len(f.Blockers) == 0 || f.Reason != f.Blockers[0].Code {
 			t.Fatalf("a review whose session ended: %+v", f)
 		}
-		if f.Reason == "quote_unavailable" {
-			t.Skip("known defect: a review whose broker session ends while it waits for the quote waits out its timeout and says quote_unavailable, not broker_session_changed (readExactContractQuote, internal/daemon/order_preview.go)")
-		}
 		if f.Reason != "broker_session_changed" {
 			t.Fatalf("a review whose session ended: %+v, want broker_session_changed", f)
 		}

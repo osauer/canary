@@ -171,14 +171,6 @@ func TestSimulatedTWSCashSweepAddsToAHeldBill(t *testing.T) {
 	row := d.sweepRow("USD", rpc.CashSweepSideInvest)
 	prepared := d.sweepPrepare(row)
 	if !prepared.Accepted {
-		if len(d.allPlaces()) != 0 {
-			t.Fatalf("the refused buy reached the broker: %+v", d.allPlaces())
-		}
-		for _, b := range prepared.Blockers {
-			if strings.Contains(b.Message, "conflicting symbol") {
-				t.Skipf("product defect: the sweep cannot add to a bill it holds, because its row carries the CUSIP as the symbol and the position check wants the broker's own: %s", b.Message)
-			}
-		}
 		t.Fatalf("prepare: %+v", prepared.Blockers)
 	}
 	res, rerr := dispatchJSON[rpc.TradeProposalSubmitResult](t, d.srv, rpc.MethodTradeProposalsSubmit, rpc.TradeProposalSubmitParams{

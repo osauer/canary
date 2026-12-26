@@ -6,6 +6,7 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
@@ -89,7 +90,7 @@ func (s *Server) reconcileOrderJournalWithBroker(ctx context.Context) {
 	// the heads after completion, and bind a compare-and-append to the exact
 	// event frontier so a later local intent/modify cannot be closed from the
 	// pre-snapshot view.
-	currentViews, head, err := s.loadOrderViewListAtStableHead()
+	currentViews, head, err := s.loadOrderViewListAtHead()
 	if err != nil {
 		s.warnf("order reconcile: reload current order heads: %v", err)
 		return
@@ -255,56 +256,24 @@ func orderReconcileUnacknowledgedCandidate(v rpc.OrderView, now time.Time) bool 
 	return v.LastEvent == orderbook.OrderJournalEventSendCompleted || v.LastEvent == orderbook.OrderJournalEventBrokerError && v.LastErrorCode != 0
 }
 
-func (s *Server) loadOrderViewsAtStableHead() ([]rpc.OrderView, orderbook.OrderEventRows, int64, error) {
-	var views []rpc.OrderView
-	var eventsByKey orderbook.OrderEventRows
-	head, err := s.readAtStableOrderHead(func() (err error) {
-		views, eventsByKey, err = s.loadOrderViews()
-		return err
-	})
+// loadOrderViewsAtHead is loadOrderViews with the journal head it stands for
+// (orderbook.OrderReadProjection.Head).
+func (s *Server) loadOrderViewsAtHead() ([]rpc.OrderView, orderbook.OrderEventRows, int64, error) {
+	projection, err := s.loadOrderReadProjection()
 	if err != nil {
 		return nil, nil, 0, err
 	}
-	return views, eventsByKey, head, nil
+	return projection.ViewsAt(s.orderNow()), maps.Clone(projection.EventsByKey), projection.Head, nil
 }
 
-// loadOrderViewListAtStableHead is loadOrderViewsAtStableHead for a reader
-// that never looks at the events (see loadOrderViewList).
-func (s *Server) loadOrderViewListAtStableHead() ([]rpc.OrderView, int64, error) {
-	var views []rpc.OrderView
-	head, err := s.readAtStableOrderHead(func() (err error) {
-		views, err = s.loadOrderViewList()
-		return err
-	})
+// loadOrderViewListAtHead is loadOrderViewsAtHead for a reader that never
+// looks at the events (see loadOrderViewList).
+func (s *Server) loadOrderViewListAtHead() ([]rpc.OrderView, int64, error) {
+	projection, err := s.loadOrderReadProjection()
 	if err != nil {
 		return nil, 0, err
 	}
-	return views, head, nil
-}
-
-// readAtStableOrderHead runs read until the journal head is the same before
-// and after it, and returns that head.
-func (s *Server) readAtStableOrderHead(read func() error) (int64, error) {
-	for attempt := range 3 {
-		if attempt > 0 {
-			time.Sleep(orderbook.OrderJournalHeadSettle)
-		}
-		before, err := s.orders.orderJournal.AuthorityHead()
-		if err != nil {
-			return 0, err
-		}
-		if err := read(); err != nil {
-			return 0, err
-		}
-		after, err := s.orders.orderJournal.AuthorityHead()
-		if err != nil {
-			return 0, err
-		}
-		if before.LastEventSeq == after.LastEventSeq {
-			return after.LastEventSeq, nil
-		}
-	}
-	return 0, orderbook.ErrOrderJournalHeadUnstable
+	return projection.ViewsAt(s.orderNow()), projection.Head, nil
 }
 
 func (s *Server) snapshotOpenOrdersFrom(ctx context.Context, c *ibkrlib.Connector) (ibkrlib.OpenOrderSnapshot, error) {

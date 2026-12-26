@@ -425,7 +425,7 @@ func (s *Server) loadOrderViewsReconciled(ctx context.Context) ([]rpc.OrderView,
 
 func (s *Server) loadOrderViewsReconciledWithHealth(ctx context.Context) ([]rpc.OrderView, orderbook.OrderEventRows, orderIntegrityEvaluation, error) {
 	binding, bindingOK := s.captureOrderIntegrityEvidenceBinding()
-	views, eventsByKey, head, err := s.loadOrderViewsAtStableHead()
+	views, eventsByKey, head, err := s.loadOrderViewsAtHead()
 	if err != nil {
 		return nil, nil, orderIntegrityEvaluation{}, err
 	}

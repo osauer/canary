@@ -5,6 +5,7 @@ package ibkr
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"slices"
 	"strconv"
@@ -367,6 +368,33 @@ func (c *Connector) RequestSettlementCashProbe(ctx context.Context, timeout time
 		}
 	}
 	return
+}
+
+// probeNoticeText stands in for the broker's prose about a settlement probe,
+// which never reaches a log or a handler.
+const probeNoticeText = "settlement diagnostic broker notice"
+
+// consumeProbeError ends the settlement probe a broker error names and
+// reports whether the error belongs to one, a finished one included.
+func (c *Connection) consumeProbeError(reqText string, code int, epoch uint64) bool {
+	return c.consumeSummaryProbeError(reqText, code, epoch) || c.consumeCurrencyProbeError(reqText, code, epoch)
+}
+
+// consumeProbeNotice is consumeProbeError for an error sent as a protocol
+// buffer notice, the only form current servers use. It returns the frame to
+// deliver: a probe's own notice keeps its id and code and loses the prose.
+func (c *Connection) consumeProbeNotice(fields []string, epoch uint64) []string {
+	if len(fields) < 2 {
+		return fields
+	}
+	note, err := parseSystemNotificationPayload([]byte(fields[1]))
+	if err != nil || note.tickerID < 0 || !c.consumeProbeError(strconv.FormatInt(note.tickerID, 10), note.code, epoch) {
+		return fields
+	}
+	payload := binary.AppendUvarint([]byte{1 << 3}, uint64(note.tickerID))
+	payload = binary.AppendUvarint(append(payload, 3<<3), uint64(note.code))
+	payload = binary.AppendUvarint(append(payload, 4<<3|2), uint64(len(probeNoticeText)))
+	return []string{fields[0], string(append(payload, probeNoticeText...))}
 }
 
 // consumeSummaryProbeError never logs broker prose from a diagnostic request.

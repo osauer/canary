@@ -4,7 +4,6 @@
 package orderbook
 
 import (
-	"errors"
 	"fmt"
 	"math/rand/v2"
 	"sync"
@@ -73,9 +72,6 @@ func TestOrderReadCacheServesReadersWhileTheJournalGrows(t *testing.T) {
 				default:
 				}
 				got, err := cache.Load(journal)
-				if errors.Is(err, ErrOrderJournalHeadUnstable) && !last {
-					continue // the journal grew under each of its three attempts
-				}
 				if err != nil {
 					t.Error(err)
 					return

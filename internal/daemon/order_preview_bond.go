@@ -113,6 +113,26 @@ func checkReviewedMaturity(src cashplan.BillSource, lines []ibkrlib.BondContract
 	return nil
 }
 
+// heldBondSymbol is the symbol an order on a bond carries. IBKR's bond
+// details name none, so the resolvers fall back to the CUSIP or ISIN; the
+// portfolio row of a held line does carry IBKR's own name, and the position
+// check refuses an order that names the line differently. So a fallback gives
+// way to the name of the held row with the same contract id, type and
+// currency. A symbol that is no fallback stays, and the check judges it.
+func heldBondSymbol(positions []*ibkrlib.RawPosition, contract rpc.ContractParams, terms rpc.OrderBondTerms) string {
+	if contract.Symbol != terms.CUSIP && contract.Symbol != terms.ISIN {
+		return contract.Symbol
+	}
+	for _, p := range positions {
+		if p == nil || p.Position == 0 || p.Contract.ConID <= 0 || p.Contract.ConID != contract.ConID ||
+			!strings.EqualFold(strings.TrimSpace(p.Contract.SecType), contract.SecType) || !strings.EqualFold(strings.TrimSpace(p.Contract.Currency), contract.Currency) {
+			continue
+		}
+		return nonEmptyString(strings.ToUpper(strings.TrimSpace(p.Contract.Symbol)), contract.Symbol)
+	}
+	return contract.Symbol
+}
+
 // resolvePreviewBondContract reads the line's contract details by contract
 // id on the preview's broker session (the test seam replaces the read),
 // checks the line is still the vocabulary bill the row names, and returns

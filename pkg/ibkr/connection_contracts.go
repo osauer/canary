@@ -321,7 +321,9 @@ func optionContractRouteLabel(contract Contract) string {
 // fetchContractDetailFirst returns the first contractData frame the gateway
 // emits for the request — enough for venue facts like MinTick that are
 // identical across candidate routes. Option resolution needs the
-// candidate-preference logic in fetchOptionContractDetail instead.
+// candidate-preference logic in fetchOptionContractDetail instead. The wait
+// ends with the broker's answer: a frame, the end marker without one (a bond
+// line comes as bondContractData, which is not a listing here) or a refusal.
 func (c *Connection) fetchContractDetailFirst(ctx context.Context, contract Contract, timeout time.Duration) (*ContractDetailsLite, error) {
 	if timeout <= 0 {
 		timeout = 5 * time.Second
@@ -341,6 +343,37 @@ func (c *Connection) fetchContractDetailFirst(ctx context.Context, contract Cont
 		}
 	})
 	defer c.UnregisterHandler(msgContractData, dataHandlerID)
+	answered := make(chan error, 1)
+	finish := func(id int64, err error) {
+		if id != int64(reqID) {
+			return
+		}
+		select {
+		case answered <- err:
+		default:
+		}
+	}
+	endHandlerID := c.RegisterHandler(msgContractDataEnd, func(fields []string) {
+		finish(int64(parseIntSafe(safeGet(fields, 2))), fmt.Errorf("no contract listing for %s", contract.Symbol))
+	})
+	defer c.UnregisterHandler(msgContractDataEnd, endHandlerID)
+	refuse := func(id int64, code int) {
+		// The codes that end a contract request; any other is a notice.
+		switch code {
+		case 200, 320, 321, 322, 354, 502, 503, 504:
+			finish(id, &ContractDetailsRequestError{Code: code})
+		}
+	}
+	errorHandlerID := c.RegisterHandler(msgErrMsg, func(fields []string) {
+		refuse(int64(parseIntSafe(safeGet(fields, 2))), parseIntSafe(safeGet(fields, 3)))
+	})
+	defer c.UnregisterHandler(msgErrMsg, errorHandlerID)
+	noticeHandlerID := c.RegisterHandler(msgSystemNotification, func(fields []string) {
+		if note, err := parseSystemNotificationPayload([]byte(safeGet(fields, 1))); err == nil {
+			refuse(note.tickerID, note.code)
+		}
+	})
+	defer c.UnregisterHandler(msgSystemNotification, noticeHandlerID)
 
 	if err := c.sendContractDetailsRequest(contract, reqID); err != nil {
 		return nil, err
@@ -350,6 +383,14 @@ func (c *Connection) fetchContractDetailFirst(ctx context.Context, contract Cont
 	select {
 	case detail := <-detailsCh:
 		return &detail, nil
+	case err := <-answered:
+		// The listing is queued before its end marker, so it wins.
+		select {
+		case detail := <-detailsCh:
+			return &detail, nil
+		default:
+			return nil, err
+		}
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case <-timer.C:

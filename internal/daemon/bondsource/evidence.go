@@ -90,6 +90,10 @@ const (
 // Issuers caches each source's answers. The zero value is ready;
 // the fetch fields replace the network in tests.
 type Issuers struct {
+	// Offline, set before the first use, asks no source: each answers
+	// ErrOffline.
+	Offline bool
+
 	mu       sync.Mutex
 	treasury map[string]bondEvidenceCached[[]TreasurySecurity]
 	figi     map[string]bondEvidenceCached[[]OpenFIGIRecord]
@@ -227,6 +231,9 @@ func (src *Issuers) treasurySecurities(ctx context.Context, cusip string, now ti
 	src.mu.Unlock()
 	if fetch == nil {
 		fetch = fetchTreasuryDirectSecurity
+		if src.Offline {
+			fetch = offlineTreasury
+		}
 	}
 	records, err := fetch(ctx, cusip)
 	src.mu.Lock()
@@ -380,6 +387,9 @@ func (src *Issuers) ecbList(ctx context.Context, now time.Time) (*ECBList, error
 		fetch := src.fetchECB
 		if fetch == nil {
 			fetch = fetchECBEligibleAssets
+			if src.Offline {
+				fetch = offlineECB
+			}
 		}
 		go func() {
 			readCtx, cancel := context.WithTimeout(context.Background(), 2*bondEvidenceHTTPClient.Timeout)
@@ -550,6 +560,9 @@ func (src *Issuers) figiRecords(ctx context.Context, isin string, now time.Time)
 	src.mu.Unlock()
 	if fetch == nil {
 		fetch = fetchOpenFIGI
+		if src.Offline {
+			fetch = offlineFIGI
+		}
 	}
 	records, err := fetch(ctx, isin)
 	src.mu.Lock()

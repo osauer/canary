@@ -24,7 +24,6 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
-	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/pkg/ibkr/twssim"
@@ -33,28 +32,14 @@ import (
 // The scenarios below start the daemon on a year of records (newAgedStore)
 // instead of an empty directory.
 
-// agedReadsAgain counts the reads agedRead had to ask again.
-var agedReadsAgain atomic.Int64
-
 // agedRead answers one read as raw JSON, without the time it was answered at.
-// It may run beside the test's goroutine, so it never ends the test itself. A
-// read of the orders that finds the journal moving on at each of its own three
-// tries refuses (orderbook.ErrOrderJournalHeadUnstable); it is asked again, as
-// a client would.
+// It may run beside the test's goroutine, so it never ends the test itself.
 func agedRead(t *testing.T, srv *Server, method string, params any) (json.RawMessage, error) {
 	raw, err := json.Marshal(params)
 	if err != nil {
 		return nil, err
 	}
 	res := dispatchRaw(t, srv, method, string(raw))
-	for range 50 {
-		if res.Ok || res.Error == nil || !strings.Contains(res.Error.Message, orderbook.ErrOrderJournalHeadUnstable.Error()) {
-			break
-		}
-		agedReadsAgain.Add(1)
-		time.Sleep(50 * time.Millisecond)
-		res = dispatchRaw(t, srv, method, string(raw))
-	}
 	if !res.Ok {
 		return nil, fmt.Errorf("%s %s: %+v", method, raw, res.Error)
 	}
@@ -282,7 +267,6 @@ func TestSimulatedTWSAgedHistoryReadsTheSameWhileAnOrderIsWritten(t *testing.T) 
 	}
 	ctx, done := context.WithCancel(t.Context())
 	defer done()
-	again := agedReadsAgain.Load()
 	failed := make(chan error, 8)
 	var reads atomic.Int64
 	var readers sync.WaitGroup
@@ -325,7 +309,7 @@ func TestSimulatedTWSAgedHistoryReadsTheSameWhileAnOrderIsWritten(t *testing.T) 
 	for err := range failed {
 		t.Error(err)
 	}
-	t.Logf("%d rounds of reads beside the order, %d reads asked again", reads.Load(), agedReadsAgain.Load()-again)
+	t.Logf("%d rounds of reads beside the order", reads.Load())
 	agedWait(d, placed.OrderRef, func(v rpc.OrderView) bool { return v.Status == "Filled" && v.Filled == 10 })
 	if n := len(agedSent(d, placed.OrderRef)); n != 1 {
 		t.Fatalf("the order went out %d times", n)

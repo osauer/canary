@@ -60,6 +60,7 @@ func (s *Server) bondSupport() *cashSweepBonds {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.dir == nil {
+		b.german.Offline = s.storage.disableMacroSources
 		b.dir = bondline.NewDirectory(
 			func(ctx context.Context, r ibkrlib.BondContractRequest) ([]ibkrlib.BondContractDetails, *ibkrlib.BondLookupTrace, error) {
 				c := s.gatewayConnector()

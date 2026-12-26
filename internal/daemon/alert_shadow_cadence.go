@@ -380,8 +380,6 @@ type alertEvidenceArmState struct {
 // the transition log; fallback labels the unclassified case per call site.
 func orderViewReadArm(err error, fallback string) string {
 	switch {
-	case errors.Is(err, orderbook.ErrOrderJournalHeadUnstable):
-		return "order_journal_head_unstable"
 	case errors.Is(err, context.DeadlineExceeded):
 		return "order_view_read_deadline"
 	case errors.Is(err, context.Canceled):
@@ -392,12 +390,10 @@ func orderViewReadArm(err error, fallback string) string {
 }
 
 // orderViewReadTransient reports whether a failed order-view read is a
-// liveness race worth one in-tick rebuild: the journal head moving under the
-// reload, or the read budget expiring under machine load. Anything else is
-// treated as real and observed immediately.
+// liveness race worth one in-tick rebuild: the read budget expiring under
+// machine load. Anything else is treated as real and observed immediately.
 func orderViewReadTransient(err error) bool {
-	return errors.Is(err, orderbook.ErrOrderJournalHeadUnstable) ||
-		errors.Is(err, context.DeadlineExceeded) ||
+	return errors.Is(err, context.DeadlineExceeded) ||
 		errors.Is(err, context.Canceled)
 }
 
@@ -568,7 +564,7 @@ func (s *Server) observeProtectionAlertShadowHeartbeatOnce(ctx context.Context, 
 		receiptBinding.session = snapshotBinding.session
 	}
 
-	views, orderHead, orderErr := s.loadOrderViewListAtStableHead()
+	views, orderHead, orderErr := s.loadOrderViewListAtHead()
 	if orderErr != nil {
 		if !final && orderViewReadTransient(orderErr) && ctx != nil && ctx.Err() == nil {
 			s.debugf("alert producer: Protection heartbeat journal read transient (%v); rebuilding", orderErr)

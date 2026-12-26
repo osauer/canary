@@ -37,76 +37,79 @@ type OrderReadProjection struct {
 	views       []rpc.OrderView
 	EventsByKey OrderEventRows
 	LastEvent   string
+	// Head is the event sequence the projection stands for: it holds every
+	// order event up to it and none after. A caller that acts on what it read
+	// passes it to a check that the journal still ends there.
+	Head int64
 }
 
 // Load is the journal folded as it stands now: the kept fold when no order
 // event came since, that fold with the new events added, or a full fold.
+// Writers never make it fail: events that land during the read leave Head at
+// the last order event the read holds.
 func (c *OrderReadCache) Load(journal *OrderJournalStore) (*OrderReadProjection, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	ctx := context.Background()
-	for attempt := range 3 {
-		if attempt > 0 {
-			time.Sleep(OrderJournalHeadSettle)
-		}
-		store, err := journal.CoreStore()
-		if err != nil {
-			return nil, err
-		}
-		before, err := store.AuthorityHead(ctx)
-		if err != nil {
-			return nil, err
-		}
-		reuse := false
-		if c.store == store {
-			reuse, err = orderReadHistoryUnchanged(ctx, store, c.head, before)
-			if err != nil {
-				return nil, err
-			}
-		}
-		if !reuse {
-			history, err := journal.ReadHistory(ctx)
-			if err != nil {
-				return nil, err
-			}
-			after, err := store.AuthorityHead(ctx)
-			if err != nil {
-				return nil, err
-			}
-			current, err := journal.CoreStore()
-			if err != nil {
-				return nil, err
-			}
-			stable, err := orderReadHistoryUnchanged(ctx, store, before, after)
-			if err != nil {
-				return nil, err
-			}
-			if current != store || !stable {
-				c.state = nil
-				continue
-			}
-			before = after
-			c.store = store
-			next, ok := (*orderReadState)(nil), false
-			if c.state != nil && c.origin == history.origin {
-				next, ok = c.state.apply(JournalEventsOf(history.Rows[c.folded:]))
-			}
-			if !ok {
-				next = newOrderReadState(JournalEventsOf(history.Rows))
-			}
-			c.state, c.folded, c.origin = next, len(history.Rows), history.origin
-			c.projection = &OrderReadProjection{Rows: history.Rows, views: next.views, EventsByKey: next.eventsBy}
-			if len(history.Rows) > 0 {
-				last := journalEventOf(history.Rows[len(history.Rows)-1])
-				if !last.At.IsZero() {
-					c.projection.LastEvent = fmt.Sprintf("%s %s at %s", last.Type, orderJournalEventLabel(last), last.At.Format(time.RFC3339))
-				}
-			}
-		}
-		c.head = before
-		return c.projection, nil
+	store, err := journal.CoreStore()
+	if err != nil {
+		return nil, err
 	}
-	return nil, ErrOrderJournalHeadUnstable
+	now, err := store.AuthorityHead(ctx)
+	if err != nil {
+		return nil, err
+	}
+	reuse := false
+	if c.store == store {
+		if reuse, err = orderReadHistoryUnchanged(ctx, store, c.head, now); err != nil {
+			return nil, err
+		}
+	}
+	if reuse {
+		c.head = now
+		return c.projection.at(now), nil
+	}
+	history, err := journal.ReadHistory(ctx)
+	if err != nil {
+		return nil, err
+	}
+	head := corestore.AuthorityHead{AuthorityEpoch: history.epoch, LastEventSeq: history.seq}
+	if now, err = history.store.AuthorityHead(ctx); err != nil {
+		return nil, err
+	}
+	// Other producers share the store's sequence. While only they moved it,
+	// the history still stands for the newest head.
+	unchanged, err := orderReadHistoryUnchanged(ctx, history.store, head, now)
+	if err != nil {
+		return nil, err
+	}
+	if unchanged {
+		head = now
+	}
+	next, ok := (*orderReadState)(nil), false
+	if c.state != nil && c.origin == history.origin {
+		next, ok = c.state.apply(JournalEventsOf(history.Rows[c.folded:]))
+	}
+	if !ok {
+		next = newOrderReadState(JournalEventsOf(history.Rows))
+	}
+	c.store, c.head = history.store, head
+	c.state, c.folded, c.origin = next, len(history.Rows), history.origin
+	c.projection = &OrderReadProjection{Rows: history.Rows, views: next.views, EventsByKey: next.eventsBy}
+	if len(history.Rows) > 0 {
+		last := journalEventOf(history.Rows[len(history.Rows)-1])
+		if !last.At.IsZero() {
+			c.projection.LastEvent = fmt.Sprintf("%s %s at %s", last.Type, orderJournalEventLabel(last), last.At.Format(time.RFC3339))
+		}
+	}
+	return c.projection.at(head), nil
+}
+
+// at is the same fold standing for head.
+func (p *OrderReadProjection) at(head corestore.AuthorityHead) *OrderReadProjection {
+	out := *p
+	out.Head = head.LastEventSeq
+	return &out
 }
 
 func orderReadHistoryUnchanged(ctx context.Context, store *corestore.Store, before, after corestore.AuthorityHead) (bool, error) {

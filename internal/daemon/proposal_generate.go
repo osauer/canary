@@ -145,6 +145,9 @@ func (e *proposalEngine) stockStopRows(ctx context.Context, in proposalrow.Input
 		}
 	}
 	for _, row := range pos.Stocks {
+		if !stockStopRow(row) {
+			continue // a held bill or bond: no stop, so nothing to ask the broker
+		}
 		trailSizing := e.stockTrailSizing(ctx, in.Policy.Buckets.TrailingStop.StockETF, row, in.Now)
 		if p, ok := trailingStopStockProposal(in.Policy, in.Status, row, in.Sources, in.Now, stockEnabled, e.resolveRowMinTick(row), bookdelta.SharesCoveringShortOptions(coverPos, row), trailSizing); ok {
 			enrichProtectiveStopProposal(&p, row, in.Acct)
@@ -423,9 +426,18 @@ func (e *proposalEngine) regimeFingerprint(ctx context.Context) (rpc.Fingerprint
 // short option.
 const stockStopCoverCode = "shares_cover_short_options"
 
+// stockStopRow reports whether a row of the positions' stock section, which
+// also lists bills and bonds, is a held stock or ETF.
+func stockStopRow(row rpc.PositionView) bool {
+	switch strings.ToUpper(strings.TrimSpace(row.SecType)) {
+	case rpc.SecTypeStock, "STK", "ETF":
+		return row.Quantity != 0
+	}
+	return false
+}
+
 func trailingStopStockProposal(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, row rpc.PositionView, sources rpc.TradeProposalSourceFingerprints, now time.Time, stockProtectionEnabled bool, minTick float64, covering float64, sizingInput ...*rpc.TradeProposalTrailSizing) (rpc.TradeProposal, bool) {
-	secType := strings.ToUpper(strings.TrimSpace(row.SecType))
-	if secType != rpc.SecTypeStock && secType != "STK" && secType != "ETF" || row.Quantity == 0 {
+	if !stockStopRow(row) {
 		return rpc.TradeProposal{}, false
 	}
 	cfg := policy.Buckets.TrailingStop.StockETF

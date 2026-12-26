@@ -78,9 +78,6 @@ func TestSimulatedTWSCurrencySettlementProbeRefused(t *testing.T) {
 	if len(probe.Rows) != 0 || probe.Callbacks != 0 {
 		t.Fatalf("a refused probe read rows: %+v", probe)
 	}
-	if probe.Status == "timeout" {
-		t.Skip("product defect: the probe matches a broker error to its request only in the text error message; at server version 203 the broker sends it as protocol buffers (processSystemNoticeMessageAtEpoch, pkg/ibkr/connection_wire.go), so a refusal waits out the timeout")
-	}
 	if probe.Status != "broker_error" || probe.BrokerErrorCode != 321 {
 		t.Fatalf("a refused probe %+v", probe)
 	}

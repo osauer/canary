@@ -26,6 +26,10 @@ import (
 // bad bill cannot starve the others. A read cut short by its caller is no
 // evidence about either and is not remembered.
 type GermanBills struct {
+	// Offline, set before the first use, asks the issuer nothing: each read
+	// answers ErrOffline.
+	Offline bool
+
 	mu     sync.Mutex
 	bills  map[string]GermanBill
 	failed map[string]germanBillFailure
@@ -49,6 +53,9 @@ func (c *GermanBills) Read(ctx context.Context, isin string) (GermanBill, error)
 	fetch, clock := c.fetch, c.now
 	if fetch == nil {
 		fetch = fetchGermanBill
+		if c.Offline {
+			fetch = offlineGermanBill
+		}
 	}
 	if clock == nil {
 		clock = time.Now

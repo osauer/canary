@@ -87,7 +87,7 @@ func TestOrderReadProjectionReturnsOwnedViewsAndEvents(t *testing.T) {
 	if err := s.orders.orderJournal.Append(ev); err != nil {
 		t.Fatal(err)
 	}
-	views, _, head, err := s.loadOrderViewsAtStableHead()
+	views, _, head, err := s.loadOrderViewsAtHead()
 	current, headErr := s.orders.orderJournal.AuthorityHead()
 	if err != nil || headErr != nil || head != current.LastEventSeq || len(views) != 1 || views[0].Open {
 		t.Fatalf("fenced read missed appended order evidence: head=%d err=%v headErr=%v", head, err, headErr)

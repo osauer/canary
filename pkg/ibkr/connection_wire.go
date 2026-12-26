@@ -42,10 +42,14 @@ const (
 	// 10.30): reqExecutions carries lastNDays and specificDates after side.
 	minServerVerParametrizedDaysOfExecutions = 200
 
-	minServerVerManualOrderTime  = 169
-	minServerVerRFQFields        = 187
-	minServerVerUndoRFQFields    = 190
-	minServerVerCMETaggingFields = 192
+	minServerVerManualOrderTime = 169
+	// exerciseOptions gained its last three fields one version at a time.
+	minServerVerExerciseManualOrderTime = 180
+	minServerVerCustomerAccount         = 183
+	minServerVerProfessionalCustomer    = 184
+	minServerVerRFQFields               = 187
+	minServerVerUndoRFQFields           = 190
+	minServerVerCMETaggingFields        = 192
 
 	// Required for startApi optional capabilities
 	minServerVerStartAPICapab = 72
@@ -639,7 +643,7 @@ func (c *Connection) processErrorMessageAtEpoch(fields []string, epoch uint64) {
 		current = true
 		if len(fields) > 3 {
 			code, _ := strconv.Atoi(fields[3])
-			if c.consumeSummaryProbeError(fields[2], code, epoch) || c.consumeCurrencyProbeError(fields[2], code, epoch) {
+			if c.consumeProbeError(fields[2], code, epoch) {
 				// Keep pacing, connection loss and all existing numeric-code recovery,
 				// but never pass diagnostic broker prose to log/recovery surfaces.
 				fields = append([]string(nil), fields...)
@@ -647,7 +651,7 @@ func (c *Connection) processErrorMessageAtEpoch(fields []string, epoch uint64) {
 					fields[i] = ""
 				}
 				if len(fields) > 4 {
-					fields[4] = "settlement diagnostic broker notice"
+					fields[4] = probeNoticeText
 				}
 			}
 		}
@@ -686,6 +690,7 @@ func (c *Connection) processSystemNoticeMessageAtEpoch(fields []string, epoch ui
 			return
 		}
 		current = true
+		fields = c.consumeProbeNotice(fields, epoch)
 		postLease = c.handleSystemNotificationAtEpoch(fields, epoch)
 		c.dispatchHandlers(msgSystemNotification, fields, epoch)
 	}()

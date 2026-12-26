@@ -731,15 +731,3 @@ func KnownOrigin(origin string) string {
 		return ""
 	}
 }
-
-// ErrOrderJournalHeadUnstable distinguishes "the journal kept advancing under
-// the reload" from real read failures: the former is a liveness race worth a
-// bounded retry, never evidence the journal is unreadable.
-var ErrOrderJournalHeadUnstable = errors.New("order journal changed during reconciliation reload")
-
-// OrderJournalHeadSettle is how long a stable-head reload waits before
-// rereading after it caught the journal mid-write. Back-to-back rereads race
-// the same event burst they just observed; one beat of patience makes the
-// second attempt meaningful while staying negligible against every caller's
-// request budget.
-const OrderJournalHeadSettle = 25 * time.Millisecond

@@ -14,7 +14,7 @@ func (s *Server) bondEvidenceSupport() *bondsource.Issuers {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.evidence == nil {
-		b.evidence = &bondsource.Issuers{}
+		b.evidence = &bondsource.Issuers{Offline: s.storage.disableMacroSources}
 	}
 	return b.evidence
 }

@@ -1167,11 +1167,13 @@ func (s *Server) exactSessionContractQuote(ctx context.Context, authority *order
 
 func (s *Server) exactSessionContractQuoteModel(ctx context.Context, authority *orderPreviewBrokerAuthority, contract rpc.ContractParams, timeout time.Duration, requireBidAsk, waitSizes, waitModel bool) (rpc.OrderQuoteSnapshot, exactQuoteSizes, error) {
 	read, err := s.readExactContractQuote(ctx, authority.connector, authority.session, contract, timeout, requireBidAsk, waitSizes, waitModel)
-	if err != nil {
-		return rpc.OrderQuoteSnapshot{}, exactQuoteSizes{}, err
-	}
+	// A session that ended explains a failed read as much as it voids a
+	// successful one.
 	if !s.orderPreviewBrokerAuthorityCurrent(authority) {
 		return rpc.OrderQuoteSnapshot{}, exactQuoteSizes{}, brokerSessionChangedError("during exact quote")
+	}
+	if err != nil {
+		return rpc.OrderQuoteSnapshot{}, exactQuoteSizes{}, err
 	}
 	return s.finishExactContractQuote(read, contract, requireBidAsk), read.sizes, nil
 }
@@ -1187,9 +1189,9 @@ type exactContractRead struct {
 
 // readExactContractQuote reads one exact contract on c's session: a private
 // line, released afterwards, polled until both sides (requireBidAsk), the
-// displayed sizes (waitSizes) and the option model (waitModel) arrive or the
-// budget ends. The caller checks its own session authority before using it
-// (finishExactContractQuote): the order path's preview authority, or the read
+// displayed sizes (waitSizes) and the option model (waitModel) arrive, the
+// session ends or the budget does. The caller checks its own session
+// authority before using it (finishExactContractQuote): the order path's preview authority, or the read
 // seam's binding (strategy_spreads.go).
 func (s *Server) readExactContractQuote(ctx context.Context, c *ibkrlib.Connector, session ibkrlib.ConnectorSessionBinding, contract rpc.ContractParams, timeout time.Duration, requireBidAsk, waitSizes, waitModel bool) (exactContractRead, error) {
 	quoteCtx, cancel := context.WithTimeout(ctx, timeout)
@@ -1208,7 +1210,15 @@ func (s *Server) readExactContractQuote(ctx context.Context, c *ibkrlib.Connecto
 	q := out.q
 	sidesReady := false
 	var model *ibkrlib.OptionRiskMeasurement
-	if err := ibkrpoll.MarketData(quoteCtx, c, key, started.Add(timeout), func(data *ibkrlib.MarketData) bool {
+	sessionEnded := false
+	if err := ibkrpoll.UntilWithReject(quoteCtx, started.Add(timeout), c.SubscriptionRejectCh(key), key, func() bool {
+		if sessionEnded = !c.SessionCurrent(session); sessionEnded {
+			return true // nothing more arrives on this line
+		}
+		data, ok := c.MarketDataSnapshot()[key]
+		if !ok {
+			return false
+		}
 		quotes.FillTicks(q, data)
 		if data != nil && data.LastPriceTickAt.After(out.priceTickAt) {
 			out.priceTickAt = data.LastPriceTickAt
@@ -1227,6 +1237,9 @@ func (s *Server) readExactContractQuote(ctx context.Context, c *ibkrlib.Connecto
 		return sidesReady && (!waitSizes || q.BidSize != nil && q.AskSize != nil) && (!waitModel || model != nil && model.IV != nil && model.Delta != nil && model.DataType != 0)
 	}); err != nil && (!(waitSizes || waitModel) || !sidesReady || !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil) {
 		return exactContractRead{}, fmt.Errorf("%w: exact contract quote unavailable: %v", ErrTradingDisabled, err)
+	}
+	if sessionEnded {
+		return exactContractRead{}, brokerSessionChangedError("during exact quote")
 	}
 	out.sizes = exactQuoteSizes{Bid: q.BidSize, Ask: q.AskSize, Model: model}
 	return out, nil

@@ -49,7 +49,8 @@ import (
 //     every risk-adding order while the reconcile clock has never started
 //     (risk.EvaluateUnreconciledClock);
 //   - no public site is asked: the regime sources above, the earnings
-//     provider (simulatorOfflineURL), Nasdaq Trader's Reg SHO list and halts
+//     provider (simulatorOfflineURL), the bond issuer sources
+//     (bondsource.ErrOffline), Nasdaq Trader's Reg SHO list and halts
 //     and the borrow-fee FTP (marketevents.Options.Offline) and the S&P 500
 //     members refresh (embedded list only); macro and Treasury bill readers
 //     are off (a simulated daemon forces Options.DisableMacroSources), and
