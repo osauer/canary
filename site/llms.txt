@@ -1,6 +1,6 @@
 # Canary — Interactive Brokers (IBKR) MCP Server, Risk-Desk CLI & Go TWS API
 
-Updated: 2026-12-26 07:10 CET. Current release: v4.6.4.
+Updated: 2026-12-26 13:00 CET. Current release: v5.0.0.
 
 ## 1. What it does
 
@@ -90,7 +90,7 @@ refusal a reason a program can read. MCP tools refuse arguments they do not
 document, account amounts IBKR did not send are `null`, and every failure
 under `--json` is JSON. The daemon uses less memory and writes less to disk.
 The Go module is `github.com/osauer/canary/v5`; configuration, policy files
-and stored state stay as they are, and v4.6.2 can open what 5.0 wrote.
+and stored state stay as they are, and v4.6.4 can open what 5.0 wrote.
 
 Version 4.6 keeps a working order open when IBKR refuses a change to it and
 uses much less memory for broker statements and order history. Go programs that
