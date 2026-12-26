@@ -214,6 +214,11 @@ func (c *Connector) ResolveOrderContractForSession(ctx context.Context, binding 
 		}
 	}
 	if err != nil {
+		if !c.SessionCurrent(binding) {
+			// The lookup failed because its session ended; say that, not
+			// whatever the dying socket reported.
+			return ResolvedOrderContract{}, fmt.Errorf("%w during contract resolution: %v", ErrSessionChanged, err)
+		}
 		return ResolvedOrderContract{}, err
 	}
 	resolved, err := exactOrderContract(contract, details)

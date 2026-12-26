@@ -392,19 +392,19 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 		return nil, err
 	}
 	if err := s.previewResolveContract(ctx, pv); err != nil {
-		return nil, err
+		return nil, s.previewLostSession(pv, err)
 	}
 	// Read before the position: the WhatIf's answer counts as evidence of a
 	// trading permission only if orders and fills have not moved since.
 	pv.permissionBinding = s.reduceFillBinding()
 	if err := s.previewPositionImpact(ctx, pv); err != nil {
-		return nil, err
+		return nil, s.previewLostSession(pv, err)
 	}
 	if err := s.previewOrderTerms(pv); err != nil {
 		return nil, err
 	}
 	if err := s.previewFetchQuote(ctx, pv); err != nil {
-		return nil, err
+		return nil, s.previewLostSession(pv, err)
 	}
 	if err := s.previewPrice(pv); err != nil {
 		return nil, err
@@ -413,10 +413,10 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 		return nil, err
 	}
 	if err := s.previewRiskGates(ctx, pv); err != nil {
-		return nil, err
+		return nil, s.previewLostSession(pv, err)
 	}
 	if err := s.previewWhatIf(ctx, pv); err != nil {
-		return nil, err
+		return nil, s.previewLostSession(pv, err)
 	}
 	if err := s.previewBrokerAnswerGates(ctx, pv); err != nil {
 		return nil, err
@@ -432,6 +432,20 @@ func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*r
 		return nil, err
 	}
 	return s.previewResult(pv), nil
+}
+
+// previewLostSession names the cause of a broker-backed stage that failed
+// because the review's broker session ended under it: the failing request
+// reports whatever the closing connection gave it (unavailable, stopped,
+// timed out), and a caller that reads that retries the wrong thing. A stage
+// that failed on a session still current keeps its own refusal.
+func (s *Server) previewLostSession(pv *orderPreviewRun, err error) error {
+	if err == nil || pv.previewAuthority == nil || errors.Is(err, errBrokerSessionChanged) ||
+		s.orderPreviewBrokerAuthorityCurrent(pv.previewAuthority) {
+		return err
+	}
+	return refusePreviewCode(previewBrokerSessionChangedCode,
+		&tradingRefusal{err: fmt.Errorf("%w: %w during the review: %v", ErrTradingDisabled, errBrokerSessionChanged, err)})
 }
 
 //lint:ignore U1000 used by trading-tag order placement paths
