@@ -361,7 +361,7 @@ CHECK_TEST_LEGS = test-daemon-trading test-daemon-default test-internal test-pkg
 # it would prove the previous commit.
 CI_ONLY_TARGETS = app-render-check regression-spine-check futu-proto-regen listing-image-check consumer-build-check
 CHECK_DEPS ?= plugin-check parity-check $(CHECK_TEST_LEGS)
-CHECK_JOBS ?= 8
+CHECK_JOBS ?= $(shell n=$$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4); [ "$$n" -lt 8 ] && echo "$$n" || echo 8)
 CHECK_TARGETS = $(CHECK_DEPS) ci-gate-scope-check repo-layout-check commit-graph-check hook-version-check registry-version-check agent-config-check regression-spine-contract-check go-dependencies-check broker-reach-check daemon-shape-check deadcode-check futu-proto-check modernize-check docs-check docs-html-check changelog-check account-data-check release-packaging-check app-check remote-relay-check npm-mcp-check gofmt-check vet-check staticcheck-check govulncheck-check
 CHECK_TARGETS += plugin-listing-check test-sim-scope-check gate-lock-check consumer-listing-check tracked-media-check
 CHECK_MAKEFLAGS = $(if $(filter 0,$(MAKELEVEL)),-j$(CHECK_JOBS),)
