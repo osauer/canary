@@ -5,9 +5,15 @@ package ibkr
 
 import (
 	"bufio"
+	"bytes"
+	"errors"
+	"io"
 	"net"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 )
 
@@ -114,5 +120,39 @@ func TestOutboundFramesAreDecodedOnlyForAReader(t *testing.T) {
 	conn.wireTap = &WireInterceptor{}
 	if fields := conn.inspectOutbound(cancelMktData, cancel); len(fields) == 0 {
 		t.Fatal("the wire tap got no fields")
+	}
+}
+
+// Fields come out the same whether a frame's text is shared (a tick) or copied
+// field by field (a long answer), and a tick costs its fields, their text and
+// nothing per field.
+func TestInboundFieldsAreTheSameAtEverySize(t *testing.T) {
+	conn, _ := newReadyWireTestConnection(t)
+	for _, long := range []int{0, sharedFrameBytes} {
+		frame := conn.encodeMsg(msgTickPrice, "6", "7", "", "101.25", strings.Repeat("x", long))
+		got := conn.decodeMessage(frame)
+		want := []string{strconv.Itoa(msgTickPrice), "6", "7", "", "101.25", strings.Repeat("x", long), ""}
+		if !slices.Equal(got, want) {
+			t.Fatalf("frame of %d bytes: %q, want %q", len(frame), got, want)
+		}
+	}
+	tick := conn.encodeMsg(msgTickPrice, "6", "1234", "1", "101.25", "300", "0")
+	if allocs := testing.AllocsPerRun(100, func() { conn.decodeMessage(tick) }); allocs > 2 {
+		t.Fatalf("a tick took %v allocations, want 2", allocs)
+	}
+}
+
+// A length cut off by a closed socket is an unexpected end, not a clean one.
+func TestReadMessageAcrossShortReads(t *testing.T) {
+	conn := &Connection{config: &ConnectionConfig{}}
+	conn.reader = bufio.NewReader(iotest.OneByteReader(bytes.NewReader([]byte{0, 0, 0, 2, 'o', 'k', 0, 0, 0, 0, 0, 0})))
+	if msg, err := conn.readMessage(); err != nil || string(msg) != "ok" {
+		t.Fatalf("message = %q, %v", msg, err)
+	}
+	if msg, err := conn.readMessage(); err != nil || len(msg) != 0 {
+		t.Fatalf("empty message = %q, %v", msg, err)
+	}
+	if _, err := conn.readMessage(); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("cut length = %v, want an unexpected end", err)
 	}
 }

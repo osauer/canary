@@ -1391,9 +1391,11 @@ func determineMessageID(serverVersion int, payload []byte) int {
 // readMessage reads a length-prefixed message
 func (c *Connection) readMessage() ([]byte, error) {
 	// Read message length (4 bytes)
-	lengthBytes := make([]byte, 4)
-	// Debug: Reading message length
-	if _, err := io.ReadFull(c.reader, lengthBytes); err != nil {
+	lengthBytes, err := c.reader.Peek(4)
+	if err == io.EOF && len(lengthBytes) > 0 {
+		err = io.ErrUnexpectedEOF
+	}
+	if err != nil {
 		// Only log non-timeout errors (timeouts are expected when no messages)
 		// and not a socket this side closed on purpose.
 		if netErr, ok := err.(net.Error); (!ok || !netErr.Timeout()) && !errors.Is(err, net.ErrClosed) {
@@ -1403,6 +1405,7 @@ func (c *Connection) readMessage() ([]byte, error) {
 	}
 
 	msgLength := binary.BigEndian.Uint32(lengthBytes)
+	_, _ = c.reader.Discard(len(lengthBytes))
 	// Debug: Message length = %d bytes
 
 	if msgLength == 0 {
@@ -1515,30 +1518,36 @@ func (c *Connection) decodeMessage(msgBytes []byte) []string {
 	if c.serverVersion >= 100 && len(msgBytes) >= 4 {
 		msgType := binary.BigEndian.Uint32(msgBytes[:4])
 
-		result := []string{strconv.Itoa(int(msgType))}
+		id := strconv.Itoa(int(msgType))
 		remaining := msgBytes[4:]
 		if msgType == uint32(msgSystemNotification) {
-			result = append(result, string(remaining))
-			return result
+			return []string{id, string(remaining)}
 		}
 		if c.serverVersion >= minServerVerProtoBufPlaceOrder {
 			if fields, ok := summarizeInboundOrderProtoCallback(int(msgType), remaining); ok {
 				return fields
 			}
 		}
-		raw := bytes.SplitSeq(remaining, []byte{'\x00'})
-		for field := range raw {
-			result = append(result, string(field))
-		}
-		return result
+		return appendWireFields(append(make([]string, 0, 2+bytes.Count(remaining, wireFieldEnd)), id), remaining)
 	}
+	return appendWireFields(make([]string, 0, 1+bytes.Count(msgBytes, wireFieldEnd)), msgBytes)
+}
 
-	var result []string
-	raw := bytes.SplitSeq(msgBytes, []byte{'\x00'})
-	for field := range raw {
-		result = append(result, string(field))
+var wireFieldEnd = []byte{0}
+
+// sharedFrameBytes is the largest frame whose fields share one string. Ticks,
+// the bulk of the stream, are far below it. A handler that keeps one field of a
+// larger frame, such as a year of bars, must not keep the whole frame alive.
+const sharedFrameBytes = 1024
+
+func appendWireFields(fields []string, frame []byte) []string {
+	if len(frame) <= sharedFrameBytes {
+		return slices.AppendSeq(fields, strings.SplitSeq(string(frame), "\x00"))
 	}
-	return result
+	for field := range bytes.SplitSeq(frame, wireFieldEnd) {
+		fields = append(fields, string(field))
+	}
+	return fields
 }
 
 type systemNotification struct {
