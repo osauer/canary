@@ -1,0 +1,16 @@
+# canary profile heap · COLUMNS=80 · colour off
+
+Profile        Memory held now · 23 KB
+File
+  /var/canary/state/profiles/heap-20260907T120000Z.pprof
+Read it with
+  go tool pprof -top /var/canary/state/profiles/heap-20260907T120000Z.pprof
+
+# canary profile heap · COLUMNS=80 · colour on, ESC written as \x1b
+
+\x1b[2mProfile       \x1b[0m Memory held now · 23 KB
+\x1b[2mFile\x1b[0m
+  /var/canary/state/profiles/heap-20260907T120000Z.pprof
+\x1b[2mRead it with\x1b[0m
+  go tool pprof -top /var/canary/state/profiles/heap-20260907T120000Z.pprof
+

@@ -971,6 +971,7 @@ var ExcludedCLI = map[string]string{
 	"app":       "local mobile/PWA service mode with browser pairing and Web Push state; not a broker-data MCP tool",
 	"setup":     "interactive local integration and credential configuration; not an LLM operation",
 	"update":    "binary-management verb (replaces the canary binary from GitHub releases); not a daemon RPC, must stay user-triggered for trust-boundary reasons",
+	"profile":   "developer diagnostic that writes a profile file under Canary's state directory; nothing a model reads to answer about the account",
 	"restart":   "local process-management verb (signals daemon processes); useful for humans and scripts, but not a broker-data MCP tool",
 	"stop":      "local process-management verb (stops the daemon and app the caller is talking through); a tool call that ends order tracking and phone alerts belongs to the human at the terminal",
 	"policy":    "risk-constitution surface: its writes are human-only governance acts the daemon rejects from agents, and its read view is CLI-only. The read-only plausibility check (policy check) is exposed as canary_policy_check",

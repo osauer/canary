@@ -28,7 +28,7 @@ const handshakePollInterval = 500 * time.Millisecond
 func runStatus(ctx context.Context, env *Env, args []string) int {
 	fs := flagSet(env, "status")
 	jsonOut := fs.Bool("json", false, "emit machine-readable JSON")
-	gatewayDiagnostics := fs.Bool("details", false, "add the broker's API settings, read on a separate short-lived connection")
+	gatewayDiagnostics := fs.Bool("details", false, "add the broker's API settings, read on a separate short-lived connection, and what Canary saved to disk beside what happened on the account")
 	if err := fs.Parse(args); err != nil {
 		return parseExit(err)
 	}
@@ -44,7 +44,7 @@ func runStatus(ctx context.Context, env *Env, args []string) int {
 	}
 	res = waitForStatusVerdict(ctx, env.Stderr, *jsonOut, res, fetch)
 	if *gatewayDiagnostics {
-		if err := rpc.Call(ctx, env.Conn, api.StatusHealth, rpc.HealthParams{GatewayDiagnostics: true}, &res); err != nil {
+		if err := rpc.Call(ctx, env.Conn, api.StatusHealth, rpc.HealthParams{GatewayDiagnostics: true, Work: true}, &res); err != nil {
 			return fail(env, "status diagnostics: %v", err)
 		}
 	}
@@ -91,6 +91,7 @@ func renderStatusText(env *Env, res *rpc.HealthResult, alerts *rpc.AlertCandidat
 	renderStatusBroker(env, out, res)
 	renderStatusTrading(env, out, res)
 	renderStatusCanary(env, out, res, alerts)
+	renderStatusWork(env, out, res.Work)
 	renderStatusNextSteps(env, out, res)
 }
 
@@ -283,7 +284,7 @@ func renderStatusNextSteps(env *Env, out io.Writer, res *rpc.HealthResult) {
 		fmt.Fprintln(out, env.dim("  Daemon log: "+dial.DisplayPath(dial.DefaultLogPath())))
 	}
 	fmt.Fprintln(out)
-	fmt.Fprintln(out, env.dim("Amber rows need attention. Broker settings: canary status --details"))
+	fmt.Fprintln(out, env.dim("Amber rows need attention. Broker settings and disk use: canary status --details"))
 	fmt.Fprintln(out)
 }
 

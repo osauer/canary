@@ -193,6 +193,9 @@ equal the target:
   rolled back: the check fails unless the owner has accepted the version as
   one-way (`oneWaySchemaUpgrades`), and its OK line then says so. Run it by hand first when the
   release changes what the daemon stores.
+- Read what the running daemon saved: `canary status --details`. Explain or
+  fix what does not fit the activity beside it, such as a type saved
+  thousands of times with no order sent and the market closed.
 - Nothing proves the shipped binary talks to IBKR before it publishes. Run
   `make smoke-fast` or `make smoke` when the candidate touched the wire path.
   Never run two full `make smoke` matrices back to back on one session (a

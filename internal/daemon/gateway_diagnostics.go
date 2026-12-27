@@ -98,6 +98,9 @@ func (s *Server) handleStatusHealthRequest(ctx context.Context, req *rpc.Request
 		return nil, err
 	}
 	res := s.handleStatusHealth()
+	if params.Work {
+		res.Work = s.takeWorkReading(ctx, false)
+	}
 	if !params.GatewayDiagnostics {
 		return res, nil
 	}

@@ -128,6 +128,7 @@ say what belongs in a part and what stays in the daemon itself.
 | `shortinterest` | FINRA's short-interest publication. |
 | `stateio` | Shared persistence and scope helpers. |
 | `strategymonth` | One register strategy's month: its line, its decision day and window, and whether a row stands. |
+| `worklist` | How much the daemon saved and spent beside what happened on the account: hourly readings of the store's own counters, and the list made of them. |
 
 Three test tools sit beside the product binary and ship in no release:
 `cmd/canary-sim` (the real daemon against the TWS simulator in

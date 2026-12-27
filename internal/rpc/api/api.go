@@ -81,6 +81,7 @@ var (
 	DataHealth                           = rpc.Define[rpc.DataHealthParams, rpc.DataHealthResult](rpc.MethodDataHealth)
 	DataCheck                            = rpc.Define[rpc.NoParams, rpc.DataCheckResult](rpc.MethodDataCheck)
 	StatusHealth                         = rpc.Define[rpc.HealthParams, rpc.HealthResult](rpc.MethodStatusHealth)
+	ProfileTake                          = rpc.Define[rpc.ProfileParams, rpc.ProfileResult](rpc.MethodProfileTake)
 	TradingStatus                        = rpc.Define[rpc.NoParams, rpc.TradingStatus](rpc.MethodTradingStatus)
 	AutoTradeStatus                      = rpc.Define[rpc.NoParams, rpc.AutoTradeStatus](rpc.MethodAutoTradeStatus)
 	RulesSnapshot                        = rpc.Define[rpc.RulesSnapshotParams, rpc.RulesResult](rpc.MethodRulesSnapshot)

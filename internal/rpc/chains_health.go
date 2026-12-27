@@ -560,6 +560,10 @@ type HealthResult struct {
 	// otherwise this client's own orders only, with the TWS setting that widens
 	// it. Absent when the fill-quote store is not bound.
 	Executions *ExecutionVisibilityHealth `json:"executions,omitempty"`
+	// Work is what the daemon saved and spent beside what happened on the
+	// account, present when HealthParams.Work asked for it and the store
+	// could be read.
+	Work *WorkList `json:"work,omitempty"`
 }
 
 // Trading status values describe MCP exposure and live-override readiness;

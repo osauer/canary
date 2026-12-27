@@ -141,6 +141,7 @@ func (s *Server) routeTable() map[string]route {
 		}),
 		api.DataCheck.Name:                            serveValue(api.DataCheck, "status and data health", noArgs(s.requestDataHealthCheck)),
 		api.StatusHealth.Name:                         serve(api.StatusHealth, "status and data health", s.handleStatusHealthRequest),
+		api.ProfileTake.Name:                          serve(api.ProfileTake, "status and data health", s.handleProfileTake),
 		api.TradingStatus.Name:                        serve(api.TradingStatus, "settings", cannotFail(s.handleTradingStatus)),
 		api.AutoTradeStatus.Name:                      serve(api.AutoTradeStatus, "proposals", cannotFail(s.handleAutoTradeStatus)),
 		api.RulesSnapshot.Name:                        serve(api.RulesSnapshot, "rules, mandate and risk policy", s.handleRulesSnapshot),

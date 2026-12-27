@@ -30,7 +30,7 @@ Canary
   Data health    12 of 12 sources current
   S&P 500 list   fixture:2026-09-01, 500 names
 
-Amber rows need attention. Broker settings: canary status --details
+Amber rows need attention. Broker settings and disk use: canary status --details
 
 # canary status · COLUMNS=80 · colour on, ESC written as \x1b
 
@@ -64,5 +64,5 @@ Canary  \x1b[32m\x1b[1mREADY\x1b[0m\x1b[0m
   \x1b[2mData health   \x1b[0m 12 of 12 sources current
   \x1b[2mS&P 500 list  \x1b[0m fixture:2026-09-01, 500 names
 
-\x1b[2mAmber rows need attention. Broker settings: canary status --details\x1b[0m
+\x1b[2mAmber rows need attention. Broker settings and disk use: canary status --details\x1b[0m
 

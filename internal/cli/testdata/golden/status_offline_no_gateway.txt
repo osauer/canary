@@ -17,7 +17,7 @@ Canary
 
   Daemon log: /synthetic/state/ibkr/ibkr-daemon.log
 
-Amber rows need attention. Broker settings: canary status --details
+Amber rows need attention. Broker settings and disk use: canary status --details
 
 # canary status · COLUMNS=80 · colour on, ESC written as \x1b
 
@@ -38,5 +38,5 @@ Canary  \x1b[31m\x1b[1mOFFLINE\x1b[0m\x1b[0m
 
 \x1b[2m  Daemon log: /synthetic/state/ibkr/ibkr-daemon.log\x1b[0m
 
-\x1b[2mAmber rows need attention. Broker settings: canary status --details\x1b[0m
+\x1b[2mAmber rows need attention. Broker settings and disk use: canary status --details\x1b[0m
 

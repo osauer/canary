@@ -17,7 +17,7 @@ Canary
   Phone push     not known: the phone app last reported 2026-09-04 14:00 ·
                  details: canary app status
 
-Amber rows need attention. Broker settings: canary status --details
+Amber rows need attention. Broker settings and disk use: canary status --details
 
 # canary status · COLUMNS=80 · colour on, ESC written as \x1b
 
@@ -38,5 +38,5 @@ Canary  \x1b[33m\x1b[1mATTENTION\x1b[0m\x1b[0m
   \x1b[2mPhone push    \x1b[0m \x1b[33mnot known: the phone app last reported 2026-09-04 14:00 ·
                  details: canary app status\x1b[0m
 
-\x1b[2mAmber rows need attention. Broker settings: canary status --details\x1b[0m
+\x1b[2mAmber rows need attention. Broker settings and disk use: canary status --details\x1b[0m
 

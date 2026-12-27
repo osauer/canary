@@ -424,6 +424,7 @@ func (s *Server) Start(ctx context.Context) error {
 	s.startDataHealthChecks(serverCtx)
 	s.startOutsideOpenerWatch(serverCtx)
 	s.startDataRetentionLoop(serverCtx)
+	s.startWorkReadings(serverCtx)
 	s.bgWG.Go(func() { s.runCoreStoreRecoveryLoop(serverCtx) })
 	s.bgWG.Go(func() { s.runAccountPnLAuthorityLoop(serverCtx) })
 	s.bgWG.Go(func() { s.runAccountIntradayLoop(serverCtx) })

@@ -208,6 +208,33 @@ func compareGolden(t *testing.T, path, got string) {
 	}
 }
 
+// goldenWork is a day with one order and two fills in which a few types were
+// saved thousands of times, most of it with the market closed.
+func goldenWork() *rpc.WorkList {
+	amount := func(count, closed, bytes int64) rpc.WorkAmount {
+		return rpc.WorkAmount{Count: count, Closed: closed, Bytes: bytes}
+	}
+	work := &rpc.WorkList{
+		AsOf: goldenAt, DatabaseBytes: 584 << 20, LogBytes: 10 << 20, UnusedBytes: 12 << 20, HeapBytes: 210 << 20, PeakMemoryBytes: 504 << 20,
+		Day: &rpc.WorkWindow{Since: goldenAt.Add(-24 * time.Hour), Seconds: 24 * 3600, OrdersSent: rpc.WorkCount{Count: 1}, Fills: rpc.WorkCount{Count: 2},
+			StatementFiles: rpc.WorkCount{Count: 1, Closed: 1}, Commits: rpc.WorkCount{Count: 5604, Closed: 4271}, Bytes: rpc.WorkCount{Count: 510 << 20, Closed: 390 << 20},
+			CPUSeconds: new(3974.4), DatabaseGrowthBytes: 3 << 19},
+		Week: &rpc.WorkWindow{Since: goldenAt.Add(-7 * 24 * time.Hour), Seconds: 7 * 24 * 3600, OrdersSent: rpc.WorkCount{Count: 4}, Fills: rpc.WorkCount{Count: 6},
+			StatementFiles: rpc.WorkCount{Count: 7}, Commits: rpc.WorkCount{Count: 39410}, CPUSeconds: new(30844.8)},
+		Types: []rpc.WorkType{
+			{Source: rpc.WorkSourceDocument, Name: "trade_proposals_current", Day: amount(3312, 2540, 331<<20), Week: amount(23100, 0, 0)},
+			{Source: rpc.WorkSourceDocument, Name: "risk_capital", Day: amount(1776, 1400, 178<<20), Week: amount(12432, 0, 0)},
+			{Source: rpc.WorkSourceDocument, Name: "regime_snapshot.decision_projection.v1", Day: amount(432, 331, 112<<10), Week: amount(3024, 0, 0)},
+			{Source: rpc.WorkSourceEvent, Name: "status-updated", Day: amount(14, 0, 11<<10), Week: amount(61, 0, 0)},
+		},
+	}
+	for i := range 9 {
+		work.Types = append(work.Types, rpc.WorkType{Source: rpc.WorkSourceDocument, Name: fmt.Sprintf("synthetic_type_%d.current.v1", i+1), Day: amount(int64(9-i), 0, 4096), Week: amount(int64(60-i), 0, 0)})
+	}
+	work.Types = append(work.Types, rpc.WorkType{Source: rpc.WorkSourceStatement, Name: "statement instrument", Week: amount(66, 0, 0)})
+	return work
+}
+
 func renderGoldenCases() []renderGoldenCase {
 	fresh := rpc.RegimeAuthorityHealth{Status: rpc.RegimeAuthorityFresh, LastSuccessAt: new(goldenAt), LastSuccessAgeSeconds: new(int64(60))}
 	stale := rpc.RegimeAuthorityHealth{Status: rpc.RegimeAuthorityStale, LastSuccessAt: new(goldenAt.Add(-2 * time.Hour)), LastSuccessAgeSeconds: new(int64(7200)), FailureCode: rpc.RegimeAuthorityFailureRefreshTimeout}
@@ -234,7 +261,13 @@ func renderGoldenCases() []renderGoldenCase {
 		LockAndExit: &rpc.GatewayLockAndExit{Type: "restart", Time: "11:45", Period: "pm"}}
 	diagnosticHealth.GatewaySetup = &rpc.GatewaySetupHealth{State: rpc.GatewaySetupAttention, AsOf: goldenAt.Add(-119 * time.Minute),
 		Notes: []string{"Master API client ID is not 7: orders and fills from TWS or other apps stay unseen."}}
+	diagnosticHealth.Work = goldenWork()
+	firstHour := goldenHealthReady(readyTrading)
+	firstHour.Work = &rpc.WorkList{AsOf: goldenAt, DatabaseBytes: 584 << 20, UnusedBytes: 12 << 20, HeapBytes: 210 << 20, PeakMemoryBytes: 504 << 20}
 	return []renderGoldenCase{
+		{name: "profile_cpu", argv: []string{"profile", "cpu"}, conn: goldenConn{rpc.MethodProfileTake: rpc.ProfileResult{Kind: rpc.ProfileCPU, Path: "/var/canary/state/profiles/cpu-20260907T120000Z.pprof", Bytes: 48 << 10, Seconds: 30, TakenAt: goldenAt}}},
+		{name: "profile_heap", argv: []string{"profile", "heap"}, conn: goldenConn{rpc.MethodProfileTake: rpc.ProfileResult{Kind: rpc.ProfileHeap, Path: "/var/canary/state/profiles/heap-20260907T120000Z.pprof", Bytes: 23 << 10, TakenAt: goldenAt}}},
+		{name: "status_details_no_reading_yet", argv: []string{"status", "--details"}, conn: goldenConn{rpc.MethodStatusHealth: firstHour}},
 		{name: "recon_comparable", argv: []string{"recon", "show"}, conn: goldenConn{"recon.snapshot": &rpc.ReconResult{AsOf: goldenAt, Status: rpc.ReconStatusActive, Equity: &rpc.ReconEquityCheck{StatementDate: goldenAt, StatementTotalBase: 100000, RuntimeEquityBase: new(98000.0), SameDay: true, Comparability: "comparable", DivergencePct: new(0.0)}}}},
 		{name: "recon_basis_pending", argv: []string{"recon", "show"}, conn: goldenConn{"recon.snapshot": &rpc.ReconResult{AsOf: goldenAt, Status: rpc.ReconStatusActive, Equity: &rpc.ReconEquityCheck{StatementDate: goldenAt, StatementTotalBase: 100000, RuntimeEquityBase: new(98000.0), SameDay: true, Comparability: "runtime_basis_missing"}}}},
 		{name: "update-trading-refusal", argv: []string{"update"}, render: func(env *Env) { renderTradingUpdateRefusal(env.Stdout) }},

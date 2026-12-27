@@ -39,7 +39,35 @@ Canary
   Data health    12 of 12 sources current
   S&P 500 list   fixture:2026-09-01, 500 names
 
-Amber rows need attention. Broker settings: canary status --details
+Saved to disk                             24 hours US closed est. size    7 days
+  Orders sent                                    1         0                   4
+  Fills                                          2         0                   6
+  Statements read                                1         1                   7
+  Saves, all types                           5,604     4,271  510.0 MB    39,410
+
+  trade_proposals_current                    3,312     2,540  331.0 MB    23,100
+  risk_capital                               1,776     1,400  178.0 MB    12,432
+  regime_snapshot.decision_projection.…        432       331    112 KB     3,024
+  status-updated                                14         0     11 KB        61
+  synthetic_type_1.current.v1                    9         0      4 KB        60
+  synthetic_type_2.current.v1                    8         0      4 KB        59
+  synthetic_type_3.current.v1                    7         0      4 KB        58
+  synthetic_type_4.current.v1                    6         0      4 KB        57
+  synthetic_type_5.current.v1                    5         0      4 KB        56
+  synthetic_type_6.current.v1                    4         0      4 KB        55
+  synthetic_type_7.current.v1                    3         0      4 KB        54
+  synthetic_type_8.current.v1                    2         0      4 KB        53
+  2 more types: canary status --details --json
+
+  Processor      4.6% of one core in 24 hours · 5.1% in 7 days
+  Database       584.0 MB · 12.0 MB of it unused · grew 1.5 MB in 24 hours
+  Memory         210.0 MB in use · 504.0 MB at most since start
+
+  US closed: the part of the first column saved while the US market was shut,
+  when little should change. Est. size: saves times the type's size now; a save
+  replaces what was there, so the database grows far less.
+
+Amber rows need attention. Broker settings and disk use: canary status --details
 
 # canary status --details · COLUMNS=80 · colour on, ESC written as \x1b
 
@@ -82,5 +110,33 @@ Canary  \x1b[32m\x1b[1mREADY\x1b[0m\x1b[0m
   \x1b[2mData health   \x1b[0m 12 of 12 sources current
   \x1b[2mS&P 500 list  \x1b[0m fixture:2026-09-01, 500 names
 
-\x1b[2mAmber rows need attention. Broker settings: canary status --details\x1b[0m
+\x1b[1mSaved to disk                           \x1b[0m\x1b[2m  24 hours US closed est. size    7 days\x1b[0m
+  \x1b[2mOrders sent                           \x1b[0m         1         0                   4
+  \x1b[2mFills                                 \x1b[0m         2         0                   6
+  \x1b[2mStatements read                       \x1b[0m         1         1                   7
+  \x1b[2mSaves, all types                      \x1b[0m     5,604     4,271  510.0 MB    39,410
+
+  \x1b[2mtrade_proposals_current               \x1b[0m     3,312     2,540  331.0 MB    23,100
+  \x1b[2mrisk_capital                          \x1b[0m     1,776     1,400  178.0 MB    12,432
+  \x1b[2mregime_snapshot.decision_projection.… \x1b[0m       432       331    112 KB     3,024
+  \x1b[2mstatus-updated                        \x1b[0m        14         0     11 KB        61
+  \x1b[2msynthetic_type_1.current.v1           \x1b[0m         9         0      4 KB        60
+  \x1b[2msynthetic_type_2.current.v1           \x1b[0m         8         0      4 KB        59
+  \x1b[2msynthetic_type_3.current.v1           \x1b[0m         7         0      4 KB        58
+  \x1b[2msynthetic_type_4.current.v1           \x1b[0m         6         0      4 KB        57
+  \x1b[2msynthetic_type_5.current.v1           \x1b[0m         5         0      4 KB        56
+  \x1b[2msynthetic_type_6.current.v1           \x1b[0m         4         0      4 KB        55
+  \x1b[2msynthetic_type_7.current.v1           \x1b[0m         3         0      4 KB        54
+  \x1b[2msynthetic_type_8.current.v1           \x1b[0m         2         0      4 KB        53
+  \x1b[2m2 more types: canary status --details --json\x1b[0m
+
+  \x1b[2mProcessor     \x1b[0m 4.6% of one core in 24 hours · 5.1% in 7 days
+  \x1b[2mDatabase      \x1b[0m 584.0 MB · 12.0 MB of it unused · grew 1.5 MB in 24 hours
+  \x1b[2mMemory        \x1b[0m 210.0 MB in use · 504.0 MB at most since start
+
+  \x1b[2mUS closed: the part of the first column saved while the US market was shut,\x1b[0m
+  \x1b[2mwhen little should change. Est. size: saves times the type's size now; a save\x1b[0m
+  \x1b[2mreplaces what was there, so the database grows far less.\x1b[0m
+
+\x1b[2mAmber rows need attention. Broker settings and disk use: canary status --details\x1b[0m
 

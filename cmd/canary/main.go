@@ -247,6 +247,8 @@ func cliInvocationTiming(cmd string, rest []string) ([]string, time.Duration, ti
 	switch cmd {
 	case "status":
 		return []string{rpc.MethodStatusHealth, rpc.MethodAlertCandidates}, ordinaryHeadroom, ordinaryFloor
+	case "profile":
+		return []string{rpc.MethodProfileTake}, ordinaryHeadroom, ordinaryFloor
 	case "account":
 		return []string{rpc.MethodAccountSummary}, ordinaryHeadroom, ordinaryFloor
 	case "positions":

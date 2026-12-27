@@ -91,6 +91,66 @@ func TestCLIStockAddFromPlanToFill(t *testing.T) {
 	s.requirePlaced(t, 1, "a second place of one review")
 }
 
+// The work list sets what Canary saved beside what happened on the account:
+// before any order it lists saves and no order, and once an order is sent the
+// order stands beside them.
+func TestStatusDetailsListsSavesBesideOrders(t *testing.T) {
+	s := startE2E(t)
+	type amount struct {
+		Count int64 `json:"count"`
+	}
+	type status struct {
+		Work *struct {
+			DatabaseBytes int64 `json:"database_bytes"`
+			Day           *struct {
+				Seconds    int64  `json:"seconds"`
+				OrdersSent amount `json:"orders_sent"`
+				Commits    amount `json:"commits"`
+			} `json:"day"`
+			Types []struct {
+				Source string `json:"source"`
+				Name   string `json:"name"`
+				Day    amount `json:"day"`
+			} `json:"types"`
+		} `json:"work"`
+	}
+	read := func(args ...string) status {
+		var out status
+		s.run(t, append([]string{"status"}, args...)...).result(t, &out)
+		return out
+	}
+	if plain := read("--json"); plain.Work != nil {
+		t.Fatalf("status without --details carries the work list: %+v", plain.Work)
+	}
+	var before status
+	e2eWait(t, "the first reading", func() bool {
+		before = read("--details", "--json")
+		return before.Work != nil && before.Work.Day != nil
+	})
+	if before.Work.DatabaseBytes <= 0 || before.Work.Day.OrdersSent.Count != 0 {
+		t.Fatalf("before any order: %+v", before.Work)
+	}
+
+	var working json.RawMessage
+	s.run(t, "order", "place", "--preview-token", s.reviewBuy(t, "45"), "--json").result(t, &working)
+	e2eWait(t, "the sent order in the work list", func() bool {
+		after := read("--details", "--json")
+		if after.Work == nil || after.Work.Day == nil || after.Work.Day.OrdersSent.Count != 1 {
+			return false
+		}
+		if after.Work.Day.Commits.Count <= before.Work.Day.Commits.Count {
+			t.Fatalf("an order was journalled but the saves did not grow: %d then %d", before.Work.Day.Commits.Count, after.Work.Day.Commits.Count)
+		}
+		for _, typ := range after.Work.Types {
+			if typ.Source == "event" && typ.Name == "send-completed" && typ.Day.Count == 1 {
+				return true
+			}
+		}
+		t.Fatalf("the order's journal row is not among the listed types: %+v", after.Work.Types)
+		return false
+	})
+}
+
 // A refused order says why in a form a program can read: the reason names the
 // cause and the blockers are the checks that refused, and where trading itself
 // is not possible the code stays trading_disabled. Nothing reaches the broker.

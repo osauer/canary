@@ -50,6 +50,7 @@ func ClassifyCatalogCommand(noun, sub string, guard cli.GuardClass) (AgentComman
 		return TierBrokerPrompt, nil
 	case "restart", "stop", "update", "app restart",
 		"app", "app pair", "app serve", "app push-test",
+		"profile", "profile cpu", "profile heap",
 		"mcp", "daemon", "setup", "setup claude-desktop", "setup app", "setup reporting",
 		"locks", "locks lock", "locks unlock",
 		"watchlist", "watchlist add", "watchlist remove", "watchlist replace",

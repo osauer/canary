@@ -9,6 +9,8 @@ import "time"
 // Normal health polling stays on the existing connection and cached state.
 type HealthParams struct {
 	GatewayDiagnostics bool `json:"gateway_diagnostics,omitempty"`
+	// Work asks for the work list: one extra read of the store's counters.
+	Work bool `json:"work,omitempty"`
 }
 
 // GatewayAPIHealth separates negotiated protocol from the application's build.

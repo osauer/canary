@@ -203,6 +203,8 @@ strategymonth -> closeseries 1
 strategymonth -> mandatebook 1
 strategymonth -> pkg/ibkr 1
 strategymonth -> stateio 1
+worklist -> corestore 1
+worklist -> stateio 1
 
 [doc]
 

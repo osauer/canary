@@ -77,6 +77,8 @@ var methodTimings = []MethodTiming{
 	{Method: MethodDataHealth, Lifetime: MethodLifetimeUnary, DaemonTimeout: 10 * time.Second},
 	{Method: MethodDataCheck, Lifetime: MethodLifetimeUnary, DaemonTimeout: 2 * time.Second},
 	{Method: MethodStatusHealth, Lifetime: MethodLifetimeUnary, DaemonTimeout: 10 * time.Second},
+	// A processor profile samples for up to ProfileMaxSeconds.
+	{Method: MethodProfileTake, Lifetime: MethodLifetimeUnary, DaemonTimeout: (ProfileMaxSeconds + 10) * time.Second},
 	{Method: MethodTradingStatus, Lifetime: MethodLifetimeUnary, DaemonTimeout: 5 * time.Second},
 	{Method: MethodCashSweepPreferencesGet, Lifetime: MethodLifetimeUnary, DaemonTimeout: 5 * time.Second},
 	{Method: MethodHoldingLocksList, Lifetime: MethodLifetimeUnary, DaemonTimeout: 5 * time.Second},

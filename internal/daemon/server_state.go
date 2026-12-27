@@ -34,6 +34,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/setuprecord"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/daemon/worklist"
 	"github.com/osauer/canary/v5/internal/discover"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/logepisode"
@@ -723,6 +724,9 @@ type storageRuntime struct {
 	authorityCloseOnce sync.Once
 	authorityCloseErr  error
 	retentionLoopWG    sync.WaitGroup
+	// workLog keeps the hourly readings the work list subtracts; set once
+	// before the daemon accepts requests (handlers_status.go).
+	workLog *worklist.Log
 }
 
 type displayRuntime struct {

@@ -21,7 +21,8 @@ import (
 
 const scopeKey = "fill-quotes"
 
-const kind = "fill_quote"
+// ObservationKind is the kind a fill is kept under in the observation ledger.
+const ObservationKind = "fill_quote"
 
 const version = 1
 
@@ -74,7 +75,7 @@ func Open[A comparable](ctx context.Context, core *corestore.Store) (*Store[A], 
 	rt := &Store[A]{core: core, records: map[string]storedFill{}, claimed: map[string]bool{}}
 	var from int64
 	for {
-		rows, err := core.ListObservations(ctx, corestore.ObservationQuery{ScopeKey: scopeKey, Kind: kind, FromObservedAtMS: from, Limit: storePage})
+		rows, err := core.ListObservations(ctx, corestore.ObservationQuery{ScopeKey: scopeKey, Kind: ObservationKind, FromObservedAtMS: from, Limit: storePage})
 		if err != nil {
 			return nil, fmt.Errorf("load fill quotes: %w", err)
 		}
@@ -197,7 +198,7 @@ func (rt *Store[A]) persistCaptured(stored storedFill) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	query := corestore.ObservationQuery{ScopeKey: scopeKey, Source: rec.Source, Kind: kind,
+	query := corestore.ObservationQuery{ScopeKey: scopeKey, Source: rec.Source, Kind: ObservationKind,
 		FromObservedAtMS: observedAt.UnixMilli(), ToObservedAtMS: observedAt.UnixMilli(), Limit: storePage}
 	committed := false
 	for {
@@ -218,7 +219,7 @@ func (rt *Store[A]) persistCaptured(stored storedFill) error {
 	}
 	if !committed {
 		if _, err := rt.core.AppendObservation(ctx, corestore.ObservationInput{
-			ScopeKey: scopeKey, Source: rec.Source, Kind: kind, ObservedAt: observedAt.UTC(),
+			ScopeKey: scopeKey, Source: rec.Source, Kind: ObservationKind, ObservedAt: observedAt.UTC(),
 			ContentType: "application/json", Payload: payload,
 		}); err != nil {
 			return fmt.Errorf("append fill quote: %w", err)

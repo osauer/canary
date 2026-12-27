@@ -6,18 +6,23 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/breadth/spx"
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/datahealth"
+	"github.com/osauer/canary/v5/internal/daemon/fillquotes"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/markettape"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/daemon/worklist"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -706,3 +711,78 @@ func decodeFor[P, R any](_ rpc.Method[P, R], raw json.RawMessage, dst *P) error 
 // way wraps its destination in it, so the compiler still checks that dst is
 // the request type method m declares.
 func paramsFor[P, R any](_ rpc.Method[P, R], dst *P) *P { return dst }
+
+// workReadingsFile holds the hourly readings beside the store, never in it.
+const workReadingsFile = "work-readings.jsonl"
+
+// startWorkReadings records the store's counters now and once an hour, so the
+// work list has something to subtract from. A reading only reads the store.
+// An isolated test or offline database keeps no readings.
+func (s *Server) startWorkReadings(ctx context.Context) {
+	if s == nil || ctx == nil || ctx.Err() != nil || !s.storage.productionStateDatabase || s.coreStore == nil {
+		return
+	}
+	s.storage.workLog = worklist.Open(filepath.Join(filepath.Dir(s.storage.coreStorePath), workReadingsFile), s.coreStore,
+		worklist.Activity{OrdersSentEvent: orderbook.OrderJournalEventSendCompleted, FillObservation: fillquotes.ObservationKind}, s.now())
+	s.bgWG.Go(func() {
+		s.takeWorkReading(ctx, true)
+		ticker := time.NewTicker(worklist.Every)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				s.takeWorkReading(ctx, true)
+			}
+		}
+	})
+}
+
+// takeWorkReading reads the store's counters and returns the work list as of
+// now. The hourly loop records the reading; a request keeps none.
+func (s *Server) takeWorkReading(ctx context.Context, record bool) *rpc.WorkList {
+	if s.storage.workLog == nil {
+		return nil
+	}
+	now := s.now()
+	list, err := s.storage.workLog.Take(ctx, now, s.version, marketcal.USOptionsOpen(now), record)
+	if err != nil {
+		if ctx.Err() == nil {
+			s.logger.Warnf("work list: the store's counters could not be read: %v", err)
+		}
+		return nil
+	}
+	return &list
+}
+
+// handleProfileTake writes one profile of the daemon beside its store: where
+// processor time goes, sampled for some seconds, or what holds memory now.
+func (s *Server) handleProfileTake(ctx context.Context, req *rpc.Request) (*rpc.ProfileResult, error) {
+	var params rpc.ProfileParams
+	if err := decodeFor(api.ProfileTake, req.Params, &params); err != nil {
+		return nil, err
+	}
+	switch {
+	case params.Kind != rpc.ProfileCPU && params.Kind != rpc.ProfileHeap:
+		return nil, errBadRequest(fmt.Sprintf("profile kind must be %q or %q", rpc.ProfileCPU, rpc.ProfileHeap))
+	case params.Kind == rpc.ProfileHeap && params.Seconds != 0:
+		return nil, errBadRequest("seconds applies to the processor profile only")
+	case params.Kind == rpc.ProfileCPU && params.Seconds == 0:
+		params.Seconds = rpc.ProfileDefaultSeconds
+	}
+	if params.Seconds < 0 || params.Seconds > rpc.ProfileMaxSeconds {
+		return nil, errBadRequest(fmt.Sprintf("seconds must be 1 to %d", rpc.ProfileMaxSeconds))
+	}
+	if s.storage.coreStorePathErr != nil {
+		return nil, s.storage.coreStorePathErr
+	}
+	res, err := worklist.TakeProfile(ctx, filepath.Join(filepath.Dir(s.storage.coreStorePath), "profiles"), params.Kind, time.Duration(params.Seconds)*time.Second, s.now())
+	if errors.Is(err, worklist.ErrProfileRunning) {
+		return nil, errBadRequest(err.Error())
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &res, nil
+}

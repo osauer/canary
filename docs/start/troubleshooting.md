@@ -120,6 +120,12 @@ Both are states, not failures. `canary status --json` and the brief show the sta
 
 A `canary.mcpb` install carries its own binary, which `canary update` does not touch; see [Updating](updating.md). [Connect an MCP host](hosts.md) covers the other hosts.
 
+## Canary keeps the disk or the processor busy while nothing happens
+
+`canary status --details` ends with a `Saved to disk` list: how often Canary saved in the last 24 hours and the last 7 days, beside the orders sent, the fills and the statements read in the same time. The `US closed` column is the part saved while the US market was closed. A stored type that was saved thousands of times with no order sent and the market closed is doing work nothing called for. The list sets no limit and raises no warning.
+
+For the processor and memory, `canary profile cpu` samples the running daemon for 30 seconds and `canary profile heap` records what holds its memory. Each writes one file and prints the `go tool pprof` command that reads it; that needs a Go toolchain. A profile holds function names and sizes and no account data. Include the list and the top of a profile when you report the problem.
+
 ## Report a bug with `canary feedback`
 
 ```sh
@@ -135,5 +141,7 @@ canary feedback --surface cli --error "the message you saw"
 | `~/.local/state/ibkr/ibkr-daemon.log` | The daemon log: connection attempts, reconnects, errors |
 | `~/Library/Logs/Claude/mcp-server-canary.log` | Claude Desktop's view of the MCP server it started |
 | `~/.config/ibkr/config.toml` | Optional settings, including the `[gateway]` pins |
+| `~/.local/state/ibkr/work-readings.jsonl` | Hourly counts of what Canary saved, kept for eight days for the `Saved to disk` list |
+| `~/.local/state/ibkr/profiles/` | The eight newest files written by `canary profile` |
 
 Logs can carry account data. Read [SECURITY.md](https://github.com/osauer/canary/blob/main/SECURITY.md) before sharing one.
