@@ -577,6 +577,9 @@ func (s *Server) saveUnsavedState() {
 	if err := s.engines.tradeProposals.saveUnsaved(ctx); err != nil {
 		s.warnf("the last served proposals were not saved at the stop; a restart shows them up to %s older: %v", proposallog.ProposalsIdlePersistInterval, err)
 	}
+	if err := s.policies.riskCapital.SaveUnsaved(); err != nil {
+		s.warnf("the last risk capital reading was not saved at the stop: %v", err)
+	}
 }
 
 func (s *Server) releaseLock() {

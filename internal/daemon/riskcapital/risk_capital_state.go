@@ -4,6 +4,7 @@
 package riskcapital
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -49,7 +50,10 @@ const (
 	riskCapitalDailySampleKeep = 45 * 24 * time.Hour
 	// persistEvery throttles equity-cache persistence; latch,
 	// peak, and event writes always persist immediately.
-	persistEvery            = time.Minute
+	persistEvery = time.Minute
+	// repeatPersistEvery throttles a reading that repeats the committed one in
+	// everything but its clocks (repeatsCommittedLocked).
+	repeatPersistEvery      = 5 * time.Minute
 	riskCapitalAutoOrigin   = "daemon-auto"
 	riskCapitalScopeVersion = "risk-capital-scope-v1"
 )
@@ -181,7 +185,10 @@ type Store struct {
 	lastAutoExtendReportID string
 	reconciledReportIDs    map[string]struct{}
 	lastPersistAt          time.Time
-	overrideSeq            int
+	// repeatSeenAt is when the state was last found to repeat the committed
+	// one; zero after a commit.
+	repeatSeenAt time.Time
+	overrideSeq  int
 	// scopeRejectionsJournaled throttles equity_observation_rejected journal
 	// rows to one per (reason, account) per process.
 	scopeRejectionsJournaled map[string]bool
@@ -393,6 +400,86 @@ func cloneRiskCapitalDocument(in SQLiteDocument) SQLiteDocument {
 		return SQLiteDocument{Version: SQLiteDocVer, State: StateFileV1{Version: StateVer}}
 	}
 	return out
+}
+
+// repeatStandsLocked answers repeatsCommittedLocked at most once per
+// persistEvery, since comparing encodes the whole state twice and an account
+// is read far more often. In between, a repeat stands: a figure that changes
+// then waits for the next look, no longer than persistEvery, which is what a
+// change just after a commit has always waited.
+func (st *Store) repeatStandsLocked() bool {
+	now := st.now()
+	if since := now.Sub(st.repeatSeenAt); !st.repeatSeenAt.IsZero() && since >= 0 && since < persistEvery {
+		return true
+	}
+	if !st.repeatsCommittedLocked() {
+		return false
+	}
+	st.repeatSeenAt = now
+	return true
+}
+
+// repeatsCommittedLocked reports whether the state differs from the committed
+// one in nothing but the time of its readings: on a closed market the account
+// answers the same figures every minute. Every other field counts as a change,
+// one added later included, so a changed figure is never held back. After a
+// restart the drawdown brake then reads the same equity, stamped at most
+// repeatPersistEvery earlier; an age limit on it can only refuse sooner, and
+// the first new reading replaces it.
+func (st *Store) repeatsCommittedLocked() bool {
+	now, nowErr := json.Marshal(withoutReadingClocks(st.sqliteDocumentLocked()))
+	committed, committedErr := json.Marshal(withoutReadingClocks(st.committed))
+	return nowErr == nil && committedErr == nil && bytes.Equal(now, committed)
+}
+
+// SaveUnsaved commits what the save pace has held back, so an orderly restart
+// reads the state exactly as it stood. Only a crash can read it older.
+func (st *Store) SaveUnsaved() error {
+	if st == nil {
+		return nil
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.core == nil || st.scopeKey == "" || st.scopeKey == stateio.DaemonStateScope || st.lastPersistAt.IsZero() {
+		return nil
+	}
+	now, err := json.Marshal(st.sqliteDocumentLocked())
+	if err != nil {
+		return err
+	}
+	committed, err := json.Marshal(st.committed)
+	if err != nil {
+		return err
+	}
+	if len(st.pendingEvents) == 0 && bytes.Equal(now, committed) {
+		return nil
+	}
+	return st.persistLocked(true)
+}
+
+// withoutReadingClocks returns a copy of doc without the times its readings
+// were taken at. It leaves doc and all it points to untouched.
+func withoutReadingClocks(doc SQLiteDocument) SQLiteDocument {
+	doc = cloneRiskCapitalDocument(doc)
+	doc.State.LastEquityAsOf = time.Time{}
+	if m := doc.State.Mandate; m != nil && m.Last != nil {
+		m.Last.At = time.Time{}
+	}
+	if m := doc.State.OwnerSleeve; m != nil {
+		m.LastAt = time.Time{}
+	}
+	for day, v := range doc.State.DailyValuation {
+		v.AsOf = time.Time{}
+		for i := range v.Positions {
+			v.Positions[i].ObservedAt = time.Time{}
+		}
+		for currency, native := range v.Currencies {
+			native.FXObservedAt = time.Time{}
+			v.Currencies[currency] = native
+		}
+		doc.State.DailyValuation[day] = v
+	}
+	return doc
 }
 
 func (st *Store) sqliteDocumentLocked() SQLiteDocument {
@@ -672,7 +759,8 @@ func (st *Store) persistLocked(force bool) error {
 		// the first reading of a day is forced by the caller.
 		// A wall-clock step backwards reads as elapsed, so it cannot hold
 		// writes back until the clock catches up.
-		if since := st.now().Sub(st.lastPersistAt); !force && len(st.pendingEvents) == 0 && !st.saveFailed && !st.lastPersistAt.IsZero() && since >= 0 && since < persistEvery {
+		if since := st.now().Sub(st.lastPersistAt); !force && len(st.pendingEvents) == 0 && !st.saveFailed && !st.lastPersistAt.IsZero() && since >= 0 &&
+			(since < persistEvery || since < repeatPersistEvery && st.repeatStandsLocked()) {
 			return nil
 		}
 		doc := st.sqliteDocumentLocked()
@@ -694,7 +782,7 @@ func (st *Store) persistLocked(force bool) error {
 				st.committed = cloneRiskCapitalDocument(doc)
 				st.committedCapitalEvents = append([]CapitalEventV1(nil), st.capitalEvents...)
 				st.pendingEvents = nil
-				st.lastPersistAt = st.now()
+				st.lastPersistAt, st.repeatSeenAt = st.now(), time.Time{}
 				if st.saveFailed {
 					st.saveFailed = false
 					st.warn("risk capital state saves again at revision %d", saved.Revision)
