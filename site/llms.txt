@@ -88,7 +88,10 @@ Version 5.1 waits until IBKR has settled whether a new line is live before it
 prices an order from it, so a frozen price no longer passes as a live one. It
 removes repeated records from the daemon's database, stores fewer new ones and
 reads less while no app page is open. The first start upgrades the database
-once; neither v5.0.0 nor v4.6.4 can open it afterwards.
+once; neither v5.0.0 nor v4.6.4 can open it afterwards. Loss exits and profit
+trails on a single long option can be approved while the options market is open.
+`canary status --details` lists what Canary saves to disk and how often, and
+`canary profile` records where the daemon spends processor time or memory.
 
 Version 5.0 keeps a working order open when IBKR confirms a change and then
 refuses it, holds a raised TWS order to the order limits, and gives every
