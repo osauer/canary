@@ -420,6 +420,16 @@ func RecomputeUpgradeMaintenance(ctx context.Context, opts RecomputeUpgradeMaint
 				result.SourceBackupRetirementRequired = true
 			}
 		}
+		if m.maintenance.StressDedup != nil {
+			summary, err := summarizeStressDecisionDedup(ctx, tx, m)
+			if err != nil {
+				return UpgradeMaintenanceResult{}, fmt.Errorf("recompute migration %d stress dedup: %w", m.version, err)
+			}
+			result.StressDecisionDedups = append(result.StressDecisionDedups, summary)
+			if effect.retireSourceBackup && summary.RemovedEventRows > 0 {
+				result.SourceBackupRetirementRequired = true
+			}
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return UpgradeMaintenanceResult{}, fmt.Errorf("finish upgrade maintenance inspection: %w", err)
@@ -1330,6 +1340,7 @@ type migrationRepair struct {
 	event       *EventDiscardSummary
 	operational *OperationalPruneSummary
 	statement   *StatementVersionDedupSummary
+	stress      *StressDecisionDedupSummary
 }
 
 func summarizeMigrationRepair(ctx context.Context, tx *sql.Tx, m migration) (migrationRepair, error) {
@@ -1364,6 +1375,13 @@ func summarizeMigrationRepair(ctx context.Context, tx *sql.Tx, m migration) (mig
 			return migrationRepair{}, fmt.Errorf("summarize migration %d statement dedup: %w", m.version, err)
 		}
 		repair.statement = &computed
+	}
+	if m.maintenance.StressDedup != nil {
+		computed, err := summarizeStressDecisionDedup(ctx, tx, m)
+		if err != nil {
+			return migrationRepair{}, fmt.Errorf("summarize migration %d stress dedup: %w", m.version, err)
+		}
+		repair.stress = &computed
 	}
 	return repair, nil
 }
@@ -1410,6 +1428,19 @@ func (r migrationRepair) verifyRemovedRows(version int, stmt string, result sql.
 			return fmt.Errorf("migration %d statement dedup removed %d rows after summarizing %d", version, affected, expected)
 		}
 	}
+	if r.stress != nil && strings.HasPrefix(stmt, "DELETE ") {
+		expected := r.stress.RemovedEventRows
+		if strings.HasPrefix(stmt, "DELETE FROM stress_transitions") {
+			expected = r.stress.RemovedTransitionRows
+		}
+		affected, err := result.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("count migration %d stress dedup rows: %w", version, err)
+		}
+		if affected != expected {
+			return fmt.Errorf("migration %d stress dedup removed %d rows after summarizing %d", version, affected, expected)
+		}
+	}
 	return nil
 }
 
@@ -1450,6 +1481,15 @@ func (r migrationRepair) complete(ctx context.Context, tx *sql.Tx, version int, 
 		}
 		maintenance.StatementVersionDedups = append(maintenance.StatementVersionDedups, *r.statement)
 		if retireSourceBackup && statementVersionDedupRemovedRows(*r.statement) {
+			maintenance.SourceBackupRetirementRequired = true
+		}
+	}
+	if r.stress != nil {
+		if err := verifyStressDecisionDedupAbsent(ctx, tx, r.stress.Selector); err != nil {
+			return fmt.Errorf("verify migration %d stress dedup: %w", version, err)
+		}
+		maintenance.StressDecisionDedups = append(maintenance.StressDecisionDedups, *r.stress)
+		if retireSourceBackup && r.stress.RemovedEventRows > 0 {
 			maintenance.SourceBackupRetirementRequired = true
 		}
 	}
@@ -1807,104 +1847,8 @@ func verifyOperationalPruneAbsent(ctx context.Context, q contextQueryRower, sele
 	return nil
 }
 
-func summarizeStatementVersionDedup(ctx context.Context, q contextQueryer, m migration) (StatementVersionDedupSummary, error) {
-	if m.maintenance == nil || m.maintenance.StatementDedup == nil ||
-		*m.maintenance.StatementDedup != statementVersionDedupSelector {
-		return StatementVersionDedupSummary{}, errorsf("invalid statement dedup selector")
-	}
-	summary := StatementVersionDedupSummary{
-		MigrationVersion: m.version,
-		MigrationName:    m.name,
-		Selector:         *m.maintenance.StatementDedup,
-	}
-	h := sha256.New()
-	h.Write([]byte("canary.statement-version-dedup.v1\x00"))
-	removed := []*int64{&summary.RemovedEquityDayRows, &summary.RemovedRecordRows, &summary.RemovedMetadataRows}
-	for i, t := range statementVersionDedupTables {
-		h.Write([]byte(t.table))
-		h.Write([]byte{0})
-		// The record and metadata tables arrive with migrations 7 and 8; a
-		// source older than that has nothing in them to remove.
-		var present int
-		if err := q.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE type='table' AND name=?`, t.table).Scan(&present); err != nil {
-			return StatementVersionDedupSummary{}, err
-		}
-		if present == 0 {
-			continue
-		}
-		rows, err := q.QueryContext(ctx, `SELECT `+t.id+`,length(raw_json),raw_sha256 FROM `+t.table+
-			statementVersionDedupMatchClause(t.table, t.id, t.identity)+` ORDER BY `+t.id)
-		if err != nil {
-			return StatementVersionDedupSummary{}, err
-		}
-		for rows.Next() {
-			var id, payloadBytes int64
-			var digest []byte
-			if err := rows.Scan(&id, &payloadBytes, &digest); err != nil {
-				rows.Close()
-				return StatementVersionDedupSummary{}, err
-			}
-			if id < 1 || payloadBytes < 0 || len(digest) != sha256.Size {
-				rows.Close()
-				return StatementVersionDedupSummary{}, errorsf("invalid statement version identity, size, or digest")
-			}
-			var identity [8]byte
-			binary.BigEndian.PutUint64(identity[:], uint64(id))
-			h.Write(identity[:])
-			h.Write(digest)
-			if *removed[i] == math.MaxInt64 || payloadBytes > math.MaxInt64-summary.RemovedPayloadBytes {
-				rows.Close()
-				return StatementVersionDedupSummary{}, errorsf("statement dedup summary counter overflow")
-			}
-			*removed[i]++
-			summary.RemovedPayloadBytes += payloadBytes
-		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return StatementVersionDedupSummary{}, err
-		}
-		if err := rows.Close(); err != nil {
-			return StatementVersionDedupSummary{}, err
-		}
-	}
-	summary.OrderedDigestSHA256 = hex.EncodeToString(h.Sum(nil))
-	return summary, nil
-}
-
-// statementVersionDedupExpectedRows is the summarized row count for one of
-// the migration's DELETE statements, or -1 for a statement it does not know.
-func statementVersionDedupExpectedRows(summary StatementVersionDedupSummary, stmt string) int64 {
-	removed := []int64{summary.RemovedEquityDayRows, summary.RemovedRecordRows, summary.RemovedMetadataRows}
-	for i, t := range statementVersionDedupTables {
-		if stmt == `DELETE FROM `+t.table+statementVersionDedupMatchClause(t.table, t.id, t.identity) {
-			return removed[i]
-		}
-	}
-	return -1
-}
-
-func statementVersionDedupRemovedRows(summary StatementVersionDedupSummary) bool {
-	return summary.RemovedEquityDayRows > 0 || summary.RemovedRecordRows > 0 || summary.RemovedMetadataRows > 0
-}
-
-func verifyStatementVersionDedupAbsent(ctx context.Context, q contextQueryRower, selector StatementVersionDedupSelector) error {
-	if selector != statementVersionDedupSelector {
-		return errorsf("invalid statement dedup selector")
-	}
-	for _, t := range statementVersionDedupTables {
-		var remaining int64
-		if err := q.QueryRowContext(ctx, `SELECT count(*) FROM `+t.table+statementVersionDedupMatchClause(t.table, t.id, t.identity)).Scan(&remaining); err != nil {
-			return err
-		}
-		if remaining != 0 {
-			return fmt.Errorf("corestore: statement dedup still matches %d %s rows", remaining, t.table)
-		}
-	}
-	return nil
-}
-
 func verifyMaintenanceDiscardsAbsent(ctx context.Context, path string, maintenance UpgradeMaintenanceResult) error {
-	if len(maintenance.Discards) == 0 && len(maintenance.EventDiscards) == 0 && len(maintenance.OperationalPrunes) == 0 && len(maintenance.StatementVersionDedups) == 0 {
+	if len(maintenance.Discards) == 0 && len(maintenance.EventDiscards) == 0 && len(maintenance.OperationalPrunes) == 0 && len(maintenance.StatementVersionDedups) == 0 && len(maintenance.StressDecisionDedups) == 0 {
 		return nil
 	}
 	db, err := sql.Open("sqlite", sqliteDSN(path, defaultBusyTimeout, true))
@@ -1934,6 +1878,11 @@ func verifyMaintenanceAbsentDB(ctx context.Context, db contextQueryRower, mainte
 	}
 	for _, summary := range maintenance.StatementVersionDedups {
 		if err := verifyStatementVersionDedupAbsent(ctx, db, summary.Selector); err != nil {
+			return err
+		}
+	}
+	for _, summary := range maintenance.StressDecisionDedups {
+		if err := verifyStressDecisionDedupAbsent(ctx, db, summary.Selector); err != nil {
 			return err
 		}
 	}

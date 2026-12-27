@@ -38,9 +38,9 @@ func TestSchemaV10ToV11AddsStateDocumentsKindIndex(t *testing.T) {
 		t.Fatalf("close v10 store: %v", err)
 	}
 
-	// Opening with current plan (v11) must request an upgrade from v10 -> v11.
+	// Opening with the current plan must request an upgrade.
 	if _, err := Open(t.Context(), Options{Path: v10Path}); err == nil {
-		t.Fatal("expected UpgradeRequiredError opening v10 store with v11 binary")
+		t.Fatal("expected UpgradeRequiredError opening a v10 store with a newer binary")
 	}
 
 	res, err := PrepareUpgrade(t.Context(), UpgradeOptions{
@@ -56,7 +56,11 @@ func TestSchemaV10ToV11AddsStateDocumentsKindIndex(t *testing.T) {
 		t.Fatalf("unexpected upgrade versions: source=%d candidate=%d", res.Source.SchemaVersion, res.Candidate.SchemaVersion)
 	}
 
-	s11, err := Open(t.Context(), Options{Path: res.Candidate.Path})
+	planV11, err := migrationPlanForTarget(11)
+	if err != nil {
+		t.Fatalf("plan v11: %v", err)
+	}
+	s11, err := openWithPlan(t.Context(), Options{Path: res.Candidate.Path}, planV11)
 	if err != nil {
 		t.Fatalf("open upgraded v11 store: %v", err)
 	}

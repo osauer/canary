@@ -86,7 +86,7 @@ func TestCoreSchemaStatementDedupMaintenanceBindsToItsMigration(t *testing.T) {
 		Maintenance: bound,
 	}
 	receipt := coreSchemaMaintenanceReceiptFromManifest(manifest)
-	if receipt.Version != coreSchemaMaintenanceReceiptVersion || receipt.StatementVersionDedup == nil {
+	if receipt.Version != coreSchemaMaintenanceReceiptStatementVersion || receipt.StatementVersionDedup == nil {
 		t.Fatalf("v9 receipt=%+v", receipt)
 	}
 	path := filepath.Join(t.TempDir(), "backups", "receipt.json")

@@ -215,6 +215,29 @@ type StatementVersionDedupSummary struct {
 	OrderedDigestSHA256  string
 }
 
+// StressDecisionDedupSelector identifies the one reviewed removal of repeated
+// stress decisions. Predicate is a frozen implementation identifier; it is
+// never caller input.
+type StressDecisionDedupSelector struct {
+	Predicate string
+}
+
+// StressDecisionDedupSummary is the deterministic receipt for the v12
+// stress-decision deduplication. OrderedDigestSHA256 uses the domain
+// "canary.stress-decision-dedup.v1\x00", then each removed event sequence as
+// 8-byte big-endian plus its stored 32-byte payload digest in ascending
+// sequence order. Payload bytes are never copied into coordination state.
+type StressDecisionDedupSummary struct {
+	MigrationVersion int
+	MigrationName    string
+	Selector         StressDecisionDedupSelector
+
+	RemovedEventRows      int64
+	RemovedTransitionRows int64
+	RemovedPayloadBytes   int64
+	OrderedDigestSHA256   string
+}
+
 // UpgradeMaintenanceResult reports physical work required by pending
 // migration metadata and the exact discard evidence produced while building
 // the candidate. SourceBackupRetirementRequired is an instruction to the outer
@@ -225,6 +248,7 @@ type UpgradeMaintenanceResult struct {
 	EventDiscards                  []EventDiscardSummary
 	OperationalPrunes              []OperationalPruneSummary
 	StatementVersionDedups         []StatementVersionDedupSummary
+	StressDecisionDedups           []StressDecisionDedupSummary
 	Compacted                      bool
 	SourceBackupRetirementRequired bool
 }

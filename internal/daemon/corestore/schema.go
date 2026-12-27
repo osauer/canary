@@ -35,7 +35,7 @@ type migration struct {
 }
 
 // migrationMaintenance binds exactly one typed discard (observation, event,
-// operational prune or statement dedup) to its required physical follow-up.
+// operational prune, statement dedup or stress-decision dedup) to its required physical follow-up.
 // Validation converts the selector to its exact canonical statements, which
 // must be covered by the same migration's exact destructive approval; it
 // cannot become a general retention rule.
@@ -44,6 +44,7 @@ type migrationMaintenance struct {
 	EventDiscard       *EventDiscardSelector
 	OperationalPrune   *OperationalPruneSelector
 	StatementDedup     *StatementVersionDedupSelector
+	StressDedup        *StressDecisionDedupSelector
 	CompactCandidate   bool
 	RetireSourceBackup bool
 	// PreserveAuthorityHead is an explicit exception to the normal out-of-place
@@ -768,6 +769,7 @@ WHEN NEW.floor < OLD.floor BEGIN SELECT RAISE(ABORT, 'order id floor cannot decr
 		statementVersionDedupMigration(),
 		earningsEventsMigration(),
 		stateDocumentsKindIndexMigration(),
+		stressDecisionDedupMigration(),
 	)
 }
 
@@ -878,6 +880,14 @@ func migrationChecksum(m migration) string {
 			h.Write([]byte(m.maintenance.StatementDedup.Predicate))
 			h.Write([]byte{0})
 		}
+		// StressDedup was added after migration 9 shipped and is appended the
+		// same way.
+		if m.maintenance.StressDedup != nil {
+			h.Write([]byte("maintenance.stress-decision-dedup.v1"))
+			h.Write([]byte{0})
+			h.Write([]byte(m.maintenance.StressDedup.Predicate))
+			h.Write([]byte{0})
+		}
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
@@ -913,6 +923,10 @@ func cloneMigrationPlan(plan []migration) []migration {
 			if m.maintenance.StatementDedup != nil {
 				selector := *m.maintenance.StatementDedup
 				maintenance.StatementDedup = &selector
+			}
+			if m.maintenance.StressDedup != nil {
+				selector := *m.maintenance.StressDedup
+				maintenance.StressDedup = &selector
 			}
 			cloned[i].maintenance = &maintenance
 		}
@@ -965,6 +979,7 @@ func validateMigrationMaintenance(m migration, approved map[string]struct{}) err
 		maintenance.EventDiscard != nil,
 		maintenance.OperationalPrune != nil,
 		maintenance.StatementDedup != nil,
+		maintenance.StressDedup != nil,
 	} {
 		if present {
 			typed++
@@ -1031,6 +1046,25 @@ func validateMigrationMaintenance(m migration, approved map[string]struct{}) err
 		for _, statement := range wantStatements {
 			if _, ok := approved[statement]; isDestructiveStatement(statement) && !ok {
 				return fmt.Errorf("migration %d statement-dedup destructive statement lacks exact approval", m.version)
+			}
+		}
+		return nil
+	}
+
+	if maintenance.StressDedup != nil {
+		if *maintenance.StressDedup != stressDecisionDedupSelector {
+			return fmt.Errorf("migration %d maintenance has an invalid stress dedup selector", m.version)
+		}
+		if maintenance.PreserveAuthorityHead {
+			return fmt.Errorf("migration %d stress dedup cannot preserve the authority head", m.version)
+		}
+		wantStatements := stressDecisionDedupStatements()
+		if err := validateExactMaintenanceStatements(m, approved, wantStatements, "stress-dedup"); err != nil {
+			return err
+		}
+		for _, statement := range wantStatements {
+			if _, ok := approved[statement]; isDestructiveStatement(statement) && !ok {
+				return fmt.Errorf("migration %d stress-dedup destructive statement lacks exact approval", m.version)
 			}
 		}
 		return nil
