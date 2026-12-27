@@ -446,26 +446,18 @@ func (s *Store) CommitLifecycle(ctx context.Context, commit LifecycleCommit) (Li
 	return out, err
 }
 
-// LoadOrderEvents returns matching order events in ascending event-sequence
-// order. A zero limit defaults to 1,000 rows.
-func (s *Store) LoadOrderEvents(ctx context.Context, query OrderQuery) ([]OrderEventRecord, error) {
-	if query.ScopeKey != "" {
-		if err := validateKey("scope key", query.ScopeKey, 512); err != nil {
-			return nil, err
-		}
-	}
-	if query.Limit < 0 || query.Limit > 10_000 {
-		return nil, errorsf("order query limit is invalid")
-	}
-	limit := query.Limit
-	if limit == 0 {
-		limit = 1000
-	}
+// orderEventsSQL selects the matching rows oldest first. An order's own keys
+// are indexed within a broker scope, so a query that names one without a scope
+// walks the scopes, a handful, rather than every order event ever stored.
+func orderEventsSQL(query OrderQuery, limit int) (string, []any) {
 	clauses := []string{"1=1"}
 	args := []any{}
 	add := func(clause string, value any) { clauses, args = append(clauses, clause), append(args, value) }
-	if query.ScopeKey != "" {
+	switch {
+	case query.ScopeKey != "":
 		add("oe.scope_key=?", query.ScopeKey)
+	case query.OrderRef != "" || query.ReservedOrderID != nil || query.PermID != nil || query.PreviewTokenID != "":
+		clauses = append(clauses, "oe.scope_key IN (SELECT scope_key FROM broker_scopes)")
 	}
 	if query.FromAtMS != 0 {
 		add("el.occurred_at_ms>=?", query.FromAtMS)
@@ -489,11 +481,30 @@ func (s *Store) LoadOrderEvents(ctx context.Context, query OrderQuery) ([]OrderE
 		add("oe.preview_token_id=?", query.PreviewTokenID)
 	}
 	args = append(args, limit)
-	rows, err := s.db.QueryContext(ctx, `SELECT oe.event_seq, oe.scope_key, bs.endpoint, bs.client_id, bs.account, bs.mode,
+	return `SELECT oe.event_seq, oe.scope_key, bs.endpoint, bs.client_id, bs.account, bs.mode,
 el.event_key, el.occurred_at_ms, oe.type, el.action_kind, el.origin, oe.order_ref, oe.preview_token_id,
 oe.reserved_order_id, oe.perm_id, oe.status, el.payload_json
 FROM order_events oe JOIN event_log el ON el.event_seq=oe.event_seq JOIN broker_scopes bs ON bs.scope_key=oe.scope_key
-WHERE `+strings.Join(clauses, " AND ")+` ORDER BY oe.event_seq LIMIT ?`, args...)
+WHERE ` + strings.Join(clauses, " AND ") + ` ORDER BY oe.event_seq LIMIT ?`, args
+}
+
+// LoadOrderEvents returns matching order events in ascending event-sequence
+// order. A zero limit defaults to 1,000 rows.
+func (s *Store) LoadOrderEvents(ctx context.Context, query OrderQuery) ([]OrderEventRecord, error) {
+	if query.ScopeKey != "" {
+		if err := validateKey("scope key", query.ScopeKey, 512); err != nil {
+			return nil, err
+		}
+	}
+	if query.Limit < 0 || query.Limit > 10_000 {
+		return nil, errorsf("order query limit is invalid")
+	}
+	limit := query.Limit
+	if limit == 0 {
+		limit = 1000
+	}
+	statement, args := orderEventsSQL(query, limit)
+	rows, err := s.db.QueryContext(ctx, statement, args...)
 	if err != nil {
 		return nil, fmt.Errorf("load order events: %w", s.latchCorruptRead(err))
 	}
