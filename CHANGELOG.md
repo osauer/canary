@@ -16,6 +16,9 @@ All notable changes to this project are documented here. The project adheres to 
 
 - An order preview or a quote on a newly requested instrument can take up to half a second longer. Canary waits until IBKR has settled whether the price is live, because it can call a line live and correct that a moment later.
 - IBKR's unchanged answer about a waiting order is stored every five minutes; before, it was stored about once a minute. A week after an order closes, the daily cleanup keeps the first and the last of each unbroken run of these answers and one a day between, and thins out the movements of a trailing stop's price in the same way. The "Updated" time of an open order can therefore be about five minutes old; its status, fills and changes are still recorded as they arrive.
+- Trade proposals that did not change are saved every five minutes; before, they were saved at every refresh, up to twice a minute. A changed row, quantity, holding or blocker, and a new high of a profit trail, is still saved at once. A stop, a restart or an update saves the latest first; only after a crash can the figures beside a proposal be up to five minutes older until the first refresh.
+- An account reading that repeats the last one is saved every five minutes instead of every minute. A changed figure is saved as before.
+- An Edge or scorecard document that is already stored with the same content is not written again.
 
 ### Fixed
 
