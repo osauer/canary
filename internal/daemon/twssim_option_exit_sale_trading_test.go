@@ -6,6 +6,8 @@
 package daemon
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,8 +19,9 @@ import (
 )
 
 // optionExitDesk is a simulated desk on book, both sessions open, whose policy
-// has the option exits on with their standing purposes.
-func optionExitDesk(t *testing.T, book *twssim.Book) *simDesk {
+// has the option exits on with their standing purposes, and pre-authorises the
+// named buckets.
+func optionExitDesk(t *testing.T, book *twssim.Book, preAuthorised ...string) *simDesk {
 	t.Helper()
 	setSessions(t, true)
 	return startSimDeskPolicies(t, twssim.Options{Book: book}, true, func(dir string) {
@@ -40,6 +43,13 @@ func optionExitDesk(t *testing.T, book *twssim.Book) *simDesk {
 		} {
 			options = strings.Replace(options, from, to, 1)
 		}
+		if len(preAuthorised) > 0 {
+			const commented = "# pre_authorised = []"
+			if !strings.Contains(head, commented) {
+				t.Fatal("the protection policy has no pre_authorised line")
+			}
+			head = strings.Replace(head, commented, `pre_authorised = ["`+strings.Join(preAuthorised, `", "`)+`"]`, 1)
+		}
 		if err := os.WriteFile(path, []byte(head+section+options), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -51,20 +61,7 @@ func optionExitDesk(t *testing.T, book *twssim.Book) *simDesk {
 // orderType the row names.
 func (d *simDesk) sellExit(conID int, bucket, orderType string, qty float64) {
 	d.t.Helper()
-	var row rpc.TradeProposal
-	d.waitFor("a ready "+bucket+" row", 30*time.Second, func() bool {
-		snap, rerr := dispatchJSON[rpc.TradeProposalSnapshot](d.t, d.srv, rpc.MethodTradeProposalsRefresh, rpc.TradeProposalRefreshParams{})
-		if rerr != nil {
-			d.t.Fatalf("proposals: %+v", rerr)
-		}
-		for _, p := range snap.Proposals {
-			if p.Contract.ConID == conID && p.Bucket == bucket && len(p.Blockers) == 0 {
-				row = p
-				return true
-			}
-		}
-		return false
-	})
+	row := d.exitRow(conID, bucket)
 	if row.OptionExit == nil || row.OptionExit.Readiness != "ready" {
 		d.t.Fatalf("exit row %+v", row.OptionExit)
 	}
@@ -140,4 +137,129 @@ func TestSimulatedTWSDirectionalIndexPutExitWithAStockHeld(t *testing.T) {
 	book.SetPosition(900001, 10, 48)
 	book.SetPosition(put, 1, 2500)
 	optionExitDesk(t, book).sellExit(put, rpc.TradeProposalBucketOptionLossExit, rpc.OrderTypeLMT, 1)
+}
+
+// armProtection records the standing authority a device confirmation leaves, so
+// the daemon may send what the policy pre-authorises.
+func (d *simDesk) armProtection() {
+	d.t.Helper()
+	ctx := d.t.Context()
+	head, err := d.srv.coreStore.AuthorityHead(ctx)
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	current, err := d.srv.readDeskAuthority(ctx)
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	scope := d.srv.currentBrokerStateScope()
+	hash := sha256.Sum256([]byte("synthetic-controller"))
+	terms := rpc.DeskAuthorityTerms{AuthorityEpoch: head.AuthorityEpoch, Version: 1, Kind: "desk_automatic_authority", ID: "synthetic-standing",
+		AccountID: scope.Account, AccountMode: scope.Mode, MaximumScope: "protect", ControllerHash: hex.EncodeToString(hash[:]), Generation: current.Generation,
+		ConfirmBefore: now.Add(10 * time.Minute), Pricing: "fixed-midpoint", Algorithm: "Adaptive", TIF: "DAY", Protection: "existing-policy",
+		Capacity: "existing-policy-reuse-confirmed-funds", Selection: "desk-deterministic-controller"}
+	if _, err := d.srv.saveDeskAuthority(ctx, current.Generation, deskAuthorityRecord{Terms: &terms, Scope: "protect", ConfirmedAt: now}, "test-confirmed"); err != nil {
+		d.t.Fatal(err)
+	}
+}
+
+// exitRow is the ready exit row of the contract, once a refresh serves it.
+func (d *simDesk) exitRow(conID int, bucket string) rpc.TradeProposal {
+	d.t.Helper()
+	var row rpc.TradeProposal
+	d.waitFor("a ready "+bucket+" row", 30*time.Second, func() bool {
+		snap, rerr := dispatchJSON[rpc.TradeProposalSnapshot](d.t, d.srv, rpc.MethodTradeProposalsRefresh, rpc.TradeProposalRefreshParams{})
+		if rerr != nil {
+			d.t.Fatalf("proposals: %+v", rerr)
+		}
+		for _, p := range snap.Proposals {
+			if p.Contract.ConID == conID && p.Bucket == bucket && len(p.Blockers) == 0 {
+				row = p
+				return true
+			}
+		}
+		return false
+	})
+	return row
+}
+
+// automaticRecords are the scheduler's records of the row, any revision.
+func (d *simDesk) automaticRecords(key string) (out []automaticSubmissionRecord) {
+	for _, rec := range d.srv.engines.tradeProposals.automatic.list() {
+		if rec.Key == key {
+			out = append(out, rec)
+		}
+	}
+	return out
+}
+
+// A pre-authorised loss exit goes by itself: nothing inside its veto window,
+// then the one whole-line limit, and no second one in later passes.
+func TestSimulatedTWSPreAuthorisedOptionLossExitGoesOnce(t *testing.T) {
+	book, call := singleCallBook(t, 3, 55, 2000)
+	d := optionExitDesk(t, book, rpc.PreAuthorisedBucketOptionLossExit)
+	d.armProtection()
+	e := d.srv.engines.tradeProposals
+	row := d.exitRow(call, rpc.TradeProposalBucketOptionLossExit)
+	e.runAutomaticCycle(t.Context())
+	if recs := d.automaticRecords(row.Key); len(recs) == 0 || len(d.realPlaces()) != 0 {
+		t.Fatalf("inside the veto window: %d records, %d orders", len(recs), len(d.realPlaces()))
+	}
+	d.waitFor("the automatic sale", 60*time.Second, func() bool {
+		d.exitRow(call, rpc.TradeProposalBucketOptionLossExit)
+		e.runAutomaticCycle(t.Context())
+		// The notice went out and its window has passed.
+		if err := e.automatic.update(t.Context(), func(records map[string]*automaticSubmissionRecord) (events []automaticSubmissionEvent) {
+			for _, r := range records {
+				if r.Key == row.Key && r.pending() {
+					now := time.Now().UTC()
+					r.CreatedAt, r.NoticedAt, r.SubmitAt = now.Add(-31*time.Minute), now.Add(-31*time.Minute), now.Add(-time.Second)
+					events = append(events, automaticSubmissionEvent{At: now, Type: automaticEventRescheduled, Key: r.Key, Revision: r.Revision, Bucket: r.Bucket, State: r.State, SubmitAt: r.SubmitAt})
+				}
+			}
+			return events
+		}); err != nil {
+			t.Fatal(err)
+		}
+		e.runAutomaticCycle(t.Context())
+		if len(d.realPlaces()) > 0 {
+			return true
+		}
+		for _, rec := range d.automaticRecords(row.Key) {
+			if rec.State == rpc.TradeProposalAutomaticFailed {
+				t.Fatalf("the automatic sale failed: %+v", rec)
+			}
+		}
+		return false
+	})
+	for range 2 {
+		e.runAutomaticCycle(t.Context())
+	}
+	sent := d.realPlaces()
+	if len(sent) != 1 || sent[0].ConID != call || sent[0].Action != rpc.OrderActionSell || sent[0].Quantity != 1 || sent[0].OrderType != rpc.OrderTypeLMT || sent[0].TIF != rpc.OrderTIFDay {
+		t.Fatalf("the automatic sale on the wire: %+v", sent)
+	}
+}
+
+// The same pre-authorisation never sells an index put, although the book
+// measures it as directional and offers its loss exit for approval.
+func TestSimulatedTWSPreAuthorisedLossExitLeavesTheIndexPut(t *testing.T) {
+	book := twssim.IndexProtectedBook(simNow(t))
+	const put = 910603
+	book.SetPosition(900001, 10, 48)
+	book.SetPosition(put, 1, 2500)
+	d := optionExitDesk(t, book, rpc.PreAuthorisedBucketOptionLossExit)
+	d.armProtection()
+	row := d.exitRow(put, rpc.TradeProposalBucketOptionLossExit)
+	e := d.srv.engines.tradeProposals
+	if policy, ok := e.automaticPolicy(); !ok || !policy.PreAuthorises(rpc.PreAuthorisedBucketOptionLossExit) {
+		t.Fatal("the loss exit is not pre-authorised, so nothing is proven")
+	}
+	for range 3 {
+		e.runAutomaticCycle(t.Context())
+	}
+	if recs := d.automaticRecords(row.Key); len(recs) != 0 || len(d.realPlaces()) != 0 {
+		t.Fatalf("an index put got %d automatic records and %d orders", len(recs), len(d.realPlaces()))
+	}
 }
