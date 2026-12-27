@@ -222,8 +222,10 @@ func (c *Connection) MarketDataType(reqID int) int {
 }
 
 // liveFeedSettle is how long a line called live can still be corrected. On a
-// closed market the gateway calls about half of new lines live, sends the last
-// price and calls them frozen up to 280 ms later.
+// closed market the gateway calls many new lines live and then frozen, 420 ms
+// later at the slowest seen; the last price can come before or after that. US
+// stocks it never corrects: only the market calendar tells their last price
+// from a live one.
 const liveFeedSettle = 500 * time.Millisecond
 
 // marketDataTypeSettled is MarketDataType, and whether the notice can be relied
