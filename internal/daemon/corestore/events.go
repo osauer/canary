@@ -132,10 +132,11 @@ func (s *Store) LoadEvents(ctx context.Context, query EventQuery) ([]EventRecord
 	return out, nil
 }
 
-// eventRowsSQL selects the matching rows oldest first. No index holds one
-// type's events in sequence order, so they are sorted. The inner query sorts
-// sequence numbers alone and the rows are then read by them: sorting whole
-// rows carries every payload through a temporary file on disk.
+// eventRowsSQL selects the matching rows oldest first. One type's events are
+// read in order from event_log_scope_type_seq. A query without a type, or by
+// time, may still have to sort: the inner query then sorts sequence numbers
+// alone and the rows are read by them, because sorting whole rows carries every
+// payload through a temporary file on disk.
 func eventRowsSQL(query EventQuery, limit int) (string, []any) {
 	clauses := []string{"1=1"}
 	args := []any{}

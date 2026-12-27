@@ -770,6 +770,7 @@ WHEN NEW.floor < OLD.floor BEGIN SELECT RAISE(ABORT, 'order id floor cannot decr
 		earningsEventsMigration(),
 		stateDocumentsKindIndexMigration(),
 		stressDecisionDedupMigration(),
+		eventLogTypeIndexMigration(),
 	)
 }
 
@@ -808,6 +809,19 @@ func stateDocumentsKindIndexMigration() migration {
 		name:    "state_documents_kind_index",
 		statements: []string{
 			`CREATE INDEX state_documents_kind ON state_documents(kind)`,
+		},
+	}
+}
+
+// eventLogTypeIndexMigration is migration 13: history readers page one type's
+// events in sequence order. Without this index each page read every event of
+// the scope and sorted the matches, on the connection order writes share.
+func eventLogTypeIndexMigration() migration {
+	return migration{
+		version: 13,
+		name:    "event_log_type_index",
+		statements: []string{
+			`CREATE INDEX event_log_scope_type_seq ON event_log(scope_key, event_type, event_seq)`,
 		},
 	}
 }

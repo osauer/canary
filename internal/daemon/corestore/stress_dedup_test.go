@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -170,5 +171,30 @@ func TestStressDecisionDedupOnEmptyAndOldStores(t *testing.T) {
 		if summary.RemovedEventRows != 0 || summary.RemovedPayloadBytes != 0 || recomputed.StressDecisionDedups[0] != summary {
 			t.Fatalf("v%d summary=%+v recomputed=%+v", tc.version, summary, recomputed.StressDecisionDedups[0])
 		}
+	}
+}
+
+// A page of one type's events is an index read: nothing is sorted and no other
+// type's events are visited.
+func TestEventPagesOfOneTypeUseTheTypeIndex(t *testing.T) {
+	_, _, store := upgradeStressStore(t, stressDecisionDedupMigrationVersion-1, nil)
+	query, args := eventRowsSQL(EventQuery{ScopeKey: "daemon", Type: "stress_decision", AfterEventSeq: 5}, 100)
+	rows, err := store.db.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+query, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, detail)
+	}
+	text := strings.Join(plan, "\n")
+	if !strings.Contains(text, "event_log_scope_type_seq (scope_key=? AND event_type=? AND event_seq>?)") || strings.Contains(text, "TEMP B-TREE") {
+		t.Fatalf("plan:\n%s", text)
 	}
 }
