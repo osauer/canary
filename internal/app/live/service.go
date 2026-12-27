@@ -354,38 +354,50 @@ func (s *Service) Start(ctx context.Context) {
 	go s.runAlertFreshnessGuard(ctx)
 	_ = s.pollStatus(ctx)
 	s.startMarketQuoteStreams(ctx)
+	s.refresh(ctx)
+	t := time.NewTicker(s.pollEvery)
+	defer t.Stop()
 	for {
-		started := s.now()
-		s.refresh(ctx)
-		t := time.NewTimer(s.untilNextRefresh(started))
 		select {
 		case <-ctx.Done():
-			t.Stop()
 			s.closeSubscribers()
 			return
 		case <-t.C:
+			if !s.refreshDue() {
+				continue
+			}
 		case <-s.wake:
-			t.Stop()
 		}
+		s.refresh(ctx)
 	}
 }
 
-// untilNextRefresh is how long to wait after the refresh that began at started.
-func (s *Service) untilNextRefresh(started time.Time) time.Duration {
+// refreshDue reports whether this poll tick must read the daemon. Asking at
+// every tick, instead of sleeping until the next read, notices within one tick
+// that the machine slept or its clock was set.
+func (s *Service) refreshDue() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
-	next := started.Add(s.pollEvery)
-	if !s.watchedLocked(now) {
-		due := s.nextStress
-		if s.nextNudges.Before(due) {
-			due = s.nextNudges
-		}
-		if due.After(next) {
-			next = due
-		}
+	return s.watchedLocked(now) || readDue(now, s.nextStress, s.stressEvery) || readDue(now, s.nextNudges, nudgesPollEvery)
+}
+
+// nextRead is when a source that goes stale after every is read again: a sixth
+// early, so the new value is there before the old one expires even when the
+// reads ahead of it in the refresh are slow.
+func nextRead(now time.Time, every time.Duration) time.Time {
+	return now.Add(every - every/6)
+}
+
+// readDue compares wall clocks, as the expiry of a served value does: the
+// monotonic clock stands still while a Mac sleeps. A next read further away
+// than every means the clock was set back.
+func readDue(now, next time.Time, every time.Duration) bool {
+	if next.IsZero() {
+		return true
 	}
-	return max(0, next.Sub(now))
+	until := next.Round(0).Sub(now.Round(0))
+	return until <= 0 || until > every
 }
 
 // watchedLocked requires s.mu.
@@ -489,8 +501,8 @@ func (s *Service) poll(ctx context.Context, wanted bool) Snapshot {
 	if p.snap.Sources == nil {
 		p.snap.Sources = map[string]SourceMeta{}
 	}
-	pollStress := s.nextStress.IsZero() || !now.Before(s.nextStress)
-	pollNudges := s.nextNudges.IsZero() || !now.Before(s.nextNudges)
+	pollStress := readDue(now, s.nextStress, s.stressEvery)
+	pollNudges := readDue(now, s.nextNudges, nudgesPollEvery)
 	s.mu.Unlock()
 
 	p.readBrokerState(ctx)
@@ -503,13 +515,13 @@ func (s *Service) poll(ctx context.Context, wanted bool) Snapshot {
 	if pollNudges {
 		p.readNudges(ctx)
 		s.mu.Lock()
-		s.nextNudges = now.Add(nudgesPollEvery)
+		s.nextNudges = nextRead(now, nudgesPollEvery)
 		s.mu.Unlock()
 	}
 	if pollStress {
 		p.readDailyDiscipline(ctx)
 		s.mu.Lock()
-		s.nextStress = now.Add(s.stressEvery)
+		s.nextStress = nextRead(now, s.stressEvery)
 		s.mu.Unlock()
 	}
 
@@ -955,7 +967,7 @@ func (s *Service) PollNudgesOnce(ctx context.Context) Snapshot {
 		}
 	}
 	s.mu.Lock()
-	s.nextNudges = now.Add(nudgesPollEvery)
+	s.nextNudges = nextRead(now, nudgesPollEvery)
 	s.mu.Unlock()
 	return s.publishSnapshot(now, snap, snap.Errors, events, true)
 }

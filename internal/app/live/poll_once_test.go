@@ -179,7 +179,7 @@ func TestPollOnceReadsAndReportsSourcesInOrder(t *testing.T) {
 			if tc.held && (snap.Account == nil || snap.Positions == nil || snap.Stress == nil || snap.Regime == nil || snap.Rules == nil || snap.Brief == nil || snap.Nudges == nil) {
 				t.Errorf("a failed refresh dropped the last good value: %+v", snap)
 			}
-			if want := at.Add(time.Minute); !s.nextStress.Equal(want) || !s.nextNudges.Equal(want) {
+			if want := at.Add(50 * time.Second); !s.nextStress.Equal(want) || !s.nextNudges.Equal(want) {
 				t.Errorf("next slow reads at %v and %v, want %v", s.nextStress, s.nextNudges, want)
 			}
 			client.calls = nil

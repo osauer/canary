@@ -72,7 +72,7 @@ func newQuotePollService() (*Service, *quotePollClient, time.Time) {
 	}}
 	s := New(client, time.Second, time.Minute)
 	s.now = func() time.Time { return now }
-	s.nextStress, s.nextNudges = now.Add(time.Hour), now.Add(time.Hour)
+	s.nextStress, s.nextNudges = now.Add(time.Minute), now.Add(time.Minute)
 	for _, q := range marketQuoteContracts {
 		s.applyMarketQuoteFrame(q.label, rpc.Frame{T: now, Last: new(100.0)})
 	}
