@@ -2,25 +2,87 @@
 
 [![ci](https://github.com/osauer/canary/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/osauer/canary/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/release/osauer/canary?display_name=tag&sort=semver)](https://github.com/osauer/canary/releases/latest)
+[![npm @osauer/canary-mcp](https://img.shields.io/npm/v/@osauer/canary-mcp?label=%40osauer%2Fcanary-mcp)](https://www.npmjs.com/package/@osauer/canary-mcp)
 [![license](https://img.shields.io/github/license/osauer/canary)](LICENSE)
 [![Canary MCP server](https://glama.ai/mcp/servers/osauer/canary/badges/score.svg)](https://glama.ai/mcp/servers/osauer/canary)
 [![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/canary-mcp)
 
-**Local Interactive Brokers (IBKR) MCP server, risk-desk CLI, paired phone app
-and Go TWS API library. It reads your account for you and your AI agent, checks
-it against your limits, and, in the optional trading build, places the trades
-you authorise.**
+**Local, read-only Interactive Brokers (IBKR) MCP server, risk-desk CLI, paired
+phone app and Go TWS API library (`pkg/ibkr`). Connect Claude Desktop, Claude
+Code, Cursor or Zed to IB Gateway or TWS on your own machine — with grouped
+option-strategy exposure, continuous risk-limit checks, Flex statement
+reconciliation, and no MCP tool that can transmit, modify or cancel an order.**
 
-Canary is for someone who runs their own IBKR account and wants it read the
-same way every day. It runs on your machine beside IB Gateway or TWS, as a
-daemon, a command line and an MCP server. It says what needs attention today,
-checks your positions against limits you set and names the ones they breach,
-and shows exposure by underlying. Canary Edge shows what the price did after
-your past trades, from your broker statements. The same readings come as text,
-as JSON, in a paired phone app, and as MCP tools for hosts such as Claude
-Desktop, Claude Code, Cursor or Zed.
+Canary runs locally beside IB Gateway or TWS as a background daemon, an MCP
+server and a `--json` CLI. Every reading attaches its data source and age
+(`null` when unavailable, never `0`), groups multi-leg option strategies by
+underlying, checks positions against limits you set, and reconciles IBKR
+Activity Flex statements (including FX attribution, cash rates and post-trade
+Canary Edge review). The optional separate trading binary places only CLI orders
+you explicitly authorise.
 
-**[Handbook](https://osauer.dev/canary/docs/)** · [Install](docs/start/install.md) · [Broker reporting](docs/start/reporting.md) · [First session](docs/start/first-session.md) · [MCP hosts](docs/start/hosts.md) · [CLI reference](docs/reference/cli.md) · [MCP tools](docs/reference/mcp-tools.md) · [Canary vs IBKR MCP](docs/start/comparison.md) · [Go TWS API library](docs/internals/go-client.md) · [`llms.txt`](https://osauer.dev/canary/llms.txt) · [Troubleshooting](docs/start/troubleshooting.md)
+**[Handbook](https://osauer.dev/canary/docs/)** · [Install](docs/start/install.md) · [MCP hosts](docs/start/hosts.md) · [MCP tools](docs/reference/mcp-tools.md) · [Canary vs IBKR MCP](docs/start/comparison.md) · [First session](docs/start/first-session.md) · [Broker reporting](docs/start/reporting.md) · [CLI reference](docs/reference/cli.md) · [Go TWS API library](docs/internals/go-client.md) · [`llms.txt`](https://osauer.dev/canary/llms.txt) · [Troubleshooting](docs/start/troubleshooting.md)
+
+## Install
+
+Requires IB Gateway 10.37 or newer, or TWS, with API socket access enabled; an
+IBKR Pro account (paper or live); and macOS, Linux, or Windows via WSL.
+
+**Claude Desktop (macOS and Linux).** Download
+[`canary.mcpb`](https://github.com/osauer/canary/releases/latest/download/canary.mcpb),
+open it with Claude Desktop, then quit and relaunch Claude.
+
+**Cursor, Zed and other stdio MCP hosts.** With Node 20 or newer,
+[`@osauer/canary-mcp`](https://www.npmjs.com/package/@osauer/canary-mcp)
+downloads the standard read-only binary, verifies its Ed25519 release signature
+and caches it (macOS, Linux and Windows via WSL):
+
+```json
+{
+  "mcpServers": {
+    "canary": {
+      "command": "npx",
+      "args": ["-y", "@osauer/canary-mcp"]
+    }
+  }
+}
+```
+
+Pass `"--profile", "desk"` in `args` for the focused 14-tool daily read-only
+set, or point an MCP host directly at `/ABSOLUTE/PATH/TO/canary` with
+`"args": ["mcp"]` without Node (see [MCP hosts](docs/start/hosts.md)).
+
+**Command line and Claude Code.**
+
+```sh
+brew install osauer/tap/canary
+# or without Homebrew (verifies the PGP-signed release archive):
+curl -fsSLO https://raw.githubusercontent.com/osauer/canary/main/install.sh
+less install.sh && sh install.sh
+
+canary status    # which Gateway and account Canary reached
+canary brief     # what changed and what needs attention
+```
+
+For Claude Code, run `claude plugin marketplace add osauer/canary` then
+`claude plugin install canary@canary`. See the [install guide](docs/start/install.md)
+for manual signature checks.
+
+**First questions to ask Claude or Cursor:**
+- *"Group my IBKR option positions by underlying, check net exposure against my risk limits, and flag any missing or stale market data."*
+- *"What changed since yesterday's brief, and how do my live positions reconcile with my latest IBKR Flex statement?"*
+
+If Canary is useful on your desk, starring [osauer/canary](https://github.com/osauer/canary) helps other IBKR developers find it.
+
+<details>
+<summary><strong>Upgrading from v4 to v5</strong></summary>
+
+Commands and policy files stay in place. The first start upgrades stored state
+one-way (an older version cannot open it afterwards). What changed: `--json`
+errors, unavailable account amounts (`null` instead of `0`), unknown MCP
+arguments and the `/v5` Go module path — see
+[Moving from v4 to v5](https://osauer.dev/canary/docs/reference/releases.html#moving-from-v4-to-v5).
+</details>
 
 ![Canary daily brief terminal output showing portfolio risk status, policy adherence, mandate budget, market regime, breadth, and dealer gamma](site/screens/cli-brief.webp)
 
@@ -34,84 +96,19 @@ both side by side.
 | Where it runs | Hosted on IBKR's servers (remote MCP) | Local daemon on your machine beside IB Gateway or TWS (stdio MCP) |
 | Order authority in MCP | Drafts orders for you to submit at IBKR. In its separate Autonomous Trading mode, for eligible accounts, places orders itself with cash you set aside for it | Stages a simple order in TWS for you to transmit there. No MCP tool transmits, changes or cancels an order in any build |
 | Continuous risk checks | Not listed | Every position checked every minute against your limits |
-| Evidence & statements | Live balances, positions, quotes, orders | Adds source & age on every figure, Flex reconciliation, FX, lending fees, Edge, regime & breadth |
+| Evidence & statements | Live balances, positions, quotes, orders | Adds source & age on every figure (`null` ≠ `0`), grouped option strategies, Flex reconciliation, FX, lending fees, Edge, regime & breadth |
 | Surfaces | Browser, phone & remote MCP clients | Same local figures across MCP, `--json` CLI, paired phone app & Go client |
 
-Full comparison: [Canary vs IBKR's official MCP connector and community wrappers](docs/start/comparison.md).
+Full 3-way comparison (including community Python/Node wrappers):
+[Canary vs IBKR's official MCP connector and community wrappers](docs/start/comparison.md).
 
-## Install
-
-You need IB Gateway 10.37 or newer, or TWS, with API socket access enabled;
-an IBKR Pro account; and macOS or Linux on arm64 or amd64. Paper and live
-accounts both work. There is no Windows build; use WSL.
-
-Install the signed read-only binary via Homebrew (or download and inspect the
-release installer first):
-
-```sh
-brew install osauer/tap/canary
-# or without Homebrew (verifies the PGP-signed release archive):
-curl -fsSLO https://raw.githubusercontent.com/osauer/canary/main/install.sh
-less install.sh && sh install.sh
-
-canary status    # which Gateway and account Canary reached
-canary brief     # what changed and what needs attention
-```
-
-The [install guide](docs/start/install.md) covers manual signature checks
-and all other installation paths.
-
-**Upgrading from v4.** Commands and policy files stay in place. The first start
-upgrades the stored state, and an older version cannot open it afterwards. What
-else changed is `--json` errors,
-unavailable account amounts (`null` instead of `0`), unknown MCP arguments and
-the `/v5` Go module path: see [Moving from v4 to v5](https://osauer.dev/canary/docs/reference/releases.html#moving-from-v4-to-v5).
-
-**Claude Desktop.** Download
-[`canary.mcpb`](https://github.com/osauer/canary/releases/latest/download/canary.mcpb),
-open it with Claude Desktop, then quit and relaunch Claude.
-
-**Claude Code.** Install the binary above, then add the plugin:
-
-```sh
-claude plugin marketplace add osauer/canary
-claude plugin install canary@canary
-```
-
-**Cursor, Zed and other MCP hosts.** With Node 20 or newer, the `npx` launcher
-downloads the standard binary, verifies its Ed25519 release signature and
-caches it (macOS, Linux and WSL):
-
-```json
-{
-  "mcpServers": {
-    "canary": {
-      "command": "npx",
-      "args": ["-y", "@osauer/canary-mcp"]
-    }
-  }
-}
-```
-
-To point an MCP host directly at `/ABSOLUTE/PATH/TO/canary` with `"args": ["mcp"]`
-without Node, see [MCP hosts](docs/start/hosts.md).
-
-Ask plain questions, for example: "What needs attention today, and which data
-is missing or stale?" In a terminal, every data command takes `--json`;
-`canary status` explains connection problems and `canary data health` names
-missing or stale data. For the phone app, run `canary app`, then
-`canary app pair`, and scan the QR code.
-
-If Canary is useful on your desk, starring [osauer/canary](https://github.com/osauer/canary) helps other IBKR developers find it.
-
-**Broker statements.** Live positions, balances and rules read IB Gateway
-directly. Reconciliation, statement performance, Canary Edge, FX attribution
-and broker cash rates read an IBKR Activity Flex Query. Run
-`canary setup reporting` (or ask Claude to set up Canary broker reporting) to open
-a local setup page in your browser on `127.0.0.1` that walks through the IBKR
-steps, checks your Query ID and token against IBKR, and saves them privately on
-your machine. [Set up broker reporting](docs/start/reporting.md) has the
-full steps and the terminal fallback.
+**Broker statements & phone app.** Live positions, balances and rules read IB
+Gateway directly. Statement reconciliation, FX attribution, cash rates and
+Canary Edge read an IBKR Activity Flex Query: run `canary setup reporting` (or
+ask Claude to set up Canary broker reporting) to open a local setup page on
+`127.0.0.1` that validates and saves your Query ID and token privately on your
+machine ([Set up broker reporting](docs/start/reporting.md)). For the paired
+phone app, run `canary app`, then `canary app pair`, and scan the QR code.
 
 ## Safety
 
@@ -147,24 +144,20 @@ Canary has no telemetry and does not send account IDs, balances, quantities or
 P/L to the maintainer. [PRIVACY.md](PRIVACY.md) is the data map: every
 outbound connection and what it carries.
 
-## Other brokers and the Go library
+## Go TWS API Library & Other Brokers
 
-**moomoo and Futu, experimental.** With `kind = "opend"` under `[broker]` in
-`~/.config/ibkr/config.toml`, Canary reads a Futu or moomoo account through
-OpenD, Futu's local gateway. It cannot place, change or cancel orders there:
-it refuses the request and sends nothing to the broker. Its exposure figures
-and limit checks count stocks and ETFs only, so they do not cover the whole
-account. This support has been tested only against a stand-in for OpenD, so
-check what Canary shows against your broker.
-[Canary with moomoo and Futu](docs/start/moomoo-opend.md) has the details.
+**Go (`pkg/ibkr` & `pkg/canary`).** Module `github.com/osauer/canary/v5` holds
+the daemon's Go client (`pkg/canary`), a clean-room Go library for the IBKR TWS
+wire protocol (`pkg/ibkr`) carrying no policy or journal dependencies, and a
+deterministic loopback TWS simulator for tests (`pkg/ibkr/twssim`). Match the
+module version to `canary version`. See the
+[Go TWS API guide](docs/internals/go-client.md) and
+[`pkg.go.dev`](https://pkg.go.dev/github.com/osauer/canary/v5/pkg/ibkr).
 
-**Go.** The module `github.com/osauer/canary/v5` holds the daemon's Go client,
-`pkg/canary`, and `pkg/ibkr`, a clean-room library for the TWS wire protocol that carries no
-policy, authorisation or journal (plus `pkg/ibkr/twssim`, a loopback TWS
-simulator for tests). Use the module version that matches your daemon (`canary version`): a
-newer client can send fields an older daemon refuses. See the
-[Go TWS API guide](docs/internals/go-client.md)
-and [`pkg.go.dev`](https://pkg.go.dev/github.com/osauer/canary/v5/pkg/ibkr).
+**moomoo and Futu (experimental).** With `kind = "opend"` under `[broker]` in
+`~/.config/ibkr/config.toml`, Canary reads a Futu or moomoo account (stocks and
+ETFs only; no order paths) via local OpenD; verify figures against your broker
+([Canary with moomoo and Futu](docs/start/moomoo-opend.md)).
 
 ## Project and legal
 
@@ -181,6 +174,6 @@ public client under the Apache License 2.0, as
 [its notice](pkg/futu/internal/pb/proto/NOTICE) sets out. Nothing here is
 investment advice.
 
-Canary is a private project of Oliver Sauer.
-
-MIT. See [LICENSE](LICENSE).
+Maintained as MIT-licensed open-source software by [Oliver Sauer](https://osauer.dev/).
+Bug reports and questions are welcome in [GitHub Issues](https://github.com/osauer/canary/issues).
+See [LICENSE](LICENSE).
