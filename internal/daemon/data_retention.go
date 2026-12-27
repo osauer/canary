@@ -9,11 +9,13 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 )
 
-// Retention windows for daemon.db. Only transient prepared-proposal documents
-// and consumed preview-token tombstones are pruned. The observation ledger,
-// the permanent audit tables (order_events, event_log, statement history) and
+// Retention windows for daemon.db. Transient prepared-proposal documents and
+// consumed preview-token tombstones are pruned by age. Of the order record only
+// the repeated answers of a closed order go (orderbook.ClosedOrderRepeats). The
+// observation ledger, every other event, the statement history and
 // option-chains.db are never pruned: observations are the audit record,
 // recorded chains cannot be refetched and Edge exit replay reads them.
 const (
@@ -22,6 +24,9 @@ const (
 	// observation must be for the pass to trust the clock and delete anything.
 	retentionClockEvidenceWindow = 180 * 24 * time.Hour
 	retentionSweepEvery          = 24 * time.Hour
+	// closedOrderSettled is how long an order must have been closed before its
+	// repeated answers go: a late report can still reopen or correct one.
+	closedOrderSettled = 7 * 24 * time.Hour
 )
 
 func (s *Server) startDataRetentionLoop(ctx context.Context) {
@@ -68,5 +73,43 @@ func (s *Server) runDataRetentionPass(ctx context.Context, now time.Time) {
 			s.logger.Infof("data retention: pruned daemon.db rows (state_documents=%d, preview_tokens=%d)",
 				report.StateDocumentsDeleted, report.PreviewTokensDeleted)
 		}
+		if err == nil {
+			s.trimClosedOrders(ctx, now)
+		}
+	}
+}
+
+// trimClosedOrders deletes what orders closed for closedOrderSettled no longer
+// need of the broker's repeated answers.
+func (s *Server) trimClosedOrders(ctx context.Context, now time.Time) {
+	var events []orderbook.StoredOrderEvent
+	const pageSize = 2_000
+	for after := int64(0); ; {
+		page, err := s.coreStore.LoadOrderEvents(ctx, corestore.OrderQuery{AfterEventSeq: after, Limit: pageSize})
+		if err != nil {
+			if ctx.Err() == nil {
+				s.logger.Warnf("data retention: order events could not be read, no order trimmed: %v", err)
+			}
+			return
+		}
+		for _, record := range page {
+			ev, err := orderbook.DecodeCoreOrderEvent(record)
+			if err != nil {
+				s.logger.Warnf("data retention: no order trimmed: %v", err)
+				return
+			}
+			events = append(events, orderbook.StoredOrderEvent{Seq: record.EventSeq, Event: ev})
+			after = record.EventSeq
+		}
+		if len(page) < pageSize {
+			break
+		}
+	}
+	deleted, err := s.coreStore.TrimOrderAnswers(ctx, orderbook.ClosedOrderRepeats(events, now.Add(-closedOrderSettled)), now)
+	if err != nil && ctx.Err() == nil {
+		s.logger.Warnf("data retention: %v", err)
+	}
+	if deleted > 0 {
+		s.logger.Infof("data retention: removed %d repeated broker answers of closed orders", deleted)
 	}
 }

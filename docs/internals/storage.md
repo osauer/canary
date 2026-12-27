@@ -47,7 +47,7 @@ relationships only Go code enforces.
 | Question | Tables | One row means |
 |---|---|---|
 | What is true now? | `state_documents`, `statement_files`, `statement_equity_days`, `statement_records`, `statement_metadata` | The latest accepted revision, or the selected statement row, for one scope and kind. |
-| What did the software observe or decide? | `event_log` | One immutable event with its original JSON payload and digest. The broker's statements establish execution separately. |
+| What did the software observe or decide? | `event_log` | One immutable event with its original JSON payload and digest. A week after an order closes, the broker's repeated answers about it are trimmed to the first, the last and one a day. The broker's statements establish execution separately. |
 | What was measured? | `observations` | One retained measurement from a named source, with its time, provenance and whether it may support a live decision. |
 | What must never be reused or move backwards? | `broker_scopes`, `consumed_preview_tokens`, `order_id_floors`, `order_events` | A broker route, a spent token, an order-ID floor, or an order-lifecycle fact such as the event written before each transmission. |
 | What did the broker report? | Flex XML plus the `statement_*` and `statement_*_versions` tables | The exact file versions and the current and historical rows derived from them. The newest report decides a row's current content. A version is stored when its content first appears and whenever a restatement changes it; an unchanged repeat is not stored. |
