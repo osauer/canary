@@ -43,7 +43,7 @@ func (c *cadenceClient) StreamQuote(ctx context.Context, _ rpc.ContractParams, _
 // the minute reads never slip.
 func TestRefreshFollowsWhetherAnyoneIsWatching(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		client := &cadenceClient{refreshClient: refreshClient{answer: "value"}}
+		client := &cadenceClient{answer: "value"}
 		s := New(client, 5*time.Second, time.Minute)
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
@@ -90,7 +90,7 @@ func TestRefreshFollowsWhetherAnyoneIsWatching(t *testing.T) {
 // of them in a refresh take seconds.
 func TestMinuteReadsNeverExpireWhileTheDaemonIsSlow(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		client := &cadenceClient{refreshClient: refreshClient{answer: "value"}, slow: 4 * time.Second}
+		client := &cadenceClient{answer: "value", slow: 4 * time.Second}
 		s := New(client, 5*time.Second, time.Minute)
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
@@ -116,7 +116,7 @@ func TestMinuteReadsFollowTheWallClock(t *testing.T) {
 	for name, jump := range map[string]time.Duration{"slept or set forward": 10 * time.Minute, "set back": -5 * time.Minute} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				client := &cadenceClient{refreshClient: refreshClient{answer: "value"}}
+				client := &cadenceClient{answer: "value"}
 				s := New(client, 5*time.Second, time.Minute)
 				var offset atomic.Int64
 				s.now = func() time.Time { return time.Now().Round(0).Add(time.Duration(offset.Load())) }

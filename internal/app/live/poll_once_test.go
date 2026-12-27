@@ -98,6 +98,14 @@ func (c *refreshClient) Brief(context.Context) (*rpc.BriefResult, error) {
 	return refreshAnswer(c, "brief", &rpc.BriefResult{})
 }
 
+// PollOnce is one refresh and a copy of the snapshot it left.
+func (s *Service) PollOnce(ctx context.Context) Snapshot {
+	s.Refresh(ctx)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return cloneSnapshot(s.snapshot)
+}
+
 // One refresh reads its sources in a fixed order (rules and open orders ahead
 // of the alert candidates composed from them), reports each failed source once
 // and in that order, keeps the last good value beside the failure, and

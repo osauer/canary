@@ -578,7 +578,7 @@ func newTestHandlerWithDependencies(t *testing.T, fakeClient daemonclient.Client
 	alertController := &alerts.Dispatcher{Store: store, URL: "https://relay.example"}
 	authMgr := auth.NewManager(store, alertController, time.Minute)
 	liveSvc := live.New(fakeClient, time.Minute, time.Minute)
-	liveSvc.PollOnce(t.Context())
+	liveSvc.Refresh(t.Context())
 	srv, err := hyperserve.New(
 		hyperserve.WithAddr("127.0.0.1:0"),
 	)

@@ -354,7 +354,7 @@ func (s *Service) Start(ctx context.Context) {
 	go s.runAlertFreshnessGuard(ctx)
 	_ = s.pollStatus(ctx)
 	s.startMarketQuoteStreams(ctx)
-	s.refresh(ctx)
+	s.Refresh(ctx)
 	t := time.NewTicker(s.pollEvery)
 	defer t.Stop()
 	for {
@@ -368,7 +368,7 @@ func (s *Service) Start(ctx context.Context) {
 			}
 		case <-s.wake:
 		}
-		s.refresh(ctx)
+		s.Refresh(ctx)
 	}
 }
 
@@ -482,17 +482,10 @@ func (s *Service) runMarketQuoteStream(ctx context.Context, item marketQuoteCont
 	}
 }
 
-// PollOnce serializes one full refresh, preserves last-known values beside
-// explicit source failure metadata, publishes change/full-snapshot events, and
-// returns a cloned post-poll view.
-func (s *Service) PollOnce(ctx context.Context) Snapshot {
-	return s.poll(ctx, true)
-}
-
-func (s *Service) refresh(ctx context.Context) { s.poll(ctx, false) }
-
-// poll is one refresh; the copy of the result is made only when it is wanted.
-func (s *Service) poll(ctx context.Context, wanted bool) Snapshot {
+// Refresh serializes one full refresh, preserves last-known values beside
+// explicit source failure metadata, and publishes change and full-snapshot
+// events.
+func (s *Service) Refresh(ctx context.Context) {
 	s.pollMu.Lock()
 	defer s.pollMu.Unlock()
 	now := s.now().UTC()
@@ -525,7 +518,7 @@ func (s *Service) poll(ctx context.Context, wanted bool) Snapshot {
 		s.mu.Unlock()
 	}
 
-	return s.publishSnapshot(now, p.snap, p.errs, p.events, wanted)
+	s.publishSnapshot(now, p.snap, p.errs, p.events, false)
 }
 
 // pollRun is one refresh in progress: the snapshot being updated, and the

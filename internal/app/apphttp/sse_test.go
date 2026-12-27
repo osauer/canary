@@ -72,7 +72,7 @@ func TestEventsStreamSurvivesIdleWriteBudget(t *testing.T) {
 		t.Fatal("healthy stream ended before the next update")
 	case <-time.After(5100 * time.Millisecond):
 	}
-	svc.PollOnce(t.Context())
+	svc.Refresh(t.Context())
 	readEvent("snapshot")
 	cancel()
 	select {
