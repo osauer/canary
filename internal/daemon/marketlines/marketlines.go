@@ -46,6 +46,19 @@ type Quotes interface {
 	Current(broker.SessionBinding) bool
 }
 
+// snapshotOf is one line's cached quote, read alone where the broker can: a
+// full snapshot copies every held line.
+func snapshotOf(c Quotes, key string) (*broker.Quote, bool) {
+	if single, ok := c.(interface {
+		SnapshotSymbol(string) (*broker.Quote, bool)
+	}); ok {
+		md, ok := single.SnapshotSymbol(key)
+		return md, ok && md != nil
+	}
+	md := c.Snapshot()[key]
+	return md, md != nil
+}
+
 type subscribeFunc func(context.Context, Quotes) (string, broker.SessionBinding, error)
 
 // Manager owns the daemon's per-symbol market-data subscriptions and
@@ -236,7 +249,7 @@ func (m *Manager) acquire(ctx context.Context, sym string, addTap bool, subscrib
 	seedExisting := tap != nil && e.emitted
 	e.mu.Unlock()
 	if seedExisting {
-		if md, ok := c.Snapshot()[subKey]; ok && md != nil {
+		if md, ok := snapshotOf(c, subKey); ok {
 			frame := buildFrame(md, ibkrpoll.DataTypeName(md.FeedType))
 			select {
 			case tap.ch <- frame:
@@ -460,19 +473,8 @@ func (m *Manager) tickLoop(e *subEntry) {
 			if noReaders {
 				continue
 			}
-			var (
-				md *broker.Quote
-				ok bool
-			)
-			if single, hasSingle := c.(interface {
-				SnapshotSymbol(string) (*broker.Quote, bool)
-			}); hasSingle {
-				md, ok = single.SnapshotSymbol(e.sym)
-			} else {
-				data := c.Snapshot()
-				md, ok = data[e.sym]
-			}
-			if !ok || md == nil {
+			md, ok := snapshotOf(c, e.sym)
+			if !ok {
 				continue
 			}
 			dt := ibkrpoll.DataTypeName(md.FeedType)
