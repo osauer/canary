@@ -31,13 +31,26 @@ func (s *Server) loadFinancingStatements(ctx context.Context, scope stateio.Brok
 	}
 	selection := s.flexEvidenceSelection()
 	projectionScope := flexstatements.ScopeFor(selection)
-	records, err := s.coreStore.LoadStatementRecords(ctx, projectionScope, []string{corestore.StatementRecordMetadata}, flexstatements.MaxRows)
+	statements, err := s.flex.financing.Get(s.coreStore, projectionScope+"\x00"+scope.Account, func() ([]flexstmt.Statement, error) {
+		return readFinancingStatements(ctx, s.coreStore, selection, scope.Account)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !sameBrokerScope(scope, s.currentBrokerStateScope()) || projectionScope != s.activeStatementProjectionScope() {
+		return nil, fmt.Errorf("financing scope changed")
+	}
+	return statements, nil
+}
+
+func readFinancingStatements(ctx context.Context, core *corestore.Store, selection flexstatements.Selection, account string) ([]flexstmt.Statement, error) {
+	records, err := core.LoadStatementRecords(ctx, flexstatements.ScopeFor(selection), []string{corestore.StatementRecordMetadata}, flexstatements.MaxRows)
 	if err != nil || len(records) == flexstatements.MaxRows {
 		return nil, fmt.Errorf("financing projection unavailable")
 	}
 	statements := []flexstmt.Statement{}
 	for _, record := range records {
-		if record.AccountKey != scope.Account {
+		if record.AccountKey != account {
 			continue
 		}
 		var item flexstatements.Metadata
@@ -46,9 +59,6 @@ func (s *Server) loadFinancingStatements(ctx context.Context, scope stateio.Brok
 		}
 		statements = append(statements, flexstmt.Statement{AccountID: record.AccountKey, FromDate: item.FromDate, ToDate: item.ToDate,
 			WhenGenerated: record.GeneratedAt, Positions: item.PositionSnapshot, Financing: item.Financing})
-	}
-	if !sameBrokerScope(scope, s.currentBrokerStateScope()) || projectionScope != s.activeStatementProjectionScope() {
-		return nil, fmt.Errorf("financing scope changed")
 	}
 	return statements, nil
 }

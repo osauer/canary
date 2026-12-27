@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -782,5 +783,47 @@ func TestEdgeSubsystemHealthProjectsSnapshotStateWithoutBrokerWork(t *testing.T)
 	srv.edge.edgeBusy.Store(true)
 	if got := srv.edgeSubsystemHealth(); got.Status != "computing" {
 		t.Fatalf("refreshing Edge health = %+v", got)
+	}
+}
+
+// A brief asks for the Edge review several times a minute; the statement
+// evidence behind it changes when a report lands.
+func TestRepeatedStatementReadsDoNotDecodeAnUnchangedProjection(t *testing.T) {
+	store, err := corestore.Open(t.Context(), corestore.Options{Path: filepath.Join(privateTestDir(t), "daemon.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	now := time.Date(2026, time.October, 2, 12, 0, 0, 0, time.UTC)
+	srv := &Server{
+		cfg:       &config.Resolved{Gateway: config.Gateway{Account: "DUSYNTHFIN", Port: new(7497)}, Flex: config.Flex{Enabled: true, QueryID: "424242"}},
+		coreStore: store, now: func() time.Time { return now },
+	}
+	raw, err := os.ReadFile("../flexstmt/testdata/lending-synthetic.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedStatements(t, store, srv.cfg.Flex.QueryID, now, raw)
+	scope := srv.currentBrokerStateScope()
+	for name, read := range map[string]func() error{
+		"evidence fingerprint": func() error {
+			_, err := srv.edgeProjectionFingerprint(t.Context(), scope, edgeScopeFingerprint(scope))
+			return err
+		},
+		"lending statements": func() error {
+			statements, err := srv.loadFinancingStatements(t.Context(), scope)
+			if err == nil && len(statements) != 1 {
+				t.Errorf("statements=%d", len(statements))
+			}
+			return err
+		},
+	} {
+		if err := read(); err != nil {
+			t.Fatal(name, err)
+		}
+		// One query alone allocates more than this.
+		if n := testing.AllocsPerRun(5, func() { _ = read() }); n > 40 {
+			t.Errorf("%s: %v allocations on an unchanged projection", name, n)
+		}
 	}
 }

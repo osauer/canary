@@ -59,6 +59,9 @@ type Store struct {
 	readHead       func(context.Context) (AuthorityHead, error)
 	checkIntegrity func(context.Context) (IntegrityReport, error)
 
+	// statementChanges counts attempts to replace a statement projection.
+	statementChanges atomic.Uint64
+
 	writeMu          sync.Mutex
 	lastObservedHead AuthorityHead
 	// logMu guards the log as last seen through the store's connection, for

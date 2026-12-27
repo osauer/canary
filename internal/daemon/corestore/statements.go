@@ -52,6 +52,9 @@ func (s *Store) ReplaceStatementProjection(ctx context.Context, scopeKey string,
 		return err
 	}
 	projection := newStatementProjection(scopeKey, files, fileByKey, days, records, recordVersions)
+	// After the attempt, whatever it returned: a commit can be durable and
+	// still report an error.
+	defer s.statementChanges.Add(1)
 	return s.criticalMutation(ctx, func(tx *sql.Tx) error {
 		now := time.Now().UTC()
 		stamp := formatTime(now)
@@ -846,6 +849,11 @@ func loadStatementEquityDaysQuery(ctx context.Context, q statementRowsQueryer, s
 	}
 	return out, nil
 }
+
+// StatementChanges moves whenever a statement projection in this store may have
+// changed. A reader that takes it before it loads may keep what it derived
+// while the number stands: this process is the store's only writer.
+func (s *Store) StatementChanges() uint64 { return s.statementChanges.Load() }
 
 // LoadStatementProjectionSnapshot reads records, equity days, and their
 // authority head through one SQLite read transaction. This prevents a caller

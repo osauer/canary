@@ -416,11 +416,11 @@ func (s *Server) loadEdgeProjectionEvidence(ctx context.Context, scope stateio.B
 }
 
 func (s *Server) edgeProjectionFingerprint(ctx context.Context, scope stateio.BrokerScope, scopeFingerprint string) (string, error) {
-	evidence, err := s.loadEdgeProjectionEvidence(ctx, scope, scopeFingerprint)
-	if err != nil {
-		return "", err
-	}
-	return evidence.Fingerprint, nil
+	key := s.activeStatementProjectionScope() + "\x00" + scope.Account + "\x00" + scopeFingerprint
+	return s.edge.evidencePrint.Get(s.coreStore, key, func() (string, error) {
+		evidence, err := s.loadEdgeProjectionEvidence(ctx, scope, scopeFingerprint)
+		return evidence.Fingerprint, err
+	})
 }
 
 func (s *Server) loadEdgePublication(ctx context.Context) (edgePublication, bool, error) {

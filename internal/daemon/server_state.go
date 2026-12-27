@@ -35,6 +35,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/setuprecord"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/discover"
+	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/logepisode"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -161,6 +162,9 @@ type edgeRuntime struct {
 	edgeWorkerWG sync.WaitGroup
 	edgeBusy     atomic.Bool
 	edgeHealth   edgePublicationHealthCache
+	// evidencePrint is the fingerprint of the statement evidence an Edge
+	// review is held to (edgeProjectionFingerprint).
+	evidencePrint flexstatements.Derived[string]
 	// edgeOptionReadWarned is the reason of the last warning that the
 	// option close read looks broken, so the same reason warns once.
 	edgeOptionReadWarned atomic.Pointer[string]
@@ -190,6 +194,9 @@ type flexRuntime struct {
 	flexFetch flexstatements.DailyCheck
 	// retainedFlex reuses parsed, content-verified evidence for recurring reads.
 	retainedFlex flexstatements.Cache
+	// financing keeps the statements the lending notes and fees are read from
+	// (loadFinancingStatements).
+	financing flexstatements.Derived[[]flexstmt.Statement]
 	// cashInterest keeps the broker's cash interest tiers read from the
 	// retained statements (cash_interest_rates.go).
 	cashInterest cashInterestTiersCache
