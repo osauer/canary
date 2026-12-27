@@ -562,6 +562,13 @@ func (e *proposalEngine) RefreshHealth() proposalRefreshHealth {
 	}
 }
 
+// servedRevision is the as_of and the counts of the snapshot being served.
+func (e *proposalEngine) servedRevision() (time.Time, rpc.TradeProposalCounts) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.snapshot.AsOf, e.snapshot.Counts
+}
+
 func (e *proposalEngine) refreshFor(ctx context.Context, show bool, preparing string) (rpc.TradeProposalSnapshot, error) {
 	now := e.clock()
 	cfg := e.server.cfg.AutoTrade.WithDefaults()

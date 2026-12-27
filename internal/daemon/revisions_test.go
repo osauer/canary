@@ -106,3 +106,40 @@ func TestRevisionsSubscribeStreamsBaselineAndCoalescedMutations(t *testing.T) {
 		t.Fatal("stream did not exit on cancellation")
 	}
 }
+
+// The proposal engine refreshes about twice a minute with nothing traded.
+// Subscribers re-read every surface a frame names, the brief among them, so a
+// refresh may name only what it changed.
+func TestProposalRefreshAnnouncesOnlyWhatItChanged(t *testing.T) {
+	engine := &proposalEngine{}
+	srv := &Server{}
+	srv.engines.tradeProposals = engine
+	serve := func(asOf time.Time, actionable int) {
+		engine.mu.Lock()
+		defer engine.mu.Unlock()
+		engine.snapshot.AsOf, engine.snapshot.Counts.Actionable = asOf, actionable
+	}
+	at := time.Date(2026, 9, 1, 14, 0, 0, 0, time.UTC)
+	serve(at, 1)
+	before := srv.currentBookRevision()
+	if changed := srv.currentBookRevision().changedSince(before); len(changed) != 0 {
+		t.Fatalf("nothing happened, announced %v", changed)
+	}
+	serve(at.Add(30*time.Second), 1)
+	refreshed := srv.currentBookRevision()
+	if changed := refreshed.changedSince(before); !slices.Equal(changed, []string{"proposals"}) {
+		t.Fatalf("a refresh with the same counts announced %v", changed)
+	}
+	serve(at.Add(time.Minute), 2)
+	recounted := srv.currentBookRevision()
+	if changed := recounted.changedSince(refreshed); !slices.Equal(changed, []string{"proposals", "brief"}) {
+		t.Fatalf("new proposal counts announced %v", changed)
+	}
+	moved := recounted
+	moved.book = "another book"
+	for _, surface := range []string{"account", "positions", "orders", "proposals", "rules", "brief"} {
+		if !slices.Contains(moved.changedSince(recounted), surface) {
+			t.Errorf("a changed book did not announce %s", surface)
+		}
+	}
+}

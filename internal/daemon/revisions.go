@@ -192,7 +192,7 @@ func (s *Server) handleRevisionsSubscribe(parent context.Context, req *rpc.Reque
 	_, _ = rand.Read(random[:])
 	generation := hex.EncodeToString(random[:])
 	sequence := uint64(0)
-	prevBookDigest := s.currentBookRevisionDigest()
+	book := s.currentBookRevision()
 	var lastSent map[string]uint64
 	var lastScope rpc.AccountDataScope
 
@@ -245,17 +245,17 @@ func (s *Server) handleRevisionsSubscribe(parent context.Context, req *rpc.Reque
 				return
 			case <-pause.C:
 			}
-			if nextDigest := s.currentBookRevisionDigest(); nextDigest != prevBookDigest {
-				prevBookDigest = nextDigest
-				s.noteSurfaceRevision("account", "positions", "orders", "proposals", "rules", "brief")
-			} else {
+			next := s.currentBookRevision()
+			changed := next.changedSince(book)
+			if len(changed) == 0 {
 				continue
 			}
+			book = next
+			s.noteSurfaceRevision(changed...)
 		case <-probe.C:
-			if nextDigest := s.currentBookRevisionDigest(); nextDigest != prevBookDigest {
-				prevBookDigest = nextDigest
-				s.noteSurfaceRevision("account", "positions", "orders", "proposals", "rules", "brief")
-			}
+			next := s.currentBookRevision()
+			s.noteSurfaceRevision(next.changedSince(book)...)
+			book = next
 		}
 
 		// Coalesce rapid multi-surface bursts into one invalidation frame.
@@ -298,10 +298,41 @@ func (s *Server) currentRevisionScope() rpc.AccountDataScope {
 	return accountDataScope(scope)
 }
 
-// currentBookRevisionDigest hashes inventory, open-order state and proposal
-// engine generation, ignoring quote bid/ask ticks so revisions.subscribe wakes
-// observers on real state changes rather than market-data ticks.
-func (s *Server) currentBookRevisionDigest() string {
+// bookRevision is what revisions.subscribe compares to tell which surfaces
+// changed without a method call saying so.
+type bookRevision struct {
+	// book hashes the inventory and the open-order state, not quotes, so a
+	// market-data tick is no change.
+	book string
+	// proposalsAsOf moves with every refresh of the proposal engine, about
+	// twice a minute whether or not the book moved.
+	proposalsAsOf  time.Time
+	proposalCounts rpc.TradeProposalCounts
+}
+
+// changedSince names the surfaces that differ from prev. A proposal refresh is
+// news to readers of the proposals; the brief states only their counts.
+func (b bookRevision) changedSince(prev bookRevision) []string {
+	switch {
+	case b.book != prev.book:
+		return []string{"account", "positions", "orders", "proposals", "rules", "brief"}
+	case b.proposalCounts != prev.proposalCounts:
+		return []string{"proposals", "brief"}
+	case !b.proposalsAsOf.Equal(prev.proposalsAsOf):
+		return []string{"proposals"}
+	}
+	return nil
+}
+
+func (s *Server) currentBookRevision() bookRevision {
+	out := bookRevision{book: s.currentBookDigest()}
+	if e := s.engines.tradeProposals; e != nil {
+		out.proposalsAsOf, out.proposalCounts = e.servedRevision()
+	}
+	return out
+}
+
+func (s *Server) currentBookDigest() string {
 	if hook := s.testSeams.revisionBookCheckForTest; hook != nil {
 		hook()
 	}
@@ -348,10 +379,6 @@ func (s *Server) currentBookRevisionDigest() string {
 				_, _ = h.Write(raw)
 			}
 		}
-	}
-	if s.engines.tradeProposals != nil {
-		ph := s.engines.tradeProposals.RefreshHealth()
-		_, _ = h.Write([]byte(ph.ServedAsOf.UTC().Format(time.RFC3339Nano)))
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
