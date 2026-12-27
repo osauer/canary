@@ -54,6 +54,8 @@ const macroUnchangedSaveEvery = time.Hour
 
 // macroSaveDue reports whether next must be saved over saved: anything but
 // another successful read of the same content must, and that once an hour.
+// Times are compared as moments: every parse and every load from the store
+// gives a time a zone value of its own, so == never finds two of them equal.
 func macroSaveDue(saved, next macroRecord) bool {
 	if saved.Source.Availability != "available" || next.Source.Availability != "available" || saved.Failure != nil || next.Failure != nil {
 		return true
@@ -65,12 +67,14 @@ func macroSaveDue(saved, next macroRecord) bool {
 	return a.SkippedItems != b.SkippedItems || a.WindowStart != b.WindowStart || a.WindowEnd != b.WindowEnd ||
 		a.ETag != b.ETag || a.LastModified != b.LastModified || a.Parser != b.Parser ||
 		!slices.EqualFunc(a.Events, b.Events, func(x, y rpc.MacroEvent) bool {
-			x.RetrievedAt, y.RetrievedAt = time.Time{}, time.Time{}
-			return x == y
+			same := x.ScheduledAt.Equal(y.ScheduledAt)
+			x.RetrievedAt, y.RetrievedAt, x.ScheduledAt, y.ScheduledAt = time.Time{}, time.Time{}, time.Time{}, time.Time{}
+			return same && x == y
 		}) ||
 		!slices.EqualFunc(a.Publications, b.Publications, func(x, y rpc.MacroPublication) bool {
-			x.RetrievedAt, y.RetrievedAt = time.Time{}, time.Time{}
-			return x == y
+			same := x.PublishedAt.Equal(y.PublishedAt)
+			x.RetrievedAt, y.RetrievedAt, x.PublishedAt, y.PublishedAt = time.Time{}, time.Time{}, time.Time{}, time.Time{}
+			return same && x == y
 		})
 }
 

@@ -834,3 +834,40 @@ func TestMacroUnchangedSourceIsSavedHourly(t *testing.T) {
 		t.Fatalf("an unchanged read after a restart: revision %d, want %d", got, first+4)
 	}
 }
+
+// A source read twice with the same content is not due for a save, although
+// every read parses its times into a zone value of its own, and a start reads
+// them back from the saved copy in yet another.
+func TestMacroSaveIsNotDueForTheSameTimesReadAgain(t *testing.T) {
+	read := func(at time.Time) macroRecord {
+		loc, err := time.LoadLocation("America/New_York")
+		if err != nil {
+			t.Fatal(err)
+		}
+		when := time.Date(2026, 9, 14, 8, 30, 0, 0, loc)
+		rec := macroRecord{Source: rpc.MacroSource{Availability: "available", LastSuccess: at}}
+		rec.Batch.Events = []rpc.MacroEvent{{ID: "synthetic", Title: "Synthetic release", ScheduledAt: when, RetrievedAt: at}}
+		rec.Batch.Publications = []rpc.MacroPublication{{ID: "synthetic", Title: "Synthetic headline", PublishedAt: when, RetrievedAt: at}}
+		return rec
+	}
+	start := time.Date(2026, 9, 12, 12, 0, 0, 0, time.UTC)
+	saved, next := read(start), read(start.Add(5*time.Minute))
+	if macroSaveDue(saved, next) {
+		t.Error("the same content read again is due for a save")
+	}
+	raw, err := json.Marshal(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored macroRecord
+	if err := json.Unmarshal(raw, &restored); err != nil {
+		t.Fatal(err)
+	}
+	if macroSaveDue(restored, next) {
+		t.Error("the same content is due for a save after a restart")
+	}
+	next.Batch.Events[0].ScheduledAt = next.Batch.Events[0].ScheduledAt.Add(time.Hour)
+	if !macroSaveDue(saved, next) {
+		t.Error("a moved release time is not due for a save")
+	}
+}
