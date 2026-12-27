@@ -204,20 +204,21 @@ func EnsurePrivateStateDir(path string) error {
 
 // WritePrivateStateAtomic writes data to path atomically with mode 0600.
 func WritePrivateStateAtomic(path string, data []byte) error {
-	return writePrivateState(path, data, false)
+	return writePrivateState(path, data, nil)
 }
 
 // writeSyncedPrivateStateAtomic writes data to path atomically with mode 0600,
-// syncing the temp file before renaming it into place.
+// ordering its bytes on the drive before the rename. The caller must sync the
+// directory, which is what makes both durable.
 func writeSyncedPrivateStateAtomic(path string, data []byte) error {
-	return writePrivateState(path, data, true)
+	return writePrivateState(path, data, orderBeforeRename)
 }
 
 // WriteDurablePrivateFile writes data to path atomically with mode 0600 and
 // returns once a power loss can no longer cut the file short or lose its
 // name: the file is synced before the rename and its directory after it.
 func WriteDurablePrivateFile(path string, data []byte) error {
-	if err := writePrivateState(path, data, true); err != nil {
+	if err := writePrivateState(path, data, (*os.File).Sync); err != nil {
 		return err
 	}
 	dir, err := os.Open(filepath.Dir(path))
@@ -234,7 +235,9 @@ func WriteDurablePrivateFile(path string, data []byte) error {
 	return nil
 }
 
-func writePrivateState(path string, data []byte, syncBeforeRename bool) error {
+// writePrivateState writes data beside path and renames it into place, after
+// beforeRename, when given, has run on the written file.
+func writePrivateState(path string, data []byte, beforeRename func(*os.File) error) error {
 	if err := EnsurePrivateStateDir(path); err != nil {
 		return err
 	}
@@ -254,8 +257,8 @@ func writePrivateState(path string, data []byte, syncBeforeRename bool) error {
 	if err := tmp.Chmod(0o600); err != nil {
 		return fmt.Errorf("chmod temp: %w", err)
 	}
-	if syncBeforeRename {
-		if err := tmp.Sync(); err != nil {
+	if beforeRename != nil {
+		if err := beforeRename(tmp); err != nil {
 			return fmt.Errorf("sync temp: %w", err)
 		}
 	}
