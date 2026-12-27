@@ -1,6 +1,6 @@
 # Glossary
 
-Updated: 2026-12-06 11:15 CET
+Updated: 2026-12-27 11:00 CET
 
 The meaning each term has in Canary, in one or two sentences, with the page
 where the term does its work. Other pages use these terms without defining
@@ -169,8 +169,10 @@ them again.
   connection, the store, the schedulers and every evaluation; the CLI, MCP
   server and app read its results. See
   [Architecture](../internals/architecture.md).
-- **Journal:** the append-only local record of what Canary attempted. Order
-  rows bind each lifecycle event to its broker route.
+- **Journal:** the local record of what Canary attempted and what the broker
+  answered. Entries are never rewritten; a week after an order closes, only the
+  broker's repeated answers are thinned out. Order rows bind each lifecycle
+  event to its broker route.
 - **Event:** an immutable local record of something observed, decided or
   attempted.
 - **Observation:** a retained measurement from a named source, kept apart from

@@ -1,6 +1,6 @@
 # Canary — Interactive Brokers (IBKR) MCP Server, Risk-Desk CLI & Go TWS API
 
-Updated: 2026-12-26 13:00 CET. Current release: v5.0.0.
+Updated: 2026-12-27 11:00 CET. Current release: v5.1.0.
 
 ## 1. What it does
 
@@ -83,6 +83,12 @@ Local Go daemon, stdio MCP server (`canary mcp`), JSON CLI (`canary`), paired ap
 - File reproducible bugs at https://github.com/osauer/canary/issues/new/choose, private gateway/account reports at https://osauer.dev/canary/feedback/#private, and security disclosures per https://github.com/osauer/canary/blob/main/SECURITY.md.
 
 ## Recent releases
+
+Version 5.1 waits until IBKR has settled whether a new line is live before it
+prices an order from it, so a frozen price no longer passes as a live one. It
+removes repeated records from the daemon's database, stores fewer new ones and
+reads less while no app page is open. The first start upgrades the database
+once; neither v5.0.0 nor v4.6.4 can open it afterwards.
 
 Version 5.0 keeps a working order open when IBKR confirms a change and then
 refuses it, holds a raised TWS order to the order limits, and gives every

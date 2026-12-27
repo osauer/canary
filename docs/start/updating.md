@@ -1,6 +1,6 @@
 # Updating
 
-Updated: 2026-12-20 10:33 CET
+Updated: 2026-12-27 11:00 CET
 
 After this page you can move Canary to a new release and make the running
 processes use it. A replaced binary does not change a process that is already
@@ -19,6 +19,11 @@ see [Moving to a new major version](#moving-to-a-new-major-version). It
 verifies the release's signature and checksum against a key built into your
 current binary and refuses a release that fails; there is no flag to skip the
 check. The old binary is not kept.
+
+Updating to v5.1.0 or later from an earlier version upgrades the database at
+the first start and cannot be undone;
+[Moving to a new major version](#moving-to-a-new-major-version) says what it
+needs.
 
 | Situation | What to do |
 | --- | --- |
@@ -64,13 +69,14 @@ undone, because an older version does not open the newer format; the daemon
 refuses it rather than misread it. The release notes say when a release does
 that.
 
-Version 5.0 does not. It keeps the stored state of v4.6.4, and v4.6.4 opens
-what 5.0 has written. To go back, download and verify the
-`canary-v4.6.4-<os>-<arch>.tar.gz` archive as
-[Verifying a download](../reference/releases.md#verifying-a-download)
-describes, replace the `canary` binary with the one inside, and run
-`canary restart`. The installer always fetches the newest release, so it
-cannot do this.
+Version 5.1.0 does. Its first start upgrades the database, and neither v5.0.0
+nor v4.6.4 opens it afterwards. The upgrade works on a copy and replaces the
+database only after the copy has passed every check. Before you update, check
+that the disk has free space of twice the size of
+`~/.local/state/ibkr/daemon.db` plus 1 GB, or a little more for a database
+above 20 GB. With less, the daemon does not start, the database stays as it
+was, and the daemon log says how much is needed and how much is free. Free the
+space and run `canary restart`.
 
 To move, install Canary again the same way you first installed it. With the
 shell installer, which always installs the newest release:

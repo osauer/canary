@@ -2,6 +2,26 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v5.1.0 — 2026-12-27 11:00 CET
+
+### What's new
+
+- This release cannot be undone. At its first start Canary changes the format of its database once and removes repeated records from it. After that neither v5.0.0 nor v4.6.4 can open the database. The first start takes longer than usual. Before you update, check that the disk has free space of twice the size of `~/.local/state/ibkr/daemon.db` plus 1 GB, or a little more for a database above 20 GB. With less, the daemon does not start, the database stays as it was, and the daemon log says how much is needed. A checked copy of the upgraded database stays in `~/.local/state/ibkr/backups/`.
+- The database is smaller and grows more slowly. On one installation it shrank from 1,022 MB to 584 MB; yours will differ. What goes are repeats: portfolio stress results with the same verdict as the one before in the same hour, their detailed figures included; IBKR's unchanged answers about a waiting order, of which one every five minutes stays; and unchanged instrument details stored again with every daily statement. Every fill, send, change, cancel, error and changed decision stays.
+- Canary does less work while nothing happens. With no page open, the app host refreshes about once a minute instead of every five seconds, and statement records are read once per report instead of with every brief. An open page updates as before, and alerts are still checked every minute.
+
+### Changed
+
+- An order preview or a quote on a newly requested instrument can take up to half a second longer. Canary waits until IBKR has settled whether the price is live, because it can call a line live and correct that a moment later.
+- IBKR's unchanged answer about a waiting order is stored every five minutes; before, it was stored about once a minute. A week after an order closes, the daily cleanup keeps the first and the last of each unbroken run of these answers and one a day between, and thins out the movements of a trailing stop's price in the same way. The "Updated" time of an open order can therefore be about five minutes old; its status, fills and changes are still recorded as they arrive.
+
+### Fixed
+
+- With the market closed, a frozen price could be shown as live and pass the order preview's check for live prices. Canary now waits for IBKR's correction, calls a price of unconfirmed freshness `unknown` and never works out an order price from one. A limit you type yourself still works, and nothing else you relied on changed.
+- The USD/JPY row of the market regime could switch between current and stale all weekend, and each switch was stored as a new decision.
+- After a Mac woke from sleep, the app's alerts could wait up to a minute longer for their next check, also with a page open.
+- Programs that follow the daemon's changes were told about twice a minute that the account, positions and orders had changed although only the trade proposals had been refreshed.
+
 ## v5.0.0 — 2026-12-26 13:00 CET
 
 ### What's new

@@ -61,8 +61,9 @@ canary brief     # what changed and what needs attention
 The [install guide](docs/start/install.md) covers manual signature checks
 and all other installation paths.
 
-**Upgrading from v4.** Commands, policy files and stored state stay in place
-(and you can roll back to v4.6.4). What changed is `--json` errors,
+**Upgrading from v4.** Commands and policy files stay in place. The first start
+upgrades the stored state, and an older version cannot open it afterwards. What
+else changed is `--json` errors,
 unavailable account amounts (`null` instead of `0`), unknown MCP arguments and
 the `/v5` Go module path: see [Moving from v4 to v5](https://osauer.dev/canary/docs/reference/releases.html#moving-from-v4-to-v5).
 

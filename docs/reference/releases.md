@@ -1,6 +1,6 @@
 # Releases and support
 
-Updated: 2026-12-20 10:33 CET
+Updated: 2026-12-27 11:00 CET
 
 Every release publishes two binaries per platform under two names. One reads.
 The other can send orders to your broker. The difference is compiled in, not
@@ -135,7 +135,8 @@ locally.
 The installed program moves without changes from you: commands, flags, MCP
 tool names, configuration, policy files and stored state keep their names and
 places. [Updating](../start/updating.md#moving-to-a-new-major-version) has the
-steps, and the way back to v4.6.4.
+steps. From v5.1.0 the first start upgrades the stored state, and there is no
+way back to v4.
 
 These changes can affect a script or an AI assistant:
 
