@@ -20,14 +20,17 @@ type Greeks struct {
 // reported a zero value.
 type MarketData struct {
 	// FeedType is the broker mode (1-4), captured atomically with these prices.
-	FeedType  int       `json:"feed_type_id,omitempty"`
-	CloseAt   time.Time `json:"close_at,omitzero"`
-	LastAt    time.Time `json:"last_at,omitzero"`
-	BidAt     time.Time `json:"bid_at,omitzero"`
-	AskAt     time.Time `json:"ask_at,omitzero"`
-	MarkAt    time.Time `json:"mark_at,omitzero"`
-	Symbol    string    `json:"symbol"`
-	Timestamp time.Time `json:"timestamp"`
+	FeedType int `json:"feed_type_id,omitempty"`
+	// FeedPending says FeedType is a live notice the gateway may still correct
+	// to frozen (SettledMarketDataType): not yet evidence of a live price.
+	FeedPending bool      `json:"-"`
+	CloseAt     time.Time `json:"close_at,omitzero"`
+	LastAt      time.Time `json:"last_at,omitzero"`
+	BidAt       time.Time `json:"bid_at,omitzero"`
+	AskAt       time.Time `json:"ask_at,omitzero"`
+	MarkAt      time.Time `json:"mark_at,omitzero"`
+	Symbol      string    `json:"symbol"`
+	Timestamp   time.Time `json:"timestamp"`
 	// Currency is the currency these prices are in: the one the request was
 	// sent in, after the read route settled the listing. Empty when unknown.
 	Currency string `json:"currency,omitempty"`

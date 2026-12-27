@@ -107,7 +107,7 @@ func (s *Server) quoteBondLine(ctx context.Context, line ibkrlib.BondContractDet
 		release(cleanup)
 	}()
 	pollErr := ibkrpoll.MarketData(ctx, c, key, time.Now().Add(timeout), func(d *ibkrlib.MarketData) bool {
-		return d.Bid > 0 || d.Ask > 0
+		return !d.FeedPending && (d.Bid > 0 || d.Ask > 0)
 	})
 	if d := c.MarketDataSnapshot()[key]; d != nil {
 		bondline.FillQuote(&q, d)

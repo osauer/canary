@@ -709,10 +709,10 @@ func snapshotUnderlyingForGamma(ctx context.Context, c *ibkrlib.Connector, sym s
 	var quote ibkrlib.MarketData
 	pollErr = ibkrpoll.MarketData(ctx, c, sym, time.Now().Add(timeout), func(d *ibkrlib.MarketData) bool {
 		quote = *d
-		if dataType == "" && gammaSpotFromQuote(quote) > 0 {
+		if !d.FeedPending && gammaSpotFromQuote(quote) > 0 {
 			dataType = ibkrpoll.DataTypeName(c.MarketDataTypeForSymbol(sym))
 		}
-		return d.Bid > 0 || d.Ask > 0 || d.Last > 0 || d.MarkPrice > 0
+		return !d.FeedPending && (d.Bid > 0 || d.Ask > 0 || d.Last > 0 || d.MarkPrice > 0)
 	})
 	spot = gammaSpotFromQuote(quote)
 	if dataType == "" && spot > 0 {

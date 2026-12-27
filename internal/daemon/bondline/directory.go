@@ -203,9 +203,12 @@ func FillQuote(q *rpc.BondQuote, d *ibkrlib.MarketData) {
 	q.Bid, q.Ask, q.Last, q.Close = broker.Positive(d.Bid), broker.Positive(d.Ask), broker.Positive(d.Last), broker.Positive(d.Close)
 	q.BidYield, q.AskYield, q.LastYield = cloneFloat64Ptr(d.BidYield), cloneFloat64Ptr(d.AskYield), cloneFloat64Ptr(d.LastYield)
 	q.DataType = bondFeedName(d.FeedType)
+	if d.FeedPending {
+		q.DataType = bondFeedName(0)
+	}
 	twoSided := q.Bid != nil || q.Ask != nil
 	switch {
-	case twoSided && d.FeedType == 1:
+	case twoSided && d.FeedType == 1 && !d.FeedPending:
 		q.Fresh = true
 	case twoSided:
 		q.StaleReason = "the bid or ask is " + q.DataType + ", not live"

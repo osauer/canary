@@ -96,9 +96,18 @@ func FillLiquidity(q *rpc.Quote, e Liquidity) {
 	q.AvgDollarVolume20D = broker.Positive(e.AvgDollarVolume)
 }
 
-// DataTypeName is the wire name of the gateway's market-data type, given which
+// DataTypeOf is dataTypeName for a line as read. A live notice the gateway may
+// still correct names nothing yet.
+func DataTypeOf(d *ibkrlib.MarketData, hasCurrentPrice, hasFallbackPrice bool) string {
+	if d.FeedPending {
+		return dataTypeName(0, hasCurrentPrice, hasFallbackPrice)
+	}
+	return dataTypeName(d.FeedType, hasCurrentPrice, hasFallbackPrice)
+}
+
+// dataTypeName is the wire name of the gateway's market-data type, given which
 // prices arrived: a quote that rests on a close alone is frozen.
-func DataTypeName(notice int, hasCurrentPrice, hasFallbackPrice bool) string {
+func dataTypeName(notice int, hasCurrentPrice, hasFallbackPrice bool) string {
 	dt := ibkrpoll.DataTypeName(notice)
 	if hasCurrentPrice {
 		if dt != "" {

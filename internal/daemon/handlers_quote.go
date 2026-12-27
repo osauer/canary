@@ -5,6 +5,7 @@ package daemon
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -132,7 +133,7 @@ func (s *Server) handleQuoteSnapshot(ctx context.Context, req *rpc.Request) (res
 			// fallback ticks landed, label the row frozen so JSON consumers
 			// don't mistake mark/close-only data for a live quote. A read
 			// that ends at its deadline mid-burst keeps this label too.
-			q.DataType = quotes.DataTypeName(d.FeedType, priced, fallback)
+			q.DataType = quotes.DataTypeOf(d, priced, fallback)
 		}
 		// A mark or close alone ends the read after its grace; beside a
 		// price it must not, or a late line's lone bid would end it too.
@@ -345,9 +346,11 @@ func (s *Server) handleOptionQuoteSnapshot(ctx context.Context, c *ibkrlib.Conne
 			q.IV = &iv
 			q.IVStatus = "model"
 		}
-		if q.DataType == "" {
-			q.DataType = ibkrpoll.DataTypeName(c.MarketDataTypeForSymbol(key))
+		feed, settled := c.SettledMarketDataType(key)
+		if !settled {
+			return false
 		}
+		q.DataType = cmp.Or(ibkrpoll.DataTypeName(feed), q.DataType)
 		return q.Bid != nil || q.Ask != nil || q.Last != nil || q.PrevClose != nil || q.IV != nil
 	}); err != nil && err != context.DeadlineExceeded {
 		// A terminal gateway rejection degrades to the same decorated

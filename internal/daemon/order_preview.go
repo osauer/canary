@@ -1242,12 +1242,17 @@ func (s *Server) readExactContractQuote(ctx context.Context, c *ibkrlib.Connecto
 		}
 		hasPrice := q.Bid != nil || q.Ask != nil || q.Last != nil || q.Mark != nil
 		if hasPrice {
-			q.DataType = quotes.DataTypeName(data.FeedType, true, false)
+			q.DataType = quotes.DataTypeOf(data, true, false)
 			out.bidAt, out.askAt = data.BidAt, data.AskAt
 		}
 		sidesReady = exactQuoteReady(q, requireBidAsk)
 		if waitModel {
 			model = c.OptionRiskForSession(session, key)
+		}
+		// A price on a feed the gateway may still correct to frozen is not yet
+		// one to trade on.
+		if data.FeedPending {
+			return false
 		}
 		// A model computed before the request's feed notice stays unclassified
 		// (the connector never upgrades it), so wait for the next computation.

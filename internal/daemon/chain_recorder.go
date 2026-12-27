@@ -339,8 +339,8 @@ func (b *chainRecorderBroker) Quote(ctx context.Context, k chainrec.Contract, wi
 	}
 	defer func() { _ = release() }()
 	err = ibkrpoll.UntilWithReject(ctx, q.RequestedAt.Add(window), c.SubscriptionRejectCh(key), key, func() bool {
-		readChainRecorderQuote(c, key, &q)
-		return q.Bid != nil && q.Ask != nil && q.IV != nil && q.OpenInterest != nil
+		settled := readChainRecorderQuote(c, key, &q)
+		return settled && q.Bid != nil && q.Ask != nil && q.IV != nil && q.OpenInterest != nil
 	})
 	q.ObservedAt = time.Now()
 	switch {
@@ -353,7 +353,9 @@ func (b *chainRecorderBroker) Quote(ctx context.Context, k chainrec.Contract, wi
 	}
 }
 
-func readChainRecorderQuote(c *ibkrlib.Connector, key string, q *chainrec.Quote) {
+// readChainRecorderQuote reads the line as it stands and reports whether its
+// feed is settled; until it is, the feed is recorded as unknown.
+func readChainRecorderQuote(c *ibkrlib.Connector, key string, q *chainrec.Quote) (settled bool) {
 	if md, ok := c.MarketDataSnapshot()[key]; ok && md != nil {
 		q.Bid, q.Ask, q.Last = broker.Positive(md.Bid), broker.Positive(md.Ask), broker.Positive(md.Last)
 		q.BidSize, q.AskSize = broker.Positive(float64(md.BidSize)), broker.Positive(float64(md.AskSize))
@@ -363,7 +365,11 @@ func readChainRecorderQuote(c *ibkrlib.Connector, key string, q *chainrec.Quote)
 		if md.OpenIntObserved {
 			q.OpenInterest = new(md.OpenInt)
 		}
-		q.Feed = ibkrpoll.DataTypeName(md.FeedType)
+		settled = !md.FeedPending
+		q.Feed = ""
+		if settled {
+			q.Feed = ibkrpoll.DataTypeName(md.FeedType)
+		}
 		q.QuoteReceivedAt = md.BidAt
 		if md.AskAt.After(q.QuoteReceivedAt) {
 			q.QuoteReceivedAt = md.AskAt
@@ -383,6 +389,7 @@ func readChainRecorderQuote(c *ibkrlib.Connector, key string, q *chainrec.Quote)
 	if px, ok := c.OptionUnderlyingPrice(key); ok && px > 0 {
 		q.UnderlyingPrice = new(px)
 	}
+	return settled
 }
 
 // chainRecorderFailureStatus maps a refused option line onto a row status,

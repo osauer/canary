@@ -1391,13 +1391,14 @@ func (c *Connector) MarketDataSnapshot() map[string]*MarketData {
 }
 
 func (c *Connector) snapshotSubscriptionLocked(symbol string, sub *Subscription) *MarketData {
-	dataType := c.subscriptionDataType(sub)
+	dataType, settled := c.subscriptionFeed(sub)
 	if sub.previousQuote != nil && sub.LastPriceTickAt.IsZero() {
-		dataType = sub.previousDataType
+		dataType, settled = sub.previousDataType, true
 		sub = sub.previousQuote
 	}
 	return &MarketData{
 		FeedType:        dataType,
+		FeedPending:     !settled,
 		Symbol:          symbol,
 		Currency:        subscriptionCurrency(sub),
 		Bid:             sub.Bid,

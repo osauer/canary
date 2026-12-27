@@ -156,8 +156,8 @@ func ReadWith52WeekHigh(ctx context.Context, look Look, symbol string, timeout t
 		// Capture DataType while the look still holds the line; once the
 		// look releases it, the connector's symbol→reqID mapping can be
 		// gone and the type would read "".
-		if out.DataType == "" && (bid > 0 || ask > 0 || last > 0 || mark > 0 || out.PrevClose > 0) {
-			out.DataType = ibkrpoll.DataTypeName(d.FeedType)
+		if bid > 0 || ask > 0 || last > 0 || mark > 0 || out.PrevClose > 0 {
+			out.DataType = cmp.Or(ibkrpoll.DataTypeName(d.FeedType), out.DataType)
 		}
 		// Done only when the price triple is summarised, the feed is settled
 		// AND Week52High has arrived. On timeout the look ends and the caller
@@ -226,11 +226,11 @@ func ReadTicksFrom(ctx context.Context, look Look, symbol string, timeout time.D
 		// iteration's values are what the caller observes.
 		out.Bid, out.Ask, out.Last, out.Mark, out.Close = d.Bid, d.Ask, d.Last, d.Mark, d.Close
 		out.observedAt = d.ObservedAt
-		if out.DataType == "" && (out.Bid > 0 || out.Ask > 0 || out.Last > 0 || out.Mark > 0 || out.Close > 0) {
+		if out.Bid > 0 || out.Ask > 0 || out.Last > 0 || out.Mark > 0 || out.Close > 0 {
 			// Capture data-type while the look still holds the line;
 			// once the look releases it, the connector's symbol→reqID
 			// mapping can be gone and the type would read "".
-			out.DataType = ibkrpoll.DataTypeName(d.FeedType)
+			out.DataType = cmp.Or(ibkrpoll.DataTypeName(d.FeedType), out.DataType)
 		}
 		// Only a true live tick on a settled feed terminates the wait; close
 		// alone keeps us polling so a slow bid/ask still wins if it lands in
@@ -255,12 +255,12 @@ func ReadHeldTicks(ctx context.Context, c *ibkrlib.Connector, symbol string, tim
 		out.Bid, out.Ask, out.Last, out.Mark, out.Close = d.Bid, d.Ask, d.Last, d.MarkPrice, d.Close
 		out.observedAt = d.LastPriceTickAt
 		feed, settled := c.SettledMarketDataType(sym)
-		if out.DataType == "" && settled && (out.Bid > 0 || out.Ask > 0 || out.Last > 0 || out.Mark > 0 || out.Close > 0) {
+		if settled && (out.Bid > 0 || out.Ask > 0 || out.Last > 0 || out.Mark > 0 || out.Close > 0) {
 			// Capture data-type while the subscription is still live;
 			// once UnsubscribeMarketData fires (defer above), the
 			// connector's symbol→reqID mapping is gone and the type
 			// would always read "unknown".
-			out.DataType = ibkrpoll.DataTypeName(feed)
+			out.DataType = cmp.Or(ibkrpoll.DataTypeName(feed), out.DataType)
 		}
 		// Only a true live tick on a settled feed terminates the wait; close
 		// alone keeps us polling so a slow bid/ask still wins if it lands in

@@ -34,7 +34,7 @@ func TestDelayedQuoteKeepsProvenanceAndSourceTime(t *testing.T) {
 			t.Fatal("delayed bid invented source time")
 		}
 	}
-	if got := DataTypeName(0, true, false); got != rpc.MarketDataUnknown || rpc.IsLiveDataType(got) {
+	if got := dataTypeName(0, true, false); got != rpc.MarketDataUnknown || rpc.IsLiveDataType(got) {
 		t.Fatalf("unknown quote called executable live: %q", got)
 	}
 }

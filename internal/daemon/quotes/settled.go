@@ -21,7 +21,8 @@ const burstSettle = 250 * time.Millisecond
 // while the last trade is a moment behind it (an Add read once
 // returned 109.99 "bid" with ask 110.01 and last 110 already on the wire).
 //
-// A complete quote is settled at once. Anything less waits burstSettle,
+// Nothing is settled while the gateway may still correct a live feed to frozen.
+// A complete quote is then settled at once. Anything less waits burstSettle,
 // counted from the newest price receipt at first sight: a line that went
 // quiet long ago (a closed market may show one side) answers immediately,
 // and a line that keeps ticking cannot extend the wait. After the wait the
@@ -32,6 +33,9 @@ type Burst struct{ since time.Time }
 // Settled reports whether the quote is complete or has waited long enough.
 func (b *Burst) Settled(q *rpc.Quote, d *ibkrlib.MarketData, now time.Time, timeout time.Duration) bool {
 	if q == nil || d == nil || q.Bid == nil && q.Ask == nil && q.Last == nil {
+		return false
+	}
+	if d.FeedPending {
 		return false
 	}
 	if isComplete(q) {

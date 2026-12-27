@@ -532,7 +532,7 @@ func (s *Server) snapshotHeldStockQuote(ctx context.Context, c *ibkrlib.Connecto
 		priced := q.Bid != nil || q.Ask != nil || q.Last != nil
 		fallback := quotes.FallbackReady(&q, pollStarted, timeout)
 		if priced || fallback {
-			q.DataType = quotes.DataTypeName(d.FeedType, priced, fallback)
+			q.DataType = quotes.DataTypeOf(d, priced, fallback)
 		}
 		return burst.Settled(&q, d, time.Now(), timeout) || !priced && fallback
 	})
