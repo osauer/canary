@@ -19,6 +19,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/fxrates"
 	"github.com/osauer/canary/v5/internal/daemon/gammazero"
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/dial"
 	"github.com/osauer/canary/v5/internal/discover"
@@ -546,6 +547,7 @@ func (s *Server) Stop() {
 	// publication is explicitly drained because it performs a SQLite CAS and
 	// post-publish projections after an observing RPC may already have gone.
 	s.stopServerContextAndWait()
+	s.saveUnsavedState()
 	// Capture the last minute of contract resolutions before tearing
 	// the connectors down. The save loop runs every 60s; without this
 	// final flush, anything resolved in the trailing tick would be
@@ -561,6 +563,20 @@ func (s *Server) Stop() {
 		s.warnf("close daemon authority: %v", err)
 	}
 	s.releaseLock()
+}
+
+// saveUnsavedState stores what the paced saves have held back. It runs once
+// the loops that produce it have stopped and before the store closes; a
+// failure is logged and never holds up the stop.
+func (s *Server) saveUnsavedState() {
+	if s.coreStore == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := s.engines.tradeProposals.saveUnsaved(ctx); err != nil {
+		s.warnf("the last served proposals were not saved at the stop; a restart shows them up to %s older: %v", proposallog.ProposalsIdlePersistInterval, err)
+	}
 }
 
 func (s *Server) releaseLock() {

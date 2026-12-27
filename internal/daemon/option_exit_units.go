@@ -42,7 +42,8 @@ func (e *proposalEngine) optionExitUnitHedge(unit optionexit.Unit, pos *rpc.Posi
 // unitHighWater carries the profit trail's high-water mark across refreshes
 // from the last published row of the same unit, with the net premium paid per
 // share and the unit count it was recorded against, so a change in either
-// resets it. A daemon restart starts it again from the current value.
+// resets it. A daemon restart continues from the stored row, so a risen mark is
+// saved at once (proposallog.ProposalsDigest).
 func (e *proposalEngine) unitHighWater(key string) risk.OptionExitHighWater {
 	if e == nil {
 		return risk.OptionExitHighWater{}

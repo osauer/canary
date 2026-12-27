@@ -41,9 +41,99 @@ func EmptyOpportunities(now time.Time) rpc.OpportunitySnapshot {
 	return rpc.OpportunitySnapshot{Kind: rpc.OpportunitySnapshotKind, SchemaVersion: rpc.OpportunitySnapshotSchemaVersion, AsOf: now, Revision: "empty", Opportunities: []rpc.Opportunity{}}
 }
 
+// ProposalsIdlePersistInterval bounds how far the stored proposals may lag the
+// served ones. What ProposalsDigest covers is saved at once; a refresh that
+// moved only clocks, marks and re-measured figures is saved on this slower
+// pace, so a restart shows such figures at most one interval old.
+const ProposalsIdlePersistInterval = 5 * time.Minute
+
+// ProposalsDigest identifies what must be stored the moment it changes: what
+// the first refresh after a restart carries forward from the stored copy, and
+// the states a reader is shown before it.
+//
+// Carried forward are the list and row revisions with the policy they stand
+// under, each row's quantity and holding, a profit trail's high-water mark
+// with the cost and count it was recorded against, an exit's economic role,
+// and a mandate row's cut: its place, size, phase, session and episode, from
+// which the next sizing is damped and a held row rebuilt. A field a refresh
+// reads from the previous snapshot belongs here: left out, a restart after a
+// crash would continue from an older value, and a trail would sell later than
+// it should. A daemon that stops in order saves the last served snapshot
+// whole, so only a crash meets the interval at all.
 func ProposalsDigest(snap rpc.TradeProposalSnapshot) ([sha256.Size]byte, bool) {
-	snap.AsOf = time.Time{}
-	return contentDigest(snap)
+	type trail struct {
+		HighWater, Cost *float64
+		Units           int
+		Role            string
+	}
+	type cut struct {
+		Rank, BatchRows, Units, Lot                                int
+		Phase, Session, Episode, Sleeve, VerdictStatus, HoldReason string
+		Held                                                       bool
+	}
+	type row struct {
+		Key, Revision, State, Bucket, CoveredBy string
+		Action, PositionEffect                  string
+		ConID, Quantity                         int
+		PositionQuantity                        float64
+		Exit, Unit                              *trail
+		Cut                                     *cut
+		Blockers                                []string
+	}
+	type source struct{ Source, Status, RefreshState string }
+	type mandate struct {
+		State, VerdictStatus, Episode, HoldReason string
+		ConsecutiveOver, Rows, Withdrawn          int
+		Held, TargetReached                       bool
+	}
+	codes := func(blockers []rpc.TradingBlocker) (out []string) {
+		for _, b := range blockers {
+			out = append(out, b.Code)
+		}
+		return out
+	}
+	kept := struct {
+		Kind, SchemaVersion, Revision, EffectiveRevision string
+		Broker, AccountID, AccountMode, PolicyID         string
+		PolicyVersion                                    int
+		PolicyFingerprint, EffectivePolicyFingerprint    rpc.Fingerprint
+		Blockers                                         []string
+		Rows                                             []row
+		Sources                                          []source
+		Mandate                                          *mandate
+	}{
+		Kind: snap.Kind, SchemaVersion: snap.SchemaVersion, Revision: snap.Revision, EffectiveRevision: snap.EffectiveRevision,
+		Broker: snap.Broker, AccountID: snap.AccountID, AccountMode: snap.AccountMode,
+		PolicyID: snap.PolicyID, PolicyVersion: snap.PolicyVersion,
+		PolicyFingerprint: snap.PolicyFingerprint, EffectivePolicyFingerprint: snap.EffectivePolicyFingerprint,
+		Blockers: codes(snap.Blockers),
+	}
+	for _, p := range snap.Proposals {
+		r := row{Key: p.Key, Revision: p.Revision, State: p.State, Bucket: p.Bucket, CoveredBy: p.CoveredBy,
+			Action: p.Action, PositionEffect: p.PositionEffect,
+			ConID: p.Contract.ConID, Quantity: p.Quantity, PositionQuantity: p.PositionQuantity, Blockers: codes(p.Blockers)}
+		if m := p.Mandate; m != nil {
+			r.Cut = &cut{Rank: m.Rank, BatchRows: m.BatchRows, Units: m.Units, Lot: m.Lot, Phase: m.Phase, Session: m.Session,
+				Episode: m.Episode, Sleeve: m.Sleeve, VerdictStatus: m.VerdictStatus, Held: m.Held, HoldReason: m.HoldReason}
+		}
+		if x := p.OptionExit; x != nil {
+			r.Exit = &trail{HighWater: x.HighWaterPerShare, Cost: x.CostBasisPremium, Role: x.EconomicRole}
+		}
+		if u := p.Unit; u != nil {
+			r.Unit = &trail{HighWater: u.HighWaterPerShare, Cost: &u.CostPerShare, Units: u.Units}
+		}
+		kept.Rows = append(kept.Rows, r)
+	}
+	if snap.MarketEvents != nil {
+		for _, h := range snap.MarketEvents.SourceHealth {
+			kept.Sources = append(kept.Sources, source{h.Source, h.Status, h.RefreshState})
+		}
+	}
+	if m := snap.MandateReduction; m != nil {
+		kept.Mandate = &mandate{State: m.State, VerdictStatus: m.VerdictStatus, Episode: m.Episode, HoldReason: m.HoldReason,
+			ConsecutiveOver: m.ConsecutiveOver, Rows: m.Rows, Withdrawn: m.Withdrawn, Held: m.Held, TargetReached: m.TargetReached}
+	}
+	return contentDigest(kept)
 }
 
 func proposalsClean(snap rpc.TradeProposalSnapshot) bool {

@@ -72,15 +72,23 @@ func (e *proposalEngine) installSnapshot(snap rpc.TradeProposalSnapshot, show bo
 		}
 		digest, digestOK := proposallog.ProposalsDigest(snap)
 		e.mu.Lock()
-		skipSave := len(generated) == 0 && digestOK && e.lastPersisted && e.lastPersistedStore == e.store && e.lastPersistedDigest == digest
+		lag := snap.AsOf.Sub(e.lastPersistedAsOf)
+		skipSave := len(generated) == 0 && digestOK && e.lastPersisted && e.lastPersistedStore == e.store && e.lastPersistedDigest == digest &&
+			lag >= 0 && lag < proposallog.ProposalsIdlePersistInterval
+		if skipSave {
+			e.unsaved = new(proposalrow.CloneSnapshot(snap))
+		}
 		e.mu.Unlock()
 		if !skipSave {
 			if err := e.store.SaveCurrentWithEvents(context.Background(), snap, generated); err != nil {
 				return fmt.Errorf("persist proposal snapshot: %w", err)
 			}
+			e.mu.Lock()
+			e.unsaved = nil
+			e.mu.Unlock()
 			if digestOK {
 				e.mu.Lock()
-				e.lastPersisted, e.lastPersistedDigest, e.lastPersistedStore = true, digest, e.store
+				e.lastPersisted, e.lastPersistedDigest, e.lastPersistedStore, e.lastPersistedAsOf = true, digest, e.store, snap.AsOf
 				e.mu.Unlock()
 			}
 		}
@@ -97,6 +105,24 @@ func (e *proposalEngine) installSnapshot(snap rpc.TradeProposalSnapshot, show bo
 		e.appendShownEvents(snap)
 	}
 	return nil
+}
+
+// saveUnsaved stores the last snapshot whose save was put off, so an orderly
+// restart continues from exactly what was served. Only a crash can continue
+// from figures up to proposallog.ProposalsIdlePersistInterval old. The caller
+// has stopped the refresh loop.
+func (e *proposalEngine) saveUnsaved(ctx context.Context) error {
+	if e == nil || e.store == nil {
+		return nil
+	}
+	e.mu.Lock()
+	unsaved := e.unsaved
+	e.unsaved = nil
+	e.mu.Unlock()
+	if unsaved == nil {
+		return nil
+	}
+	return e.store.SaveCurrentWithEvents(ctx, *unsaved, nil)
 }
 
 func (e *proposalEngine) installPreservedSnapshot(snap rpc.TradeProposalSnapshot, show bool) {

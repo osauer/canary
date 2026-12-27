@@ -570,8 +570,9 @@ func (e *proposalEngine) optionExitExactQuote(ctx context.Context, row rpc.Posit
 // legHighWater carries a single option's profit-trail high-water mark across
 // refreshes from the last published row of the same leg, with the cost basis
 // and quantity it was recorded against, exactly as unitHighWater does for a
-// unit. The evaluator drops it when either changed. A daemon restart starts it
-// again from the current bid.
+// unit. The evaluator drops it when either changed. A daemon restart
+// continues from the stored row, so a risen mark is saved at once
+// (proposallog.ProposalsDigest).
 func (e *proposalEngine) legHighWater(key string) risk.OptionExitHighWater {
 	if e == nil {
 		return risk.OptionExitHighWater{}

@@ -151,6 +151,61 @@ func TestStatusDetailsListsSavesBesideOrders(t *testing.T) {
 	})
 }
 
+// savesOf is how often Canary has saved one stored type in the last day, as
+// the work list counts it; false until the list has a first reading.
+func (s *e2eStack) savesOf(t *testing.T, name string) (int64, bool) {
+	t.Helper()
+	var out struct {
+		Work *struct {
+			Types []struct {
+				Name string `json:"name"`
+				Day  struct {
+					Count int64 `json:"count"`
+				} `json:"day"`
+			} `json:"types"`
+		} `json:"work"`
+	}
+	s.run(t, "status", "--details", "--json").result(t, &out)
+	if out.Work == nil {
+		return 0, false
+	}
+	for _, typ := range out.Work.Types {
+		if typ.Name == name {
+			return typ.Day.Count, true
+		}
+	}
+	return 0, true
+}
+
+// savesWhileStanding waits for the first save of a stored type, lets the book
+// stand still for a while and returns how often the type was saved in it.
+func (s *e2eStack) savesWhileStanding(t *testing.T, name string, still time.Duration) int64 {
+	t.Helper()
+	var before int64
+	e2eWait(t, "the first save of "+name, func() bool {
+		n, ok := s.savesOf(t, name)
+		before = n
+		return ok && n > 0
+	})
+	time.Sleep(still)
+	after, _ := s.savesOf(t, name)
+	return after - before
+}
+
+// With the book standing still, the proposals are refreshed twice a minute
+// and not saved each time: a refresh that changes no row waits for the paced
+// save. An order placed afterwards is still reviewed and sent, on a current
+// snapshot.
+func TestStandingProposalsAreNotSavedAgain(t *testing.T) {
+	s := startE2E(t)
+	if n := s.savesWhileStanding(t, "trade_proposals_current", 65*time.Second); n != 0 {
+		t.Fatalf("with nothing moving the proposals were saved %d more times in 65 seconds", n)
+	}
+	var working json.RawMessage
+	s.run(t, "order", "place", "--preview-token", s.reviewBuy(t, "45"), "--json").result(t, &working)
+	s.requirePlaced(t, 1, "an order placed after the quiet stretch")
+}
+
 // A refused order says why in a form a program can read: the reason names the
 // cause and the blockers are the checks that refused, and where trading itself
 // is not possible the code stays trading_disabled. Nothing reaches the broker.

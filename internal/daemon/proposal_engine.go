@@ -63,6 +63,12 @@ type proposalEngine struct {
 	lastPersisted       bool
 	lastPersistedDigest [sha256.Size]byte
 	lastPersistedStore  *proposallog.Proposals
+	// lastPersistedAsOf is the stored snapshot's own time, which paces the
+	// saves of a refresh that changed nothing ProposalsDigest covers.
+	lastPersistedAsOf time.Time
+	// unsaved is the last snapshot whose save was put off; nil once a later
+	// one was saved. A daemon that stops in order saves it (saveUnsaved).
+	unsaved *rpc.TradeProposalSnapshot
 	// cutStepNext paces the stepping attempts of a placed mandate cut, by
 	// record key (mandate_cut_step.go).
 	cutStepMu     sync.Mutex
