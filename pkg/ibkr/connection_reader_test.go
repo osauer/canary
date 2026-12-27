@@ -97,3 +97,22 @@ func TestReqMktDataByContractDescriptionIsNotAMisalignment(t *testing.T) {
 		t.Fatalf("an unresolvable frame must still warn once: %q", lines)
 	}
 }
+
+// A frame is decoded only for the misalignment check or for the wire tap.
+func TestOutboundFramesAreDecodedOnlyForAReader(t *testing.T) {
+	conn, _ := newReadyWireTestConnection(t)
+	conn.wireTap = nil
+	contract := Contract{ConID: 756733, Symbol: "SPY", SecType: "STK", Exchange: "SMART", Currency: "USD"}
+	quote := conn.encodeMsg(conn.buildReqMktDataFields(contract, 7, "", false, false)...)
+	cancel := conn.encodeMsg(cancelMktData, 2, 7)
+	if fields := conn.inspectOutbound(reqMktData, quote); len(fields) == 0 {
+		t.Fatal("a market-data request was not decoded for its check")
+	}
+	if fields := conn.inspectOutbound(cancelMktData, cancel); fields != nil {
+		t.Fatalf("a cancel nothing reads was decoded: %q", fields)
+	}
+	conn.wireTap = &WireInterceptor{}
+	if fields := conn.inspectOutbound(cancelMktData, cancel); len(fields) == 0 {
+		t.Fatal("the wire tap got no fields")
+	}
+}

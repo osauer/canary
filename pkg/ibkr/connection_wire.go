@@ -752,10 +752,8 @@ func (c *Connection) sendMessage(msg []byte) error {
 			if c.writer == nil {
 				return fmt.Errorf("ibkr: send before writer initialised (connection state inconsistent)")
 			}
-			fields := c.decodeOutboundMessage(msg)
 			msgID := determineMessageID(c.serverVersion, msg)
-
-			c.logSuspiciousOutbound(msgID, fields)
+			fields := c.inspectOutbound(msgID, msg)
 			if c.wireTap != nil {
 				c.wireTap.RecordOutbound(msgID, msg, fields)
 			}
@@ -1056,9 +1054,8 @@ func (c *Connection) writeFramesLocked(frames [][]byte, protected bool) (dead *w
 		return c.failedWrite(err), brokerSendError(err, bufferedWriteDisposition(c.writer, bufferedBefore, accepted), protected)
 	}
 	for _, frame := range frames {
-		fields := c.decodeOutboundMessage(frame)
 		msgID := determineMessageID(c.serverVersion, frame)
-		c.logSuspiciousOutbound(msgID, fields)
+		fields := c.inspectOutbound(msgID, frame)
 		c.logOutgoingMessageHex(frame)
 		lengthBytes := make([]byte, 4)
 		binary.BigEndian.PutUint32(lengthBytes, uint32(len(frame)))
@@ -1148,11 +1145,18 @@ func (c *Connection) logOutgoingMessageHex(msg []byte) {
 		msgType, len(msg), hasNullAfterType, hexStr.String())
 }
 
-// logSuspiciousOutbound inspects encoded payloads to highlight frames that
-// frequently trigger IBKR MART/320 parser faults (e.g., reqID/conID set to 0).
-// It intentionally works on already-encoded messages to avoid allocating in the
-// request builders and focuses on reqMktData, reqHistoricalData, and
-// reqContractData frames where misaligned fields are most disruptive.
+// inspectOutbound warns about a misaligned frame and returns its fields for
+// the wire tap. A frame that nothing reads is not decoded, and nil is
+// returned: only market-data and historical requests are checked.
+func (c *Connection) inspectOutbound(msgID int, msg []byte) []string {
+	if c.wireTap == nil && msgID != reqMktData && msgID != reqHistoricalData {
+		return nil
+	}
+	fields := c.decodeOutboundMessage(msg)
+	c.logSuspiciousOutbound(msgID, fields)
+	return fields
+}
+
 type protocolWarning struct {
 	Summary string
 	Key     string
@@ -1163,6 +1167,11 @@ type protocolWarning struct {
 	Expected bool
 }
 
+// logSuspiciousOutbound inspects encoded payloads to highlight frames that
+// frequently trigger IBKR MART/320 parser faults (e.g., reqID/conID set to 0).
+// It works on already-encoded messages, so the request builders need not
+// allocate for it. A contract-details request is not checked: conID 0 is how it
+// asks for the conID.
 func (c *Connection) logSuspiciousOutbound(msgID int, fields []string) {
 	if len(fields) == 0 {
 		return
@@ -1175,9 +1184,6 @@ func (c *Connection) logSuspiciousOutbound(msgID int, fields []string) {
 	case reqMktData:
 		warning, ok = summarizeReqMktDataFields(fields)
 		category = "reqMktData"
-	case reqContractData:
-		warning, ok = summarizeReqContractFields(fields)
-		category = "reqContractData"
 	case reqHistoricalData:
 		warning, ok = summarizeReqHistoricalFields(fields)
 		category = "reqHistoricalData"
@@ -1319,13 +1325,6 @@ func summarizeReqMktDataFields(fields []string) (protocolWarning, bool) {
 	key := fmt.Sprintf("mkt:%s:%s", symbol, conID)
 	expected := reqID != "0" && reqID != "" && conID == "0" && symbol != "" && secType != "" && exchange != "" && currency != ""
 	return protocolWarning{Summary: summary, Key: key, Symbol: symbol, Expected: expected}, true
-}
-
-func summarizeReqContractFields(fields []string) (protocolWarning, bool) {
-	// Contract detail REQUESTS are supposed to have conID=0 - that's how you ASK for the conID!
-	// Only market data and historical requests with conID=0 are problematic.
-	// Suppress all warnings for reqContractData to avoid false positives during pre-warming.
-	return protocolWarning{}, false
 }
 
 func summarizeReqHistoricalFields(fields []string) (protocolWarning, bool) {
