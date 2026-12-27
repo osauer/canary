@@ -87,7 +87,9 @@ owner's choice.
 
 The measurement needs, for the complete book in one unchanged position scope:
 fresh model evidence for every option's exact contract, live stock prices and
-explicit FX. A measurement lives 20 seconds. An incomplete long book is never
+explicit FX. A stock's price counts only while the stock's own market is open; a
+quote that names no session is checked against the calendar. A measurement lives
+20 seconds. An incomplete long book is never
 read as "no long book". Preview and submit measure again.
 
 An exact `directional_intents` record takes precedence where one exists. None
@@ -154,6 +156,10 @@ Automatic sends:
 - A triggered `TRAIL LIMIT` can stay unfilled.
 - An unfilled expiry close can still leave an option to be exercised.
 - When the book evidence fails, every expiry close in that refresh is blocked.
+- The measurement reads one stock or currency after another, about half a second
+  each, inside its 20 seconds. In the simulator 35 stock lines fit and 41 did
+  not. A larger book stays unmeasured: its expiry closes are blocked and its
+  index puts stay protection.
 - The high water lives in the published proposal row. An unmeasured refresh, a
   daemon restart, or a change of cost basis or quantity drops it. It therefore
   does not survive the overnight close. Carrying it through closed sessions

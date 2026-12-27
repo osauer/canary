@@ -82,7 +82,7 @@ func newOptionEvidenceFixture() (*optionEvidenceFixture, *rpc.PositionsResult, t
 	c, _ := optionexit.ExactContract(row)
 	f := &optionEvidenceFixture{scope: scope, currentOK: true, models: map[int]*ibkr.OptionRiskMeasurement{row.ConID: {
 		Contract: *previewIBKRContract(c), RequestID: 1001, SessionEpoch: 3, RequestedAt: now, ReceivedAt: now, DataType: 1, Delta: new(-0.5), Underlying: new(100.0),
-	}}, price: rpc.OrderQuoteSnapshot{Bid: new(100.0), Ask: new(100.0), DataType: rpc.MarketDataLive, PriceAt: now, SessionContext: &rpc.MarketSession{IsOpen: true}}}
+	}}, price: rpc.OrderQuoteSnapshot{Bid: new(100.0), Ask: new(100.0), DataType: rpc.MarketDataLive, PriceAt: now}}
 	return f, pos, now
 }
 

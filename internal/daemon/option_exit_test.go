@@ -296,7 +296,6 @@ func approvedOptionExitPreview(proposal rpc.TradeProposal, now time.Time) *rpc.O
 		},
 		Quote: rpc.OrderQuoteSnapshot{
 			Bid: row.OptionBid, Ask: row.OptionAsk, DataType: rpc.MarketDataLive, PriceAt: now, AsOf: now,
-			SessionContext: &rpc.MarketSession{IsOpen: true},
 		},
 		Position: rpc.OrderPositionImpact{Before: row.Quantity, After: 0, Effect: rpc.OrderPositionEffectClose, AverageCost: row.AvgCost, Multiplier: row.Multiplier},
 	}

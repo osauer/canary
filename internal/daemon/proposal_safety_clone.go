@@ -234,7 +234,6 @@ func optionExitPreviewDecisionBlockers(prop rpc.TradeProposal, preview *rpc.Orde
 		!math.IsNaN(preview.Position.AverageCost) && !math.IsInf(preview.Position.AverageCost, 0) {
 		costPremium = preview.Position.AverageCost / float64(multiplier)
 	}
-	sessionOpen := quote.SessionContext != nil && quote.SessionContext.IsOpen
 	// The newer quote and position are re-evaluated against the moneyness
 	// evidence and the high water the proposal was generated with; a changed
 	// cost basis or quantity drops that high water, as at generation.
@@ -243,7 +242,7 @@ func optionExitPreviewDecisionBlockers(prop rpc.TradeProposal, preview *rpc.Orde
 		AvgCost: preview.Position.AverageCost, DTE: exit.DTE,
 		DirectionalIntent: true, Standalone: true, EconomicRoleAllowed: true,
 		QuoteLive: rpc.IsLiveDataType(quote.DataType), QuoteFresh: !quote.Stale && !quote.PriceAt.IsZero(),
-		SessionOpen: sessionOpen, Right: preview.Draft.Contract.Right, Strike: preview.Draft.Contract.Strike,
+		SessionOpen: exitQuoteInSession(preview.Draft.Contract, quote), Right: preview.Draft.Contract.Right, Strike: preview.Draft.Contract.Strike,
 	}
 	if quote.Bid != nil {
 		in.Bid = *quote.Bid

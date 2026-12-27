@@ -18,6 +18,8 @@ All notable changes to this project are documented here. The project adheres to 
 ### Fixed
 
 - With the market closed, a frozen price could be shown as live and pass the order preview's check for live prices. Canary now waits for IBKR's correction, calls a price of unconfirmed freshness `unknown` and never works out an order price from one. A limit you type yourself still works, and nothing else you relied on changed.
+- While the options market was open, Canary offered a loss exit or a profit trail on a single long option and then refused it when you approved it. Both can now be sent. If you pre-authorised `option_loss_exit` or `option_profit_trail`, Canary can now send these sales itself, after the veto window and inside the limits you set; to prevent that, take them out of `pre_authorised` before you update. Exits are off unless you turned them on.
+- With a stock in the account, an in-the-money option close to expiry got no offer to close it, and an index put always counted as protection, however large it was. Both are now judged by the whole account. The sale of an index put still always needs your approval.
 - The USD/JPY row of the market regime could switch between current and stale all weekend, and each switch was stored as a new decision.
 - After a Mac woke from sleep, the app's alerts could wait up to a minute longer for their next check, also with a page open.
 - Programs that follow the daemon's changes were told about twice a minute that the account, positions and orders had changed although only the trade proposals had been refreshed.

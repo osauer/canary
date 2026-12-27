@@ -22,6 +22,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/optionexit"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/rulefacts"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -178,6 +179,25 @@ func (s *Server) liveExactSessionFX(ctx context.Context, authority *orderPreview
 		rate = 1 / rate
 	}
 	return newCrossCurrencyOrderNotionalAuthority(1, currency, base, rate, quote.PriceAt, quote.DataType)
+}
+
+// exitQuoteInSession reports whether an exact quote was priced while its
+// contract's own regular session was open. The exact read names a session on a
+// quote only to explain a price that is not the live price of an open session
+// (attachQuoteSessionContext). It names none for that live price, and none
+// either when the calendar could not be read or the contract has no regular
+// session. A quote that names none is therefore neither open nor closed: the
+// calendar is asked, and one that cannot answer refuses.
+func exitQuoteInSession(c rpc.ContractParams, q rpc.OrderQuoteSnapshot) bool {
+	if q.SessionContext != nil && !q.SessionContext.IsOpen {
+		return false
+	}
+	market, ok := quotes.SessionMarket(c)
+	if !ok {
+		return false
+	}
+	session, err := marketcal.New().SessionAt(market, q.PriceAt)
+	return err == nil && session.IsOpen
 }
 
 func optionExitEvidenceHash(v any) string {
@@ -397,7 +417,7 @@ func collectOptionExitEvidence(ctx context.Context, src optionExitEvidenceSource
 			measured.Options = append(measured.Options, row)
 		} else {
 			q, err := src.quote(ctx, contract)
-			if err != nil || !optionexit.LiveQuote(q) || q.PriceAt.Before(started) || q.PriceAt.After(clock()) || q.SessionContext == nil || !q.SessionContext.IsOpen {
+			if err != nil || !optionexit.LiveQuote(q) || q.PriceAt.Before(started) || q.PriceAt.After(clock()) || !exitQuoteInSession(contract, q) {
 				return fail("portfolio_price_unavailable")
 			}
 			row.Mark, row.Stale = (*q.Bid+*q.Ask)/2, false
