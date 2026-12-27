@@ -73,6 +73,8 @@ type OrderJournalStore struct {
 	evidenceMu sync.RWMutex
 	authority  *corestore.Store
 
+	answers brokerAnswers
+
 	historyMu sync.Mutex
 	history   OrderJournalHistory
 }

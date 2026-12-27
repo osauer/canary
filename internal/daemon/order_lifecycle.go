@@ -183,10 +183,14 @@ func (s *Server) appendOrderLifecycleEvent(ev ibkrlib.OrderLifecycleEvent) bool 
 	}
 	orderbook.NormalizeOrderLifecycleJournalEvent(&journalEvent)
 
-	persistErr := s.orders.orderJournal.Append(journalEvent)
+	recorded, persistErr := s.orders.orderJournal.AppendBrokerEvent(journalEvent)
 	if persistErr != nil {
 		s.warnf("append order lifecycle event: %v", persistErr)
 		return false
+	}
+	if !recorded {
+		// The journal holds this answer already and nothing follows from it.
+		return true
 	}
 	if (journalEvent.Type == orderbook.OrderJournalEventBrokerError || strings.EqualFold(journalEvent.Status, "Rejected") || strings.EqualFold(journalEvent.Status, "Inactive")) && s.serverCtx != nil {
 		// A refused attached stop may leave its entry untransmitted at the
