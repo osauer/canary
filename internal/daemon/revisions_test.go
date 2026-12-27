@@ -118,6 +118,8 @@ func TestProposalRefreshAnnouncesOnlyWhatItChanged(t *testing.T) {
 		engine.mu.Lock()
 		defer engine.mu.Unlock()
 		engine.snapshot.AsOf, engine.snapshot.Counts.Actionable = asOf, actionable
+		// A refresh allocates the money sums again, with the same values.
+		engine.snapshot.Counts.ThetaPerDayBase = new(12.5)
 	}
 	at := time.Date(2026, 9, 1, 14, 0, 0, 0, time.UTC)
 	serve(at, 1)

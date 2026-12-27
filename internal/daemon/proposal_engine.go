@@ -562,11 +562,13 @@ func (e *proposalEngine) RefreshHealth() proposalRefreshHealth {
 	}
 }
 
-// servedRevision is the as_of and the counts of the snapshot being served.
-func (e *proposalEngine) servedRevision() (time.Time, rpc.TradeProposalCounts) {
+// servedRevision is the as_of of the snapshot being served, and its counts as
+// the brief states them.
+func (e *proposalEngine) servedRevision() (time.Time, briefProposalCounts) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.snapshot.AsOf, e.snapshot.Counts
+	c := e.snapshot.Counts
+	return e.snapshot.AsOf, briefProposalCounts{total: c.Total, actionable: c.Actionable, covered: c.Covered, queued: c.Queued}
 }
 
 func (e *proposalEngine) refreshFor(ctx context.Context, show bool, preparing string) (rpc.TradeProposalSnapshot, error) {

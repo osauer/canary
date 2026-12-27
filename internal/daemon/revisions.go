@@ -306,9 +306,14 @@ type bookRevision struct {
 	book string
 	// proposalsAsOf moves with every refresh of the proposal engine, about
 	// twice a minute whether or not the book moved.
-	proposalsAsOf  time.Time
-	proposalCounts rpc.TradeProposalCounts
+	proposalsAsOf time.Time
+	briefCounts   briefProposalCounts
 }
+
+// briefProposalCounts is what the brief states of the proposals
+// (briefReadyProposals). The served counts also carry money sums behind
+// pointers, which every refresh allocates anew, so they never compare equal.
+type briefProposalCounts struct{ total, actionable, covered, queued int }
 
 // changedSince names the surfaces that differ from prev. A proposal refresh is
 // news to readers of the proposals; the brief states only their counts.
@@ -316,7 +321,7 @@ func (b bookRevision) changedSince(prev bookRevision) []string {
 	switch {
 	case b.book != prev.book:
 		return []string{"account", "positions", "orders", "proposals", "rules", "brief"}
-	case b.proposalCounts != prev.proposalCounts:
+	case b.briefCounts != prev.briefCounts:
 		return []string{"proposals", "brief"}
 	case !b.proposalsAsOf.Equal(prev.proposalsAsOf):
 		return []string{"proposals"}
@@ -327,7 +332,7 @@ func (b bookRevision) changedSince(prev bookRevision) []string {
 func (s *Server) currentBookRevision() bookRevision {
 	out := bookRevision{book: s.currentBookDigest()}
 	if e := s.engines.tradeProposals; e != nil {
-		out.proposalsAsOf, out.proposalCounts = e.servedRevision()
+		out.proposalsAsOf, out.briefCounts = e.servedRevision()
 	}
 	return out
 }
