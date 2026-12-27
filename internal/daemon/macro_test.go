@@ -764,3 +764,73 @@ func TestMacroSaveFailureLogsOnceAndKeepsCadence(t *testing.T) {
 		t.Fatalf("save failure logged %d times, want once per streak:\n%s", n, logs.String())
 	}
 }
+
+// A source that publishes nothing new is saved once an hour, not on every read;
+// new content, a failure and the recovery from it are saved at once. What is
+// served always carries the latest read.
+func TestMacroUnchangedSourceIsSavedHourly(t *testing.T) {
+	now := time.Date(2026, 9, 12, 12, 0, 0, 0, time.UTC)
+	s := &Server{coreStore: openMarketTestCoreStore(t), now: func() time.Time { return now }}
+	c := s.loadMacroSources()
+	s.storage.macro = c
+	spec := macroSpecByID(t, "nyfed-calendar")
+	day, status := 14, http.StatusOK
+	client := macrosource.NewClient()
+	client.HTTP.Transport = macroHTTPTransport(func(req *http.Request) (*http.Response, error) {
+		var body strings.Builder
+		body.WriteString(`<p>all Eastern Time</p><td class="ts-data-table-head"><div>September 2026</div></td><table class="research-table-1col greyborder">`)
+		for d := 1; d <= 30; d++ {
+			fmt.Fprintf(&body, `<td><div>%02d<br/>`, d)
+			if d == day {
+				body.WriteString(`<a href="https://www.bls.gov/">Synthetic release</a><br/>(08:30)`)
+			}
+			body.WriteString(`</div></td>`)
+		}
+		body.WriteString(`</table>`)
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body.String())), Request: req}, nil
+	})
+	c.client = client
+	revision := func() int64 {
+		doc, _, err := s.coreStore.GetStateDocument(t.Context(), "public-macro:"+spec.ID, macroStateKind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return doc.Revision
+	}
+	read := func(after time.Duration) int64 {
+		now = now.Add(after)
+		c.records[spec.ID] = func() macroRecord { r := c.records[spec.ID]; r.Source.NextAttempt = time.Time{}; return r }()
+		s.refreshMacroSource(t.Context(), c, spec)
+		if status == http.StatusOK && c.records[spec.ID].Source.LastSuccess != now {
+			t.Fatalf("served read time %v, want %v", c.records[spec.ID].Source.LastSuccess, now)
+		}
+		return revision()
+	}
+	first := read(0)
+	for range 11 {
+		if got := read(5 * time.Minute); got != first {
+			t.Fatalf("an unchanged read at %v was saved: revision %d after %d", now, got, first)
+		}
+	}
+	if got := read(5 * time.Minute); got != first+1 {
+		t.Fatalf("after an hour: revision %d, want %d", got, first+1)
+	}
+	day = 15
+	if got := read(5 * time.Minute); got != first+2 {
+		t.Fatalf("changed content: revision %d, want %d", got, first+2)
+	}
+	status = http.StatusServiceUnavailable
+	if got := read(5 * time.Minute); got != first+3 {
+		t.Fatalf("a failure: revision %d, want %d", got, first+3)
+	}
+	status = http.StatusOK
+	if got := read(5 * time.Minute); got != first+4 {
+		t.Fatalf("the recovery: revision %d, want %d", got, first+4)
+	}
+	// A start reads the saved copy and still saves an unchanged source hourly.
+	c = s.loadMacroSources()
+	c.client = client
+	if got := read(5 * time.Minute); got != first+4 {
+		t.Fatalf("an unchanged read after a restart: revision %d, want %d", got, first+4)
+	}
+}

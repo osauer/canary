@@ -157,11 +157,12 @@ func (c *Cache) loadHalts(ctx context.Context, now time.Time) (HaltsEntry, rpc.S
 	}
 	entry.FetchedAt = now
 	c.mu.Lock()
+	// The feed restamps its own date on every read, so only the records say
+	// whether anything changed.
 	unchangedHalts := !c.haltsPersistedAt.IsZero() &&
-		entry.AsOf.Equal(c.halts.AsOf) &&
 		slices.Equal(entry.Records, c.halts.Records) &&
 		now.Sub(c.haltsPersistedAt) >= 0 &&
-		now.Sub(c.haltsPersistedAt) < 15*time.Minute
+		now.Sub(c.haltsPersistedAt) < unchangedSaveEvery
 	c.mu.Unlock()
 	if !unchangedHalts {
 		if err := c.persistHalts(ctx, entry); err != nil {

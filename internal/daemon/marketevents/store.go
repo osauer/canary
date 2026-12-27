@@ -55,6 +55,10 @@ const (
 	borrowInventorySource          = "ibkr.tws.generic_tick_236"
 )
 
+// unchangedSaveEvery is how often an observation that says nothing new is
+// still saved, so the saved copy shows it was being read.
+const unchangedSaveEvery = 15 * time.Minute
+
 type regSHOState struct {
 	Version int         `json:"version"`
 	Entry   RegSHOEntry `json:"entry"`

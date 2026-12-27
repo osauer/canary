@@ -198,12 +198,15 @@ func (c *Cache) readBorrowInventory(ctx context.Context, symbols, unquoted []str
 	now = c.now().UTC()
 	reading := collectBorrowInventory(symbols, probes, now)
 	observations := reading.records
-	// Persist only when new ticks actually arrived or records changed, and key
-	// the persisted envelope by newest tick receipt time rather than wall-clock
-	// now so unchanged polls hit saveMarketDocument's SHA-256 skip instead of
-	// committing every 5s/30s.
-	changed := len(jobs) > 0 || (len(observations) > 0 && c.borrowReceiptsDiffer(observations))
-	if changed && len(observations) > 0 {
+	// The saved envelope is a record of what was last observed: nothing is
+	// restored from it, so one every unchangedSaveEvery is enough. The broker
+	// resends the tick all day, closed markets included. It is keyed by the
+	// newest tick receipt time rather than wall-clock now.
+	c.mu.Lock()
+	since := now.Sub(c.shortableSavedAt)
+	due := c.shortableSavedAt.IsZero() || since < 0 || since >= unchangedSaveEvery
+	c.mu.Unlock()
+	if due && len(observations) > 0 {
 		persistAt := reading.newest
 		if persistAt.IsZero() {
 			persistAt = now
@@ -211,6 +214,9 @@ func (c *Cache) readBorrowInventory(ctx context.Context, symbols, unquoted []str
 		if err := c.persistBorrowInventory(ctx, persistAt, observations); err != nil {
 			return unknown("shortable-share observations could not be retained")
 		}
+		c.mu.Lock()
+		c.shortableSavedAt = now
+		c.mu.Unlock()
 	}
 	if ctx.Err() != nil || !current() {
 		return unknown("shortable-share session changed before publication")
@@ -310,19 +316,6 @@ func collectBorrowInventory(symbols []string, probes []*ibkrlib.MarketData, now 
 		}
 	}
 	return r
-}
-
-// borrowReceiptsDiffer reports a record the retained receipts lack or hold
-// with other values.
-func (c *Cache) borrowReceiptsDiffer(observations map[string]borrowInventoryRecord) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for sym, rec := range observations {
-		if prev, ok := c.shortableReceipts[sym]; !ok || prev != rec {
-			return true
-		}
-	}
-	return false
 }
 
 // keepBorrowReceipts retains the records for this session, within the cache

@@ -111,6 +111,7 @@ type Cache struct {
 	regSHO                    RegSHOEntry
 	halts                     HaltsEntry
 	haltsPersistedAt          time.Time
+	shortableSavedAt          time.Time
 	borrowFees                BorrowFeeEntry
 	borrowFeesLastAttempt     *borrowFeeAttempt
 	borrowFeesRevision        int64

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -39,7 +40,38 @@ type macroFetcher interface {
 type macroCache struct {
 	mu      sync.RWMutex
 	records map[string]macroRecord
-	client  macroFetcher
+	// saved is each source's record as daemon.db holds it, which lags records
+	// while the source publishes nothing new (macroSaveDue).
+	saved  map[string]macroRecord
+	client macroFetcher
+}
+
+// macroUnchangedSaveEvery is how often a source that publishes nothing new is
+// still saved. The Federal Reserve calendar is about 3 MB and is read every
+// five minutes. The saved read times matter only to the next start, which
+// reads every source again.
+const macroUnchangedSaveEvery = time.Hour
+
+// macroSaveDue reports whether next must be saved over saved: anything but
+// another successful read of the same content must, and that once an hour.
+func macroSaveDue(saved, next macroRecord) bool {
+	if saved.Source.Availability != "available" || next.Source.Availability != "available" || saved.Failure != nil || next.Failure != nil {
+		return true
+	}
+	if since := next.Source.LastSuccess.Sub(saved.Source.LastSuccess); since < 0 || since >= macroUnchangedSaveEvery {
+		return true
+	}
+	a, b := saved.Batch, next.Batch
+	return a.SkippedItems != b.SkippedItems || a.WindowStart != b.WindowStart || a.WindowEnd != b.WindowEnd ||
+		a.ETag != b.ETag || a.LastModified != b.LastModified || a.Parser != b.Parser ||
+		!slices.EqualFunc(a.Events, b.Events, func(x, y rpc.MacroEvent) bool {
+			x.RetrievedAt, y.RetrievedAt = time.Time{}, time.Time{}
+			return x == y
+		}) ||
+		!slices.EqualFunc(a.Publications, b.Publications, func(x, y rpc.MacroPublication) bool {
+			x.RetrievedAt, y.RetrievedAt = time.Time{}, time.Time{}
+			return x == y
+		})
 }
 
 func coldMacroRecord(spec macrosource.Spec) macroRecord {
@@ -47,7 +79,7 @@ func coldMacroRecord(spec macrosource.Spec) macroRecord {
 }
 
 func (s *Server) loadMacroSources() *macroCache {
-	c := &macroCache{records: map[string]macroRecord{}, client: macrosource.NewClient()}
+	c := &macroCache{records: map[string]macroRecord{}, saved: map[string]macroRecord{}, client: macrosource.NewClient()}
 	for _, spec := range macrosource.Specs() {
 		row := coldMacroRecord(spec)
 		raw, ok, err := stateio.LoadMarketState(s.coreStore, "public-macro:"+spec.ID, macroStateKind)
@@ -57,6 +89,7 @@ func (s *Server) loadMacroSources() *macroCache {
 			var saved macroRecord
 			if json.Unmarshal(raw, &saved) == nil && validateMacroEnvelope(spec, saved, s.orderNow()) == nil {
 				row = saved
+				c.saved[spec.ID] = saved
 			} else {
 				row.Source.Detail = "Saved public source record is invalid"
 			}
@@ -153,8 +186,15 @@ func (s *Server) refreshMacroSource(ctx context.Context, c *macroCache, spec mac
 		row.Source.WindowStart, row.Source.WindowEnd = batch.WindowStart, batch.WindowEnd
 		row.Failure = nil
 	}
-	raw, encodeErr := json.Marshal(row)
-	if encodeErr == nil {
+	c.mu.RLock()
+	saveDue := macroSaveDue(c.saved[spec.ID], row)
+	c.mu.RUnlock()
+	var raw []byte
+	var encodeErr error
+	if saveDue {
+		raw, encodeErr = json.Marshal(row)
+	}
+	if saveDue && encodeErr == nil {
 		encodeErr = stateio.SaveMarketDocument(ctx, s.coreStore, "public-macro:"+spec.ID, macroStateKind, raw)
 	}
 	if encodeErr != nil {
@@ -176,6 +216,12 @@ func (s *Server) refreshMacroSource(ctx context.Context, c *macroCache, spec mac
 	}
 	c.mu.Lock()
 	c.records[spec.ID] = row
+	if saveDue {
+		if c.saved == nil {
+			c.saved = map[string]macroRecord{}
+		}
+		c.saved[spec.ID] = row
+	}
 	c.mu.Unlock()
 	// Log streak transitions only, both at warn so the daemon's log shows
 	// both ends; repeated attempts are visible in health.
