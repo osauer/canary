@@ -19,7 +19,8 @@ import (
 )
 
 const (
-	coreSchemaMaintenanceReceiptVersion          = 5
+	coreSchemaMaintenanceReceiptVersion          = 6
+	coreSchemaMaintenanceReceiptStressVersion    = 5
 	coreSchemaMaintenanceReceiptStatementVersion = 4
 	coreSchemaMaintenanceReceiptOperationVersion = 3
 	coreSchemaMaintenanceReceiptEventVersion     = 2
@@ -33,6 +34,8 @@ const (
 	statementVersionDedupMigrationName           = "statement_version_dedup"
 	stressDecisionDedupMigrationVersion          = 12
 	stressDecisionDedupMigrationName             = "stress_decision_dedup"
+	storedRepeatPruneMigrationVersion            = 14
+	storedRepeatPruneMigrationName               = "stored_repeat_prune"
 )
 
 var contractCachePruneSelector = corestore.ObservationDiscardSelector{
@@ -59,6 +62,10 @@ var stressDecisionDedupReceiptSelector = corestore.StressDecisionDedupSelector{
 	Predicate: "stress_decision_hourly_unchanged.v1",
 }
 
+var storedRepeatPruneReceiptSelector = corestore.StoredRepeatPruneSelector{
+	Predicate: "unchanged_order_answers_and_instruments.v1",
+}
+
 // coreSchemaUpgradeMaintenance is the frozen, typed maintenance result bound
 // into the transient manifest before publication. Each field names one shipped
 // repair; this is not a retention API. Discard keeps the v4 JSON field name so
@@ -69,6 +76,7 @@ type coreSchemaUpgradeMaintenance struct {
 	OperationalPrune      *corestore.OperationalPruneSummary      `json:"operational_prune,omitempty"`
 	StatementVersionDedup *corestore.StatementVersionDedupSummary `json:"statement_version_dedup,omitempty"`
 	StressDecisionDedup   *corestore.StressDecisionDedupSummary   `json:"stress_decision_dedup,omitempty"`
+	StoredRepeatPrune     *corestore.StoredRepeatPruneSummary     `json:"stored_repeat_prune,omitempty"`
 	Compacted             bool                                    `json:"compacted"`
 	RetireSourceBackup    bool                                    `json:"retire_source_backup"`
 }
@@ -88,6 +96,7 @@ type coreSchemaMaintenanceReceipt struct {
 	OperationalPrune      *corestore.OperationalPruneSummary      `json:"operational_prune,omitempty"`
 	StatementVersionDedup *corestore.StatementVersionDedupSummary `json:"statement_version_dedup,omitempty"`
 	StressDecisionDedup   *corestore.StressDecisionDedupSummary   `json:"stress_decision_dedup,omitempty"`
+	StoredRepeatPrune     *corestore.StoredRepeatPruneSummary     `json:"stored_repeat_prune,omitempty"`
 	Source                coreSchemaMaintenanceArtifactReceipt    `json:"source"`
 	Target                coreSchemaMaintenanceArtifactReceipt    `json:"target"`
 }
@@ -97,13 +106,13 @@ func coreSchemaUpgradeMaintenanceFromResult(result corestore.UpgradeResult) (*co
 	if result.TargetBackup != nil {
 		return nil, fmt.Errorf("schema preparation created a target backup before publication")
 	}
-	if len(maintenance.Discards) == 0 && len(maintenance.EventDiscards) == 0 && len(maintenance.OperationalPrunes) == 0 && len(maintenance.StatementVersionDedups) == 0 && len(maintenance.StressDecisionDedups) == 0 {
+	if len(maintenance.Discards) == 0 && len(maintenance.EventDiscards) == 0 && len(maintenance.OperationalPrunes) == 0 && len(maintenance.StatementVersionDedups) == 0 && len(maintenance.StressDecisionDedups) == 0 && len(maintenance.StoredRepeatPrunes) == 0 {
 		if maintenance.Compacted || maintenance.SourceBackupRetirementRequired {
 			return nil, fmt.Errorf("schema upgrade maintenance flags have no typed discard summary")
 		}
 		return nil, nil
 	}
-	if len(maintenance.Discards) > 1 || len(maintenance.EventDiscards) > 1 || len(maintenance.OperationalPrunes) > 1 || len(maintenance.StatementVersionDedups) > 1 || len(maintenance.StressDecisionDedups) > 1 {
+	if len(maintenance.Discards) > 1 || len(maintenance.EventDiscards) > 1 || len(maintenance.OperationalPrunes) > 1 || len(maintenance.StatementVersionDedups) > 1 || len(maintenance.StressDecisionDedups) > 1 || len(maintenance.StoredRepeatPrunes) > 1 {
 		return nil, fmt.Errorf("schema upgrade maintenance contains duplicate typed discard summaries")
 	}
 	bound := &coreSchemaUpgradeMaintenance{
@@ -130,6 +139,10 @@ func coreSchemaUpgradeMaintenanceFromResult(result corestore.UpgradeResult) (*co
 		dedup := maintenance.StressDecisionDedups[0]
 		bound.StressDecisionDedup = &dedup
 	}
+	if len(maintenance.StoredRepeatPrunes) == 1 {
+		prune := maintenance.StoredRepeatPrunes[0]
+		bound.StoredRepeatPrune = &prune
+	}
 	if err := validateCoreSchemaUpgradeMaintenance(*bound); err != nil {
 		return nil, err
 	}
@@ -140,7 +153,7 @@ func coreSchemaUpgradeMaintenanceFromResult(result corestore.UpgradeResult) (*co
 // repairs, checked in the order they shipped, over a compacted candidate. The
 // source backup retires exactly when a repair removed rows.
 func validateCoreSchemaUpgradeMaintenance(maintenance coreSchemaUpgradeMaintenance) error {
-	if maintenance.Discard == nil && maintenance.EventDiscard == nil && maintenance.OperationalPrune == nil && maintenance.StatementVersionDedup == nil && maintenance.StressDecisionDedup == nil {
+	if maintenance.Discard == nil && maintenance.EventDiscard == nil && maintenance.OperationalPrune == nil && maintenance.StatementVersionDedup == nil && maintenance.StressDecisionDedup == nil && maintenance.StoredRepeatPrune == nil {
 		return fmt.Errorf("schema upgrade maintenance has no authorized typed discard")
 	}
 	if maintenance.Discard != nil {
@@ -165,6 +178,11 @@ func validateCoreSchemaUpgradeMaintenance(maintenance coreSchemaUpgradeMaintenan
 	}
 	if maintenance.StressDecisionDedup != nil {
 		if err := validateStressDecisionDedup(*maintenance.StressDecisionDedup); err != nil {
+			return err
+		}
+	}
+	if maintenance.StoredRepeatPrune != nil {
+		if err := validateStoredRepeatPrune(*maintenance.StoredRepeatPrune); err != nil {
 			return err
 		}
 	}
@@ -268,6 +286,22 @@ func validateStressDecisionDedup(dedup corestore.StressDecisionDedupSummary) err
 	return nil
 }
 
+func validateStoredRepeatPrune(prune corestore.StoredRepeatPruneSummary) error {
+	if prune.MigrationVersion != storedRepeatPruneMigrationVersion ||
+		prune.MigrationName != storedRepeatPruneMigrationName ||
+		prune.Selector != storedRepeatPruneReceiptSelector {
+		return fmt.Errorf("schema upgrade maintenance is not the authorized stored-repeat prune")
+	}
+	if prune.RemovedEventRows < 0 || prune.RemovedInstrumentRows < 0 || prune.RemovedPayloadBytes < 0 || !validSHA256Hex(prune.OrderedDigestSHA256) ||
+		prune.RemovedOrderEventRows < 0 || prune.RemovedOrderEventRows > prune.RemovedEventRows {
+		return fmt.Errorf("schema upgrade stored-repeat prune summary is invalid")
+	}
+	if prune.RemovedEventRows == 0 && prune.RemovedInstrumentRows == 0 && prune.RemovedPayloadBytes != 0 {
+		return fmt.Errorf("zero-row stored-repeat prune reports payload bytes")
+	}
+	return nil
+}
+
 func equalCoreSchemaUpgradeMaintenance(left, right *coreSchemaUpgradeMaintenance) bool {
 	if left == nil || right == nil {
 		return left == nil && right == nil
@@ -277,6 +311,7 @@ func equalCoreSchemaUpgradeMaintenance(left, right *coreSchemaUpgradeMaintenance
 		equalOptional(left.OperationalPrune, right.OperationalPrune) &&
 		equalOptional(left.StatementVersionDedup, right.StatementVersionDedup) &&
 		equalOptional(left.StressDecisionDedup, right.StressDecisionDedup) &&
+		equalOptional(left.StoredRepeatPrune, right.StoredRepeatPrune) &&
 		left.Compacted == right.Compacted &&
 		left.RetireSourceBackup == right.RetireSourceBackup
 }
@@ -295,7 +330,8 @@ func coreSchemaUpgradeMaintenanceHasRemovedRows(maintenance coreSchemaUpgradeMai
 		maintenance.EventDiscard != nil && maintenance.EventDiscard.RemovedRows > 0 ||
 		maintenance.OperationalPrune != nil && operationalPruneSummaryRemovedRows(*maintenance.OperationalPrune) ||
 		maintenance.StatementVersionDedup != nil && statementVersionDedupSummaryRemovedRows(*maintenance.StatementVersionDedup) ||
-		maintenance.StressDecisionDedup != nil && maintenance.StressDecisionDedup.RemovedEventRows > 0
+		maintenance.StressDecisionDedup != nil && maintenance.StressDecisionDedup.RemovedEventRows > 0 ||
+		maintenance.StoredRepeatPrune != nil && (maintenance.StoredRepeatPrune.RemovedEventRows > 0 || maintenance.StoredRepeatPrune.RemovedInstrumentRows > 0)
 }
 
 func statementVersionDedupSummaryRemovedRows(dedup corestore.StatementVersionDedupSummary) bool {
@@ -323,6 +359,7 @@ func coreSchemaUpgradeMaintenanceMatchesTarget(maintenance coreSchemaUpgradeMain
 		{maintenance.OperationalPrune != nil, betaOperationalPruneMigrationVersion},
 		{maintenance.StatementVersionDedup != nil, statementVersionDedupMigrationVersion},
 		{maintenance.StressDecisionDedup != nil, stressDecisionDedupMigrationVersion},
+		{maintenance.StoredRepeatPrune != nil, storedRepeatPruneMigrationVersion},
 	}
 	found := false
 	for _, repair := range repairs {
@@ -559,11 +596,15 @@ func coreSchemaMaintenanceReceiptFromManifest(manifest coreSchemaUpgradeManifest
 		// Preserve byte-compatible crash recovery for a v5 maintenance receipt
 		// written before the operational-prune migration existed.
 		version = coreSchemaMaintenanceReceiptEventVersion
-	} else if manifest.Maintenance.StressDecisionDedup == nil && manifest.Maintenance.StatementVersionDedup != nil {
+	} else if manifest.Maintenance.StoredRepeatPrune == nil && manifest.Maintenance.StressDecisionDedup != nil {
+		// Preserve byte-compatible crash recovery for a v12 maintenance receipt
+		// written before the stored-repeat prune existed.
+		version = coreSchemaMaintenanceReceiptStressVersion
+	} else if manifest.Maintenance.StoredRepeatPrune == nil && manifest.Maintenance.StatementVersionDedup != nil {
 		// Preserve byte-compatible crash recovery for a v9 maintenance receipt
 		// written before the stress-decision dedup existed.
 		version = coreSchemaMaintenanceReceiptStatementVersion
-	} else if manifest.Maintenance.StressDecisionDedup == nil {
+	} else if manifest.Maintenance.StoredRepeatPrune == nil {
 		// Preserve byte-compatible crash recovery for a v6 maintenance receipt
 		// written before the statement-version dedup existed.
 		version = coreSchemaMaintenanceReceiptOperationVersion
@@ -576,6 +617,7 @@ func coreSchemaMaintenanceReceiptFromManifest(manifest coreSchemaUpgradeManifest
 		OperationalPrune:      manifest.Maintenance.OperationalPrune,
 		StatementVersionDedup: manifest.Maintenance.StatementVersionDedup,
 		StressDecisionDedup:   manifest.Maintenance.StressDecisionDedup,
+		StoredRepeatPrune:     manifest.Maintenance.StoredRepeatPrune,
 		Source: coreSchemaMaintenanceArtifactReceipt{
 			SchemaVersion: manifest.SourceVersion,
 			Head:          manifest.SourceHead,
@@ -594,7 +636,8 @@ func coreSchemaMaintenanceReceiptFromManifest(manifest coreSchemaUpgradeManifest
 func validateCoreSchemaMaintenanceReceipt(receipt coreSchemaMaintenanceReceipt) error {
 	if (receipt.Version != 1 && receipt.Version != coreSchemaMaintenanceReceiptEventVersion &&
 		receipt.Version != coreSchemaMaintenanceReceiptOperationVersion &&
-		receipt.Version != coreSchemaMaintenanceReceiptStatementVersion && receipt.Version != coreSchemaMaintenanceReceiptVersion) ||
+		receipt.Version != coreSchemaMaintenanceReceiptStatementVersion && receipt.Version != coreSchemaMaintenanceReceiptStressVersion &&
+		receipt.Version != coreSchemaMaintenanceReceiptVersion) ||
 		!validCoreSchemaUpgradeID(receipt.UpgradeID) ||
 		!validAuthorityHead(receipt.Source.Head) ||
 		!validAuthorityHead(receipt.Target.Head) ||
@@ -618,8 +661,12 @@ func validateCoreSchemaMaintenanceReceipt(receipt coreSchemaMaintenanceReceipt) 
 	if receipt.Version == coreSchemaMaintenanceReceiptStatementVersion && receipt.StatementVersionDedup == nil {
 		return fmt.Errorf("schema maintenance receipt version %d lacks statement-version dedup metadata", receipt.Version)
 	}
-	if (receipt.Version == coreSchemaMaintenanceReceiptVersion) != (receipt.StressDecisionDedup != nil) {
+	if receipt.Version == coreSchemaMaintenanceReceiptStressVersion && receipt.StressDecisionDedup == nil ||
+		receipt.Version < coreSchemaMaintenanceReceiptStressVersion && receipt.StressDecisionDedup != nil {
 		return fmt.Errorf("schema maintenance receipt version %d disagrees with its stress-decision dedup metadata", receipt.Version)
+	}
+	if (receipt.Version == coreSchemaMaintenanceReceiptVersion) != (receipt.StoredRepeatPrune != nil) {
+		return fmt.Errorf("schema maintenance receipt version %d disagrees with its stored-repeat prune metadata", receipt.Version)
 	}
 	return validateCoreSchemaUpgradeMaintenance(coreSchemaUpgradeMaintenance{
 		Discard:               receipt.Discard,
@@ -627,6 +674,7 @@ func validateCoreSchemaMaintenanceReceipt(receipt coreSchemaMaintenanceReceipt) 
 		OperationalPrune:      receipt.OperationalPrune,
 		StatementVersionDedup: receipt.StatementVersionDedup,
 		StressDecisionDedup:   receipt.StressDecisionDedup,
+		StoredRepeatPrune:     receipt.StoredRepeatPrune,
 		Compacted:             true,
 		RetireSourceBackup:    true,
 	})
@@ -734,6 +782,7 @@ func equalCoreSchemaMaintenanceReceipt(left, right coreSchemaMaintenanceReceipt)
 		equalOptional(left.EventDiscard, right.EventDiscard) &&
 		equalOptional(left.StatementVersionDedup, right.StatementVersionDedup) &&
 		equalOptional(left.StressDecisionDedup, right.StressDecisionDedup) &&
+		equalOptional(left.StoredRepeatPrune, right.StoredRepeatPrune) &&
 		left.Source == right.Source && left.Target == right.Target
 }
 

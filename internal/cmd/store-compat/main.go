@@ -239,6 +239,7 @@ var oneWaySchemaUpgrades = map[int]string{
 	11: "v11 already runs on the operator's store, fix forward",
 	12: "v12 drops repeated stress decisions once and compacts the file, fix forward",
 	13: "v13 indexes events by type, in the same upgrade as v12, fix forward",
+	14: "v14 drops unchanged order answers and instrument details once and compacts the file, fix forward",
 }
 
 // verifyOneWaySchemaUpgrade is what the gate can honestly say about a schema

@@ -215,7 +215,7 @@ func newStatementProjection(scopeKey string, files []StatementFileRecord, fileBy
 	}
 	p.recordOffers = make([]offeredVersion, len(p.versionRecords))
 	for i, record := range p.versionRecords {
-		p.recordOffers[i] = offerVersion(record.RawJSON, record.Kind, record.RecordKey, record.AccountKey, formatTime(record.EffectiveAt))
+		p.recordOffers[i] = offerVersion(record.RawJSON, record.Kind, record.RecordKey, record.AccountKey, recordVersionDate(record))
 	}
 	p.metadataOffers = make([]offeredVersion, len(p.versionMetadata))
 	for i, record := range p.versionMetadata {
@@ -260,6 +260,16 @@ SELECT ?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM statement_equity_day_
 	return nil
 }
 
+// recordVersionDate is the date that makes a record's content a version of its
+// own. An instrument's details carry the date of the report that listed them,
+// which is not content: every report lists every instrument again.
+func recordVersionDate(record StatementRecord) string {
+	if record.Kind == StatementRecordInstrument {
+		return ""
+	}
+	return formatTime(record.EffectiveAt)
+}
+
 // appendRecordVersionsTx keeps each typed record whose content is new.
 func (p *statementProjection) appendRecordVersionsTx(ctx context.Context, tx *sql.Tx, stamp string) error {
 	heldRecords, err := heldVersionsTx(ctx, tx, p.scopeKey, statementVersionDedupTables[1])
@@ -275,7 +285,7 @@ func (p *statementProjection) appendRecordVersionsTx(ctx context.Context, tx *sq
 		if _, err := tx.ExecContext(ctx, `INSERT INTO statement_record_versions
 (scope_key,record_kind,record_key,account_key,effective_at,statement_file_key,statement_file_sha256,generated_at,raw_json,raw_sha256,recorded_at)
 SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM statement_record_versions
- WHERE scope_key=? AND record_kind=? AND record_key=? AND account_key=? AND effective_at=? AND raw_sha256=?)`,
+ WHERE scope_key=? AND record_kind=? AND record_key=? AND account_key=? AND (record_kind='instrument' OR effective_at=?) AND raw_sha256=?)`,
 			p.scopeKey, record.Kind, record.RecordKey, record.AccountKey, formatTime(record.EffectiveAt), record.StatementFileKey, file.SHA256[:], formatTime(record.GeneratedAt), record.RawJSON, rawDigest[:], stamp,
 			p.scopeKey, record.Kind, record.RecordKey, record.AccountKey, formatTime(record.EffectiveAt), rawDigest[:]); err != nil {
 			return fmt.Errorf("append statement record version: %w", err)
@@ -374,7 +384,10 @@ func heldVersionsTx(ctx context.Context, tx *sql.Tx, scopeKey string, table stru
 	table, id string
 	identity  []string
 }) (heldVersions, error) {
-	columns := table.identity[1:] // scope_key leads every identity
+	columns := slices.Clone(table.identity[1:]) // scope_key leads every identity
+	if i := slices.Index(columns, "effective_at"); i >= 0 && slices.Contains(columns, "record_kind") {
+		columns[i] = "CASE WHEN record_kind='" + StatementRecordInstrument + "' THEN '' ELSE effective_at END"
+	}
 	cursor, err := tx.QueryContext(ctx, `SELECT `+strings.Join(columns, ",")+` FROM `+table.table+` WHERE scope_key=?`, scopeKey)
 	if err != nil {
 		return nil, fmt.Errorf("read held %s: %w", table.table, err)

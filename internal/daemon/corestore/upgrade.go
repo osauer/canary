@@ -430,6 +430,16 @@ func RecomputeUpgradeMaintenance(ctx context.Context, opts RecomputeUpgradeMaint
 				result.SourceBackupRetirementRequired = true
 			}
 		}
+		if m.maintenance.StoredRepeats != nil {
+			summary, err := summarizeStoredRepeatPrune(ctx, tx, m)
+			if err != nil {
+				return UpgradeMaintenanceResult{}, fmt.Errorf("recompute migration %d stored-repeat prune: %w", m.version, err)
+			}
+			result.StoredRepeatPrunes = append(result.StoredRepeatPrunes, summary)
+			if effect.retireSourceBackup && storedRepeatPruneRemovedRows(summary) {
+				result.SourceBackupRetirementRequired = true
+			}
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return UpgradeMaintenanceResult{}, fmt.Errorf("finish upgrade maintenance inspection: %w", err)
@@ -1341,6 +1351,7 @@ type migrationRepair struct {
 	operational *OperationalPruneSummary
 	statement   *StatementVersionDedupSummary
 	stress      *StressDecisionDedupSummary
+	repeats     *StoredRepeatPruneSummary
 }
 
 func summarizeMigrationRepair(ctx context.Context, tx *sql.Tx, m migration) (migrationRepair, error) {
@@ -1382,6 +1393,13 @@ func summarizeMigrationRepair(ctx context.Context, tx *sql.Tx, m migration) (mig
 			return migrationRepair{}, fmt.Errorf("summarize migration %d stress dedup: %w", m.version, err)
 		}
 		repair.stress = &computed
+	}
+	if m.maintenance.StoredRepeats != nil {
+		computed, err := summarizeStoredRepeatPrune(ctx, tx, m)
+		if err != nil {
+			return migrationRepair{}, fmt.Errorf("summarize migration %d stored-repeat prune: %w", m.version, err)
+		}
+		repair.repeats = &computed
 	}
 	return repair, nil
 }
@@ -1441,6 +1459,16 @@ func (r migrationRepair) verifyRemovedRows(version int, stmt string, result sql.
 			return fmt.Errorf("migration %d stress dedup removed %d rows after summarizing %d", version, affected, expected)
 		}
 	}
+	if r.repeats != nil && strings.HasPrefix(stmt, "DELETE ") {
+		expected := storedRepeatPruneExpectedRows(*r.repeats, stmt)
+		affected, err := result.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("count migration %d stored-repeat rows: %w", version, err)
+		}
+		if expected < 0 || affected != expected {
+			return fmt.Errorf("migration %d stored-repeat prune removed %d rows after summarizing %d", version, affected, expected)
+		}
+	}
 	return nil
 }
 
@@ -1490,6 +1518,15 @@ func (r migrationRepair) complete(ctx context.Context, tx *sql.Tx, version int, 
 		}
 		maintenance.StressDecisionDedups = append(maintenance.StressDecisionDedups, *r.stress)
 		if retireSourceBackup && r.stress.RemovedEventRows > 0 {
+			maintenance.SourceBackupRetirementRequired = true
+		}
+	}
+	if r.repeats != nil {
+		if err := verifyStoredRepeatPruneAbsent(ctx, tx, r.repeats.Selector); err != nil {
+			return fmt.Errorf("verify migration %d stored-repeat prune: %w", version, err)
+		}
+		maintenance.StoredRepeatPrunes = append(maintenance.StoredRepeatPrunes, *r.repeats)
+		if retireSourceBackup && storedRepeatPruneRemovedRows(*r.repeats) {
 			maintenance.SourceBackupRetirementRequired = true
 		}
 	}
@@ -1848,7 +1885,7 @@ func verifyOperationalPruneAbsent(ctx context.Context, q contextQueryRower, sele
 }
 
 func verifyMaintenanceDiscardsAbsent(ctx context.Context, path string, maintenance UpgradeMaintenanceResult) error {
-	if len(maintenance.Discards) == 0 && len(maintenance.EventDiscards) == 0 && len(maintenance.OperationalPrunes) == 0 && len(maintenance.StatementVersionDedups) == 0 && len(maintenance.StressDecisionDedups) == 0 {
+	if len(maintenance.Discards) == 0 && len(maintenance.EventDiscards) == 0 && len(maintenance.OperationalPrunes) == 0 && len(maintenance.StatementVersionDedups) == 0 && len(maintenance.StressDecisionDedups) == 0 && len(maintenance.StoredRepeatPrunes) == 0 {
 		return nil
 	}
 	db, err := sql.Open("sqlite", sqliteDSN(path, defaultBusyTimeout, true))
@@ -1883,6 +1920,11 @@ func verifyMaintenanceAbsentDB(ctx context.Context, db contextQueryRower, mainte
 	}
 	for _, summary := range maintenance.StressDecisionDedups {
 		if err := verifyStressDecisionDedupAbsent(ctx, db, summary.Selector); err != nil {
+			return err
+		}
+	}
+	for _, summary := range maintenance.StoredRepeatPrunes {
+		if err := verifyStoredRepeatPruneAbsent(ctx, db, summary.Selector); err != nil {
 			return err
 		}
 	}

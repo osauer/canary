@@ -35,7 +35,7 @@ type migration struct {
 }
 
 // migrationMaintenance binds exactly one typed discard (observation, event,
-// operational prune, statement dedup or stress-decision dedup) to its required physical follow-up.
+// operational prune, statement dedup, stress-decision dedup or stored-repeat prune) to its required physical follow-up.
 // Validation converts the selector to its exact canonical statements, which
 // must be covered by the same migration's exact destructive approval; it
 // cannot become a general retention rule.
@@ -45,6 +45,7 @@ type migrationMaintenance struct {
 	OperationalPrune   *OperationalPruneSelector
 	StatementDedup     *StatementVersionDedupSelector
 	StressDedup        *StressDecisionDedupSelector
+	StoredRepeats      *StoredRepeatPruneSelector
 	CompactCandidate   bool
 	RetireSourceBackup bool
 	// PreserveAuthorityHead is an explicit exception to the normal out-of-place
@@ -771,6 +772,7 @@ WHEN NEW.floor < OLD.floor BEGIN SELECT RAISE(ABORT, 'order id floor cannot decr
 		stateDocumentsKindIndexMigration(),
 		stressDecisionDedupMigration(),
 		eventLogTypeIndexMigration(),
+		storedRepeatPruneMigration(),
 	)
 }
 
@@ -902,6 +904,14 @@ func migrationChecksum(m migration) string {
 			h.Write([]byte(m.maintenance.StressDedup.Predicate))
 			h.Write([]byte{0})
 		}
+		// StoredRepeats was added after migration 12 shipped and is appended
+		// the same way.
+		if m.maintenance.StoredRepeats != nil {
+			h.Write([]byte("maintenance.stored-repeat-prune.v1"))
+			h.Write([]byte{0})
+			h.Write([]byte(m.maintenance.StoredRepeats.Predicate))
+			h.Write([]byte{0})
+		}
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
@@ -941,6 +951,10 @@ func cloneMigrationPlan(plan []migration) []migration {
 			if m.maintenance.StressDedup != nil {
 				selector := *m.maintenance.StressDedup
 				maintenance.StressDedup = &selector
+			}
+			if m.maintenance.StoredRepeats != nil {
+				selector := *m.maintenance.StoredRepeats
+				maintenance.StoredRepeats = &selector
 			}
 			cloned[i].maintenance = &maintenance
 		}
@@ -994,6 +1008,7 @@ func validateMigrationMaintenance(m migration, approved map[string]struct{}) err
 		maintenance.OperationalPrune != nil,
 		maintenance.StatementDedup != nil,
 		maintenance.StressDedup != nil,
+		maintenance.StoredRepeats != nil,
 	} {
 		if present {
 			typed++
@@ -1079,6 +1094,25 @@ func validateMigrationMaintenance(m migration, approved map[string]struct{}) err
 		for _, statement := range wantStatements {
 			if _, ok := approved[statement]; isDestructiveStatement(statement) && !ok {
 				return fmt.Errorf("migration %d stress-dedup destructive statement lacks exact approval", m.version)
+			}
+		}
+		return nil
+	}
+
+	if maintenance.StoredRepeats != nil {
+		if *maintenance.StoredRepeats != storedRepeatPruneSelector {
+			return fmt.Errorf("migration %d maintenance has an invalid stored-repeat selector", m.version)
+		}
+		if maintenance.PreserveAuthorityHead {
+			return fmt.Errorf("migration %d stored-repeat cannot preserve the authority head", m.version)
+		}
+		wantStatements := storedRepeatPruneStatements()
+		if err := validateExactMaintenanceStatements(m, approved, wantStatements, "stored-repeat"); err != nil {
+			return err
+		}
+		for _, statement := range wantStatements {
+			if _, ok := approved[statement]; isDestructiveStatement(statement) && !ok {
+				return fmt.Errorf("migration %d stored-repeat destructive statement lacks exact approval", m.version)
 			}
 		}
 		return nil

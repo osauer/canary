@@ -58,11 +58,65 @@ func TestCoreSchemaStressDedupMaintenanceBindsToItsMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	loaded, ok, err := loadCoreSchemaMaintenanceReceipt(path)
-	if err != nil || !ok || loaded.Version != coreSchemaMaintenanceReceiptVersion || !equalCoreSchemaMaintenanceReceipt(loaded, receipt) {
+	if err != nil || !ok || loaded.Version != coreSchemaMaintenanceReceiptStressVersion || !equalCoreSchemaMaintenanceReceipt(loaded, receipt) {
 		t.Fatalf("loaded receipt=%+v ok=%v err=%v", loaded, ok, err)
 	}
 	receipt.StressDecisionDedup = nil
 	if err := validateCoreSchemaMaintenanceReceipt(receipt); err == nil {
-		t.Fatal("accepted a current receipt without its dedup summary")
+		t.Fatal("accepted a v12 receipt without its dedup summary")
+	}
+}
+
+// The v14 stored-repeat prune binds the same way, and an upgrade from before
+// the stress dedup carries both summaries.
+func TestCoreSchemaStoredRepeatPruneBindsToItsMigration(t *testing.T) {
+	stress := corestore.StressDecisionDedupSummary{
+		MigrationVersion: stressDecisionDedupMigrationVersion, MigrationName: stressDecisionDedupMigrationName,
+		Selector: stressDecisionDedupReceiptSelector, OrderedDigestSHA256: strings.Repeat("a", 64),
+	}
+	prune := corestore.StoredRepeatPruneSummary{
+		MigrationVersion: storedRepeatPruneMigrationVersion, MigrationName: storedRepeatPruneMigrationName,
+		Selector: storedRepeatPruneReceiptSelector, RemovedEventRows: 4, RemovedOrderEventRows: 4, RemovedInstrumentRows: 1,
+		RemovedPayloadBytes: 50, OrderedDigestSHA256: strings.Repeat("b", 64),
+	}
+	bind := func(p corestore.StoredRepeatPruneSummary, stresses ...corestore.StressDecisionDedupSummary) (*coreSchemaUpgradeMaintenance, error) {
+		return coreSchemaUpgradeMaintenanceFromResult(corestore.UpgradeResult{Maintenance: corestore.UpgradeMaintenanceResult{
+			StressDecisionDedups: stresses, StoredRepeatPrunes: []corestore.StoredRepeatPruneSummary{p}, Compacted: true, SourceBackupRetirementRequired: true,
+		}})
+	}
+	alone, err := bind(prune)
+	if err != nil || !coreSchemaUpgradeMaintenanceMatchesTarget(*alone, 13, 14) || coreSchemaUpgradeMaintenanceMatchesTarget(*alone, 11, 14) {
+		t.Fatalf("v13 to v14: %+v, %v", alone, err)
+	}
+	both, err := bind(prune, stress)
+	if err != nil || !coreSchemaUpgradeMaintenanceMatchesTarget(*both, 11, 14) || coreSchemaUpgradeMaintenanceMatchesTarget(*both, 13, 14) {
+		t.Fatalf("v11 to v14: %+v, %v", both, err)
+	}
+	bad := prune
+	bad.RemovedOrderEventRows = 5
+	if _, err := bind(bad); err == nil {
+		t.Error("accepted more projection rows than events")
+	}
+	bad = prune
+	bad.Selector.Predicate = "other"
+	if _, err := bind(bad); err == nil {
+		t.Error("accepted an unknown selector")
+	}
+
+	head := corestore.AuthorityHead{AuthorityEpoch: strings.Repeat("e", 32), HeadGeneration: 2, LastEventSeq: 1, SignerGeneration: 1}
+	candidate := head
+	candidate.HeadGeneration++
+	receipt := coreSchemaMaintenanceReceiptFromManifest(coreSchemaUpgradeManifest{
+		UpgradeID: strings.Repeat("1", 24), SourceVersion: 11, TargetVersion: 14, SourceHead: head, CandidateHead: &candidate,
+		BackupSHA256: strings.Repeat("d", 64), BackupBytes: 100, TargetBackupSHA256: strings.Repeat("f", 64), TargetBackupBytes: 50,
+		Maintenance: both,
+	})
+	path := filepath.Join(t.TempDir(), "backups", "receipt.json")
+	if err := writeCoreSchemaMaintenanceReceipt(path, receipt); err != nil {
+		t.Fatal(err)
+	}
+	loaded, ok, err := loadCoreSchemaMaintenanceReceipt(path)
+	if err != nil || !ok || loaded.Version != coreSchemaMaintenanceReceiptVersion || !equalCoreSchemaMaintenanceReceipt(loaded, receipt) {
+		t.Fatalf("loaded receipt=%+v ok=%v err=%v", loaded, ok, err)
 	}
 }

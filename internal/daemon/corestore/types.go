@@ -238,6 +238,31 @@ type StressDecisionDedupSummary struct {
 	OrderedDigestSHA256   string
 }
 
+// StoredRepeatPruneSelector identifies the one reviewed removal of unchanged
+// order answers and instrument details. Predicate is a frozen implementation
+// identifier; it is never caller input.
+type StoredRepeatPruneSelector struct {
+	Predicate string
+}
+
+// StoredRepeatPruneSummary is the deterministic receipt for the v14 prune.
+// OrderedDigestSHA256 uses the domain "canary.stored-repeat-prune.v1\x00", then
+// "event_log\x00" with the removed events and "statement_record_versions\x00",
+// "instrument\x00" with the removed versions, each as its ID in 8-byte
+// big-endian plus its stored 32-byte digest in ascending ID order. Payload
+// bytes are never copied into coordination state.
+type StoredRepeatPruneSummary struct {
+	MigrationVersion int
+	MigrationName    string
+	Selector         StoredRepeatPruneSelector
+
+	RemovedEventRows      int64
+	RemovedOrderEventRows int64
+	RemovedInstrumentRows int64
+	RemovedPayloadBytes   int64
+	OrderedDigestSHA256   string
+}
+
 // UpgradeMaintenanceResult reports physical work required by pending
 // migration metadata and the exact discard evidence produced while building
 // the candidate. SourceBackupRetirementRequired is an instruction to the outer
@@ -249,6 +274,7 @@ type UpgradeMaintenanceResult struct {
 	OperationalPrunes              []OperationalPruneSummary
 	StatementVersionDedups         []StatementVersionDedupSummary
 	StressDecisionDedups           []StressDecisionDedupSummary
+	StoredRepeatPrunes             []StoredRepeatPruneSummary
 	Compacted                      bool
 	SourceBackupRetirementRequired bool
 }
