@@ -193,6 +193,13 @@ equal the target:
   rolled back: the check fails unless the owner has accepted the version as
   one-way (`oneWaySchemaUpgrades`), and its OK line then says so. Run it by hand first when the
   release changes what the daemon stores.
+- Run `make work-compare` on the candidate and read it: the previous release
+  and the candidate go through one scripted day on the simulator, three
+  times each, and every stored type one of them saves more or less often is
+  marked. Explain or fix each `MORE` before the release. It reports and
+  stops nothing. It cannot see work on an interval longer than its six
+  minutes, the public calendar and macro sources (the simulator switches
+  them off) or a store that has grown for months.
 - Read what the running daemon saved: `canary status --details`. Explain or
   fix what does not fit the activity beside it, such as a type saved
   thousands of times with no order sent and the market closed.

@@ -42,6 +42,11 @@
 // Usage:
 //
 //	go run ./internal/cmd/store-compat [-previous REV] [-candidate REV] [-keep]
+//
+// With -work it runs no store check. It reports what the two builds save and
+// use over one scripted day instead (work.go):
+//
+//	go run ./internal/cmd/store-compat -work [-previous REV] [-candidate REV] [-busy 3m] [-quiet 3m] [-raw FILE]
 package main
 
 import (
@@ -92,12 +97,21 @@ func main() {
 	previous := flag.String("previous", "", "the previous build's revision (default: the nearest v* tag of HEAD; before an install, the running build's commit)")
 	candidate := flag.String("candidate", "", "the candidate's revision (default: the working tree)")
 	keep := flag.Bool("keep", false, "keep the scratch directory")
+	work := flag.Bool("work", false, "compare what the two builds save and use over one scripted day, each on a store of its own, and run no store check")
+	busy := flag.Duration("busy", 3*time.Minute, "with -work: how long the market is open and busy")
+	quiet := flag.Duration("quiet", 3*time.Minute, "with -work: how long the market is closed and quiet")
+	raw := flag.String("raw", "", "with -work: also write every run's counts to this file as JSON")
 	flag.Parse()
 	// A gate that is cut short leaves no daemon running and no scratch
 	// directory behind.
 	abandon := func(why string) {
 		if p := running.Load(); p != nil {
 			_ = p.Kill()
+		}
+		for i := range workProcesses {
+			if p := workProcesses[i].Load(); p != nil {
+				_ = p.Kill()
+			}
 		}
 		if root := scratch.Load(); root != nil && !*keep {
 			_ = os.RemoveAll(*root)
@@ -109,6 +123,13 @@ func main() {
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 	go func() { abandon(fmt.Sprintf("stopped by %s", <-signals)) }()
+	if *work {
+		if err := runWork(*previous, *candidate, *busy, *quiet, *raw, *keep); err != nil {
+			fmt.Fprintln(os.Stderr, "work-compare: FAIL:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(*previous, *candidate, *keep); err != nil {
 		fmt.Fprintln(os.Stderr, "store-compat: FAIL:", err)
 		os.Exit(1)
@@ -156,7 +177,7 @@ func run(previous, candidate string, keep bool) error {
 	if !keep {
 		defer os.RemoveAll(root)
 	}
-	prevBin, err := build(previous, filepath.Join(root, "prev"))
+	prevBin, err := build(previous, filepath.Join(root, "prev"), false)
 	if err != nil {
 		return fmt.Errorf("build %s: %w", previous, err)
 	}
@@ -164,7 +185,7 @@ func run(previous, candidate string, keep bool) error {
 	if candidate != "" {
 		candLabel = candidate
 	}
-	candBin, err := build(candidate, filepath.Join(root, "cand"))
+	candBin, err := build(candidate, filepath.Join(root, "cand"), false)
 	if err != nil {
 		return fmt.Errorf("build %s: %w", candLabel, err)
 	}
@@ -318,7 +339,9 @@ func sameCommit(previous, candidate string) (bool, error) {
 }
 
 // build compiles canary-sim at rev (the working tree when empty) into dir.
-func build(rev, dir string) (string, error) {
+// With trading it also builds the command-line client beside it, both with
+// the trading tag, as the work comparison's script needs.
+func build(rev, dir string, trading bool) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
@@ -368,6 +391,9 @@ func build(rev, dir string) (string, error) {
 		}
 	}
 	cmd := exec.Command("go", "build", "-buildvcs=false", "-o", bin, "./cmd/canary-sim")
+	if trading {
+		cmd = exec.Command("go", "build", "-buildvcs=false", "-tags", "trading", "-o", dir+string(filepath.Separator), "./cmd/canary-sim", "./cmd/canary")
+	}
 	cmd.Dir = src
 	if out, err := cmd.CombinedOutput(); err != nil {
 		if rev != "" {
