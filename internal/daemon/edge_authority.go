@@ -547,15 +547,19 @@ func (s *Server) saveEdgeBarCache(ctx context.Context, cache decisioncloses.Edge
 	return s.replaceEdgeStateDocument(ctx, edgeBarCacheStateKind, raw)
 }
 
+// replaceEdgeStateDocument saves raw as the document of kind, whatever is
+// stored. It asks the store for the stored revision and digest only, never
+// for the document, which can be megabytes; and it writes nothing when raw is
+// what is stored already, byte for byte.
 func (s *Server) replaceEdgeStateDocument(ctx context.Context, kind string, raw []byte) error {
+	digest := sha256.Sum256(raw)
 	for range 4 {
-		doc, ok, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, kind)
+		expected, stored, ok, err := s.coreStore.StateDocumentDigest(ctx, stateio.DaemonStateScope, kind)
 		if err != nil {
 			return err
 		}
-		expected := int64(0)
-		if ok {
-			expected = doc.Revision
+		if ok && stored == digest {
+			return nil
 		}
 		_, err = s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: kind, ExpectedRevision: expected, JSON: raw})
 		if err == nil {
