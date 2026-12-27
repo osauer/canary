@@ -1,8 +1,8 @@
 diff --git a/internal/app/live/service.go b/internal/app/live/service.go
 --- a/internal/app/live/service.go
 +++ b/internal/app/live/service.go
-@@ -922,7 +922,6 @@
- func (s *Service) publishSnapshot(now time.Time, snap Snapshot, errors []SourceError, events []Event) Snapshot {
+@@ -968,7 +968,6 @@
+ func (s *Service) publishSnapshot(now time.Time, snap Snapshot, errors []SourceError, events []Event, wanted bool) Snapshot {
  	s.mu.Lock()
  	defer s.mu.Unlock()
 -	snap.Quotes = cloneMarketQuotes(s.snapshot.Quotes)

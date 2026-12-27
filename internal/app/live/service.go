@@ -9,6 +9,7 @@ package live
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -47,10 +48,13 @@ type Service struct {
 	alertMu        sync.Mutex
 	mu             sync.Mutex
 	snapshot       Snapshot
-	hashes         map[string]string
-	lastEventAt    map[string]time.Time
+	hashes         map[string][sha256.Size]byte
 	quoteRevisions map[string]uint64
 	subs           map[chan Event]struct{}
+	// viewedAt is when a page last asked for the snapshot; wake starts the
+	// next refresh at once when someone starts watching.
+	viewedAt       time.Time
+	wake           chan struct{}
 	nextStress     time.Time
 	nextNudges     time.Time
 	alertAuthority AlertSnapshotAuthority
@@ -236,6 +240,10 @@ const (
 	SourceReasonPersistenceUnavailable = "persistence_unavailable"
 	publicSourceUnavailableMessage     = "Source temporarily unavailable."
 	nudgesPollEvery                    = time.Minute
+	// viewerLinger is how long a page that read the snapshot without the event
+	// stream still counts as watching: it covers a reconnect, and the pages
+	// that refresh by asking again.
+	viewerLinger = 30 * time.Second
 )
 
 var (
@@ -270,8 +278,8 @@ func New(client daemonclient.Client, pollEvery, stressEvery time.Duration) *Serv
 		pollEvery:   pollEvery,
 		stressEvery: stressEvery,
 		now:         time.Now,
-		hashes:      map[string]string{},
-		lastEventAt: map[string]time.Time{},
+		hashes:      map[string][sha256.Size]byte{},
+		wake:        make(chan struct{}, 1),
 		subs:        map[chan Event]struct{}{},
 		snapshot: Snapshot{Sources: map[string]SourceMeta{
 			"account":          {State: SourceStateNotObserved, Reason: SourceReasonNotObserved},
@@ -339,23 +347,70 @@ func sourceUnavailableWithReason(prior SourceMeta, now time.Time, reason string)
 }
 
 // Start performs initial refreshes, starts quote and alert-freshness workers,
-// and blocks on periodic polling until ctx is canceled. Cancellation closes all
-// subscriber channels.
+// and blocks on periodic polling until ctx is canceled: at the poll cadence
+// while someone watches, otherwise only when the one-minute reads that alerts
+// need are due. Cancellation closes all subscriber channels.
 func (s *Service) Start(ctx context.Context) {
 	go s.runAlertFreshnessGuard(ctx)
 	_ = s.pollStatus(ctx)
 	s.startMarketQuoteStreams(ctx)
-	_ = s.PollOnce(ctx)
-	t := time.NewTicker(s.pollEvery)
-	defer t.Stop()
 	for {
+		started := s.now()
+		s.refresh(ctx)
+		t := time.NewTimer(s.untilNextRefresh(started))
 		select {
 		case <-ctx.Done():
+			t.Stop()
 			s.closeSubscribers()
 			return
 		case <-t.C:
-			_ = s.PollOnce(ctx)
+		case <-s.wake:
+			t.Stop()
 		}
+	}
+}
+
+// untilNextRefresh is how long to wait after the refresh that began at started.
+func (s *Service) untilNextRefresh(started time.Time) time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	next := started.Add(s.pollEvery)
+	if !s.watchedLocked(now) {
+		due := s.nextStress
+		if s.nextNudges.Before(due) {
+			due = s.nextNudges
+		}
+		if due.After(next) {
+			next = due
+		}
+	}
+	return max(0, next.Sub(now))
+}
+
+// watchedLocked requires s.mu.
+func (s *Service) watchedLocked(now time.Time) bool {
+	since := now.Sub(s.viewedAt)
+	return len(s.subs) > 0 || !s.viewedAt.IsZero() && since >= 0 && since < viewerLinger
+}
+
+// Viewed records that a page asked for the snapshot. The first one after a
+// quiet spell starts a refresh at once.
+func (s *Service) Viewed() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.wakeUnlessWatchedLocked()
+	s.viewedAt = s.now()
+}
+
+// wakeUnlessWatchedLocked requires s.mu and runs before the new viewer counts.
+func (s *Service) wakeUnlessWatchedLocked() {
+	if s.watchedLocked(s.now()) {
+		return
+	}
+	select {
+	case s.wake <- struct{}{}:
+	default:
 	}
 }
 
@@ -383,7 +438,7 @@ func (s *Service) pollStatus(ctx context.Context) Snapshot {
 		}
 	}
 
-	return s.publishSnapshot(now, snap, errors, events)
+	return s.publishSnapshot(now, snap, errors, events, true)
 }
 
 func (s *Service) startMarketQuoteStreams(ctx context.Context) {
@@ -419,6 +474,13 @@ func (s *Service) runMarketQuoteStream(ctx context.Context, item marketQuoteCont
 // explicit source failure metadata, publishes change/full-snapshot events, and
 // returns a cloned post-poll view.
 func (s *Service) PollOnce(ctx context.Context) Snapshot {
+	return s.poll(ctx, true)
+}
+
+func (s *Service) refresh(ctx context.Context) { s.poll(ctx, false) }
+
+// poll is one refresh; the copy of the result is made only when it is wanted.
+func (s *Service) poll(ctx context.Context, wanted bool) Snapshot {
 	s.pollMu.Lock()
 	defer s.pollMu.Unlock()
 	now := s.now().UTC()
@@ -433,7 +495,7 @@ func (s *Service) PollOnce(ctx context.Context) Snapshot {
 
 	p.readBrokerState(ctx)
 	if len(p.events) > 0 {
-		p.snap = s.publishSnapshot(now, p.snap, p.errs, p.events)
+		p.snap = s.publishSnapshot(now, p.snap, p.errs, p.events, true)
 		p.events = nil
 	}
 	p.readMarketState(ctx)
@@ -451,7 +513,7 @@ func (s *Service) PollOnce(ctx context.Context) Snapshot {
 		s.mu.Unlock()
 	}
 
-	return s.publishSnapshot(now, p.snap, p.errs, p.events)
+	return s.publishSnapshot(now, p.snap, p.errs, p.events, wanted)
 }
 
 // pollRun is one refresh in progress: the snapshot being updated, and the
@@ -895,14 +957,15 @@ func (s *Service) PollNudgesOnce(ctx context.Context) Snapshot {
 	s.mu.Lock()
 	s.nextNudges = now.Add(nudgesPollEvery)
 	s.mu.Unlock()
-	return s.publishSnapshot(now, snap, snap.Errors, events)
+	return s.publishSnapshot(now, snap, snap.Errors, events, true)
 }
 
 // publishSnapshot commits a poll while preserving independently updated quotes
 // and alerts. Commit and event fanout share the lock with stream updates, so a
 // queued poll event cannot roll a subscriber back after a newer stream event.
-// The returned working copy shares no mutable maps with the published value.
-func (s *Service) publishSnapshot(now time.Time, snap Snapshot, errors []SourceError, events []Event) Snapshot {
+// The returned working copy, made only when wanted, shares no mutable maps with
+// the published value; neither does the copy subscribers get, if there are any.
+func (s *Service) publishSnapshot(now time.Time, snap Snapshot, errors []SourceError, events []Event, wanted bool) Snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	snap.Quotes = cloneMarketQuotes(s.snapshot.Quotes)
@@ -917,17 +980,18 @@ func (s *Service) publishSnapshot(now time.Time, snap Snapshot, errors []SourceE
 	snap.Errors = errors
 	snap.Version = s.snapshot.Version + 1
 	s.snapshot = snap
-	published := cloneSnapshot(s.snapshot)
-	working := cloneSnapshot(s.snapshot)
-
-	events = append(events, Event{Type: "snapshot", Data: published})
-	for _, ev := range events {
-		if ev.Type == "market_quotes" {
-			ev.Data = cloneMarketQuotes(s.snapshot.Quotes)
+	if len(s.subs) > 0 {
+		for _, ev := range append(events, Event{Type: "snapshot", Data: cloneSnapshot(s.snapshot)}) {
+			if ev.Type == "market_quotes" {
+				ev.Data = cloneMarketQuotes(s.snapshot.Quotes)
+			}
+			s.publishLocked(ev)
 		}
-		s.publishLocked(ev)
 	}
-	return working
+	if !wanted {
+		return Snapshot{}
+	}
+	return cloneSnapshot(s.snapshot)
 }
 
 type marketQuoteContract struct {
@@ -1130,8 +1194,7 @@ func (s *Service) applyMarketQuoteFrame(label string, frame rpc.Frame) {
 		}
 		s.snapshot.Quotes.Errors[label] = frame.Error.Code + ": " + frame.Error.Message
 		s.snapshot.Quotes.AsOf = now
-		out := cloneMarketQuotes(s.snapshot.Quotes)
-		s.publishLocked(Event{Type: "market_quotes", Data: out})
+		s.publishQuotesLocked()
 		return
 	}
 
@@ -1185,8 +1248,15 @@ func (s *Service) applyMarketQuoteFrame(label string, frame rpc.Frame) {
 	}
 	s.snapshot.Quotes.Quotes[label] = quote
 	s.snapshot.Quotes.AsOf = now
-	out := cloneMarketQuotes(s.snapshot.Quotes)
-	s.publishLocked(Event{Type: "market_quotes", Data: out})
+	s.publishQuotesLocked()
+}
+
+// publishQuotesLocked requires s.mu. Quotes tick all day; without a subscriber
+// no copy is made.
+func (s *Service) publishQuotesLocked() {
+	if len(s.subs) > 0 {
+		s.publishLocked(Event{Type: "market_quotes", Data: cloneMarketQuotes(s.snapshot.Quotes)})
+	}
 }
 
 func (s *Service) applyMarketQuoteError(label string, err error) {
@@ -1202,8 +1272,7 @@ func (s *Service) applyMarketQuoteError(label string, err error) {
 	}
 	s.snapshot.Quotes.Errors[label] = err.Error()
 	s.snapshot.Quotes.AsOf = now
-	out := cloneMarketQuotes(s.snapshot.Quotes)
-	s.publishLocked(Event{Type: "market_quotes", Data: out})
+	s.publishQuotesLocked()
 }
 
 // advanceQuoteRevision requires s.mu and orders observations independently of
@@ -1418,6 +1487,7 @@ func staleAlertCandidateSnapshot(now time.Time, snapshot *rpc.AlertCandidateSnap
 func (s *Service) Subscribe() (<-chan Event, func()) {
 	ch := make(chan Event, 32)
 	s.mu.Lock()
+	s.wakeUnlessWatchedLocked()
 	s.subs[ch] = struct{}{}
 	s.mu.Unlock()
 	release := func() {
@@ -1434,7 +1504,6 @@ func (s *Service) Subscribe() (<-chan Event, func()) {
 // publishLocked requires s.mu so cache commits and subscriber events have the
 // same ordering. Fanout is non-blocking even for a slow subscriber.
 func (s *Service) publishLocked(ev Event) {
-	s.lastEventAt[ev.Type] = s.now().UTC()
 	for ch := range s.subs {
 		select {
 		case ch <- ev:
@@ -1457,7 +1526,7 @@ func (s *Service) changed(key string, value any) bool {
 	if err != nil {
 		return true
 	}
-	hash := string(b)
+	hash := sha256.Sum256(b)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.hashes[key] == hash {

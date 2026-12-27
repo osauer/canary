@@ -375,11 +375,13 @@ func bootstrapBroker(snapshot live.Snapshot) string {
 
 func (h *handler) handleBootstrap(w nethttp.ResponseWriter, r *nethttp.Request) {
 	vapid, _ := h.deps.Store.VAPID()
+	h.deps.Live.Viewed()
+	snapshot := h.deps.Live.Snapshot()
 	writeJSON(w, map[string]any{
 		"version":          h.deps.Version,
 		"public_url":       h.deps.PublicURL,
-		"snapshot":         h.deps.Live.Snapshot(),
-		"broker":           bootstrapBroker(h.deps.Live.Snapshot()),
+		"snapshot":         snapshot,
+		"broker":           bootstrapBroker(snapshot),
 		"settings":         h.settingsSnapshot(r.Context()),
 		"alert_settings":   h.deps.Store.AlertSettings(),
 		"alerts":           h.alertDTO(),
@@ -570,6 +572,7 @@ func writeDaemonSettingsError(w nethttp.ResponseWriter, err error) {
 }
 
 func (h *handler) handleSnapshot(w nethttp.ResponseWriter, _ *nethttp.Request) {
+	h.deps.Live.Viewed()
 	writeJSON(w, h.deps.Live.Snapshot())
 }
 
