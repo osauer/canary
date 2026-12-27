@@ -158,7 +158,8 @@ func LocalIdentity() Identity {
 // leaves the machine must also drop: money figures, host names, home paths
 // and the machine's own identity.
 type Redactor struct {
-	Identity Identity
+	home     string
+	words    []wordMask
 	Holdings Holdings
 	outbound bool
 }
@@ -168,7 +169,7 @@ func Monitor(held Holdings) Redactor { return Redactor{Holdings: held} }
 
 // Outbound is the rule set for text that leaves the machine.
 func Outbound(id Identity, held Holdings) Redactor {
-	return Redactor{Identity: id, Holdings: held, outbound: true}
+	return Redactor{home: id.Home, words: identityMasks(id), Holdings: held, outbound: true}
 }
 
 // Text applies the rules to free text: account ids, sensitive key=value
@@ -178,7 +179,12 @@ func Outbound(id Identity, held Holdings) Redactor {
 // machine's identity; then collapses whitespace.
 func (r Redactor) Text(message string) string {
 	if r.outbound {
-		message = maskIdentity(message, r.Identity)
+		if r.home != "" {
+			message = strings.ReplaceAll(message, r.home, "~")
+		}
+		for _, word := range r.words {
+			message = word.replace(message)
+		}
 	}
 	message = accountPattern.ReplaceAllString(message, "[account]")
 	message = sensitiveField.ReplaceAllString(message, "$1=[redacted]")
@@ -213,41 +219,50 @@ func (r Redactor) Text(message string) string {
 	return spacePattern.ReplaceAllString(strings.TrimSpace(message), " ")
 }
 
-// maskIdentity replaces the exact home path, host names and user name. The
-// home path goes first so its user segment is gone before the bare user
-// name is masked; a one-letter name is left alone, it would mask every
-// word carrying that letter.
-func maskIdentity(message string, id Identity) string {
-	if id.Home != "" {
-		message = strings.ReplaceAll(message, id.Home, "~")
-	}
-	for _, host := range append([]string{id.Hostname}, id.Hosts...) {
-		host = strings.TrimSpace(host)
-		if host == "" || host == "localhost" || host == "127.0.0.1" {
-			continue
-		}
-		message = replaceWord(message, host, "[host]")
-		if short, _, ok := strings.Cut(host, "."); ok && len(short) > 2 {
-			message = replaceWord(message, short, "[host]")
-		}
-	}
-	if len(id.User) > 1 {
-		message = replaceWord(message, id.User, "[user]")
-	}
-	return message
+// wordMask replaces one word wherever it stands on its own, whatever its
+// case: "Oliver" in prose, "oliver" in a path, "OLIVER" in a shouted log.
+type wordMask struct {
+	pattern *regexp.Regexp
+	with    string
 }
 
-// replaceWord replaces word wherever it stands on its own, whatever its
-// case: "Oliver" in prose, "oliver" in a path, "OLIVER" in a shouted log.
-func replaceWord(message, word, with string) string {
-	re := regexp.MustCompile(`(?i)(^|[^A-Za-z0-9_])` + regexp.QuoteMeta(word) + `($|[^A-Za-z0-9_])`)
+func newWordMask(word, with string) wordMask {
+	return wordMask{
+		pattern: regexp.MustCompile(`(?i)(^|[^A-Za-z0-9_])` + regexp.QuoteMeta(word) + `($|[^A-Za-z0-9_])`),
+		with:    "${1}" + with + "${2}",
+	}
+}
+
+func (m wordMask) replace(message string) string {
 	for {
-		next := re.ReplaceAllString(message, "${1}"+with+"${2}")
+		next := m.pattern.ReplaceAllString(message, m.with)
 		if next == message {
 			return message
 		}
 		message = next
 	}
+}
+
+// identityMasks are the masks for the host names and then the user name, in
+// the order Text applies them. Text replaces the home path before them, so its
+// user segment is gone before the bare user name is masked; a one-letter name
+// is left alone, it would mask every word carrying that letter.
+func identityMasks(id Identity) []wordMask {
+	var masks []wordMask
+	for _, host := range append([]string{id.Hostname}, id.Hosts...) {
+		host = strings.TrimSpace(host)
+		if host == "" || host == "localhost" || host == "127.0.0.1" {
+			continue
+		}
+		masks = append(masks, newWordMask(host, "[host]"))
+		if short, _, ok := strings.Cut(host, "."); ok && len(short) > 2 {
+			masks = append(masks, newWordMask(short, "[host]"))
+		}
+	}
+	if len(id.User) > 1 {
+		masks = append(masks, newWordMask(id.User, "[user]"))
+	}
+	return masks
 }
 
 // orderRefs replaces the number of every broker order reference with
