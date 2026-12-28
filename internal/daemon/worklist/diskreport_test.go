@@ -17,8 +17,8 @@ import (
 // lines, the event among them.
 func diskReport(t *testing.T, dir, name, command, event string, end time.Time, megabytes float64, seconds int) {
 	t.Helper()
-	body := fmt.Sprintf("Date/Time:        %s\nEnd time:         %s\nOS Version:       synthetic\n\nCommand:          %s\nPath:             /Users/USER/*/%s\nPID:              1\n\nEvent:            %s\nAction taken:     none\nWrites:           %.2f MB of file backed memory dirtied over %d seconds (1.00 KB per second average), exceeding limit of 24.86 KB per second over 86400 seconds\nWrites limit:     2147.48 MB\n",
-		end.Add(-time.Minute).Format("2006-01-02 15:04:05.000 -0700"), end.Format("2006-01-02 15:04:05.000 -0700"), command, command, event, megabytes, seconds)
+	body := fmt.Sprintf("Date/Time:        %s\nEnd time:         %s\nOS Version:       synthetic\n\nCommand:          %s\nPath:             /Users/USER/*/%s\nPID:              1\n\nEvent:            %s\nAction taken:     none\nWrites:           %.2f MB of file backed memory dirtied over %d seconds (1.00 KB per second average), exceeding limit of 24.86 KB per second over %d seconds\nWrites limit:     2147.48 MB\n",
+		end.Add(-time.Minute).Format("2006-01-02 15:04:05.000 -0700"), end.Format("2006-01-02 15:04:05.000 -0700"), command, command, event, megabytes, seconds, int((24*time.Hour)/time.Second))
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
