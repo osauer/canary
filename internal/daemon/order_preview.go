@@ -308,6 +308,9 @@ type orderPreviewRun struct {
 	// The request. A bond named by identifier sets p.Quantity once its line
 	// is resolved.
 	p rpc.OrderPreviewParams
+	// rules is the Rulebook evaluation a basket's legs share; nil reads the
+	// current one.
+	rules func() *rpc.RulesResult
 
 	// The gate and what the token may do.
 	status      rpc.TradingStatus
@@ -375,10 +378,17 @@ type orderPreviewRun struct {
 // trading-control generation before the request is worked on, and the order
 // and fill binding before the position is read.
 func (s *Server) previewOrder(ctx context.Context, p rpc.OrderPreviewParams) (*rpc.OrderPreviewResult, error) {
+	return s.previewOrderWithRules(ctx, p, nil)
+}
+
+// previewOrderWithRules is previewOrder with the Rulebook evaluation its
+// warnings are taken from; nil reads the current one. Only a basket passes
+// its own (basketRules): the evaluation warns and never refuses.
+func (s *Server) previewOrderWithRules(ctx context.Context, p rpc.OrderPreviewParams, rules func() *rpc.RulesResult) (*rpc.OrderPreviewResult, error) {
 	if s == nil {
 		return nil, ErrTradingDisabled
 	}
-	pv := &orderPreviewRun{p: p}
+	pv := &orderPreviewRun{p: p, rules: rules}
 	if err := s.previewTradingStatus(pv); err != nil {
 		return nil, err
 	}

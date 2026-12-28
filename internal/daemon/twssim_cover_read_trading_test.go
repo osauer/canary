@@ -194,15 +194,15 @@ func TestSimulatedTWSALaterLegSeesTheFillThatTookTheOtherCover(t *testing.T) {
 		return reduction.Candidate{}
 	}
 	call, shares := leg(longID), leg(planSYNA)
-	if got, _ := d.srv.reduceLegPrepare(t.Context(), shares, 0, ""); len(got.Blockers) > 0 {
+	if got, _ := d.srv.reduceLegPrepare(t.Context(), shares, 0, "", nil); len(got.Blockers) > 0 {
 		t.Fatalf("the shares while the long call still covers: %+v", got.Blockers)
 	}
-	sold := d.srv.reduceLegSubmit(t.Context(), call, 0, rpc.OrderOriginAgent, "")
+	sold := d.srv.reduceLegSubmit(t.Context(), call, 0, rpc.OrderOriginAgent, "", nil)
 	if !sold.Placed {
 		t.Fatalf("the sale of the long call: %+v", sold.Blockers)
 	}
 	d.waitStatus(sold.OrderRef, func(v rpc.OrderView) bool { return v.Status == "Filled" })
-	got := d.srv.reduceLegSubmit(t.Context(), shares, 0, rpc.OrderOriginAgent, "")
+	got := d.srv.reduceLegSubmit(t.Context(), shares, 0, rpc.OrderOriginAgent, "", nil)
 	if got.Placed || len(got.Blockers) == 0 || !strings.Contains(got.Blockers[0].Message, "would leave 1 short call on SYNA uncovered") {
 		t.Fatalf("the shares after the long call was sold: placed %v, blockers %+v; want the uncovered-short refusal", got.Placed, got.Blockers)
 	}

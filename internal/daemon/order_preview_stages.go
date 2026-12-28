@@ -614,9 +614,16 @@ func (s *Server) previewStockAdd(ctx context.Context, pv *orderPreviewRun) error
 // previewRulebookWarnings reads the canonical Rulebook warnings for the draft
 // before previewMintToken checks the trading-control generation, so a freeze
 // committed while the Rulebook evaluates still refuses the preview without
-// minting a token or recording a previewed event.
+// minting a token or recording a previewed event. A basket's legs share one
+// evaluation; the warnings are always this draft's and this position's own.
 func (s *Server) previewRulebookWarnings(ctx context.Context, pv *orderPreviewRun) {
-	pv.rulebookWarnings = ruleresult.PreviewWarnings(s.rulesForPreview(ctx), pv.draft, pv.position)
+	var rules *rpc.RulesResult
+	if pv.rules != nil {
+		rules = pv.rules()
+	} else {
+		rules = s.rulesForPreview(ctx)
+	}
+	pv.rulebookWarnings = ruleresult.PreviewWarnings(rules, pv.draft, pv.position)
 }
 
 // previewMintToken signs the preview. Immediately before, it refuses when the

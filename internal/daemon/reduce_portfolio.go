@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
@@ -31,7 +32,7 @@ func legContext(parent context.Context, timeoutMs int) (context.Context, context
 	budget := max(time.Duration(timeoutMs)*time.Millisecond, 15*time.Second)
 	budget = min(budget, 30*time.Second)
 	if dl, ok := parent.Deadline(); ok {
-		budget = min(budget, time.Until(dl)-500*time.Millisecond)
+		budget = min(budget, time.Until(dl)-basketAnswerReserve)
 	}
 	if budget <= 0 {
 		ctx, cancel := context.WithCancel(parent)
@@ -41,15 +42,57 @@ func legContext(parent context.Context, timeoutMs int) (context.Context, context
 	return context.WithTimeout(parent, budget)
 }
 
+// basketAnswerReserve is the end of the basket's time kept for its answer: no
+// leg works in it.
+const basketAnswerReserve = 500 * time.Millisecond
+
+// basketTimeUp reports a basket with no time left for a leg.
+func basketTimeUp(ctx context.Context) bool {
+	deadline, ok := ctx.Deadline()
+	return ctx.Err() != nil || ok && time.Until(deadline) <= basketAnswerReserve
+}
+
+// basketTimeUpBlocker is the refusal of a leg the basket had no time for. It
+// is only for a leg whose order was never handed to the broker write path.
+func basketTimeUpBlocker() rpc.TradingBlocker {
+	return rpc.TradingBlocker{Code: "basket_time_up", Message: "the basket's time ran out before this leg's turn; nothing was sent for it", Action: "Preview the legs that are left and submit them again."}
+}
+
+// basketTimeNote names the basket's end as the cause of a leg refused under
+// way, whose check then failed on whatever it was waiting for. The refusal
+// keeps its code, and an order that may have reached the broker its words.
+func basketTimeNote(ctx context.Context, b rpc.TradingBlocker) rpc.TradingBlocker {
+	if basketTimeUp(ctx) && (b.Code == "preview_failed" || b.Code == "submit_failed") {
+		b.Message = "the basket's time ran out during this leg; its order was not sent: " + b.Message
+	}
+	return b
+}
+
+// basketRules is the Rulebook evaluation the legs of one basket share: read
+// when the first leg needs it, once, within one leg's time. Every fill makes
+// the kept evaluation obsolete, and each leg evaluated the whole book again
+// for warnings that never refuse an order.
+func (s *Server) basketRules(ctx context.Context, timeoutMs int) func() *rpc.RulesResult {
+	return sync.OnceValue(func() *rpc.RulesResult {
+		rulesCtx, cancel := legContext(ctx, timeoutMs)
+		defer cancel()
+		return s.rulesForPreview(rulesCtx)
+	})
+}
+
 // reduceLegPrepare sizes and previews one candidate through the gated order
 // path. It returns the leg (with disclosure + per-leg blockers) and, when the
 // leg is submit-eligible, the raw preview so the caller can redeem its token.
 // A nil preview means the leg is terminal (blocked/not eligible) — never
-// placed.
-func (s *Server) reduceLegPrepare(ctx context.Context, c reduction.Candidate, timeoutMs int, adaptive string) (rpc.TradeProposalReduceLeg, *rpc.OrderPreviewResult) {
+// placed. rules is the basket's shared Rulebook evaluation (basketRules).
+func (s *Server) reduceLegPrepare(ctx context.Context, c reduction.Candidate, timeoutMs int, adaptive string, rules func() *rpc.RulesResult) (rpc.TradeProposalReduceLeg, *rpc.OrderPreviewResult) {
 	leg := reduction.LegBase(c)
 	if len(c.Blockers) > 0 {
 		leg.Blockers = c.Blockers
+		return leg, nil
+	}
+	if basketTimeUp(ctx) {
+		leg.Blockers = []rpc.TradingBlocker{basketTimeUpBlocker()}
 		return leg, nil
 	}
 	// A leg never sells beyond what Canary's own working orders leave of the
@@ -87,9 +130,9 @@ func (s *Server) reduceLegPrepare(ctx context.Context, c reduction.Candidate, ti
 	}
 	legCtx, cancel := legContext(ctx, timeoutMs)
 	defer cancel()
-	preview, err := s.previewOrder(legCtx, prep.Params)
+	preview, err := s.previewOrderWithRules(legCtx, prep.Params, rules)
 	if err != nil {
-		leg.Blockers = []rpc.TradingBlocker{{Code: "preview_failed", Message: err.Error(), Action: "Refresh positions and preview again."}}
+		leg.Blockers = []rpc.TradingBlocker{basketTimeNote(ctx, rpc.TradingBlocker{Code: "preview_failed", Message: err.Error(), Action: "Refresh positions and preview again."})}
 		return leg, nil
 	}
 	leg.Notional = preview.Notional
@@ -113,16 +156,20 @@ func (s *Server) reduceLegPrepare(ctx context.Context, c reduction.Candidate, ti
 	return leg, preview
 }
 
-func (s *Server) reduceLegSubmit(ctx context.Context, c reduction.Candidate, timeoutMs int, origin, adaptive string) rpc.TradeProposalReduceLeg {
-	leg, preview := s.reduceLegPrepare(ctx, c, timeoutMs, adaptive)
+func (s *Server) reduceLegSubmit(ctx context.Context, c reduction.Candidate, timeoutMs int, origin, adaptive string, rules func() *rpc.RulesResult) rpc.TradeProposalReduceLeg {
+	leg, preview := s.reduceLegPrepare(ctx, c, timeoutMs, adaptive, rules)
 	if preview == nil {
 		return leg // terminal: blocked or not submit-eligible; nothing placed
+	}
+	if basketTimeUp(ctx) {
+		leg.Blockers = []rpc.TradingBlocker{basketTimeUpBlocker()}
+		return leg
 	}
 	legCtx, cancel := legContext(ctx, timeoutMs)
 	defer cancel()
 	place, err := s.proposalPlaceOrder(legCtx, rpc.OrderPlaceParams{PreviewToken: preview.PreviewToken, TimeoutMs: timeoutMs, Origin: origin})
 	if err != nil {
-		leg.Blockers = []rpc.TradingBlocker{reducePlaceBlocker(err)}
+		leg.Blockers = []rpc.TradingBlocker{basketTimeNote(ctx, reducePlaceBlocker(err))}
 		return leg
 	}
 	leg.Placed = place.Accepted
@@ -145,12 +192,13 @@ func (s *Server) reducePortfolioPreview(ctx context.Context, p rpc.TradeProposal
 	if err != nil || !ok {
 		return res, err
 	}
+	rules := s.basketRules(ctx, p.TimeoutMs)
 	for _, c := range cands {
 		if p.PlanOnly {
 			res.Legs = append(res.Legs, reduction.PlanLeg(c))
 			continue
 		}
-		leg, preview := s.reduceLegPrepare(ctx, c, p.TimeoutMs, adaptive)
+		leg, preview := s.reduceLegPrepare(ctx, c, p.TimeoutMs, adaptive, rules)
 		if preview != nil {
 			// The signed token leaves with the preview so the exact leg can
 			// be submitted later; a leg that is not submit-eligible has none.
@@ -254,8 +302,9 @@ func (s *Server) reducePortfolioSubmit(ctx context.Context, p rpc.TradeProposalR
 	if !ok {
 		return res, nil
 	}
+	rules := s.basketRules(ctx, p.TimeoutMs)
 	for _, c := range cands {
-		res.Legs = append(res.Legs, s.reduceLegSubmit(ctx, c, p.TimeoutMs, p.Origin, adaptive))
+		res.Legs = append(res.Legs, s.reduceLegSubmit(ctx, c, p.TimeoutMs, p.Origin, adaptive, rules))
 	}
 	reduction.Aggregate(res, true)
 	res.RequestRef = strings.TrimSpace(p.RequestRef)
@@ -327,6 +376,11 @@ func (s *Server) reducePortfolioSubmitTokens(ctx context.Context, p rpc.TradePro
 			continue
 		}
 		seen[token] = struct{}{}
+		if basketTimeUp(ctx) {
+			payload, blockers := s.reduceVerifyToken(token)
+			res.Legs = append(res.Legs, reduceLegFromTokenOutcome(reduceTokenOutcome{payload: payload, verified: len(blockers) == 0, blockers: []rpc.TradingBlocker{basketTimeUpBlocker()}}))
+			continue
+		}
 		res.Legs = append(res.Legs, reduceLegFromTokenOutcome(s.reduceTokenLeg(ctx, token, pos, p.TimeoutMs, p.Origin, locks.Resolve(pos).Locked)))
 	}
 	reduction.Aggregate(res, true)

@@ -14,7 +14,7 @@ func TestReduceWorkingCommitmentScalesReportedRelief(t *testing.T) {
 	row := reduceTestOptionRow(5)
 	srv, _ := newReducePreviewTestServer(t, row)
 	appendReduceComboReservation(t, srv, 4, 4, []rpc.StrategyOrderLeg{{Contract: rpc.ContractParams{ConID: row.ConID}, Ratio: -1, Action: rpc.OrderActionSell}})
-	leg, preview := srv.reduceLegPrepare(t.Context(), reduction.Candidate{Row: row, Qty: 2, DollarDelta: 6250, AllocatedDollars: 2500}, 0, "")
+	leg, preview := srv.reduceLegPrepare(t.Context(), reduction.Candidate{Row: row, Qty: 2, DollarDelta: 6250, AllocatedDollars: 2500}, 0, "", nil)
 	if preview == nil || leg.ReduceQuantity != 1 {
 		t.Fatalf("fixture: preview=%v leg=%+v", preview != nil, leg)
 	}
