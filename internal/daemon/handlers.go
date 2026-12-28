@@ -34,6 +34,32 @@ func (s *Server) handlePositionsListCaptured(ctx context.Context, req *rpc.Reque
 	return s.handlePositionsListCapturedForScope(ctx, req, portfolioHealth, s.currentBrokerStateScope())
 }
 
+// heldBookRows takes the held rows of one broker scope from the portfolio
+// stream as it stands, with the authority the stream's health gives them. It
+// asks the broker nothing, so the rows carry no quote, Greek or exchange rate.
+// Every IBKR positions read starts here, so that a read of the rows alone and
+// the full list judge the account and the stream alike. conIDs maps
+// holdings.RowKey to the contract id; it is nil when the rows are withheld
+// because the account is unresolved or they are not its own.
+func heldBookRows(reads broker.Positions, scope stateio.BrokerScope, wantSym, wantType string) (res *rpc.PositionsResult, conIDs map[string]int, health ibkrlib.PortfolioStreamHealth, err error) {
+	positions, receipt, err := reads.Positions()
+	if err != nil {
+		return nil, nil, health, err
+	}
+	// The daemon classifies the receipt on the client's own type, which the
+	// seam's PositionsHealth mirrors field for field.
+	health = brokerIBKR.StreamHealth(receipt)
+	if !brokerScopeConcrete(scope) {
+		return newPositionsResult(scope, health, time.Now().UTC()), nil, health, nil
+	}
+	if !positionsMatchBrokerScope(positions, scope) {
+		health.ScopeConflictAt = time.Now().UTC()
+		return newPositionsResult(scope, health, time.Now().UTC()), nil, health, nil
+	}
+	res = newPositionsResult(scope, health, time.Now().UTC())
+	return res, holdings.AppendRows(res, positions, wantSym, wantType), health, nil
+}
+
 // handlePositionsListCapturedForScope reads, enriches and values the book for
 // one broker scope. The caller's portfolioHealth receives the stream health the
 // rows were read under.
@@ -62,34 +88,18 @@ func (s *Server) handlePositionsListCapturedForScope(ctx context.Context, req *r
 		return nil, s.gatewayUnavailableError()
 	}
 	session, sessionOK := c.CaptureSession()
-	positions, receipt, err := a.Positions()
+	wantSym := normSym(p.Symbol)
+	wantType := strings.ToLower(strings.TrimSpace(p.Type))
+	res, conIDByPositionKey, health, err := heldBookRows(a, expectedScope, wantSym, wantType)
 	if err != nil {
 		return nil, err
-	}
-	// The daemon classifies the receipt on the client's own type, which the
-	// seam's PositionsHealth mirrors field for field.
-	health := brokerIBKR.StreamHealth(receipt)
-	if !brokerScopeConcrete(expectedScope) {
-		if portfolioHealth != nil {
-			*portfolioHealth = health
-		}
-		return newPositionsResult(expectedScope, health, time.Now().UTC()), nil
-	}
-	if !positionsMatchBrokerScope(positions, expectedScope) {
-		health.ScopeConflictAt = time.Now().UTC()
-		if portfolioHealth != nil {
-			*portfolioHealth = health
-		}
-		return newPositionsResult(expectedScope, health, time.Now().UTC()), nil
 	}
 	if portfolioHealth != nil {
 		*portfolioHealth = health
 	}
-	res := newPositionsResult(expectedScope, health, time.Now().UTC())
-	wantSym := normSym(p.Symbol)
-	wantType := strings.ToLower(strings.TrimSpace(p.Type))
-
-	conIDByPositionKey := holdings.AppendRows(res, positions, wantSym, wantType)
+	if conIDByPositionKey == nil {
+		return res, nil
+	}
 
 	// Reviewed terminal evidence settles a cancelled stock before any probe.
 	reviewedTerminal := s.markReviewedTerminalStocks(res.Stocks, time.Now())
