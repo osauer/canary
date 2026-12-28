@@ -80,6 +80,7 @@ func (s *Server) boundOrderLifecycleHandler(c *ibkrlib.Connector, binding *order
 		s.mu.Lock()
 		publicationCurrent := s.connector == c && binding != nil && s.connectorEpoch == binding.connectorEpoch.Load()
 		s.mu.Unlock()
+		s.orders.stopChangeReports.Load().Note(receipt.Event)
 		if receipt.Uncertain || !sessionCurrent || !publicationCurrent || !s.appendOrderLifecycleEvent(receipt.Event) {
 			s.markOrderLifecyclePersistenceUncertain()
 		}

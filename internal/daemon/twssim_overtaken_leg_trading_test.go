@@ -353,6 +353,72 @@ func TestSimulatedTWSAnOvertakenLegAndCanarysOwnStop(t *testing.T) {
 	}
 }
 
+// OL11. A single reduction beside two stops of Canary's own, which it cannot
+// join: one is shrunk to what the sale leaves, and the broker's own answer to
+// that does not refuse the sale. Another order's report, or a fill, that
+// arrives during the change still does, and the refusal says what the stop is
+// now.
+func TestSimulatedTWSAReductionGoesOutAfterItsStopWasShrunk(t *testing.T) {
+	for _, during := range []string{"nothing else", "a fill elsewhere", "a report on another order"} {
+		t.Run(during, func(t *testing.T) {
+			d, _, protected := stoppedBasket(t, 30, 30)
+			d.sim.ArmFault(twssim.Fault{Kind: twssim.FaultHold})
+			rest := 41.0
+			other := d.previewPlace(rpc.OrderPreviewParams{Action: "SELL", Contract: rpc.ContractParams{ConID: basketFirst, Symbol: "SYQA", SecType: "STK", Exchange: "SMART", Currency: "USD"}, Quantity: 2, OrderType: "LMT", LimitPrice: &rest, Strategy: "explicit-limit", TIF: "DAY"})
+			d.waitStatus(other.OrderRef, func(v rpc.OrderView) bool { return v.SendState == orderbook.OrderSendStateBrokerAcknowledged })
+			d.beforeSend(func(n int) {
+				if n != 1 {
+					return // the stop's change is the first thing sent
+				}
+				c := d.srv.gatewayConnectorForTest()
+				was := c.OrderLifecycleGeneration()
+				switch during {
+				case "a fill elsewhere":
+					d.sim.HoldPortfolioRows(true)
+					if err := d.sim.Fill(other.ReservedOrderID, 1, 0); err != nil {
+						t.Error(err)
+					}
+				case "a report on another order":
+					d.sim.SpeakOfOrder(twssim.PlaceOrder{OrderID: 990001, ClientID: 15, ConID: basketFirst + 1, Symbol: "SYQB", SecType: "STK", Exchange: "SMART", Currency: "USD", Action: "BUY", Quantity: 1, OrderType: "LMT", LimitPrice: 30, TIF: "DAY", OrderRef: "synthetic-other"}, false)
+				default:
+					return
+				}
+				d.waitFor("the other report", 10*time.Second, func() bool { return c.OrderLifecycleGeneration() > was })
+			})
+			before := len(d.realPlaces())
+			leg := d.srv.reduceLegSubmit(t.Context(), d.heldCandidate(planSYNA, 50), 0, rpc.OrderOriginAgent, "", nil)
+			if n := protected(); n != 50 {
+				t.Errorf("the stops sell %v, want the 50 the sale leaves", n)
+			}
+			if during == "nothing else" {
+				if sent := len(d.realPlaces()) - before; !leg.Placed || sent != 2 {
+					t.Errorf("placed %v, blockers %+v, %d frames; want the stop's change and the sale", leg.Placed, leg.Blockers, sent)
+				}
+				return
+			}
+			if sent := len(d.realPlaces()) - before; leg.Placed || sent != 1 || len(leg.Blockers) == 0 || !strings.Contains(leg.Blockers[0].Message, "was shrunk from 30 to 20") {
+				t.Errorf("placed %v, blockers %+v, %d frames; want the sale refused and the stop told", leg.Placed, leg.Blockers, sent)
+			}
+		})
+	}
+}
+
+// OL12. The same in a reviewed basket: the leg with the two stops comes after a
+// fill, is checked again, and goes out on that check.
+func TestSimulatedTWSABasketLegGoesOutAfterItsStopWasShrunk(t *testing.T) {
+	d, review, protected := stoppedBasket(t, 30, 30)
+	res := d.submitReviewed("basket", review.Legs[1], review.Legs[2], review.Legs[0])
+	for i, leg := range res.Legs {
+		if !leg.Placed {
+			t.Errorf("leg %d: %+v", i, leg.Blockers)
+		}
+	}
+	if m := res.Legs[2].Message; strings.Contains(m, "sent on try") {
+		t.Errorf("the stop's own answer cost the leg a turn: %q", m)
+	}
+	d.waitFor("stops that match the rest of the line", 10*time.Second, func() bool { return protected() == 50 })
+}
+
 // OL10. A leg whose stops were shrunk for a try that was overtaken, and that is
 // then refused for good, says that the holding has less protection.
 func TestSimulatedTWSALegThatFinallyStaysSaysItsStopChanged(t *testing.T) {

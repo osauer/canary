@@ -90,6 +90,32 @@ func (s *Server) placeBindRiskAndSourceContracts(ctx context.Context, pl *orderP
 	return nil
 }
 
+// placeAfterStopChange holds a reduction to a new fill frontier once the change
+// of Canary's own stop for it is confirmed: the broker's answer to that change
+// moved the one the sale was bound to. The fill check runs again in full there,
+// and so does the look at the leg's earlier tries. The new frontier is taken
+// only when every report since the old one was such an answer. A report about
+// any other order, or a fill, of the stop too, refuses the sale as it would
+// have without a stop.
+func (s *Server) placeAfterStopChange(ctx context.Context, pl *orderPlaceRun, reports *orderbook.ReportWatch) error {
+	before := *pl.binding.reduceFillEvidence
+	fresh, err := s.ensureReduceFillCoherence(ctx, []reduceHeldPosition{{pl.payload.Draft.Contract, pl.binding.riskPosition.Before}}, pl.p.TimeoutMs)
+	if err != nil {
+		return err
+	}
+	if err := s.earlierTriesUnsent(fresh, s.brokerWrites.reduceTries); err != nil {
+		return err
+	}
+	// The fill check drained every report up to fresh into the watch.
+	same := before
+	same.generation = fresh.generation
+	if same != fresh || !reports.OnlyAnswers(pl.link.Stops, fresh.generation-before.generation) {
+		return s.fillFrontierError(before, fmt.Errorf("%w: the broker reported a fill or another order while Canary's own stop was changed for this sale; preview again", ErrTradingDisabled))
+	}
+	pl.binding.reduceFillEvidence = &fresh
+	return nil
+}
+
 // placeReserveLinkAndStage reserves a broker order ID and attempt ID, links or
 // shrinks any overlapping protective stop via OCA, and atomically consumes the
 // preview token while staging the pre-transmit journal events.
@@ -111,9 +137,22 @@ func (s *Server) placeReserveLinkAndStage(ctx context.Context, pl *orderPlaceRun
 	if err != nil {
 		return fmt.Errorf("prepare broker place attempt: %w", err)
 	}
+	reports := &orderbook.ReportWatch{}
+	s.orders.stopChangeReports.Store(reports)
+	defer s.orders.stopChangeReports.Store(nil)
+	reduces := pl.binding.reduceFillEvidence != nil && pl.payload.Draft.Source == orderbook.SourceReduction
+	if reduces && !s.reduceFillBindingCurrent(*pl.binding.reduceFillEvidence) {
+		// The sale is refused at the wire already: no stop is changed for it.
+		return s.fillFrontierError(*pl.binding.reduceFillEvidence, fmt.Errorf("%w: broker fills or session changed before the reduction was sent; preview again", ErrTradingDisabled))
+	}
 	pl.link, err = s.protectiveOCABeforePlace(ctx, pl.status, pl.binding.riskPosition.Before, pl.payload.Draft)
 	if err != nil {
 		return err
+	}
+	if reduces && len(pl.link.Changed) > 0 {
+		if err := s.placeAfterStopChange(ctx, pl, reports); err != nil {
+			return s.protectiveOCAStranded(pl.status, pl.link, pl.payload.Draft, err)
+		}
 	}
 	pl.draft = pl.payload.Draft
 	pl.draft.OCAGroup, pl.draft.OCAType = pl.link.Group, pl.link.Type

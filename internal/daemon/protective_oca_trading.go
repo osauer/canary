@@ -28,6 +28,8 @@ type protectiveOCALink struct {
 	// Changed names each of Canary's own stops that was shrunk or cancelled
 	// for the sale, in plain words. Empty when none was touched.
 	Changed []string
+	// Stops are those stops as they were before.
+	Stops []rpc.OrderView
 }
 
 // protectiveOCABeforePlace runs after the sale's broker order ID is reserved
@@ -78,7 +80,7 @@ func (s *Server) protectiveOCABeforePlace(ctx context.Context, status rpc.Tradin
 		if step.Kind == protectiveStopGuardShrink {
 			change = fmt.Sprintf("%s was shrunk from %.4g to %d", step.View.OrderRef, step.Remaining, step.Target)
 		}
-		link.Changed = append(link.Changed, change)
+		link.Changed, link.Stops = append(link.Changed, change), append(link.Stops, step.View)
 	}
 	if link.Group != "" {
 		reason := fmt.Sprintf("%s is born in its own one-cancels-all group %s", draft.OrderRef, link.Group)

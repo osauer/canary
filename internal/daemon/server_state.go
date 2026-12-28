@@ -467,6 +467,9 @@ type orderRuntime struct {
 	// and later handlers share one state primitive.
 	orderJournal *orderbook.OrderJournalStore
 	orderReads   orderbook.OrderReadCache
+	// stopChangeReports hears the broker's order reports while one of Canary's
+	// own stops is changed for a sale (placeAfterStopChange); nil otherwise.
+	stopChangeReports atomic.Pointer[orderbook.ReportWatch]
 	// strategyLineage is a read-through cache of durable submitted group
 	// drafts. Position polling uses it to detect broken leg ratios without
 	// rereading the complete order journal on every refresh.
