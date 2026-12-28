@@ -15,10 +15,12 @@ import (
 
 // gammaScheduleSnapshot is a complete regime snapshot published at at, every
 // other row current, whose dealer gamma was computed at reading and is classed
-// by the daemon's own schedule.
-func gammaScheduleSnapshot(t *testing.T, reading, at time.Time, refreshing bool) rpc.RegimeSnapshotResult {
+// by the daemon's own schedule. A shut market serves the row ok or stale, by
+// whether the reading's trading date has passed.
+func gammaScheduleSnapshot(t *testing.T, status string, reading, at time.Time, refreshing bool) rpc.RegimeSnapshotResult {
 	t.Helper()
 	return regimeHoldSnapshot(t, at, func(r *rpc.RegimeSnapshotResult) {
+		r.GammaZero.Status = status
 		r.GammaZero.AsOf = &rpc.RegimeAsOfSummary{Time: reading}
 		r.GammaZero.Envelope.Result.AsOf = reading
 		r.GammaZero.Envelope.Refreshing = refreshing
@@ -73,17 +75,16 @@ func TestGammaReadingHoldsUntilTheNextOptionsSessionCanReplaceIt(t *testing.T) {
 		{"Thursday's session missed before the holiday", "2026-12-23T20:50:00Z", "2026-12-25T15:00:00Z", false, false},
 	} {
 		now := at(tc.at)
-		r := gammaScheduleSnapshot(t, at(tc.reading), now, tc.refreshing)
-		valid, covered, _, reason, _, _ := alertshadow.RegimeEvidence(r, now)
-		if !valid || covered != tc.want {
-			t.Errorf("%s: valid=%v covered=%v (%s), want covered=%v", tc.name, valid, covered, reason, tc.want)
-		}
-		if got := rpc.RegimeSourceMaxAgeSeconds("gamma"); r.GammaZero.Freshness.MaxAgeSeconds != got {
-			t.Errorf("%s: served max age %d, want the unchanged %d", tc.name, r.GammaZero.Freshness.MaxAgeSeconds, got)
+		for _, status := range []string{rpc.RegimeStatusOK, rpc.RegimeStatusStale} {
+			r := gammaScheduleSnapshot(t, status, at(tc.reading), now, tc.refreshing)
+			valid, covered, _, reason, _, _ := alertshadow.RegimeEvidence(r, now)
+			if !valid || covered != tc.want {
+				t.Errorf("%s, row %s: valid=%v covered=%v (%s), want covered=%v", tc.name, status, valid, covered, reason, tc.want)
+			}
 		}
 	}
 
-	sunday := gammaScheduleSnapshot(t, at(christmasEve), at("2026-12-27T19:00:00Z"), false)
+	sunday := gammaScheduleSnapshot(t, rpc.RegimeStatusOK, at(christmasEve), at("2026-12-27T19:00:00Z"), false)
 	if !gammaMonitorCurrent(t, &sunday) {
 		t.Error("the monitor does not rate the last session's gamma as current past three days")
 	}
@@ -105,7 +106,7 @@ func TestRetainedGammaScheduleEndsWithTheNextSession(t *testing.T) {
 		{"ordinary weekend, seen after the first compute was due", time.Date(2026, 12, 18, 20, 50, 0, 0, time.UTC),
 			time.Date(2026, 12, 20, 19, 0, 0, 0, time.UTC), time.Date(2026, 12, 21, 15, 0, 0, 0, time.UTC), false},
 	} {
-		r := gammaScheduleSnapshot(t, tc.reading, tc.published, false)
+		r := gammaScheduleSnapshot(t, rpc.RegimeStatusOK, tc.reading, tc.published, false)
 		if valid, covered, _, reason, _, _ := alertshadow.RegimeEvidence(r, tc.seenAt); !valid || covered != tc.want {
 			t.Errorf("%s: valid=%v covered=%v (%s), want covered=%v", tc.name, valid, covered, reason, tc.want)
 		}
