@@ -70,10 +70,10 @@ func (s *Server) ensureOrderFillCoherence(ctx context.Context, held []reduceHeld
 	}
 	for i := range inventory.views {
 		view := &inventory.views[i]
-		if view.Filled == 0 || view.ReservedOrderID <= 0 || view.OrderRef == "" || view.PreviewTokenID == "" ||
-			!orderbook.ViewInScope(*view, binding.scope) {
+		if view.Filled == 0 || !orderbook.ViewInScope(*view, binding.scope) {
 			continue
 		}
+		canarys := view.ReservedOrderID > 0 && view.OrderRef != "" && view.PreviewTokenID != ""
 		order := journalOrderIdentity(*view)
 		order.Remaining, order.Legs = view.Filled, inventory.legsOf(view)
 		for _, row := range held {
@@ -83,6 +83,16 @@ func (s *Server) ensureOrderFillCoherence(ctx context.Context, held []reduceHeld
 				if row.quantity < 0 {
 					action = rpc.OrderActionBuy
 				}
+			}
+			if !canarys {
+				// A person's or another client's order: each execution names
+				// its own contract, a combination's legs included.
+				if slices.ContainsFunc(inventory.executions.Of(view), func(ev orderbook.OrderJournalEvent) bool {
+					return orderbook.ExecutionMayBe(ev, action) && workingOrderIdentity{SecType: ev.SecType, Symbol: ev.Symbol, ConID: ev.ConID}.sameContract(row.contract)
+				}) {
+					check[row.contract.ConID] = row.quantity
+				}
+				continue
 			}
 			quantity := order.competesWith(row.contract, action)
 			if math.IsNaN(quantity) || math.IsInf(quantity, 0) {
@@ -214,11 +224,7 @@ func coverFills(journal journalInventory, orders []ibkrlib.OrderLifecycleEvent, 
 		} else {
 			// The row reads as the execution that came last, so each is asked.
 			for _, ev := range executions {
-				action := ev.ExecSide
-				if strings.EqualFold(strings.TrimSpace(action), "BOT") {
-					action = rpc.OrderActionBuy
-				}
-				soldRight = soldRight || sold(ev.SecType, action, ev.Right, legs)
+				soldRight = soldRight || orderbook.ExecutionMayBe(ev, rpc.OrderActionSell) && sold(ev.SecType, "", ev.Right, legs)
 			}
 		}
 		out = append(out, coverFill{order: fmt.Sprintf("journal/%s/%d/%d/%d", view.OrderRef, view.PermID, view.ReservedOrderID, view.ClientID),

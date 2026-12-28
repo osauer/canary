@@ -74,6 +74,48 @@ func TestReduceHoldsCapacityUntilFilledPositionCatchesUp(t *testing.T) {
 	}
 }
 
+// A person sells the line in TWS and it fills while the portfolio stream still
+// shows it. The daemon hears that execution alone, with a side and no action. A
+// reduction of the same line waits as it does for Canary's own fills, at its
+// review and at its send, and goes once the holdings agree. A purchase in TWS
+// holds nothing.
+func TestReduceWaitsForAHandSaleOfItsLine(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		side  string
+		waits bool
+	}{{"SLD", true}, {"", true}, {"BOT", false}} {
+		t.Run("side "+tc.side, func(t *testing.T) {
+			r := newReduceTokenRig(t, reduceTestStockRow(100))
+			account := r.srv.currentBrokerStateScope().Account
+			reviewed := r.preview(reduceTestStockConID, 100)
+			if !r.srv.appendOrderLifecycleEvent(ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventExecDetails, RequestID: -1, PermID: 81, ClientIDPresent: true, Account: account, SecType: "STK", ConID: reduceTestStockConID,
+				ExecID: "0001.81", ExecTime: "20261204 15:40:02", ExecutionSide: tc.side, Shares: 60, Price: 50, CumQty: 60, AvgFillPrice: 50}) {
+				t.Fatal("the execution was not journaled")
+			}
+			atBroker := 40.0
+			r.srv.testSeams.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkrlib.RawPosition, error) {
+				return []*ibkrlib.RawPosition{{Account: account, Contract: ibkrlib.Contract{ConID: reduceTestStockConID}, Position: atBroker}}, nil
+			}
+			preview, err := r.srv.tradeProposalReducePreview(t.Context(), rpc.TradeProposalReduceParams{ConID: reduceTestStockConID, Percent: 100})
+			if refused := err != nil || !preview.Accepted; refused != tc.waits {
+				t.Fatalf("a review while the line lags: refused %v (%v), want %v", refused, err, tc.waits)
+			}
+			placed, err := r.srv.placeOrder(t.Context(), rpc.OrderPlaceParams{PreviewToken: reviewed.PreviewToken})
+			if refused := err != nil || !placed.Accepted; refused != tc.waits || refused == (len(r.sends()) == 1) {
+				t.Fatalf("a send while the line lags: refused %v (%v), %d sent, want refused %v", refused, err, len(r.sends()), tc.waits)
+			}
+			if !tc.waits {
+				return
+			}
+			r.hold(reduceTestStockConID, atBroker)
+			if preview, err = r.srv.tradeProposalReducePreview(t.Context(), rpc.TradeProposalReduceParams{ConID: reduceTestStockConID, Percent: 100}); err != nil || !preview.Accepted || preview.ReduceQuantity != int(atBroker) {
+				t.Fatalf("once the holdings agree: %+v (%v), want a reduction of %v", preview, err, atBroker)
+			}
+		})
+	}
+}
+
 func TestReduceFillDuringSnapshotOrBeforeWireRefuses(t *testing.T) {
 	t.Parallel()
 	for _, phase := range []string{"snapshot", "wire_without_prior_fill"} {

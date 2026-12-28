@@ -3,7 +3,11 @@
 
 package orderbook
 
-import "github.com/osauer/canary/v5/internal/rpc"
+import (
+	"strings"
+
+	"github.com/osauer/canary/v5/internal/rpc"
+)
 
 // OutsideExecutions are the journal's executions of orders that are not
 // Canary's, by order. The broker reports such an order to the daemon by its
@@ -34,4 +38,20 @@ func (x OutsideExecutions) Add(ev OrderJournalEvent) {
 // Of is the executions of the order a row shows; none for Canary's own.
 func (x OutsideExecutions) Of(view *rpc.OrderView) []OrderJournalEvent {
 	return x[executedOrderOf(view.PermID, view.ClientID, view.ReservedOrderID)]
+}
+
+// ExecutionMayBe reports whether an execution may have traded in the direction
+// of action. Only a side that is told and is the other one rules it out, and
+// the side of a combination says nothing of its legs.
+func ExecutionMayBe(ev OrderJournalEvent, action string) bool {
+	switch side := strings.ToUpper(strings.TrimSpace(ev.ExecSide)); {
+	case strings.EqualFold(strings.TrimSpace(ev.SecType), "BAG"):
+		return true
+	case side == "BOT" || side == rpc.OrderActionBuy:
+		return strings.EqualFold(strings.TrimSpace(action), rpc.OrderActionBuy)
+	case side == "SLD" || side == rpc.OrderActionSell:
+		return strings.EqualFold(strings.TrimSpace(action), rpc.OrderActionSell)
+	default:
+		return true
+	}
 }
