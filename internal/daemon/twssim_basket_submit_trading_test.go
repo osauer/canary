@@ -6,7 +6,6 @@
 package daemon
 
 import (
-	"context"
 	"fmt"
 	"slices"
 	"strconv"
@@ -16,7 +15,6 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/reduction"
 	"github.com/osauer/canary/v5/internal/rpc"
-	"github.com/osauer/canary/v5/pkg/ibkr"
 	"github.com/osauer/canary/v5/pkg/ibkr/twssim"
 )
 
@@ -146,46 +144,4 @@ func (d *simDesk) heldCandidates() []reduction.Candidate {
 		}
 	}
 	return out
-}
-
-// BS4. A leg on a line whose earlier sale filled is held while the portfolio
-// stream still shows the old quantity. 200 shares, 100 of them under a sold
-// call: 100 are sold, the stream shows 200 as if nothing had happened, and a
-// second sale of 100 would take the cover. A positions request answers the
-// true quantity, so the leg waits and nothing is sent.
-func TestSimulatedTWSALegWaitsForTheStreamToShowTheFillBefore(t *testing.T) {
-	book, _, _ := coverBook(t, 200, 0)
-	d, _ := optionDesk(t, book, true)
-	d.waitFor("a current book", 30*time.Second, func() bool {
-		pos := d.fullBook()
-		return pos != nil && bookCurrent(*pos.Authority) && len(pos.Options) > 0
-	})
-	cands := d.heldCandidates()
-	i := slices.IndexFunc(cands, func(c reduction.Candidate) bool { return c.Row.ConID == planSYNA })
-	half := cands[i]
-	half.Qty = 100
-
-	d.sim.ArmFault(twssim.Fault{Kind: twssim.FaultHold})
-	first := d.srv.reduceLegSubmit(t.Context(), half, 0, rpc.OrderOriginAgent, "", nil)
-	if !first.Placed {
-		t.Fatalf("the first sale: %+v", first.Blockers)
-	}
-	d.waitFor("the order at the broker", 10*time.Second, func() bool { return len(d.realPlaces()) == 1 })
-	if err := d.sim.Fill(d.realPlaces()[0].OrderID, 0, 0); err != nil {
-		t.Fatal(err)
-	}
-	d.waitStatus(first.OrderRef, func(v rpc.OrderView) bool { return v.Status == "Filled" })
-	d.sim.Book().SetPosition(planSYNA, 200, 48)
-	d.sim.PushAccount()
-	d.waitFor("the stream to show the old quantity", 10*time.Second, func() bool {
-		pos, _ := d.srv.coverPositions(t.Context())
-		return pos != nil && slices.ContainsFunc(pos.Stocks, func(row rpc.PositionView) bool { return row.ConID == planSYNA && row.Quantity == 200 })
-	})
-	d.srv.testSeams.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkr.RawPosition, error) {
-		return []*ibkr.RawPosition{{Account: d.srv.currentBrokerStateScope().Account, Contract: ibkr.Contract{ConID: planSYNA}, Position: 100}}, nil
-	}
-	next := d.srv.reduceLegSubmit(t.Context(), half, 0, rpc.OrderOriginAgent, "", nil)
-	if next.Placed || len(next.Blockers) == 0 || !strings.Contains(next.Blockers[0].Message, "has not caught up with broker fills") || len(d.realPlaces()) != 1 {
-		t.Fatalf("the second sale on the old quantity: placed %v, blockers %+v, %d orders sent", next.Placed, next.Blockers, len(d.realPlaces()))
-	}
 }

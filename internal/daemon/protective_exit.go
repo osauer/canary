@@ -420,6 +420,8 @@ func (s *Server) captureProtectiveExitInventory(ctx context.Context, status rpc.
 		if pos, skip := s.coverPositions(ctx); !skip {
 			if b := uncoveredShortBlocker(pos, want, draft, inv); b != nil {
 				inv.CoverRefusal, _, _ = strings.Cut(b.Message, "; Canary does not send")
+			} else if err := s.ensureCoverFillsShown(ctx, pos, pos, normSym(draft.Contract.Symbol), coverRight(draft), snapshot.Orders); err != nil {
+				inv.CoverRefusal = "Canary cannot tell yet: " + err.Error() + "; try again in a moment"
 			}
 		}
 	}

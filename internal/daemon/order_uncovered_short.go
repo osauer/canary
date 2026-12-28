@@ -125,7 +125,9 @@ func uncoveredShortBlocker(pos *rpc.PositionsResult, scope stateio.BrokerScope, 
 // reaches the read: a sale out of a long position, or a buy-back of short
 // shares, by the position the preview itself measured. Every other order (a
 // purchase, a sale that opens, an option bought back) is answered without
-// one, so an unreadable positions list never stands in its way. A test that
+// one, so an unreadable positions list never stands in its way. Holdings that
+// do not show a fill on the underlying yet judge nothing: the order waits for
+// them (ensureCoverFillsShown). A test that
 // replaced the broker behind previews without a positions seam keeps the
 // rule out of its way, as previewSession does.
 func (s *Server) uncoveredShortRefusal(ctx context.Context, status rpc.TradingStatus, draft rpc.OrderDraft, position rpc.OrderPositionImpact, handPlaced bool, target orderPreviewReplaceTarget) error {
@@ -161,12 +163,36 @@ func (s *Server) uncoveredShortRefusal(ctx context.Context, status rpc.TradingSt
 			Action: "Preview the order again once the record of staged orders can be read."}
 		return refusePreview(errBadRequest(b.Message), b)
 	}
-	pos = withPendingSoldCalls(pos, draft.Contract.Symbol, scope, orders, staged)
+	held := pos
+	pos = withPendingSoldCalls(held, draft.Contract.Symbol, scope, orders, staged)
+	if inv.Current {
+		if err := s.ensureCoverFillsShown(ctx, held, pos, normSym(draft.Contract.Symbol), coverRight(draft), orders); err != nil {
+			b := rpc.TradingBlocker{Code: previewUncoveredShortCode, Message: "Canary cannot tell whether this order takes the cover from a short option: " + err.Error() + "; preview again",
+				Action: "Try again in a moment: the order is judged as soon as the broker's portfolio shows the fill."}
+			return refusePreview(errBadRequest(b.Message), b)
+		}
+	}
 	b := uncoveredShortBlocker(pos, scope, draft, inv)
 	if b == nil {
 		return nil
 	}
 	return refusePreview(errBadRequest(b.Message), *b)
+}
+
+// coverRight is the right of the short options an order can take the cover
+// from: its own for an option, calls for shares sold, puts for short shares
+// bought back. Empty for a contract that covers none.
+func coverRight(draft rpc.OrderDraft) string {
+	switch {
+	case strings.EqualFold(strings.TrimSpace(draft.Contract.SecType), "OPT"):
+		return strings.ToUpper(strings.TrimSpace(draft.Contract.Right))
+	case !bookdelta.IsStockType(draft.Contract.SecType):
+		return ""
+	case strings.EqualFold(strings.TrimSpace(draft.Action), rpc.OrderActionSell):
+		return "C"
+	default:
+		return "P"
+	}
 }
 
 // withPendingSoldCalls returns the positions with every sold call that is
