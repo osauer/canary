@@ -5,9 +5,6 @@ package daemon
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -41,6 +38,7 @@ type optionExitBookScope struct {
 	BaseCurrency string
 	Positions    []*ibkr.RawPosition
 	Health       ibkr.PortfolioStreamHealth
+	warnf        func(string, ...any) // hears a read that panicked
 }
 
 type optionExitEvidenceSource interface {
@@ -92,7 +90,7 @@ func (b optionExitBrokerSource) capture(ctx context.Context) (optionExitBookScop
 	// Process-local connection identity is hashed before leaving the daemon.
 	// It is never reconstructed from persisted evidence or caller input.
 	out := optionExitBookScope{Scope: scope, Session: fmt.Sprintf("%p/%d/%v", a.connector, a.connectorEpoch, a.session),
-		SessionEpoch: a.session.Epoch(), Generation: projection.Generation, BaseCurrency: base, Positions: projection.Positions, Health: projection.Health,
+		SessionEpoch: a.session.Epoch(), Generation: projection.Generation, BaseCurrency: base, Positions: projection.Positions, Health: projection.Health, warnf: b.server.warnf,
 		Terminal: b.server.optionExitTerminalEvidence(projection.Positions, b.server.orderNow())}
 	if failure := b.currentFailure(out); failure != "" {
 		return optionExitBookScope{}, optionExitScopeError(failure)
@@ -112,7 +110,7 @@ func (b optionExitBrokerSource) currentFailure(scope optionExitBookScope) string
 	if !ok {
 		return "portfolio_session_unavailable"
 	}
-	if p.Generation != scope.Generation || optionExitEvidenceHash(scope.Terminal) != optionExitEvidenceHash(b.server.optionExitTerminalEvidence(p.Positions, b.server.orderNow())) {
+	if p.Generation != scope.Generation || optionexit.EvidenceHash(scope.Terminal) != optionexit.EvidenceHash(b.server.optionExitTerminalEvidence(p.Positions, b.server.orderNow())) {
 		return "portfolio_scope_changed"
 	}
 	if classifyPortfolioStreamHealth(scope.Scope, p.Health, b.server.orderNow()) != alertshadow.OrderIntegrityHealthCurrent {
@@ -201,15 +199,6 @@ func exitQuoteInSession(c rpc.ContractParams, q rpc.OrderQuoteSnapshot) bool {
 	return err == nil && session.IsOpen
 }
 
-func optionExitEvidenceHash(v any) string {
-	data, err := json.Marshal(v)
-	if err != nil {
-		return ""
-	}
-	sum := sha256.Sum256(data)
-	return "sha256:" + hex.EncodeToString(sum[:])
-}
-
 // Reuse the exact cancelled/dissolved stock authority used by
 // analysisPositions. Neither a missing quote nor a zero mark is an exemption.
 // Options, aliases with conflicting identity, and duplicate stock identities
@@ -250,13 +239,13 @@ func (s *Server) optionExitBoundTerminalEvidence(binding *brokerWriteTransaction
 }
 
 func optionExitScopeHash(scope optionExitBookScope) string {
-	return optionExitEvidenceHash(struct {
+	return optionexit.EvidenceHash(struct {
 		Scope      stateio.BrokerScope
 		Session    string
 		Generation uint64
 		Base       string
 		Terminal   string
-	}{scope.Scope, scope.Session, scope.Generation, scope.BaseCurrency, optionExitEvidenceHash(scope.Terminal)})
+	}{scope.Scope, scope.Session, scope.Generation, scope.BaseCurrency, optionexit.EvidenceHash(scope.Terminal)})
 }
 
 // optionExitScopeFailure requires every nonzero raw broker position to be
@@ -421,33 +410,36 @@ func readOptionExitBook(ctx context.Context, src optionExitEvidenceSource, scope
 }
 
 // readOptionExitLine makes one read, judges its receipt as it arrives and
-// returns the failure code, or "" for evidence the measurement can use.
-func readOptionExitLine(ctx context.Context, src optionExitEvidenceSource, scope optionExitBookScope, read *optionExitRead, started time.Time, clock func() time.Time) string {
+// returns the failure code, or "" for evidence the measurement can use. A panic
+// in it is its failure.
+func readOptionExitLine(ctx context.Context, src optionExitEvidenceSource, scope optionExitBookScope, read *optionExitRead, started time.Time, clock func() time.Time) (failure string) {
+	unusable := optionexit.ReadFailure(read.currency, read.contract.SecType)
+	defer optionexit.RecoverRead(&failure, unusable, scope.warnf)
 	var err error
 	switch {
 	case read.currency != "":
 		read.fx, err = src.fx(ctx, read.currency, scope.BaseCurrency)
 		fx := read.fx
 		if err != nil || fx.ContractCurrency != read.currency || fx.BaseCurrency != scope.BaseCurrency || !positiveFinite(fx.BasePerContract) {
-			return "currency_data_unavailable"
+			return unusable
 		}
 		if read.currency == scope.BaseCurrency {
 			if fx.Source != orderFXSourceIdentity || fx.BasePerContract != 1 {
-				return "currency_data_unavailable"
+				return unusable
 			}
 		} else if fx.Source != orderFXSourceExactSessionQuote || !rpc.IsLiveDataType(fx.DataType) || fx.EvidenceAt.Before(started) || fx.EvidenceAt.After(clock()) {
-			return "currency_data_unavailable"
+			return unusable
 		}
 	case read.contract.SecType == "OPT":
 		read.model, err = src.option(ctx, read.contract)
 		if err != nil || !optionexit.ModelValid(read.model, read.contract, started, clock()) || read.model.SessionEpoch != scope.SessionEpoch {
-			return "exact_model_unavailable"
+			return unusable
 		}
 	default:
 		read.quote, err = src.quote(ctx, read.contract)
 		q := read.quote
 		if err != nil || !optionexit.LiveQuote(q) || q.PriceAt.Before(started) || q.PriceAt.After(clock()) || !exitQuoteInSession(read.contract, q) {
-			return "portfolio_price_unavailable"
+			return unusable
 		}
 	}
 	return ""
@@ -474,7 +466,7 @@ func collectOptionExitEvidence(ctx context.Context, src optionExitEvidenceSource
 		return fail(failure)
 	}
 	out.Scope, out.Generation = optionExitScopeHash(scope), scope.Generation
-	out.TerminalFingerprint = optionExitEvidenceHash(scope.Terminal)
+	out.TerminalFingerprint = optionexit.EvidenceHash(scope.Terminal)
 	out.Current = func() bool { return src.current(scope) }
 	// Prove known route support even when collection is deferred. Missing FX
 	// identity or an unsupported currency is a blocker, not normal waiting.
@@ -552,7 +544,7 @@ func collectOptionExitEvidence(ctx context.Context, src optionExitEvidenceSource
 	out.AsOf = started
 	out.Failure = ""
 	out.Underlyings = underlyings
-	out.Fingerprint = optionExitEvidenceHash(struct {
+	out.Fingerprint = optionexit.EvidenceHash(struct {
 		Scope  string
 		Models []*ibkr.OptionRiskMeasurement
 		Quotes []rpc.OrderQuoteSnapshot

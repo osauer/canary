@@ -4,10 +4,12 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -221,5 +223,22 @@ func TestOptionExitReportsTheFirstFailureByBookOrder(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// The reads run beside each other, each on its own goroutine, where a panic
+// would end the daemon. One in a read is that read's failure, by the code an
+// unusable answer has, and the log keeps where it came from.
+func TestOptionExitAPanickingReadIsThatReadsFailure(t *testing.T) {
+	f, pos, now := newOptionEvidenceFixture()
+	var log bytes.Buffer
+	f.scope.warnf = NewLogger(&log, "info").Warnf
+	f.onRead = func() { panic("synthetic read defect") }
+	ev := collectOptionExitEvidence(t.Context(), f, pos, risk.DefaultRulebookPolicy(), now, func() time.Time { return now })
+	if ev.Failure != "exact_model_unavailable" || ev.Fingerprint != "" {
+		t.Fatalf("a panicking model read: %+v, want the model unavailable", ev)
+	}
+	if said := log.String(); !strings.Contains(said, "synthetic read defect") || !strings.Contains(said, "readOptionExitLine") {
+		t.Fatalf("the log does not name the panic and its stack: %q", said)
 	}
 }

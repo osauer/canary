@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/optionexit"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -562,7 +563,7 @@ func (wg *brokerWireGuardRun) checkBoundRisk() error {
 	}
 	if wg.binding.optionExitTerminalFingerprint != "" {
 		terminal, ok := s.optionExitBoundTerminalEvidence(&wg.binding, s.orderNow())
-		if !ok || optionExitEvidenceHash(terminal) != wg.binding.optionExitTerminalFingerprint {
+		if !ok || optionexit.EvidenceHash(terminal) != wg.binding.optionExitTerminalFingerprint {
 			return fmt.Errorf("%w: terminal exposure authority changed before broker send", ErrTradingDisabled)
 		}
 	}

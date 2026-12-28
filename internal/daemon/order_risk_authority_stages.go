@@ -150,7 +150,7 @@ func (s *Server) bindRiskOptionExitEvidence(ra *riskAuthorityBindRun) error {
 		return brokerWriteTransactionDriftError()
 	}
 	terminal := s.optionExitTerminalEvidence(projection.Positions, s.orderNow())
-	if optionExitEvidenceHash(terminal) != ra.payload.OptionExitEconomics.TerminalFingerprint {
+	if optionexit.EvidenceHash(terminal) != ra.payload.OptionExitEconomics.TerminalFingerprint {
 		return fmt.Errorf("%w: terminal exposure authority changed", ErrTradingDisabled)
 	}
 	scope := optionExitBookScope{
