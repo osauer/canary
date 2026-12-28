@@ -835,6 +835,76 @@ func TestMacroUnchangedSourceIsSavedHourly(t *testing.T) {
 	}
 }
 
+// The ECB's content network gives a page a new entity tag each time it reads it
+// again, and the calendar page carries the moment it was built. Neither is new
+// content: a read that differs only there is not saved, and one with a new item
+// is saved at once, with the tag it came with.
+func TestMacroNewCacheTagAloneIsNotSaved(t *testing.T) {
+	calendar := func(title string, serial int) string {
+		return fmt.Sprintf(`<script>clientTimeError = %d - now();</script><dt>Monday, 14 September 2026</dt><dd><strong>Event:</strong> %s<br/></dd>`, 1789000000+serial, title)
+	}
+	feed := func(title string, _ int) string {
+		return `<rss><channel><item><title>` + title + `</title><link>https://www.ecb.europa.eu/synthetic.en.html</link><pubDate>Fri, 11 Sep 2026 10:00:00 +0200</pubDate></item></channel></rss>`
+	}
+	for id, page := range map[string]func(string, int) string{"ecb-calendar": calendar, "ecb-news": feed} {
+		t.Run(id, func(t *testing.T) {
+			now := time.Date(2026, 9, 12, 12, 0, 0, 0, time.UTC)
+			s := &Server{coreStore: openMarketTestCoreStore(t), now: func() time.Time { return now }}
+			spec := macroSpecByID(t, id)
+			title, serial := "Synthetic item", 0
+			client := macrosource.NewClient()
+			client.HTTP.Transport = macroHTTPTransport(func(req *http.Request) (*http.Response, error) {
+				serial++
+				header := http.Header{"Etag": {fmt.Sprintf(`"synthetic-%d"`, serial)},
+					"Last-Modified": {now.Format(http.TimeFormat)}}
+				return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(strings.NewReader(page(title, serial))), Request: req}, nil
+			})
+			c := s.loadMacroSources()
+			c.client = client
+			read := func() macroRecord {
+				t.Helper()
+				now = now.Add(spec.Refresh)
+				s.refreshMacroSource(t.Context(), c, spec)
+				got := c.records[spec.ID]
+				if !got.Source.LastSuccess.Equal(now) || got.Batch.ETag != fmt.Sprintf(`"synthetic-%d"`, serial) {
+					t.Fatalf("served read of %s with tag %s, want the latest (%s): %s", got.Source.LastSuccess, got.Batch.ETag, now, got.Source.Detail)
+				}
+				return got
+			}
+			saved := func() (int64, macroRecord) {
+				t.Helper()
+				doc, ok, err := s.coreStore.GetStateDocument(t.Context(), "public-macro:"+spec.ID, macroStateKind)
+				if err != nil || !ok {
+					t.Fatalf("saved record: ok=%v err=%v", ok, err)
+				}
+				var rec macroRecord
+				if err := json.Unmarshal(doc.JSON, &rec); err != nil {
+					t.Fatal(err)
+				}
+				return doc.Revision, rec
+			}
+			read()
+			first, _ := saved()
+			for range 3 {
+				read()
+			}
+			// A start keeps the older tag, which costs one full read.
+			c = s.loadMacroSources()
+			c.client = client
+			read()
+			if got, _ := saved(); got != first {
+				t.Fatalf("the same content under new tags was saved %d times", got-first)
+			}
+			title = "Synthetic item, revised"
+			read()
+			got, rec := saved()
+			if got != first+1 || rec.Batch.ETag != fmt.Sprintf(`"synthetic-%d"`, serial) || !rec.Source.LastSuccess.Equal(now) {
+				t.Fatalf("a revised item: revision %d (want %d) read at %s with tag %s", got, first+1, rec.Source.LastSuccess, rec.Batch.ETag)
+			}
+		})
+	}
+}
+
 // A source read twice with the same content is not due for a save, although
 // every read parses its times into a zone value of its own, and a start reads
 // them back from the saved copy in yet another.

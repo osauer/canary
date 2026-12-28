@@ -56,6 +56,9 @@ const macroUnchangedSaveEvery = time.Hour
 // another successful read of the same content must, and that once an hour.
 // Times are compared as moments: every parse and every load from the store
 // gives a time a zone value of its own, so == never finds two of them equal.
+// ETag and LastModified are left out: a content network may give the same
+// content new ones on every read, as the ECB's does, and an older saved pair
+// costs the next start one full read at most.
 func macroSaveDue(saved, next macroRecord) bool {
 	if saved.Source.Availability != "available" || next.Source.Availability != "available" || saved.Failure != nil || next.Failure != nil {
 		return true
@@ -65,7 +68,7 @@ func macroSaveDue(saved, next macroRecord) bool {
 	}
 	a, b := saved.Batch, next.Batch
 	return a.SkippedItems != b.SkippedItems || a.WindowStart != b.WindowStart || a.WindowEnd != b.WindowEnd ||
-		a.ETag != b.ETag || a.LastModified != b.LastModified || a.Parser != b.Parser ||
+		a.Parser != b.Parser ||
 		!slices.EqualFunc(a.Events, b.Events, func(x, y rpc.MacroEvent) bool {
 			same := x.ScheduledAt.Equal(y.ScheduledAt)
 			x.RetrievedAt, y.RetrievedAt, x.ScheduledAt, y.ScheduledAt = time.Time{}, time.Time{}, time.Time{}, time.Time{}
