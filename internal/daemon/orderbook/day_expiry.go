@@ -29,16 +29,10 @@ func InferDayOrderExpiry(views []rpc.OrderView, now time.Time) {
 	cal := marketcal.New()
 	for i := range views {
 		view := &views[i]
-		if !view.Open || !strings.EqualFold(view.TIF, rpc.OrderTIFDay) {
+		if !view.Open {
 			continue
 		}
-		if !strings.EqualFold(view.SecType, "STK") && !strings.EqualFold(view.SecType, "ETF") {
-			continue
-		}
-		if view.UpdatedAt.IsZero() {
-			continue
-		}
-		deadline, ok := dayOrderSessionDeadline(cal, *view, view.UpdatedAt)
+		deadline, ok := dayOrderEnd(cal, *view)
 		// One hour of margin past the close absorbs late broker callbacks.
 		if !ok || now.Before(deadline.Add(time.Hour)) {
 			continue
@@ -49,6 +43,16 @@ func InferDayOrderExpiry(views []rpc.OrderView, now time.Time) {
 		view.CancelEligible = false
 		view.LastMessage = "DAY order is past its session close; expiry inferred locally (not broker-confirmed)"
 	}
+}
+
+// dayOrderEnd is when the session of a stock or ETF DAY order's last evidence
+// ends, and false for an order the calendar never expires.
+func dayOrderEnd(cal *marketcal.Calendar, view rpc.OrderView) (time.Time, bool) {
+	if !strings.EqualFold(view.TIF, rpc.OrderTIFDay) || view.UpdatedAt.IsZero() ||
+		!strings.EqualFold(view.SecType, "STK") && !strings.EqualFold(view.SecType, "ETF") {
+		return time.Time{}, false
+	}
+	return dayOrderSessionDeadline(cal, view, view.UpdatedAt)
 }
 
 // dayOrderSessionDeadline returns the close of the first session whose close

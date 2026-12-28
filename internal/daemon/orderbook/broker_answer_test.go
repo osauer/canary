@@ -10,6 +10,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 var answerStart = time.Date(2026, 12, 1, 15, 0, 0, 0, time.UTC)
@@ -90,6 +92,81 @@ func TestUnchangedBrokerAnswersAreRecordedAtIntervals(t *testing.T) {
 	}
 	if n := recordBrokerEvents(t, restarted, answerAt(6*time.Minute, "PreSubmitted")...); n != 2 {
 		t.Fatalf("after a restart %d of 2 messages were recorded", n)
+	}
+}
+
+// The first unchanged answer after an order's session ended is recorded, so an
+// order the broker still reports then is not read as expired once the answers
+// stop. It costs one answer an order and session, and none for an order the
+// calendar never expires.
+func TestTheFirstAnswerAfterASessionEndIsRecorded(t *testing.T) {
+	day := func(ev *OrderJournalEvent) { ev.OrderType, ev.TIF, ev.Currency = "LMT", rpc.OrderTIFDay, "USD" }
+	utc := func(hour, minute, second int) time.Time {
+		return time.Date(2026, 12, 7, hour, minute, second, 0, time.UTC)
+	}
+	for name, tc := range map[string]struct {
+		terms func(*OrderJournalEvent)
+		end   time.Time
+		gap   time.Duration // from the acknowledgement to its status
+		extra int
+	}{
+		"US, 16:00 New York": {terms: day, end: utc(21, 0, 0), gap: time.Second, extra: 2},
+		"US outside regular hours, 20:00 New York": {terms: func(ev *OrderJournalEvent) { day(ev); ev.OutsideRTH = true },
+			end: utc(25, 0, 0), gap: time.Second, extra: 2},
+		// The view keeps the mark when the acknowledgement does not repeat it.
+		"US marked by the status alone": {terms: func(ev *OrderJournalEvent) {
+			day(ev)
+			ev.OutsideRTH = ev.Type == OrderJournalEventStatusUpdated
+		}, end: utc(25, 0, 0), gap: time.Second, extra: 2},
+		"Hong Kong, 16:00 there": {terms: func(ev *OrderJournalEvent) { day(ev); ev.Exchange, ev.Currency = "SEHK", "HKD" },
+			end: utc(8, 0, 0), gap: time.Second, extra: 2},
+		"good till cancelled": {terms: func(ev *OrderJournalEvent) { day(ev); ev.TIF = "GTC" }, end: utc(21, 0, 0), gap: time.Second},
+		"an option":           {terms: func(ev *OrderJournalEvent) { day(ev); ev.SecType = "OPT" }, end: utc(21, 0, 0), gap: time.Second},
+		// The answer a minute after the recorded one begins before the close
+		// and ends after it.
+		"an answer across the close": {terms: day, end: utc(21, 0, 0), gap: 15 * time.Second, extra: 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			journal := openTestJournal(t)
+			answer := func(at time.Time) {
+				t.Helper()
+				events := answerAt(at.Sub(answerStart), "Submitted")
+				events[1].At = at.Add(tc.gap)
+				for i := range events {
+					tc.terms(&events[i])
+				}
+				recordBrokerEvents(t, journal, events...)
+			}
+			// The last answer recorded before the session ended, then one a
+			// minute until nearly three minutes after it.
+			first := tc.end.Add(-70 * time.Second)
+			for minute := range 5 {
+				answer(first.Add(time.Duration(minute) * time.Minute))
+			}
+			stored, err := journal.LoadEvents(0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(stored) != 2+tc.extra {
+				t.Errorf("stored %q, want %d more than the first answer", storedAnswers(t, journal), tc.extra)
+			}
+			for i, ev := range stored {
+				if want := []string{OrderJournalEventBrokerAcknowledged, OrderJournalEventStatusUpdated}[i%2]; ev.Type != want {
+					t.Fatalf("stored %q: an acknowledgement and its status parted", storedAnswers(t, journal))
+				}
+			}
+			open := func(now time.Time) bool {
+				views := BuildOrderViews(stored)
+				InferDayOrderExpiry(views, now)
+				return len(views) == 1 && views[0].Open
+			}
+			if !open(tc.end.Add(2 * time.Hour)) {
+				t.Error("an order the broker reported after its session is read as expired")
+			}
+			if tc.extra > 0 && open(tc.end.Add(26*time.Hour)) {
+				t.Error("it is not read as expired after the next session")
+			}
+		})
 	}
 }
 

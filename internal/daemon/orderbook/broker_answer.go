@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/marketcal"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // UnchangedAnswerEvery is how often the broker's unchanged answer about a
@@ -19,7 +21,9 @@ import (
 // status. What still needs the repeats is when the order was last seen: the
 // day-order expiry, the reconcile grace and the exit inventory read a view's
 // UpdatedAt. This must stay well inside the reconcile grace of ten minutes, or
-// an order the broker still reports would look quiet.
+// an order the broker still reports would look quiet. The first answer after a
+// day order's session ended is recorded whatever the interval, because the
+// expiry asks whether the order was seen after that end.
 const UnchangedAnswerEvery = 5 * time.Minute
 
 // brokerAnswers remembers, per order, the last answer recorded in full.
@@ -40,6 +44,9 @@ type brokerAnswer struct {
 	ack, status *OrderJournalEvent
 	at          time.Time
 	seq         int64
+	// sessionEnd is when the session the recorded answer falls in ends for an
+	// order the day expiry judges, zero for any other.
+	sessionEnd time.Time
 	// held is an acknowledgement that repeats ack and waits for its status: the
 	// two are recorded or left out together, because the view takes the order's
 	// last event, send state and hold reason from whichever came last.
@@ -66,7 +73,8 @@ func (a *brokerAnswer) record(ev OrderJournalEvent, latest int64) []OrderJournal
 	held := a.held
 	a.held = nil
 	since := ev.At.Sub(a.at)
-	matches := a.ack != nil && a.status != nil && latest > 0 && latest == a.seq && since >= 0 && since < UnchangedAnswerEvery
+	matches := a.ack != nil && a.status != nil && latest > 0 && latest == a.seq && since >= 0 && since < UnchangedAnswerEvery &&
+		(a.sessionEnd.IsZero() || ev.At.Before(a.sessionEnd))
 	switch {
 	case matches && held == nil && ev.Type == OrderJournalEventBrokerAcknowledged && reflect.DeepEqual(*a.ack, body):
 		a.held = &ev
@@ -86,6 +94,11 @@ func (a *brokerAnswer) recorded(ev OrderJournalEvent, before, seq int64) {
 	body.At = time.Time{}
 	if ev.Type == OrderJournalEventStatusUpdated && a.ack != nil && a.status == nil && a.seq == before {
 		a.status, a.seq = &body, seq
+		// The expiry reads the order's view, which both messages make.
+		var view rpc.OrderView
+		mergeOrderJournalEventIntoView(&view, *a.ack)
+		mergeOrderJournalEventIntoView(&view, ev)
+		a.sessionEnd, _ = dayOrderEnd(marketcal.New(), view)
 		return
 	}
 	*a = brokerAnswer{at: ev.At, seq: seq}
@@ -95,8 +108,8 @@ func (a *brokerAnswer) recorded(ev OrderJournalEvent, before, seq int64) {
 }
 
 // AppendBrokerEvent records what the broker said about an order. An unchanged
-// answer about a waiting order is recorded once every UnchangedAnswerEvery;
-// recorded is false when this one was left out.
+// answer about a waiting order is recorded once every UnchangedAnswerEvery and
+// once after its session ended; recorded is false when this one was left out.
 func (s *OrderJournalStore) AppendBrokerEvent(ev OrderJournalEvent) (recorded bool, err error) {
 	if s == nil {
 		return false, fmt.Errorf("order journal is unavailable")
