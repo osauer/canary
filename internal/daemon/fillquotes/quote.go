@@ -71,6 +71,11 @@ func sidesReason(bid, ask *float64) string {
 
 var ErrContractUnknown = errors.New("fill quote: contract id unknown")
 
+// ErrCombination says a fill is a combination's own execution. The broker
+// quotes a combination only by its legs, which the execution does not name; it
+// reports each leg's fill beside it, and those are quoted.
+var ErrCombination = errors.New("fill quote: a combination has no quote of its own")
+
 // QuoteFromRead turns one read into the retained quote. A failed read is
 // unavailable with its reason; a one-sided read keeps the side it has.
 func QuoteFromRead(read Read, err error, eventAt, started, finished time.Time) rpc.FillQuote {
@@ -80,6 +85,8 @@ func QuoteFromRead(read Read, err error, eventAt, started, finished time.Time) r
 		switch {
 		case errors.Is(err, ErrContractUnknown):
 			out.Reason = "contract_unknown"
+		case errors.Is(err, ErrCombination):
+			out.Reason = "combination"
 		case errors.Is(err, ibkrlib.ErrIBKRUnavailable):
 			out.Reason = "broker_unavailable"
 		case errors.Is(err, context.DeadlineExceeded):

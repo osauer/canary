@@ -248,6 +248,9 @@ func (s *Server) captureFillQuote(ctx context.Context, f fillquotes.Fill) {
 }
 
 func (s *Server) readFillQuote(ctx context.Context, contract rpc.ContractParams) (fillquotes.Read, error) {
+	if strings.EqualFold(strings.TrimSpace(contract.SecType), "BAG") {
+		return fillquotes.Read{}, fillquotes.ErrCombination
+	}
 	if s.accounts.fillQuoteRead != nil {
 		return s.accounts.fillQuoteRead(ctx, contract, fillQuoteReadBudget)
 	}

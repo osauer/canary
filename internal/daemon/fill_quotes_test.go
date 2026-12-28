@@ -191,6 +191,33 @@ func TestFillQuoteCaptureRecordsAnUnreadableQuoteWithItsReason(t *testing.T) {
 	}
 }
 
+// A combination's own execution is kept without asking the broker for a quote
+// it can only refuse; its legs are fills of their own.
+func TestFillQuoteCaptureAsksNoQuoteOfACombination(t *testing.T) {
+	t.Parallel()
+	s, _ := newFillQuoteTestServer(t, filepath.Join(t.TempDir(), "daemon.db"))
+	var asked []string
+	s.accounts.fillQuoteRead = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (fillquotes.Read, error) {
+		asked = append(asked, c.SecType)
+		return fillquotes.Read{Bid: new(1.0), Ask: new(1.2), DataType: rpc.MarketDataLive, QuoteAt: fillQuoteTestAt}, nil
+	}
+	s.accounts.fillQuoteFXRead = func(context.Context, string) (string, *float64, string, string) {
+		return "", nil, "", "base_currency_unknown"
+	}
+	combination, leg := fillQuoteTestJournalFill("0000e0d5.10"), fillQuoteTestJournalFill("0000e0d5.11")
+	combination.SecType, leg.SecType = "BAG", "OPT"
+	s.offerFillQuoteCapture(combination)
+	s.offerFillQuoteCapture(leg)
+	s.captureQueuedFillQuotes(t.Context())
+	if len(asked) != 1 || asked[0] != "OPT" {
+		t.Fatalf("quotes asked for %q, want the leg's alone", asked)
+	}
+	rec, ok := s.accounts.fillQuotes.ByExecID("0000e0d5.10")
+	if !ok || rec.Quote.Status != rpc.FillQuoteUnavailable || rec.Quote.Reason != "combination" {
+		t.Fatalf("the combination's record: %+v, kept %v", rec.Quote, ok)
+	}
+}
+
 func fillQuoteTestRecords() []rpc.FillQuoteRecord {
 	at := fillQuoteTestAt
 	quoted := func(bid, ask float64, gap int64) rpc.FillQuote {
