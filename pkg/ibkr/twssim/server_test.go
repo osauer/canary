@@ -239,3 +239,25 @@ func TestServerCountsUnsimulatedRequests(t *testing.T) {
 		t.Fatalf("unsimulated %v", got)
 	}
 }
+
+// A held portfolio stream still reports a fill as its execution, status and
+// account values, and hears its rows once released.
+func TestHoldPortfolioRowsLagsTheStreamBehindAFill(t *testing.T) {
+	s := Start(t, Options{})
+	c := dialClient(t, s, 15)
+	c.until(msgNextValidID)
+	c.send(textMessage(reqAccountUpdates, "2", "1", DefaultAccount))
+	c.until(msgAccountDownloadEnd)
+	s.HoldPortfolioRows(true)
+	c.send(buyLimit(1, false, nil))
+	seen, _ := c.until(msgCommissionReport)
+	more, _ := c.until(msgAccountTime)
+	if slices.Contains(append(seen, more...), msgPortfolioValue) {
+		t.Fatal("a portfolio row was streamed during the hold")
+	}
+	if p, _ := s.Book().Position(900001); p.Quantity <= 100 {
+		t.Fatalf("the book holds %v SYNA after the buy", p.Quantity)
+	}
+	s.HoldPortfolioRows(false)
+	c.until(msgPortfolioValue)
+}

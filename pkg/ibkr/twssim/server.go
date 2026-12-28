@@ -98,7 +98,10 @@ type Server struct {
 	accepted     int
 	// portfolioUnloaded and portfolioSocketBound model a TWS that has just
 	// logged in (see SetPortfolioLoaded).
-	portfolioUnloaded    bool
+	portfolioUnloaded bool
+	// rowsHeld keeps the portfolio rows of a live subscription as they were
+	// (HoldPortfolioRows).
+	rowsHeld             bool
 	portfolioSocketBound bool
 	// startupHold delays the startup burst (see HoldStartup).
 	startupHold time.Duration
@@ -546,6 +549,21 @@ func (s *Server) SetPortfolioLoaded(loaded, socketBound bool) {
 	defer s.mu.Unlock()
 	s.portfolioUnloaded = !loaded
 	s.portfolioSocketBound = socketBound
+}
+
+// HoldPortfolioRows makes the portfolio stream lag: while hold is set, a fill
+// reaches the client as its execution, order status and account values, but no
+// subscription hears a portfolio row, so the client still sees the quantities
+// from before. A positions request, and a new subscription's download, answer
+// the book as it is. Releasing the hold streams the rows at once. How long a
+// real TWS takes between the two is not on record.
+func (s *Server) HoldPortfolioRows(hold bool) {
+	s.mu.Lock()
+	s.rowsHeld = hold
+	s.mu.Unlock()
+	if !hold {
+		s.pushAccount()
+	}
 }
 
 // accountFrames are the account values, every portfolio row and the account
@@ -1126,7 +1144,7 @@ func (s *Server) pushAccount() {
 	full, values := s.accountFrames(true), s.accountFrames(false)
 	for _, ss := range s.subscribed() {
 		s.mu.Lock()
-		withheld := ss.portfolioWithheld
+		withheld := ss.portfolioWithheld || s.rowsHeld
 		s.mu.Unlock()
 		if withheld {
 			ss.send(values...)

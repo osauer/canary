@@ -200,6 +200,11 @@ owner's reviewed policies.
 - Script the broker with `d.sim.ArmFault`, `d.sim.ClearFaults`,
   `d.sim.Fill`, `d.sim.EndDay`, `d.sim.ConfirmCancel` and
   `d.sim.BreakLink` / `d.sim.RestoreLink`.
+- `d.sim.HoldPortfolioRows(true)` makes the portfolio stream lag. A fill then
+  reaches the daemon as its execution and order status, while the holdings
+  still show the quantity from before; a positions request answers the book as
+  it is. `HoldPortfolioRows(false)` streams the rows. How long a real TWS takes
+  between the two is not on record.
 - Set a market's hours with `d.session(market, spec...)`. Like `ctl session`,
   it moves the daemon's calendar and the exchange together
   (`twssim.Server.SimulateSession`). `d.sim.SetSession` alone moves only the
