@@ -3,7 +3,11 @@
 
 package orderbook
 
-import "strings"
+import (
+	"strings"
+
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
+)
 
 // OrderSendOutcome is what the order journal proves about one preview
 // token's broker send.
@@ -54,4 +58,55 @@ func OrderJournalSendOutcome(events []OrderJournalEvent, tokenID string) (OrderS
 		return OrderSendUnclear, orderRef
 	}
 	return OrderSendNone, ""
+}
+
+// OrderJournalTryOutcome is what the journal proves about the one try of
+// tokenID, and the broker order ID it reserved. It is stricter than
+// OrderJournalSendOutcome, for a caller about to send the same order again
+// under another token: anything the broker said about the order, by its token,
+// its reference or its order ID and however late, counts as reached, and an
+// attempt is unsent only by the transport's own word.
+func OrderJournalTryOutcome(rows OrderJournalRows, tokenID string) (outcome OrderSendOutcome, orderID int) {
+	if strings.TrimSpace(tokenID) == "" {
+		return OrderSendUnclear, 0
+	}
+	var try OrderJournalEvent
+	for _, row := range rows {
+		if ev := row.Body; ev.PreviewTokenID == tokenID {
+			if try.PreviewTokenID == "" {
+				try = *ev
+			}
+			try.ReservedOrderID = max(try.ReservedOrderID, ev.ReservedOrderID)
+		}
+	}
+	attempted, unsent, began := false, false, false
+	for _, row := range rows {
+		ev := row.Body
+		named := ev.PreviewTokenID == tokenID || try.OrderRef != "" && ev.OrderRef == try.OrderRef ||
+			began && try.ReservedOrderID > 0 && ev.ReservedOrderID == try.ReservedOrderID && ev.ClientID == try.ClientID && strings.EqualFold(ev.Account, try.Account)
+		if !named {
+			continue
+		}
+		began = true
+		switch ev.Type {
+		case OrderJournalEventPreviewed, OrderJournalEventTokenConfirmed:
+		case OrderJournalEventSendAttempted:
+			attempted = true
+		case OrderJournalEventSendError:
+			if ev.SendDisposition != ibkrlib.SendDispositionDefinitelyUnsent {
+				return OrderSendUnclear, try.ReservedOrderID
+			}
+			unsent = true
+		default:
+			return OrderSendReached, try.ReservedOrderID
+		}
+	}
+	switch {
+	case unsent:
+		return OrderSendFailedUnsent, try.ReservedOrderID
+	case attempted:
+		return OrderSendUnclear, try.ReservedOrderID
+	default:
+		return OrderSendNone, try.ReservedOrderID
+	}
 }

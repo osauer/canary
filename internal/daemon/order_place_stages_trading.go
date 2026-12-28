@@ -69,6 +69,9 @@ func (s *Server) placeBindRiskAndSourceContracts(ctx context.Context, pl *orderP
 			return err
 		}
 		pl.binding.reduceFillEvidence = &fillBinding
+		if err := s.earlierTriesUnsent(fillBinding, s.brokerWrites.reduceTries); err != nil {
+			return err
+		}
 		if err := s.validateReduceTokenForPlace(ctx, pl.payload, pl.binding.riskPosition.Before, pl.p.TimeoutMs); err != nil {
 			return err
 		}

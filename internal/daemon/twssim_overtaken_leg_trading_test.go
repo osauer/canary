@@ -9,11 +9,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/reduction"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/pkg/ibkr"
 	"github.com/osauer/canary/v5/pkg/ibkr/twssim"
@@ -96,24 +98,147 @@ func TestSimulatedTWSReviewedLegOvertakenBeforeItsSendIsCheckedAgain(t *testing.
 	}
 }
 
-// OL2. The same during the recheck: the leg is refused, checked once and never
-// sent, and the leg after it goes on.
-func TestSimulatedTWSALegOvertakenAgainAtItsSendIsRefused(t *testing.T) {
+// onWireOnce is onWire for legs that went out in any order.
+func (d *simDesk) onWireOnce(legs ...rpc.TradeProposalReduceLeg) {
+	d.t.Helper()
+	var sent []int
+	for _, o := range d.realPlaces() {
+		sent = append(sent, o.ConID)
+	}
+	sorted := slices.Clone(legs)
+	slices.SortStableFunc(sorted, func(a, b rpc.TradeProposalReduceLeg) int {
+		return slices.Index(sent, a.ConID) - slices.Index(sent, b.ConID)
+	})
+	d.onWire(sorted...)
+}
+
+// OL2. Legs overtaken again and again wait for the others and have another
+// turn each round. They go out once, at their reviewed terms.
+func TestSimulatedTWSLegsOvertakenAgainHaveAnotherTurn(t *testing.T) {
 	for _, way := range []string{byFrontier, byPortfolio} {
 		t.Run(way, func(t *testing.T) {
 			d, review := reviewedBasket(t)
 			d.sim.ArmFault(twssim.Fault{Kind: twssim.FaultHold})
 			d.beforeSend(func(n int) {
-				if n == 2 || n == 3 {
+				if n >= 2 && n <= 5 {
 					d.overtake(way, review.Legs[0])
 				}
 			})
 			res := d.submitReviewed("basket", review.Legs...)
-			legRefused(t, res.Legs[1], "recheck_overtaken", "another fill changed the portfolio")
-			if !res.Legs[2].Placed {
-				t.Errorf("the leg after it: %+v", res.Legs[2].Blockers)
+			for i, leg := range res.Legs {
+				if !leg.Placed || i > 0 && leg.SentOn != rpc.ReduceSentOnRecheck {
+					t.Errorf("leg %d: placed %v on %q, blockers %+v", i, leg.Placed, leg.SentOn, leg.Blockers)
+				}
 			}
-			d.onWire(review.Legs[0], review.Legs[2])
+			if m := res.Legs[1].Message; !strings.Contains(m, "sent on try") {
+				t.Errorf("the leg does not say how often it was tried: %q", m)
+			}
+			d.onWireOnce(review.Legs...)
+		})
+	}
+}
+
+// OL7. Reports that say nothing new about an order overtake every try, and
+// nothing fills. The round that brings nothing on is the last one: the leg is
+// refused as overtaken long before the basket's time is up.
+func TestSimulatedTWSRoundsEndWhenNothingMoves(t *testing.T) {
+	d, review := reviewedBasket(t)
+	d.sim.ArmFault(twssim.Fault{Kind: twssim.FaultHold})
+	tries := 0
+	d.beforeSend(func(n int) {
+		if n == 1 {
+			return
+		}
+		tries++
+		c := d.srv.gatewayConnectorForTest()
+		was := c.OrderLifecycleGeneration()
+		d.sim.Churn(1)
+		d.waitFor("the repeated report", 10*time.Second, func() bool { return c.OrderLifecycleGeneration() > was })
+	})
+	res := d.submitReviewed("basket", review.Legs...)
+	for _, leg := range res.Legs[1:] {
+		legRefused(t, leg, "recheck_overtaken", "nothing was sent for it")
+	}
+	if tries != 4 {
+		t.Errorf("%d tries of two legs, want the review's turn and one round", tries)
+	}
+	d.onWire(review.Legs[0])
+}
+
+// OL8. The basket's time and the review's expiry end a leg between two rounds,
+// and it says that it was overtaken and not sent.
+func TestSimulatedTWSTimeEndsTheRounds(t *testing.T) {
+	d, review := reviewedBasket(t)
+	d.beforeSend(func(int) { d.overtake(byPortfolio, rpc.TradeProposalReduceLeg{}) })
+	for _, tc := range []struct {
+		leg         int
+		code, words string
+	}{{1, "basket_time_up", "overtook this leg (tried 2 times) and the basket's time ran out"}, {2, "token_expired", "other fills overtook this leg, and the review expired"}} {
+		legs := []reduceTokenOutcome{d.movedLeg(review.Legs[tc.leg])}
+		rounds := 0
+		d.srv.reduceOvertakenRounds([]int{0}, legs, func(leg reduceTokenOutcome) reduceTokenOutcome {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if rounds++; rounds == 2 && tc.code == "token_expired" {
+				leg.payload.ExpiresAt = d.srv.reduceClock()
+			} else if rounds == 2 {
+				cancel()
+			}
+			return d.srv.reduceRecheckLeg(ctx, leg, 0, rpc.OrderOriginAgent, nil)
+		})
+		legRefused(t, reduceLegFromTokenOutcome(legs[0]), tc.code, tc.words)
+		if rounds != 2 {
+			t.Errorf("%s: %d rounds, want 2", tc.code, rounds)
+		}
+	}
+	d.onWire()
+}
+
+// OL9. A try is refused at the wire and believed unsent, and then the broker
+// speaks of its order after all: while the next try is under review, just
+// before that one's first byte, or by a fill alone. The leg ends as unclear and
+// no second order is ever sent for it.
+func TestSimulatedTWSALateAcknowledgementEndsTheLeg(t *testing.T) {
+	for _, when := range []string{"during the next review", "before the next first byte", "as a fill alone"} {
+		t.Run(when, func(t *testing.T) {
+			d, review := reviewedBasket(t)
+			d.sim.ArmFault(twssim.Fault{Kind: twssim.FaultHold})
+			speak := func() {
+				views, _, err := d.srv.loadOrderViews()
+				if err != nil {
+					t.Error(err)
+				}
+				i := slices.IndexFunc(views, func(v rpc.OrderView) bool {
+					return v.ConID == review.Legs[1].ConID && v.ReservedOrderID > 0 && !v.Open
+				})
+				if i < 0 {
+					t.Error("no refused try in the journal")
+					return
+				}
+				c := d.srv.gatewayConnectorForTest()
+				was := c.OrderLifecycleGeneration()
+				d.sim.SpeakOfOrder(twssim.PlaceOrder{OrderID: views[i].ReservedOrderID, ClientID: 15, ConID: views[i].ConID, Symbol: views[i].Symbol, SecType: "STK", Exchange: "SMART", Currency: "USD", Action: "SELL",
+					Quantity: views[i].Quantity, OrderType: "LMT", LimitPrice: views[i].LimitPrice, TIF: "DAY", OrderRef: views[i].OrderRef}, when == "as a fill alone")
+				d.waitFor("the late word", 10*time.Second, func() bool { return c.OrderLifecycleGeneration() > was })
+			}
+			d.beforeSend(func(n int) {
+				switch {
+				case n == 2:
+					d.overtake(byPortfolio, rpc.TradeProposalReduceLeg{})
+					if when != "before the next first byte" {
+						d.sim.BeforeNextWhatIfAnswer(speak)
+					}
+				case n == 3 && when == "before the next first byte":
+					speak()
+				}
+			})
+			// Alone in its basket, so that every later send is this leg's.
+			first := d.submitReviewed("first", review.Legs[0])
+			leg := d.submitReviewed("basket", review.Legs[1]).Legs[0]
+			if !first.Legs[0].Placed || leg.Placed || len(leg.Blockers) == 0 || leg.Blockers[0].Code != "submit_unclear" {
+				t.Errorf("placed %v on %q, blockers %+v; want it unclear", leg.Placed, leg.SentOn, leg.Blockers)
+			}
+			d.onWire(review.Legs[0])
 		})
 	}
 }
@@ -168,78 +293,83 @@ func TestSimulatedTWSOnlyAProvenUnsentLegIsCheckedAgain(t *testing.T) {
 	}
 }
 
+// stoppedBasket is a reviewed basket of three stocks whose first line, 100
+// SYNA, has stops of Canary's own of these sizes; protected is what they sell.
+func stoppedBasket(t *testing.T, sizes ...int) (d *simDesk, review rpc.TradeProposalReducePortfolioResult, protected func() float64) {
+	t.Helper()
+	d = basketDesk(t, 2)
+	amount := 2.5
+	var stops []rpc.OrderPlaceResult
+	for _, qty := range sizes {
+		stop := d.previewPlace(rpc.OrderPreviewParams{Action: "SELL", Contract: synaContract, Quantity: qty, OrderType: rpc.OrderTypeTRAIL, TIF: "GTC",
+			Trail: &rpc.OrderTrailSpec{OffsetType: "amount", TrailingAmount: &amount, InitialStopPrice: 47}})
+		d.waitStatus(stop.OrderRef, func(v rpc.OrderView) bool {
+			return v.Open && v.SendState == orderbook.OrderSendStateBrokerAcknowledged
+		})
+		stops = append(stops, stop)
+	}
+	review, rerr := dispatchJSON[rpc.TradeProposalReducePortfolioResult](t, d.srv, rpc.MethodTradeProposalsReducePortfolioPreview, rpc.TradeProposalReducePortfolioParams{Percent: 50, Mode: rpc.ReduceModeLongs, AdaptivePriority: "Normal", Origin: rpc.OrderOriginAgent})
+	if rerr != nil || review.EligibleCount != 3 || review.Legs[0].ConID != planSYNA {
+		t.Fatalf("basket review: %+v %+v", rerr, review.Legs)
+	}
+	return d, review, func() (n float64) {
+		for _, stop := range stops {
+			if o := brokerOrder(t, d.sim, stop.ReservedOrderID); o.Working() {
+				n += o.Quantity
+			}
+		}
+		return n
+	}
+}
+
 // OL4. The leg has a stop of Canary's own beside it. One stop is joined by the
 // sale and stays as it is until the sale fills. Two cannot be joined: they are
-// shrunk to what the sale leaves before it is sent. An overtaken leg is sent
-// after its recheck and the stops then match the rest of the line; one that is
-// overtaken again says that the stop was changed for it.
+// shrunk to what the sale leaves before it is sent, once, however often the leg
+// is overtaken after it. The stops then match the rest of the line.
 func TestSimulatedTWSAnOvertakenLegAndCanarysOwnStop(t *testing.T) {
-	for _, tc := range []struct {
-		stops []int // what each stop on the 100 SYNA sells
-		again bool  // overtaken during the recheck too
-	}{
-		{[]int{100}, false},
-		{[]int{100}, true},
-		{[]int{30, 30}, false},
-		{[]int{30, 30}, true},
-	} {
-		t.Run(fmt.Sprintf("stops %v, again %v", tc.stops, tc.again), func(t *testing.T) {
-			d := basketDesk(t, 2)
-			amount := 2.5
-			var stops []rpc.OrderPlaceResult
-			for _, qty := range tc.stops {
-				stop := d.previewPlace(rpc.OrderPreviewParams{Action: "SELL", Contract: synaContract, Quantity: qty, OrderType: rpc.OrderTypeTRAIL, TIF: "GTC",
-					Trail: &rpc.OrderTrailSpec{OffsetType: "amount", TrailingAmount: &amount, InitialStopPrice: 47}})
-				d.waitStatus(stop.OrderRef, func(v rpc.OrderView) bool {
-					return v.Open && v.SendState == orderbook.OrderSendStateBrokerAcknowledged
-				})
-				stops = append(stops, stop)
-			}
-			protected := func() (n float64) {
-				for _, stop := range stops {
-					if o := brokerOrder(t, d.sim, stop.ReservedOrderID); o.Working() {
-						n += o.Quantity
-					}
-				}
-				return n
-			}
-			review, rerr := dispatchJSON[rpc.TradeProposalReducePortfolioResult](t, d.srv, rpc.MethodTradeProposalsReducePortfolioPreview, rpc.TradeProposalReducePortfolioParams{Percent: 50, Mode: rpc.ReduceModeLongs, AdaptivePriority: "Normal", Origin: rpc.OrderOriginAgent})
-			if rerr != nil || review.EligibleCount != 3 || review.Legs[0].ConID != planSYNA {
-				t.Fatalf("basket review: %+v %+v", rerr, review.Legs)
-			}
+	for _, sizes := range [][]int{{100}, {30, 30}} {
+		t.Run(fmt.Sprintf("stops %v", sizes), func(t *testing.T) {
+			d, review, protected := stoppedBasket(t, sizes...)
 			sale := 0
 			d.beforeSend(func(int) {
-				frames := d.realPlaces()
-				if changes := len(frames) - len(tc.stops); protected() > 100 || changes > 1 {
-					t.Errorf("%v protected after %d changes", protected(), changes)
+				if len(sizes) == 2 && protected() == 60 {
+					return // the stop's own change passes here as well
 				}
-				// A stop's change passes here as well; only the sale is overtaken.
-				if len(tc.stops) == 2 && protected() == 60 {
-					return
-				}
-				if sale++; sale == 1 || sale == 2 && tc.again {
+				if sale++; sale <= 2 {
 					d.overtake(byPortfolio, rpc.TradeProposalReduceLeg{})
 				}
 			})
 			leg := d.submitReviewed("basket", review.Legs[0]).Legs[0]
-			d.srv.testSeams.orderWriteBeforeBrokerSend = nil
-			shrunk := len(tc.stops) == 2
-			if tc.again {
-				legRefused(t, leg, "recheck_overtaken", "another fill changed the portfolio")
-				if told := strings.Contains(leg.Blockers[0].Message, "the holding now has less protection than before"); told != shrunk {
-					t.Errorf("the refusal says that the stop was changed: %v, want %v: %s", told, shrunk, leg.Blockers[0].Message)
-				}
-				if n := protected(); shrunk && n != 50 || !shrunk && n != 100 {
-					t.Errorf("the stops sell %v of the 100 still held", n)
-				}
-				return
-			}
 			if !leg.Placed || leg.SentOn != rpc.ReduceSentOnRecheck {
 				t.Fatalf("the overtaken leg: placed %v on %q, blockers %+v", leg.Placed, leg.SentOn, leg.Blockers)
+			}
+			// The stops, the sale, and one change for two stops.
+			if frames := len(d.realPlaces()); frames != len(sizes)*2 {
+				t.Errorf("%d orders and changes on the wire, want %d", frames, len(sizes)*2)
 			}
 			d.waitStatus(leg.OrderRef, func(v rpc.OrderView) bool { return v.Status == "Filled" })
 			d.waitFor("stops that match the rest of the line", 10*time.Second, func() bool { return protected() == 50 })
 		})
+	}
+}
+
+// OL10. A leg whose stops were shrunk for a try that was overtaken, and that is
+// then refused for good, says that the holding has less protection.
+func TestSimulatedTWSALegThatFinallyStaysSaysItsStopChanged(t *testing.T) {
+	d, review, protected := stoppedBasket(t, 30, 30)
+	d.beforeSend(func(int) {
+		if protected() == 50 {
+			d.overtake(byPortfolio, rpc.TradeProposalReduceLeg{})
+			d.sim.Book().SetPosition(planSYNA, 90, 48) // its own line changes
+			d.sim.PushAccount()
+			d.waitFor("the changed line", 10*time.Second, func() bool {
+				return slices.ContainsFunc(d.heldCandidates(), func(c reduction.Candidate) bool { return c.Row.ConID == planSYNA && c.Row.Quantity == 90 })
+			})
+		}
+	})
+	leg := d.submitReviewed("basket", review.Legs[0]).Legs[0]
+	if leg.Placed || len(leg.Blockers) == 0 || !strings.Contains(leg.Blockers[0].Message, "the holding now has less protection than before") || protected() != 50 {
+		t.Errorf("placed %v, blockers %+v, the stops sell %v", leg.Placed, leg.Blockers, protected())
 	}
 }
 
@@ -262,8 +392,8 @@ func TestSimulatedTWSARecheckedLegsReviewedTokenPlacesNothing(t *testing.T) {
 
 // OL5. A reviewed basket of 25 lines whose orders fill one to two seconds
 // after they are sent, so that fills keep arriving while later legs are on
-// their way. Every order sent is a reviewed leg at its reviewed terms, once; a
-// leg that is not sent says why, and no line is sold beyond its leg.
+// their way. Every overtaken leg has its next turn until it is placed or the
+// basket's time is up, and goes out at its reviewed terms, once.
 func TestSimulatedTWSReviewedBasketWithFillsUnderWay(t *testing.T) {
 	const lines = maxBasketLegs - 1
 	d := basketDesk(t, lines)
@@ -294,9 +424,12 @@ func TestSimulatedTWSReviewedBasketWithFillsUnderWay(t *testing.T) {
 		case len(leg.Blockers) == 0:
 			t.Errorf("%s was not sent and does not say why", leg.Symbol)
 		default:
-			refused[leg.Blockers[0].Code+": "+leg.Blockers[0].Message]++
+			refused[leg.Blockers[0].Code]++
+			if leg.Blockers[0].Code != "basket_time_up" {
+				t.Errorf("%s: %+v; only the basket's time may leave it out", leg.Symbol, leg.Blockers)
+			}
 		}
 	}
 	t.Logf("%d of %d legs placed in %s: %v; refused: %v", len(placed), len(res.Legs), took.Round(100*time.Millisecond), on, refused)
-	d.onWire(placed...)
+	d.onWireOnce(placed...)
 }

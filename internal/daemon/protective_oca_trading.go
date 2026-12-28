@@ -68,7 +68,11 @@ func (s *Server) protectiveOCABeforePlace(ctx context.Context, status rpc.Tradin
 			reason := fmt.Sprintf("Canary's own stop %s %v; the sale %s was not sent", step.View.OrderRef, err, draft.OrderRef)
 			s.warnf("protective OCA: %s", reason)
 			s.recordProtectiveOCADecision("refuse", decisionRefused, status, draft.OrderRef, reason)
-			return protectiveOCALink{}, s.protectiveOCAStranded(status, link, draft, fmt.Errorf("%w: %s", ErrTradingDisabled, reason))
+			refusal := fmt.Errorf("%w: %s", ErrTradingDisabled, reason)
+			if _, moved := errors.AsType[*portfolioMovedError](err); moved {
+				refusal = &portfolioMovedError{err: refusal}
+			}
+			return protectiveOCALink{}, s.protectiveOCAStranded(status, link, draft, refusal)
 		}
 		change := fmt.Sprintf("%s was cancelled", step.View.OrderRef)
 		if step.Kind == protectiveStopGuardShrink {
@@ -141,6 +145,11 @@ func (s *Server) protectiveOCAStep(ctx context.Context, status rpc.TradingStatus
 		}
 		if step.Kind == protectiveStopGuardCancel {
 			return fmt.Errorf("could not be cancelled: %v", err)
+		}
+		if _, moved := errors.AsType[*portfolioMovedError](err); moved {
+			// The change was refused before it was sent, so the stop is as it
+			// was, and a reviewed sale may have another turn (placeRefusal).
+			return fmt.Errorf("could not be shrunk to %d: %w", step.Target, err)
 		}
 		return fmt.Errorf("could not be shrunk to %d: %v", step.Target, err)
 	}

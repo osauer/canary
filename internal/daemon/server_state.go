@@ -415,6 +415,9 @@ type brokerWriteRuntime struct {
 	// again, by token ID with the review's expiry; used under brokerWriteMu
 	// (spendReviewedToken). None of them places an order any more.
 	reduceRechecked map[string]time.Time
+	// reduceTries are the tokens of the earlier tries of the basket leg that is
+	// being placed now; set and cleared under brokerWriteMu (reduceRecheckLeg).
+	reduceTries []string
 	// automaticGrant names the one proposal the pre-authorised scheduler is
 	// submitting right now; it is set and cleared under brokerWriteMu and is
 	// what lets the write gate accept the daemon-preauthorised origin.

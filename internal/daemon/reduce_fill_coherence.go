@@ -151,26 +151,67 @@ func (s *Server) ensureOrderFillCoherence(ctx context.Context, held []reduceHeld
 // fillJournalAt reads the order journal at the fill frontier binding names; ok
 // is false when the frontier moved or the journal cannot be read.
 func (s *Server) fillJournalAt(binding protectionOrderSnapshotBinding) (inventory journalInventory, ok bool) {
-	load := func() (ok bool) {
+	ok = s.atFillFrontier(binding, func() (ok bool) {
 		inventory, ok = s.journalOrderViewsForInventory()
 		return ok
-	}
-	if binding.connector == nil && (s.hasOrderPreviewBrokerTestSeam() || s.testSeams.openOrderInventoryForTest != nil) {
-		ok = load() // a test that replaced the broker has no callbacks to drain
-		return inventory, ok
-	}
+	})
+	return inventory, ok
+}
+
+// atFillFrontier runs load, a read of the order journal, at the fill frontier
+// binding names; false when the frontier moved or load failed.
+func (s *Server) atFillFrontier(binding protectionOrderSnapshotBinding, load func() bool) bool {
 	if binding.connector == nil {
-		return inventory, false
+		// A test that replaced the broker has no callbacks to drain.
+		return (s.hasOrderPreviewBrokerTestSeam() || s.testSeams.openOrderInventoryForTest != nil) && load()
 	}
 	// A callback advances the lifecycle counter before journaling. The
 	// exclusive evidence barrier drains that publication before we scan,
 	// and validates the frontier captured before the scan began.
 	evidence, captured := binding.connector.CaptureBrokerEvidence()
 	if !captured || evidence.Session != binding.session || evidence.OrderLifecycleGeneration != binding.generation {
-		return inventory, false
+		return false
 	}
-	ok = binding.connector.WithStableBrokerEvidence(evidence, load)
-	return inventory, ok
+	return binding.connector.WithStableBrokerEvidence(evidence, load)
+}
+
+// errEarlierTryReached ends a basket leg for good: the broker knows an order of
+// an earlier try that was believed unsent.
+var errEarlierTryReached = errors.New("the broker reported an order of an earlier try of this leg, or the order journal no longer proves that it was not sent")
+
+// earlierTriesUnsent refuses a further try of a basket leg unless every earlier
+// one is proven unsent at the fill frontier the order is then bound to. The
+// broker's word on an order is noted before the frontier advances for it, so
+// one that came earlier is seen here and one that comes later moves the
+// frontier, which the last check before the wire refuses.
+func (s *Server) earlierTriesUnsent(binding protectionOrderSnapshotBinding, tries []string) error {
+	if len(tries) == 0 {
+		return nil
+	}
+	var reached bool
+	if !s.atFillFrontier(binding, func() (read bool) { reached, read = s.tryReached(binding, tries); return read }) {
+		return s.fillFrontierError(binding, fmt.Errorf("%w: the earlier tries of this leg cannot be read", ErrTradingDisabled))
+	}
+	if reached {
+		return fmt.Errorf("%w: %w", ErrTradingDisabled, errEarlierTryReached)
+	}
+	return nil
+}
+
+// tryReached reports whether an order of any of these tries may have reached
+// the broker, by the order journal or by the broker's own word on its order ID;
+// read is false when the journal cannot be read.
+func (s *Server) tryReached(binding protectionOrderSnapshotBinding, tries []string) (reached, read bool) {
+	journal, err := s.readOrderJournal()
+	if err != nil {
+		return false, false
+	}
+	for _, token := range tries {
+		outcome, orderID := orderbook.OrderJournalTryOutcome(journal.Rows, token)
+		reached = reached || outcome != orderbook.OrderSendNone && outcome != orderbook.OrderSendFailedUnsent ||
+			orderID > 0 && binding.connector.BrokerNamedOrderID(binding.session, orderID)
+	}
+	return reached, true
 }
 
 // coverFill is one order on an underlying that has filled, in whole or in

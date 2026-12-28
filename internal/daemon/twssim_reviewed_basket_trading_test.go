@@ -187,19 +187,21 @@ func TestSimulatedTWSFreezeStopsAReviewedBasket(t *testing.T) {
 	d.onWire(review.Legs[0])
 }
 
-// RB5. A leg is checked once: a fill elsewhere during its check refuses it.
-func TestSimulatedTWSALegOvertakenDuringItsRecheckIsNotSent(t *testing.T) {
+// RB5. A fill elsewhere during a leg's check overtakes it: it waits for the
+// other legs and goes out on a check of its own after them.
+func TestSimulatedTWSALegOvertakenDuringItsRecheckGoesLast(t *testing.T) {
 	d, review := reviewedBasket(t)
 	d.sim.BeforeNextWhatIfAnswer(func() {
 		d.sim.Book().SetPosition(900002, 1, 120)
 		d.sim.PushAccount()
 	})
 	res := d.submitReviewed("basket", review.Legs...)
-	legRefused(t, res.Legs[1], "recheck_overtaken", "another fill changed the portfolio")
-	if !res.Legs[2].Placed {
-		t.Errorf("the leg after it: %+v", res.Legs[2].Blockers)
+	for i, leg := range res.Legs {
+		if !leg.Placed {
+			t.Errorf("leg %d: %+v", i, leg.Blockers)
+		}
 	}
-	d.onWire(review.Legs[0], review.Legs[2])
+	d.onWire(review.Legs[0], review.Legs[2], review.Legs[1])
 }
 
 // movedLeg is the outcome of a reviewed leg whose token another line's fill

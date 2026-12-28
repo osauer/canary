@@ -43,6 +43,23 @@ func (s *Server) addOutsideOrder(conID int, action, orderType string, quantity, 
 	return id, nil
 }
 
+// SpeakOfOrder makes the broker name an order the client did not send, or
+// believes it did not: it works at the broker and is acknowledged to its client
+// at once, or, with filled, has filled and only its execution is reported.
+func (s *Server) SpeakOfOrder(o PlaceOrder, filled bool) {
+	order := s.store(o, "Submitted")
+	in := s.instrumentOf(o)
+	if !filled {
+		s.tell(o.ClientID, openOrderFrame(order, in, s.book.Account(), nil), orderStatusFrame(order, 0))
+		return
+	}
+	s.book.mu.Lock()
+	ex := *s.book.fillLocked(s.book.orders[o.OrderID], in, 0, in.Price, s.now())
+	s.book.mu.Unlock()
+	s.tell(o.ClientID, execFrame(-1, ex))
+	s.pushAccount()
+}
+
 // Churn re-sends openOrder and orderStatus for every working order to every
 // connected client n times, as TWS does when orders are modified or the
 // market moves them: a burst of order frames for the client's reader.

@@ -197,10 +197,12 @@ A preview returns, for each order, a signed token and the exact terms it
 binds: contract, side, quantity, limit, time in force and the worst price.
 `--submit --preview-token TOKEN` places those terms without re-sizing or
 re-pricing; under `--portfolio` pass one token per leg, and a refused leg does
-not hold the others. When an earlier leg's fill has changed the portfolio, the
-next leg is checked once more against every gate and the broker's WhatIf and
-goes out at exactly the reviewed terms, or is refused; its result says
-`"sent_on": "recheck"`. The daemon sends nothing when:
+not hold the others. When another fill changes the portfolio before a leg is
+sent, the leg waits for the other legs and is then checked afresh against every
+gate and the broker's WhatIf. It goes out at exactly the reviewed terms, or is
+refused; its result says `"sent_on": "recheck"`. This repeats until the leg is
+sent or refused for another reason, the basket's two minutes or the review run
+out, or nothing moves any more. The daemon sends nothing when:
 
 - the token is expired or was already used (`token_consumed`);
 - the position no longer holds the reviewed quantity (`position_changed`; the

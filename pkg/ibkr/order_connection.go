@@ -606,6 +606,13 @@ func (c *Connection) reportedOwnOrderAtEpoch(id int, epoch uint64) (ReportedOwnO
 	return reported, ok
 }
 
+func (c *Connection) brokerNamedOrderIDAtEpoch(id int, epoch uint64) bool {
+	c.reqIDMu.Lock()
+	defer c.reqIDMu.Unlock()
+	_, named := c.reportedOrderPermIDs[id]
+	return named && c.brokerSessionEpoch.Load() == epoch
+}
+
 func (c *Connection) advanceBrokerIDPastLocked(id int) {
 	if id <= 0 {
 		return

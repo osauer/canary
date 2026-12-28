@@ -745,6 +745,17 @@ func (c *Connector) ReportedOwnOrderForSession(binding ConnectorSessionBinding, 
 	return binding.connection.reportedOwnOrderAtEpoch(id, binding.epoch)
 }
 
+// BrokerNamedOrderID reports whether the broker has named this client's order
+// id on binding's socket generation, in an openOrder or an orderStatus, whoever
+// it took the order from. A frame is noted here before OrderLifecycleGeneration
+// advances for it.
+func (c *Connector) BrokerNamedOrderID(binding ConnectorSessionBinding, id int) bool {
+	if c == nil || binding.connector != c || binding.connection == nil {
+		return false
+	}
+	return binding.connection.brokerNamedOrderIDAtEpoch(id, binding.epoch)
+}
+
 // PlacedOrderID reports whether this Connector placed the broker order id
 // as a new order, as opposed to an order an earlier process or another app
 // placed and this one only changed. The set lives as long as the Connector.
