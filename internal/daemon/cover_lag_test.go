@@ -6,6 +6,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -120,6 +121,63 @@ func TestCoverRuleWaitsForAFillTheHoldingsLag(t *testing.T) {
 			// An agreement is remembered: the next order asks nothing.
 			if err := ask(); err != nil || queries != tc.queries {
 				t.Fatalf("asked again: %v after %d positions requests, want none beyond %d", err, queries, tc.queries)
+			}
+		})
+	}
+}
+
+// A fill of an order that is not Canary's reaches the daemon as an execution
+// alone: the broker's order frames for it are not the daemon's to journal, and
+// an execution names a side, never an action. A call sold in TWS then counts as
+// sold before any short call is held, and so does a fill whose side is not
+// told; a call bought in TWS, or a put sold, asks for nothing.
+func TestCoverRuleKnowsACallSoldInTWS(t *testing.T) {
+	const under = "SYNB"
+	exec := func(permID, conID int, secType, right, side string) ibkrlib.OrderLifecycleEvent {
+		return ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventExecDetails, RequestID: -1, PermID: permID, ClientIDPresent: true, Symbol: under, SecType: secType, ConID: conID, Right: right,
+			ExecID: fmt.Sprintf("0001.%d.%d", permID, conID), ExecTime: "20261204 15:40:02", ExecutionSide: side, Shares: 1, Price: 1.2, CumQty: 1, AvgFillPrice: 1.2}
+	}
+	for _, tc := range []struct {
+		name  string
+		execs []ibkrlib.OrderLifecycleEvent
+		waits bool
+	}{
+		{"a call sold", []ibkrlib.OrderLifecycleEvent{exec(71, deltaTestShortCalls, "OPT", "C", "SLD")}, true},
+		{"a side that is not told", []ibkrlib.OrderLifecycleEvent{exec(71, deltaTestShortCalls, "OPT", "C", "")}, true},
+		{"a call bought", []ibkrlib.OrderLifecycleEvent{exec(71, deltaTestShortCalls, "OPT", "C", "BOT")}, false},
+		{"a put sold", []ibkrlib.OrderLifecycleEvent{exec(71, deltaTestShortCalls, "OPT", "P", "SLD")}, false},
+		// The legs of one order share its permanent ID, and its journal row
+		// reads as the leg that came last.
+		{"shares bought with a call sold on them", []ibkrlib.OrderLifecycleEvent{exec(72, deltaTestShortCalls, "OPT", "C", "SLD"), exec(72, deltaTestStock, "STK", "", "BOT")}, true},
+		{"a combination, its legs not told apart yet", []ibkrlib.OrderLifecycleEvent{exec(73, 28812380, "BAG", "", "BOT")}, true},
+		{"one order bought a call, another sold one", []ibkrlib.OrderLifecycleEvent{exec(74, deltaTestLongCalls, "OPT", "C", "BOT"), exec(75, deltaTestShortCalls, "OPT", "C", "SLD")}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
+			recordPreviewReads(srv)
+			scope := srv.currentBrokerStateScope()
+			for _, ev := range tc.execs {
+				ev.Account = scope.Account
+				if !srv.appendOrderLifecycleEvent(ev) {
+					t.Fatal("the execution was not journaled")
+				}
+			}
+			views, _, err := srv.loadOrderViews()
+			if err != nil || len(views) == 0 || views[0].Action != "" || views[0].Filled != 1 {
+				t.Fatalf("the fill as journaled: %+v (%v), want one without an action", views, err)
+			}
+			queries := 0
+			srv.testSeams.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkrlib.RawPosition, error) {
+				queries++
+				return []*ibkrlib.RawPosition{
+					{Account: scope.Account, Contract: ibkrlib.Contract{ConID: deltaTestStock, Symbol: under, SecType: "STK"}, Position: 100},
+					{Account: scope.Account, Contract: ibkrlib.Contract{ConID: deltaTestShortCalls, Symbol: under, SecType: "OPT"}, Position: -1},
+				}, nil
+			}
+			held := &rpc.PositionsResult{Stocks: []rpc.PositionView{{Symbol: under, SecType: rpc.SecTypeStock, ConID: deltaTestStock, Quantity: 100, Multiplier: 1}}}
+			err = srv.ensureCoverFillsShown(t.Context(), held, held, under, "C", nil)
+			if (err != nil) != tc.waits || (queries == 1) != tc.waits {
+				t.Fatalf("a sale of the shares: %v after %d positions requests, want waiting %v", err, queries, tc.waits)
 			}
 		})
 	}

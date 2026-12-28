@@ -240,6 +240,28 @@ func TestServerCountsUnsimulatedRequests(t *testing.T) {
 	}
 }
 
+// The master client hears the execution of an order a person placed in TWS, and
+// no other client does.
+func TestMasterClientHearsAnOutsideFill(t *testing.T) {
+	for _, master := range []int{0, 15} {
+		s := Start(t, Options{MasterClientID: master})
+		c := dialClient(t, s, 15)
+		c.until(msgNextValidID)
+		id, err := s.AddOutsideOrder(900001, "SELL", 10, 49)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Fill(id, 0, 0); err != nil {
+			t.Fatal(err)
+		}
+		c.send(textMessage(reqCurrentTime, "1"))
+		seen, _ := c.until(msgCurrentTime)
+		if heard := slices.Contains(seen, msgExecDetails+protoOffset); heard != (master == 15) || slices.Contains(seen, msgOpenOrder+protoOffset) {
+			t.Errorf("master client %d: the client heard %v", master, seen)
+		}
+	}
+}
+
 // A held portfolio stream still reports a fill as its execution, status and
 // account values, and hears its rows once released.
 func TestHoldPortfolioRowsLagsTheStreamBehindAFill(t *testing.T) {

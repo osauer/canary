@@ -485,6 +485,17 @@ func (s *Server) Fill(orderID int, shares, price float64) error {
 	return nil
 }
 
+// tellMaster reports a fill of another client's order, or a person's in TWS,
+// to the client that hears every execution (MasterClientID).
+func (s *Server) tellMaster(placedBy int, execs ...Execution) {
+	if s.masterClientID == 0 || s.masterClientID == placedBy {
+		return
+	}
+	for _, ex := range execs {
+		s.tell(s.masterClientID, execFrame(-1, ex), commissionFrame(ex))
+	}
+}
+
 func (s *Server) fill(id int, shares, price float64) {
 	b := s.book
 	b.mu.Lock()
@@ -504,6 +515,7 @@ func (s *Server) fill(id int, shares, price float64) {
 		}
 		frames = append(frames, openOrderFrame(filled, in, b.Account(), nil), orderStatusFrame(filled, filled.AvgPrice))
 		s.tell(filled.ClientID, frames...)
+		s.tellMaster(filled.ClientID, execs...)
 		s.pushAccount()
 		return
 	}
@@ -539,6 +551,7 @@ func (s *Server) fill(id int, shares, price float64) {
 	}
 	b.mu.Unlock()
 	s.tell(filled.ClientID, execFrame(-1, *ex), openOrderFrame(filled, in, b.Account(), nil), orderStatusFrame(filled, ex.Price), commissionFrame(*ex))
+	s.tellMaster(filled.ClientID, *ex)
 	s.reportOCA(oca)
 	for _, child := range released {
 		cin := s.instrumentOf(child.PlaceOrder)

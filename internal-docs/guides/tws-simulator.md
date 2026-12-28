@@ -205,6 +205,9 @@ owner's reviewed policies.
   still show the quantity from before; a positions request answers the book as
   it is. `HoldPortfolioRows(false)` streams the rows. How long a real TWS takes
   between the two is not on record.
+- `twssim.Options{MasterClientID: 15}` makes the daemon hear the executions of
+  orders it did not place, as the Master API client ID of TWS does. Place one
+  as a person would with `d.sim.AddOutsideOrder` and fill it with `d.sim.Fill`.
 - Set a market's hours with `d.session(market, spec...)`. Like `ctl session`,
   it moves the daemon's calendar and the exchange together
   (`twssim.Server.SimulateSession`). `d.sim.SetSession` alone moves only the

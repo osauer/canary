@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/reduction"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/pkg/ibkr/twssim"
 )
 
 // lagDesk holds shares SYNA and long 55 calls beside one sold 60 call.
@@ -122,6 +123,62 @@ func TestSimulatedTWSNoSaleTakesTheCoverWhileTheHoldingsLagAFill(t *testing.T) {
 				t.Fatalf("%d orders on the wire after the holdings caught up, want 1", sent)
 			}
 		})
+	}
+}
+
+// CL4. A person sells one call in TWS against 100 shares with no short call
+// before it, and it fills while the portfolio stream lags. The daemon hears its
+// execution alone. The shares are then the call's cover, though no short call
+// shows yet: their sale waits, by hand and as a reduction, and is refused for
+// what it would do once the call shows.
+func TestSimulatedTWSNoSaleTakesTheCoverOfACallJustSoldInTWS(t *testing.T) {
+	book, _, _ := coverBook(t, 100, 0)
+	callID, ok := book.OptionConIDFor(planSYNA, twssim.OptionExpiries(time.Now())[2], 60, "C")
+	if !ok {
+		t.Fatal("the SYNA call is not listed")
+	}
+	book.SetPosition(callID, 0, 0)
+	setSessions(t, true)
+	d := startSimDesk(t, twssim.Options{Book: book, MasterClientID: 15}, true)
+	d.waitFor("a current book", 30*time.Second, func() bool {
+		pos := d.fullBook()
+		return pos != nil && bookCurrent(*pos.Authority) && len(pos.Stocks) > 0
+	})
+	shares := d.heldCandidate(planSYNA, 100)
+	early, rerr := d.handOrder("SELL", planSYNA, 100, 49)
+	if rerr != nil {
+		t.Fatalf("the review before the call was sold: %+v", rerr)
+	}
+	d.sim.HoldPortfolioRows(true)
+	id, err := d.sim.AddOutsideOrder(callID, "SELL", 1, 0.5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.sim.Fill(id, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	d.waitFor("the call's execution", 10*time.Second, func() bool {
+		views, _, err := d.srv.loadOrderViews()
+		return err == nil && slices.ContainsFunc(views, func(v rpc.OrderView) bool { return v.ConID == callID && v.Filled == 1 && v.Action == "" })
+	})
+
+	if _, rerr := d.place(early); rerr == nil || !strings.Contains(rerr.Message, lagWords) {
+		t.Errorf("the send of an order reviewed before: %+v, want it to wait for the holdings", rerr)
+	}
+	if _, rerr := d.handOrder("SELL", planSYNA, 100, 49); rerr == nil || !strings.Contains(rerr.Message, lagWords) {
+		t.Errorf("a hand order: %+v, want it to wait for the holdings", rerr)
+	}
+	leg := d.srv.reduceLegSubmit(t.Context(), shares, 0, rpc.OrderOriginAgent, "", nil)
+	if leg.Placed || len(leg.Blockers) == 0 || !strings.Contains(leg.Blockers[0].Message, lagWords) {
+		t.Errorf("a reduction: placed %v, blockers %+v, want it to wait for the holdings", leg.Placed, leg.Blockers)
+	}
+	d.sim.HoldPortfolioRows(false)
+	d.waitFor("the sale to be judged on the sold call", 10*time.Second, func() bool {
+		_, rerr := d.handOrder("SELL", planSYNA, 100, 49)
+		return rerr != nil && strings.Contains(rerr.Message, "would leave 1 short call on SYNA uncovered")
+	})
+	if sent := len(d.realPlaces()); sent != 0 {
+		t.Fatalf("%d orders on the wire, want none", sent)
 	}
 }
 

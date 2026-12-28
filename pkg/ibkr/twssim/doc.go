@@ -35,6 +35,9 @@
 //	marketable BUY LMT fills whole at the ask at once       assumed
 //	fill sequence: execDetails, openOrder, orderStatus,     assumed
 //	  commissionReport, then account and portfolio push
+//	a fill of another client's or a person's order: its     that it is sent is
+//	  execution and commission alone, to the client named     IBKR's setting page;
+//	  as MasterClientID                                       the frames assumed
 //	WhatIf answer: openOrder only, status PreSubmitted,     assumed
 //	  margin 25% of a line's value (30% for short stock),
 //	  initial and maintenance alike, commission min(max(1,

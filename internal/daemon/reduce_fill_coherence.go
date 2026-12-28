@@ -171,35 +171,58 @@ type coverFill struct {
 }
 
 // coverFills lists the fills on an underlying from the journal and the
-// broker's open orders. A combination counts through its legs.
+// broker's open orders. A combination counts through its legs, an order that is
+// not Canary's through its executions. An order or execution whose side, right
+// or legs are not told may have sold the right that is asked about.
 func coverFills(journal journalInventory, orders []ibkrlib.OrderLifecycleEvent, scope stateio.BrokerScope, underlying, right string) []coverFill {
+	otherRight := "C"
+	if right == "C" {
+		otherRight = "P"
+	}
+	mayHaveSold := func(secType, action, optionRight string) bool {
+		return !bookdelta.IsStockType(secType) && !strings.EqualFold(strings.TrimSpace(action), rpc.OrderActionBuy) &&
+			!strings.HasPrefix(strings.ToUpper(strings.TrimSpace(optionRight)), otherRight)
+	}
 	sold := func(secType, action, optionRight string, legs map[int]rpc.StrategyOrderLeg) bool {
-		sells := func(action, optionRight string) bool {
-			return strings.EqualFold(strings.TrimSpace(action), rpc.OrderActionSell) && (strings.TrimSpace(optionRight) == "" || strings.EqualFold(strings.TrimSpace(optionRight), right))
+		if !strings.EqualFold(strings.TrimSpace(secType), "BAG") {
+			return mayHaveSold(secType, action, optionRight)
 		}
-		if strings.EqualFold(strings.TrimSpace(secType), "BAG") {
-			for _, leg := range legs {
-				if strings.EqualFold(leg.Contract.SecType, "OPT") && sells(leg.Action, leg.Contract.Right) {
-					return true
-				}
+		for _, leg := range legs {
+			if strings.EqualFold(leg.Contract.SecType, "OPT") && mayHaveSold("OPT", leg.Action, leg.Contract.Right) {
+				return true
 			}
-			return legs == nil
 		}
-		return !bookdelta.IsStockType(secType) && sells(action, optionRight)
+		return legs == nil
 	}
 	var out []coverFill
 	for i := range journal.views {
 		view := &journal.views[i]
-		legs := journal.legsOf(view)
+		legs, executions := journal.legsOf(view), journal.executions.Of(view)
 		onUnderlying := normSym(view.Symbol) == underlying
 		for _, leg := range legs {
 			onUnderlying = onUnderlying || normSym(leg.Contract.Symbol) == underlying
 		}
+		for _, ev := range executions {
+			onUnderlying = onUnderlying || normSym(ev.Symbol) == underlying
+		}
 		if !(view.Filled > 0) || !onUnderlying || !orderbook.ViewInScope(*view, scope) {
 			continue
 		}
+		soldRight := false
+		if view.Action != "" || len(executions) == 0 {
+			soldRight = sold(view.SecType, view.Action, view.Right, legs)
+		} else {
+			// The row reads as the execution that came last, so each is asked.
+			for _, ev := range executions {
+				action := ev.ExecSide
+				if strings.EqualFold(strings.TrimSpace(action), "BOT") {
+					action = rpc.OrderActionBuy
+				}
+				soldRight = soldRight || sold(ev.SecType, action, ev.Right, legs)
+			}
+		}
 		out = append(out, coverFill{order: fmt.Sprintf("journal/%s/%d/%d/%d", view.OrderRef, view.PermID, view.ReservedOrderID, view.ClientID),
-			filled: view.Filled, at: view.UpdatedAt, soldRight: sold(view.SecType, view.Action, view.Right, legs)})
+			filled: view.Filled, at: view.UpdatedAt, soldRight: soldRight})
 	}
 	for _, o := range orders {
 		if o.Filled > 0 && normSym(o.Symbol) == underlying && scope.AccountMatches(o.Account) {

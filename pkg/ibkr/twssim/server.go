@@ -64,6 +64,11 @@ type Options struct {
 	// instruction (1 open, 2 close) with error 10123, as an account that
 	// accepts only Same on combination legs does (assumed).
 	RejectLegOpenClose bool
+	// MasterClientID is the API client that also hears the executions of
+	// orders it did not place, a person's in TWS among them, as the Master
+	// API client ID of TWS and IB Gateway makes one hear them; zero is none.
+	// Only the execution and its commission are sent (assumed).
+	MasterClientID int
 	// ClosedMarkets lists the markets whose session starts closed (see
 	// SetSession); every other market starts open.
 	ClosedMarkets []string
@@ -82,6 +87,7 @@ type Server struct {
 	whatIfDelay        time.Duration
 	definitionDelay    time.Duration
 	rejectLegOpenClose bool
+	masterClientID     int
 	done               chan struct{}
 	closeOne           sync.Once
 	feeds              quoteFeeds
@@ -125,7 +131,7 @@ func Listen(opts Options) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{ln: ln, book: opts.Book, now: opts.Now, rec: opts.Recorder, every: opts.AccountTimeEvery, rejectAttached: opts.RejectAttachedOrders, childOnExpiry: opts.ChildOnPartialExpiry, childOnCancel: opts.ChildOnParentCancel, whatIfDelay: opts.WhatIfDelay, definitionDelay: opts.DefinitionDelay, rejectLegOpenClose: opts.RejectLegOpenClose, closed: map[string]bool{}, done: make(chan struct{}), nextID: 1}
+	s := &Server{ln: ln, book: opts.Book, now: opts.Now, rec: opts.Recorder, every: opts.AccountTimeEvery, rejectAttached: opts.RejectAttachedOrders, childOnExpiry: opts.ChildOnPartialExpiry, childOnCancel: opts.ChildOnParentCancel, whatIfDelay: opts.WhatIfDelay, definitionDelay: opts.DefinitionDelay, rejectLegOpenClose: opts.RejectLegOpenClose, masterClientID: opts.MasterClientID, closed: map[string]bool{}, done: make(chan struct{}), nextID: 1}
 	if s.book == nil {
 		s.book = Default()
 	}

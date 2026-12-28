@@ -167,6 +167,7 @@ type journalInventory struct {
 	views         []rpc.OrderView
 	legsByRef     map[string]map[int]rpc.StrategyOrderLeg
 	legsByOrderID map[int]map[int]rpc.StrategyOrderLeg
+	executions    orderbook.OutsideExecutions
 }
 
 // legsOf is the combo legs the journal knows for a row, or nil.
@@ -379,8 +380,9 @@ func (s *Server) journalOrderViewsForInventory() (journalInventory, bool) {
 // journalOrderInventoryFrom takes one journal read, so inventory consumers can
 // derive related evidence from that same frontier.
 func journalOrderInventoryFrom(journal orderbook.OrderJournalRead) journalInventory {
-	j := journalInventory{views: journal.Views, legsByRef: map[string]map[int]rpc.StrategyOrderLeg{}, legsByOrderID: map[int]map[int]rpc.StrategyOrderLeg{}}
+	j := journalInventory{views: journal.Views, legsByRef: map[string]map[int]rpc.StrategyOrderLeg{}, legsByOrderID: map[int]map[int]rpc.StrategyOrderLeg{}, executions: orderbook.OutsideExecutions{}}
 	for event := range journal.Rows.All() {
+		j.executions.Add(event)
 		if event.StrategyGroup == nil || len(event.StrategyGroup.Legs) == 0 {
 			continue
 		}
