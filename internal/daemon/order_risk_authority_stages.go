@@ -108,22 +108,31 @@ func (s *Server) bindRiskPositionAuthority(ctx context.Context, ra *riskAuthorit
 		expectedImpact = ra.current.Impact
 	}
 	if !sameOrderPositionAuthority(ra.current, expectedGeneration, expectedAccount, expectedImpact, expectedBase, expectedBaseProvenance) {
-		err := fmt.Errorf("%w: portfolio risk authority changed after preview; preview again", ErrTradingDisabled)
-		if sameOrderPositionAuthority(ra.current, ra.current.Generation, expectedAccount, expectedImpact, expectedBase, expectedBaseProvenance) {
-			return &portfolioMovedError{err: err}
-		}
-		return err
+		return positionAuthorityError(ra.current, expectedAccount, expectedImpact, expectedBase, expectedBaseProvenance,
+			fmt.Errorf("%w: portfolio risk authority changed after preview; preview again", ErrTradingDisabled))
 	}
 	return nil
 }
 
-// portfolioMovedError is the refusal of a token whose own line, account and
-// currency stand as reviewed while another line of the portfolio changed. It
-// is raised before an order ID is reserved or the token consumed.
+// portfolioMovedError is the refusal of an order whose own line, account,
+// currency and session stand as reviewed while another line of the portfolio
+// changed, or the broker reported on some order meanwhile. It names the cause
+// alone: whether anything was sent is for the send's own evidence
+// (placeRefusal).
 type portfolioMovedError struct{ err error }
 
 func (e *portfolioMovedError) Error() string { return e.err.Error() }
 func (e *portfolioMovedError) Unwrap() error { return e.err }
+
+// positionAuthorityError returns err, the refusal of an order whose position
+// evidence is no longer the reviewed one, as a portfolioMovedError when only
+// the portfolio's generation differs.
+func positionAuthorityError(current orderPositionAuthority, account string, impact rpc.OrderPositionImpact, base string, provenance ibkrlib.AccountBaseCurrencyProvenance, err error) error {
+	if sameOrderPositionAuthority(current, current.Generation, account, impact, base, provenance) {
+		return &portfolioMovedError{err: err}
+	}
+	return err
+}
 
 // bindRiskOptionExitEvidence verifies that a signed directional option-exit
 // token still matches the bound session's portfolio projection, terminal

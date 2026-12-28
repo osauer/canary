@@ -105,7 +105,7 @@ func (s *Server) protectiveOCAStranded(status rpc.TradingStatus, link protective
 		strings.Join(link.Changed, " and "), draft.OrderRef, sale)
 	s.warnf("protective OCA: %s (%v)", reason, err)
 	s.recordProtectiveOCADecision("stranded", decisionFailed, status, draft.OrderRef, reason)
-	return fmt.Errorf("%w; %s", err, reason)
+	return &stopChangedError{err: err, left: reason}
 }
 
 // protectiveOCAStep shrinks or cancels one of Canary's own stops for the

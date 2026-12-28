@@ -87,6 +87,17 @@ type protectiveOCAPlan struct {
 	Stops   []protectiveOCAStop
 }
 
+// stopChangedError is the failure of a sale for which one of Canary's own
+// stops was already shrunk or cancelled. left says what the holding is left
+// with; it is part of the error's text.
+type stopChangedError struct {
+	err  error
+	left string
+}
+
+func (e *stopChangedError) Error() string { return e.err.Error() + "; " + e.left }
+func (e *stopChangedError) Unwrap() error { return e.err }
+
 // protectiveOCACandidate is a single-contract sale of a resolved contract:
 // the shape that can compete with Canary's own stop.
 func protectiveOCACandidate(draft rpc.OrderDraft) bool {

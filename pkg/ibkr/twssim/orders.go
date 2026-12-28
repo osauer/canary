@@ -408,10 +408,35 @@ func (s *Server) transmit(o PlaceOrder, fault Fault, faulted bool) bool {
 		}
 	}
 	if status == "Submitted" {
+		s.mu.Lock()
+		delay := s.fillDelay
+		s.mu.Unlock()
+		if delay != nil {
+			time.AfterFunc(delay(), func() { s.fillLater(o.OrderID) })
+			return true
+		}
 		s.fillIfMarketable(o.OrderID)
 		s.workStops()
 	}
 	return true
+}
+
+// DelayFills makes a marketable order placed from now on work for a while
+// before it fills, as a real one does: it is acknowledged at once and fills
+// delay() later, while the client goes on with its next order. nil fills
+// orders at once again.
+func (s *Server) DelayFills(delay func() time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.fillDelay = delay
+}
+
+func (s *Server) fillLater(id int) {
+	if s.deferWhileDown(func() { s.fillLater(id) }) {
+		return
+	}
+	s.fillIfMarketable(id)
+	s.workStops()
 }
 
 func (s *Server) setStatus(id int, status string) {

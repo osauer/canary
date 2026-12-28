@@ -217,6 +217,43 @@ func reducePlaceBlocker(err error) rpc.TradingBlocker {
 	return rpc.TradingBlocker{Code: "submit_failed", Message: err.Error(), Action: "Reconcile open orders before retrying."}
 }
 
+// placeRefusal is reducePlaceBlocker for a reviewed leg. overtaken is true
+// when the leg was refused only because the portfolio moved, or the broker
+// reported on another order, and its order provably never reached the broker:
+// it was refused before anything was sent, or the transport proves that no
+// byte was written and the order journal holds the attempt as unsent. Doubt
+// between the two leaves the send unclear.
+func (s *Server) placeRefusal(tokenID string, err error) (b rpc.TradingBlocker, overtaken bool) {
+	b = reducePlaceBlocker(err)
+	if _, moved := errors.AsType[*portfolioMovedError](err); !moved || b.Code != "submit_failed" {
+		return b, false
+	}
+	if _, transmitted := errors.AsType[*orderTransmitError](err); !transmitted {
+		return b, true
+	}
+	if s.reviewedSendOutcome(tokenID) != orderbook.OrderSendFailedUnsent {
+		return rpc.TradingBlocker{Code: "submit_unclear", Message: "the order journal does not confirm that nothing was sent: " + b.Message, Action: "The order may have reached the broker; check open orders before another reduction."}, false
+	}
+	return b, true
+}
+
+// reviewedSendOutcome is what the order journal proves about the send of a
+// reviewed token; unclear when it cannot be read.
+func (s *Server) reviewedSendOutcome(tokenID string) orderbook.OrderSendOutcome {
+	journal, err := s.readOrderJournal()
+	if err != nil {
+		return orderbook.OrderSendUnclear
+	}
+	var events []orderbook.OrderJournalEvent
+	for ev := range journal.Rows.All() {
+		if ev.PreviewTokenID == tokenID {
+			events = append(events, ev)
+		}
+	}
+	outcome, _ := orderbook.OrderJournalSendOutcome(events, tokenID)
+	return outcome
+}
+
 // reduceCommittedSales is what Canary's own working orders already sell (or
 // buy, for a short) of the holding: the remaining quantity of every open
 // order Canary placed on the exact contract in the reduction's direction,
@@ -403,9 +440,10 @@ type reduceTokenOutcome struct {
 	bound    rpc.TradeProposalReducePriceBound
 	place    *rpc.OrderPlaceResult
 	blockers []rpc.TradingBlocker
-	// moved is true when the token no longer binds only because another line
-	// of the portfolio changed; nothing was reserved or sent.
-	moved bool
+	// moved is true when the order was refused only because the portfolio
+	// moved and provably never reached the broker (placeRefusal).
+	moved   bool
+	attempt failedAttempt
 	// sentOn is what the order went to the broker on, or may have: the
 	// reviewed token or a fresh check. Empty when none was sent.
 	sentOn string
@@ -551,9 +589,11 @@ func (s *Server) reduceTokenLeg(ctx context.Context, token string, pos *rpc.Posi
 	}
 	place, err := s.proposalPlaceOrder(legCtx, rpc.OrderPlaceParams{PreviewToken: token, TimeoutMs: timeoutMs, Origin: origin})
 	if err != nil {
-		out.blockers = []rpc.TradingBlocker{reducePlaceBlocker(err)}
-		_, out.moved = errors.AsType[*portfolioMovedError](err)
-		if out.blockers[0].Code == "submit_unclear" {
+		var refusal rpc.TradingBlocker
+		refusal, out.moved = s.placeRefusal(payload.TokenID, err)
+		out.blockers = []rpc.TradingBlocker{refusal}
+		out.attempt = failedAttemptOf(err)
+		if refusal.Code == "submit_unclear" {
 			out.sentOn = rpc.ReduceSentOnReview
 		}
 		return out

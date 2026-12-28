@@ -502,7 +502,7 @@ func (wg *brokerWireGuardRun) readPreLeaseEvidence() error {
 		}
 	}
 	if wg.binding.reduceFillEvidence != nil && !s.reduceFillBindingCurrent(*wg.binding.reduceFillEvidence) {
-		return fmt.Errorf("%w: broker fills or session changed before reduction transmission; preview again", ErrTradingDisabled)
+		return s.fillFrontierError(*wg.binding.reduceFillEvidence, fmt.Errorf("%w: broker fills or session changed before reduction transmission; preview again", ErrTradingDisabled))
 	}
 	// The order limits are read before the control lease: they come from
 	// the risk constitution and the account reading, not the settings
@@ -571,7 +571,8 @@ func (wg *brokerWireGuardRun) checkBoundRisk() error {
 		return err
 	}
 	if !sameOrderPositionAuthority(current, wg.binding.riskPortfolioGeneration, wg.binding.riskPortfolioAccount, wg.binding.riskPosition, wg.binding.riskBaseCurrency, wg.binding.riskBaseCurrencyProvenance) {
-		return fmt.Errorf("%w: portfolio risk authority changed after admission; preview again", ErrTradingDisabled)
+		return positionAuthorityError(current, wg.binding.riskPortfolioAccount, wg.binding.riskPosition, wg.binding.riskBaseCurrency, wg.binding.riskBaseCurrencyProvenance,
+			fmt.Errorf("%w: portfolio risk authority changed after admission; preview again", ErrTradingDisabled))
 	}
 	if err := validateOrderRiskAuthority(wg.limits, wg.binding.riskDraft, current.Impact, wg.binding.riskNotional, current.BaseCurrency, wg.binding.riskProtectiveExit, wg.binding.riskDeltaReduction); err != nil {
 		return fmt.Errorf("%w: current trading controls reject the order: %v", ErrTradingDisabled, err)

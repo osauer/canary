@@ -4,11 +4,14 @@
 package daemon
 
 import (
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // Every field of the draft a person confirmed counts when a leg is checked
@@ -92,5 +95,54 @@ func TestAReviewedLimitIsHeldToTodaysMarket(t *testing.T) {
 	reviewed.Allowance = nil
 	if _, err := reviewedLimitStands(reviewed, contract, quote(100, 100.1)); err == nil {
 		t.Error("a draft without its allowance was checked again")
+	}
+}
+
+// A refusal counts as overtaken only when nothing but the frontier of broker
+// reports, or the portfolio's generation, differs. A changed connection,
+// account, position or currency is a refusal of its own.
+func TestOnlyAMovedFrontierOrPortfolioCountsAsOvertaken(t *testing.T) {
+	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
+	recordPreviewReads(srv)
+	generation := uint64(5)
+	srv.testSeams.reduceFillGenerationForTest = func() uint64 { return generation }
+	refusal := errors.New("synthetic refusal")
+	overtaken := func(err error) bool {
+		if err.Error() != refusal.Error() || !errors.Is(err, refusal) {
+			t.Errorf("the refusal changed to %v", err)
+		}
+		_, moved := errors.AsType[*portfolioMovedError](err)
+		return moved
+	}
+	read := srv.reduceFillBinding()
+	if overtaken(srv.fillFrontierError(read, refusal)) {
+		t.Error("an unmoved frontier counted")
+	}
+	generation++
+	if !overtaken(srv.fillFrontierError(read, refusal)) {
+		t.Error("a moved frontier did not count")
+	}
+	for name, alter := range map[string]func(*protectionOrderSnapshotBinding){
+		"account":    func(b *protectionOrderSnapshotBinding) { b.scope.Account = "U_OTHER" },
+		"connector":  func(b *protectionOrderSnapshotBinding) { b.connector = &ibkrlib.Connector{} },
+		"connection": func(b *protectionOrderSnapshotBinding) { b.connectorEpoch++ },
+	} {
+		other := read
+		alter(&other)
+		if overtaken(srv.fillFrontierError(other, refusal)) {
+			t.Errorf("a changed %s counted as a moved frontier", name)
+		}
+	}
+
+	impact := rpc.OrderPositionImpact{Before: 100, After: 50, Effect: rpc.OrderPositionEffectReduce}
+	now := orderPositionAuthority{Impact: impact, Generation: 9, BaseCurrency: "USD", BaseCurrencyProvenance: ibkrlib.AccountBaseCurrencyExplicitTag, Health: ibkrlib.PortfolioStreamHealth{Account: "U_ONE"}}
+	if !overtaken(positionAuthorityError(now, "U_ONE", impact, "USD", now.BaseCurrencyProvenance, refusal)) {
+		t.Error("a moved portfolio did not count")
+	}
+	held := impact
+	held.Before = 90
+	if overtaken(positionAuthorityError(now, "U_ONE", held, "USD", now.BaseCurrencyProvenance, refusal)) || overtaken(positionAuthorityError(now, "U_TWO", impact, "USD", now.BaseCurrencyProvenance, refusal)) ||
+		overtaken(positionAuthorityError(now, "U_ONE", impact, "EUR", now.BaseCurrencyProvenance, refusal)) {
+		t.Error("a changed line, account or currency counted as a moved portfolio")
 	}
 }

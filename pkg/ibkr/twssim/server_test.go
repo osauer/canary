@@ -240,6 +240,25 @@ func TestServerCountsUnsimulatedRequests(t *testing.T) {
 	}
 }
 
+// A delayed fill comes after its order's acknowledgement, on its own.
+func TestDelayFillsFillsAWorkingOrderLater(t *testing.T) {
+	s := Start(t, Options{})
+	c := dialClient(t, s, 15)
+	c.until(msgNextValidID)
+	s.DelayFills(func() time.Duration { return 50 * time.Millisecond })
+	c.send(buyLimit(1, false, nil))
+	if seen, _ := c.until(msgOrderStatus + protoOffset); slices.Contains(seen, msgExecDetails+protoOffset) {
+		t.Fatalf("filled before it was acknowledged: %v", seen)
+	}
+	if o, _ := s.order(1); o.Status != "Submitted" || o.Filled != 0 {
+		t.Fatalf("the order before its delay: %+v", o)
+	}
+	c.until(msgExecDetails + protoOffset)
+	if o, _ := s.order(1); o.Status != "Filled" {
+		t.Fatalf("the order after its delay: %+v", o)
+	}
+}
+
 // The master client hears the execution of an order a person placed in TWS, and
 // no other client does.
 func TestMasterClientHearsAnOutsideFill(t *testing.T) {

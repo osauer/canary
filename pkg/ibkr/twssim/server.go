@@ -102,6 +102,9 @@ type Server struct {
 	// beforeWhatIf runs once before the next WhatIf answer is sent.
 	beforeWhatIf func()
 	accepted     int
+	// fillDelay is how long a marketable order works before it fills
+	// (DelayFills); nil fills it at once.
+	fillDelay func() time.Duration
 	// portfolioUnloaded and portfolioSocketBound model a TWS that has just
 	// logged in (see SetPortfolioLoaded).
 	portfolioUnloaded bool

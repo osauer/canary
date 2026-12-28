@@ -91,6 +91,9 @@ func (s *Server) placeBindRiskAndSourceContracts(ctx context.Context, pl *orderP
 // shrinks any overlapping protective stop via OCA, and atomically consumes the
 // preview token while staging the pre-transmit journal events.
 func (s *Server) placeReserveLinkAndStage(ctx context.Context, pl *orderPlaceRun) error {
+	if _, retired := s.brokerWrites.reduceRechecked[pl.payload.TokenID]; retired {
+		return fmt.Errorf("%w: its leg was checked again on a fresh preview", orderbook.ErrOrderPreviewTokenAlreadyUsed)
+	}
 	// A sale beside Canary's own stop on the contract is linked to it, or
 	// the stop is shrunk first (protective_oca.go); the membership is
 	// stamped on the order sent and journaled, never on the signed draft.

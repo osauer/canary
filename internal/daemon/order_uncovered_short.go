@@ -146,7 +146,9 @@ func (s *Server) uncoveredShortRefusal(ctx context.Context, status rpc.TradingSt
 	}
 	scope := stateio.RecordScope(status.Broker, status.Account, status.Mode)
 	// The working orders are read fresh here, at preview and again at the
-	// send; the order being changed is left out of them.
+	// send; the order being changed is left out of them. A read that another
+	// order's report interrupted is told as that (fillFrontierError).
+	frontier := s.reduceFillBinding()
 	var inv protectiveExitInventory
 	var orders []ibkrlib.OrderLifecycleEvent
 	journal, journaled := s.journalOrderViewsForInventory()
@@ -169,12 +171,15 @@ func (s *Server) uncoveredShortRefusal(ctx context.Context, status rpc.TradingSt
 		if err := s.ensureCoverFillsShown(ctx, held, pos, normSym(draft.Contract.Symbol), coverRight(draft), orders); err != nil {
 			b := rpc.TradingBlocker{Code: previewUncoveredShortCode, Message: "Canary cannot tell whether this order takes the cover from a short option: " + err.Error() + "; preview again",
 				Action: "Try again in a moment: the order is judged as soon as the broker's portfolio shows the fill."}
-			return refusePreview(errBadRequest(b.Message), b)
+			return s.fillFrontierError(frontier, refusePreview(errBadRequest(b.Message), b))
 		}
 	}
 	b := uncoveredShortBlocker(pos, scope, draft, inv)
 	if b == nil {
 		return nil
+	}
+	if !inv.Current {
+		return s.fillFrontierError(frontier, refusePreview(errBadRequest(b.Message), *b))
 	}
 	return refusePreview(errBadRequest(b.Message), *b)
 }

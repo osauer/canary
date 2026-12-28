@@ -43,6 +43,19 @@ func (s *Server) reduceFillBindingCurrent(binding protectionOrderSnapshotBinding
 	return binding.connector != nil && binding.connector.SessionCurrent(binding.session)
 }
 
+// fillFrontierError returns err, the refusal of an order whose fill evidence
+// is no longer current, as a portfolioMovedError when only the frontier moved:
+// the broker reported on some order. A changed session, connection or account
+// is not that.
+func (s *Server) fillFrontierError(binding protectionOrderSnapshotBinding, err error) error {
+	moved := binding
+	moved.generation = s.reduceFillBinding().generation
+	if moved.generation != binding.generation && s.reduceFillBindingCurrent(moved) {
+		return &portfolioMovedError{err: err}
+	}
+	return err
+}
+
 // A fill can arrive before updatePortfolio changes the held quantity. A new
 // valuation tick is not proof that the fill is reflected. For affected lines,
 // require a completed, request-correlated positions receipt to agree with
@@ -58,7 +71,7 @@ func (s *Server) ensureOrderFillCoherence(ctx context.Context, held []reduceHeld
 	binding := s.reduceFillBinding()
 	inventory, loaded := s.fillJournalAt(binding)
 	if !loaded {
-		return binding, fmt.Errorf("%w: reduction fill evidence changed or cannot be read; preview again", ErrTradingDisabled)
+		return binding, s.fillFrontierError(binding, fmt.Errorf("%w: reduction fill evidence changed or cannot be read; preview again", ErrTradingDisabled))
 	}
 	check := make(map[int]float64)
 	// Purchase callers supply exactly the contracts with observed fills,
@@ -105,7 +118,7 @@ func (s *Server) ensureOrderFillCoherence(ctx context.Context, held []reduceHeld
 	}
 	if len(check) == 0 {
 		if !s.reduceFillBindingCurrent(binding) {
-			return binding, fmt.Errorf("%w: broker orders changed during reduction position check; preview again", ErrTradingDisabled)
+			return binding, s.fillFrontierError(binding, fmt.Errorf("%w: broker orders changed during reduction position check; preview again", ErrTradingDisabled))
 		}
 		return binding, nil
 	}
@@ -360,7 +373,7 @@ func (s *Server) orderFillPositionsReceipt(ctx context.Context, binding protecti
 		return nil, fmt.Errorf("%w: filled reduction position unconfirmed: %v", ErrTradingDisabled, err)
 	}
 	if !s.reduceFillBindingCurrent(binding) {
-		return nil, fmt.Errorf("%w: broker orders changed during reduction position check; preview again", ErrTradingDisabled)
+		return nil, s.fillFrontierError(binding, fmt.Errorf("%w: broker orders changed during reduction position check; preview again", ErrTradingDisabled))
 	}
 	return snapshot, nil
 }

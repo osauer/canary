@@ -413,7 +413,7 @@ type brokerWriteRuntime struct {
 	brokerWriteMu sync.Mutex
 	// reduceRechecked holds the reviewed basket tokens whose leg was checked
 	// again, by token ID with the review's expiry; used under brokerWriteMu
-	// (spendReviewedToken).
+	// (spendReviewedToken). None of them places an order any more.
 	reduceRechecked map[string]time.Time
 	// automaticGrant names the one proposal the pre-authorised scheduler is
 	// submitting right now; it is set and cleared under brokerWriteMu and is

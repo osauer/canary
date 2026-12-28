@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -351,10 +352,10 @@ func (s *Server) prepareReducePortfolioBasket(ctx context.Context, p rpc.TradePr
 // reducePortfolioSubmitTokens places the legs of a reviewed basket at exactly
 // their reviewed terms: each token is taken through the reduce submit checks
 // and placed on its own, so one refused leg never holds another, and the
-// whole basket is remembered under its RequestRef. A leg whose token no longer
-// binds because an earlier fill changed the portfolio is checked afresh and
-// sent at the same terms, or not at all (reduceRecheckLeg). The write gate and
-// the replay have already run.
+// whole basket is remembered under its RequestRef. A leg that an earlier fill
+// overtook before its order went out is checked afresh and sent at the same
+// terms, or not at all (reduceRecheckLeg). The write gate and the replay have
+// already run.
 func (s *Server) reducePortfolioSubmitTokens(ctx context.Context, p rpc.TradeProposalReducePortfolioParams, res *rpc.TradeProposalReducePortfolioResult) (*rpc.TradeProposalReducePortfolioResult, error) {
 	res.RequestRef = strings.TrimSpace(p.RequestRef)
 	if len(p.PreviewTokens) > maxBasketLegs {
@@ -399,22 +400,53 @@ func (s *Server) reducePortfolioSubmitTokens(ctx context.Context, p rpc.TradePro
 	return res, nil
 }
 
-// reduceRecheckLeg places a reviewed basket leg whose token no longer binds
-// because another line of the portfolio changed, as the fill of an earlier leg
-// changes it. The token is not brought up to date: it is spent, and the same
-// order goes through the whole preview again, every gate and a fresh WhatIf
-// included, at the limit that was reviewed. It is placed on that fresh preview
-// only when everything the person confirmed is as it was (recheckChange).
+// failedAttempt is what the refused send of a leg left behind.
+type failedAttempt struct {
+	// consumed is true when the refusal came at the wire, after the token was
+	// spent on it.
+	consumed bool
+	// stopLeft says what the holding is left with when one of Canary's own
+	// stops was changed for the sale; empty when none was.
+	stopLeft string
+}
+
+func failedAttemptOf(err error) (a failedAttempt) {
+	_, a.consumed = errors.AsType[*orderTransmitError](err)
+	if stop, changed := errors.AsType[*stopChangedError](err); changed {
+		a.stopLeft = "; " + stop.left
+	}
+	return a
+}
+
+// reduceRecheckLeg places a reviewed basket leg whose order was refused because
+// another line of the portfolio changed, as the fill of an earlier leg changes
+// it: its token no longer bound, or the fill arrived between that and the
+// order's first byte. Only a leg whose order provably never reached the broker
+// comes here (placeRefusal). The token is not brought up to date: it is spent,
+// and the same order goes through the whole preview again, every gate and a
+// fresh WhatIf included, at the limit that was reviewed. It is placed on that
+// fresh preview only when everything the person confirmed is as it was
+// (recheckChange).
 //
 // A leg gets one such check. One that is itself overtaken by a fill, refused or
 // changed is not sent, and one whose send is unclear is never sent again. The
 // review's own expiry still ends it.
-func (s *Server) reduceRecheckLeg(ctx context.Context, reviewed reduceTokenOutcome, timeoutMs int, origin string, rules func() *rpc.RulesResult) reduceTokenOutcome {
+//
+// The first try may have changed Canary's own stop for the sale. The stop then
+// already fits what the sale leaves, and stays so when the leg goes out; a leg
+// that finally does not says what the holding is left with.
+func (s *Server) reduceRecheckLeg(ctx context.Context, reviewed reduceTokenOutcome, timeoutMs int, origin string, rules func() *rpc.RulesResult) (out reduceTokenOutcome) {
 	payload := reviewed.payload
 	if payload.Draft.Source != orderbook.SourceReduction {
 		return reviewed // a hedge sale opens a short: its token is good as reviewed or not at all
 	}
-	out := reviewed
+	out = reviewed
+	defer func() {
+		if len(out.blockers) > 0 {
+			out.blockers = slices.Clone(out.blockers)
+			out.blockers[0].Message += reviewed.attempt.stopLeft
+		}
+	}()
 	refuse := func(code, message string) reduceTokenOutcome {
 		out.blockers = []rpc.TradingBlocker{{Code: code, Message: message, Action: "Preview the legs that are left and submit them again; nothing was sent for this one."}}
 		return out
@@ -427,7 +459,7 @@ func (s *Server) reduceRecheckLeg(ctx context.Context, reviewed reduceTokenOutco
 	if expired() {
 		return refuse("token_expired", "the review expired before this leg's turn")
 	}
-	if err := s.spendReviewedToken(ctx, payload); err != nil {
+	if err := s.spendReviewedToken(ctx, payload, reviewed.attempt.consumed); err != nil {
 		if errors.Is(err, orderbook.ErrOrderPreviewTokenAlreadyUsed) {
 			out.blockers = []rpc.TradingBlocker{reducePlaceBlocker(err)}
 			return out
@@ -470,14 +502,18 @@ func (s *Server) reduceRecheckLeg(ctx context.Context, reviewed reduceTokenOutco
 	defer stop()
 	place, err := s.proposalPlaceOrder(placeCtx, rpc.OrderPlaceParams{PreviewToken: preview.PreviewToken, TimeoutMs: timeoutMs, Origin: origin})
 	if err != nil {
-		if _, moved := errors.AsType[*portfolioMovedError](err); moved {
-			return refuse("recheck_overtaken", "another fill changed the portfolio while this leg was checked again; it is checked once and was not sent")
+		refusal, moved := s.placeRefusal(fresh.TokenID, err)
+		if moved {
+			return refuse("recheck_overtaken", "another fill changed the portfolio while this leg was checked again; it is checked once and was not sent"+failedAttemptOf(err).stopLeft)
 		}
-		out.blockers = []rpc.TradingBlocker{basketTimeNote(ctx, reducePlaceBlocker(err))}
+		out.blockers = []rpc.TradingBlocker{basketTimeNote(ctx, refusal)}
 		if out.blockers[0].Code == "submit_unclear" {
 			out.sentOn = rpc.ReduceSentOnRecheck
 		}
 		return out
+	}
+	if reviewed.attempt.stopLeft != "" {
+		s.infof("reviewed basket: %s was sent after its recheck; Canary's own stop, changed for its first try, fits what the sale leaves", place.OrderRef)
 	}
 	out.place, out.sentOn, out.blockers = place, rpc.ReduceSentOnRecheck, nil
 	return out
@@ -487,10 +523,13 @@ func (s *Server) reduceRecheckLeg(ctx context.Context, reviewed reduceTokenOutco
 // so that it can never send that order too. A token that already sent one, or
 // was retired before, is refused. The caller holds brokerWriteMu.
 //
-// Remembering it in memory is enough. Away from this path the token cannot
-// bind again on its session, whose portfolio generation only grows, and it is
+// Remembering it in memory is enough. The place path refuses a remembered token
+// (placeReserveLinkAndStage) for as long as the daemon runs, and the token is
 // good on no other session, one after a restart included (token_session.go).
-func (s *Server) spendReviewedToken(ctx context.Context, payload orderPreviewTokenPayload) error {
+//
+// consumed is for the token whose own attempt was refused at the wire: that
+// attempt used it, and sent nothing.
+func (s *Server) spendReviewedToken(ctx context.Context, payload orderPreviewTokenPayload, consumed bool) error {
 	if s.orders.orderJournal == nil {
 		return fmt.Errorf("the order journal is unavailable")
 	}
@@ -504,7 +543,7 @@ func (s *Server) spendReviewedToken(ctx context.Context, payload orderPreviewTok
 	}
 	now := s.reduceClock()
 	maps.DeleteFunc(s.brokerWrites.reduceRechecked, func(_ string, expires time.Time) bool { return !now.Before(expires) })
-	if _, retired := s.brokerWrites.reduceRechecked[payload.TokenID]; used || retired {
+	if _, retired := s.brokerWrites.reduceRechecked[payload.TokenID]; used != consumed || retired {
 		return fmt.Errorf("%w: this leg was already sent or checked again", orderbook.ErrOrderPreviewTokenAlreadyUsed)
 	}
 	if s.brokerWrites.reduceRechecked == nil {
