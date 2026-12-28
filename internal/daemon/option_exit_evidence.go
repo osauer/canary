@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
@@ -329,6 +330,129 @@ func optionExitScopeFailure(scope optionExitBookScope, pos *rpc.PositionsResult,
 	return ""
 }
 
+// optionExitReadSlots bounds the broker reads one collection has open at once.
+// Each holds one of the 100 market-data lines (pkg/ibkr ratelimiter) for about
+// half a second and sends two messages. Four leave the lines to the live
+// display, the chain reads and order entry. The message rate is the tighter
+// limit: the daemon's other reads can already use most of its 40 a second, and
+// the limiter then queues these reads too. More would mostly wait there, ahead
+// of requests that arrive later.
+const optionExitReadSlots = 4
+
+// optionExitRead is one broker read of the book: a currency's rate, or one
+// line's option model or stock quote.
+type optionExitRead struct {
+	currency string // set for a rate; row and contract are then empty
+	row      rpc.PositionView
+	contract rpc.ContractParams
+
+	fx      orderNotionalAuthority
+	model   *ibkr.OptionRiskMeasurement
+	quote   rpc.OrderQuoteSnapshot
+	failure string
+}
+
+// optionExitReads lists the reads that measure the book, in book order. Each
+// currency is read once, right before the first line it values.
+func optionExitReads(scope optionExitBookScope, rows []rpc.PositionView) []optionExitRead {
+	var reads []optionExitRead
+	seen := make(map[string]bool)
+	for _, row := range rows {
+		if _, excluded := scope.Terminal[row.ConID]; excluded || row.Quantity == 0 {
+			continue
+		}
+		if !seen[row.Currency] {
+			seen[row.Currency] = true
+			reads = append(reads, optionExitRead{currency: row.Currency})
+		}
+		contract, _ := optionexit.ExactContract(row)
+		reads = append(reads, optionExitRead{row: row, contract: contract})
+	}
+	return reads
+}
+
+// readOptionExitBook makes the reads, a few at a time, and returns the first
+// failure by book order, or "". Reads begin in book order. A failure ends the
+// reads behind it; those before it run on, so that one of them failing later
+// is still the one reported and none is cut short into a failure. It returns
+// once every read has ended.
+//
+// The loop is written out: a shared runner of function values would join these
+// reads, in the call graph broker-reach-check reads, to every caller's.
+func readOptionExitBook(ctx context.Context, src optionExitEvidenceSource, scope optionExitBookScope, reads []optionExitRead, started time.Time, clock func() time.Time) string {
+	var (
+		wg      sync.WaitGroup
+		mu      sync.Mutex
+		first   = len(reads) // the earliest failed read so far
+		cancels = make([]context.CancelFunc, 0, len(reads))
+		slots   = make(chan struct{}, optionExitReadSlots)
+	)
+	for i := range reads {
+		slots <- struct{}{}
+		readCtx, cancel := context.WithCancel(ctx)
+		mu.Lock()
+		cancels = append(cancels, cancel)
+		failed := first < i
+		mu.Unlock()
+		if failed {
+			cancel()
+			break
+		}
+		wg.Go(func() {
+			defer func() { cancel(); <-slots }()
+			if reads[i].failure = readOptionExitLine(readCtx, src, scope, &reads[i], started, clock); reads[i].failure == "" {
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if i < first {
+				first = i
+				for _, behind := range cancels[i+1:] {
+					behind()
+				}
+			}
+		})
+	}
+	wg.Wait()
+	if first < len(reads) {
+		return reads[first].failure
+	}
+	return ""
+}
+
+// readOptionExitLine makes one read, judges its receipt as it arrives and
+// returns the failure code, or "" for evidence the measurement can use.
+func readOptionExitLine(ctx context.Context, src optionExitEvidenceSource, scope optionExitBookScope, read *optionExitRead, started time.Time, clock func() time.Time) string {
+	var err error
+	switch {
+	case read.currency != "":
+		read.fx, err = src.fx(ctx, read.currency, scope.BaseCurrency)
+		fx := read.fx
+		if err != nil || fx.ContractCurrency != read.currency || fx.BaseCurrency != scope.BaseCurrency || !positiveFinite(fx.BasePerContract) {
+			return "currency_data_unavailable"
+		}
+		if read.currency == scope.BaseCurrency {
+			if fx.Source != orderFXSourceIdentity || fx.BasePerContract != 1 {
+				return "currency_data_unavailable"
+			}
+		} else if fx.Source != orderFXSourceExactSessionQuote || !rpc.IsLiveDataType(fx.DataType) || fx.EvidenceAt.Before(started) || fx.EvidenceAt.After(clock()) {
+			return "currency_data_unavailable"
+		}
+	case read.contract.SecType == "OPT":
+		read.model, err = src.option(ctx, read.contract)
+		if err != nil || !optionexit.ModelValid(read.model, read.contract, started, clock()) || read.model.SessionEpoch != scope.SessionEpoch {
+			return "exact_model_unavailable"
+		}
+	default:
+		read.quote, err = src.quote(ctx, read.contract)
+		q := read.quote
+		if err != nil || !optionexit.LiveQuote(q) || q.PriceAt.Before(started) || q.PriceAt.After(clock()) || !exitQuoteInSession(read.contract, q) {
+			return "portfolio_price_unavailable"
+		}
+	}
+	return ""
+}
+
 func collectOptionExitEvidence(ctx context.Context, src optionExitEvidenceSource, pos *rpc.PositionsResult, pol risk.RulebookPolicy, now time.Time, clock func() time.Time) optionexit.Evidence {
 	out := optionexit.Evidence{Failure: "portfolio_scope_invalid"}
 	fail := func(reason string) optionexit.Evidence {
@@ -375,53 +499,33 @@ func collectOptionExitEvidence(ctx context.Context, src optionExitEvidenceSource
 		}
 		return out
 	}
+	reads := optionExitReads(scope, append(slices.Clone(pos.Stocks), pos.Options...))
+	started := clock()
+	if failure := readOptionExitBook(ctx, src, scope, reads, started, clock); failure != "" {
+		return fail(failure)
+	}
+	// Assembled in book order, whichever read finished first: the fingerprint
+	// hashes these lists.
 	measured := &rpc.PositionsResult{}
 	var receipts []*ibkr.OptionRiskMeasurement
 	var quotes []rpc.OrderQuoteSnapshot
 	underlyings := make(map[int]float64)
 	fxs := make(map[string]orderNotionalAuthority)
-	started := clock()
-	for _, original := range append(slices.Clone(pos.Stocks), pos.Options...) {
-		if original.Quantity == 0 {
-			continue
-		}
-		if _, excluded := scope.Terminal[original.ConID]; excluded {
-			continue
-		}
-		row := original
-		contract, _ := optionexit.ExactContract(row)
-		fx, ok := fxs[row.Currency]
-		if !ok {
-			fx, err = src.fx(ctx, row.Currency, scope.BaseCurrency)
-			if err != nil || fx.ContractCurrency != row.Currency || fx.BaseCurrency != scope.BaseCurrency || !positiveFinite(fx.BasePerContract) {
-				return fail("currency_data_unavailable")
-			}
-			if row.Currency == scope.BaseCurrency {
-				if fx.Source != orderFXSourceIdentity || fx.BasePerContract != 1 {
-					return fail("currency_data_unavailable")
-				}
-			} else if fx.Source != orderFXSourceExactSessionQuote || !rpc.IsLiveDataType(fx.DataType) || fx.EvidenceAt.Before(started) || fx.EvidenceAt.After(clock()) {
-				return fail("currency_data_unavailable")
-			}
-			fxs[row.Currency] = fx
-		}
-		row.FXRate = new(fx.BasePerContract)
-		if contract.SecType == "OPT" {
-			r, err := src.option(ctx, contract)
-			if err != nil || !optionexit.ModelValid(r, contract, started, clock()) || r.SessionEpoch != scope.SessionEpoch {
-				return fail("exact_model_unavailable")
-			}
-			row.Delta, row.Underlying = cloneFloat64Ptr(r.Delta), cloneFloat64Ptr(r.Underlying)
-			underlyings[row.ConID] = *r.Underlying
-			receipts = append(receipts, r)
+	for _, read := range reads {
+		row := read.row
+		switch {
+		case read.currency != "":
+			fxs[read.currency] = read.fx
+		case read.contract.SecType == "OPT":
+			row.FXRate = new(fxs[row.Currency].BasePerContract)
+			row.Delta, row.Underlying = cloneFloat64Ptr(read.model.Delta), cloneFloat64Ptr(read.model.Underlying)
+			underlyings[row.ConID] = *read.model.Underlying
+			receipts = append(receipts, read.model)
 			measured.Options = append(measured.Options, row)
-		} else {
-			q, err := src.quote(ctx, contract)
-			if err != nil || !optionexit.LiveQuote(q) || q.PriceAt.Before(started) || q.PriceAt.After(clock()) || !exitQuoteInSession(contract, q) {
-				return fail("portfolio_price_unavailable")
-			}
-			row.Mark, row.Stale = (*q.Bid+*q.Ask)/2, false
-			quotes = append(quotes, q)
+		default:
+			row.FXRate = new(fxs[row.Currency].BasePerContract)
+			row.Mark, row.Stale = (*read.quote.Bid+*read.quote.Ask)/2, false
+			quotes = append(quotes, read.quote)
 			measured.Stocks = append(measured.Stocks, row)
 		}
 	}

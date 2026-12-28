@@ -657,7 +657,7 @@ misplaced: handlers_account.go 190 # the account reply: its fields and its autho
 misplaced: index_hedge_order.go 355 # holds a future to the index hedge or its close, and refuses one whose contracts, orders or positions are not all known
 misplaced: mandate_options_gate.go 265 # refuses an option buy past the premium limits; each step of its count is a refusal
 misplaced: mandate_verdict.go 170 # refuses an order the mandate has no room for; the pricing is in mandatebook
-misplaced: option_exit_evidence.go 280 # binds the sale of a hedge-listed put to one session and one portfolio, and refuses a proof that aged or no longer fits
+misplaced: option_exit_evidence.go 357 # binds the sale of a hedge-listed put to one session and one portfolio, and refuses a proof that aged or no longer fits
 misplaced: order_place_trading.go 170 # refuses a change whose order moved since its preview, and carries a send from its token to its journal row
 misplaced: order_preview.go 1120 # signs and verifies the token an order needs, refuses a quote or terms it cannot price, and builds the order the broker is asked about and sent
 misplaced: order_read_model.go 320 # decides whether the position cache may be trusted, and takes the right to change from a close order the holding no longer supports

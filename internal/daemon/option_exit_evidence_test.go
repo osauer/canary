@@ -8,6 +8,7 @@ import (
 	"errors"
 	"math"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -30,9 +31,16 @@ type optionEvidenceFixture struct {
 	currentOK  bool
 	readErr    error
 	captureErr error
-	quoteErr   error // fails exact option quote reads only; stock pricing for the book evidence still answers
+	quoteErr   error      // fails exact option quote reads only; stock pricing for the book evidence still answers
+	mu         sync.Mutex // guards reads: the collector reads several lines at once
 	reads      int
 	onRead     func()
+}
+
+func (f *optionEvidenceFixture) countRead() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.reads++
 }
 
 func (f *optionEvidenceFixture) capture(context.Context) (optionExitBookScope, error) {
@@ -40,14 +48,14 @@ func (f *optionEvidenceFixture) capture(context.Context) (optionExitBookScope, e
 }
 func (f *optionEvidenceFixture) current(optionExitBookScope) bool { return f.currentOK }
 func (f *optionEvidenceFixture) option(_ context.Context, c rpc.ContractParams) (*ibkr.OptionRiskMeasurement, error) {
-	f.reads++
+	f.countRead()
 	if f.onRead != nil {
 		f.onRead()
 	}
 	return f.models[c.ConID], f.readErr
 }
 func (f *optionEvidenceFixture) quote(_ context.Context, c rpc.ContractParams) (rpc.OrderQuoteSnapshot, error) {
-	f.reads++
+	f.countRead()
 	if f.quoteErr != nil && c.SecType == "OPT" {
 		return rpc.OrderQuoteSnapshot{}, f.quoteErr
 	}
@@ -223,8 +231,10 @@ func TestOptionExitEconomicRoleCombinesIndependentPutsAndPreservesHedges(t *test
 func TestOptionExitSlowCollectionDoesNotRenewEvidenceLifetime(t *testing.T) {
 	f, pos, started := newOptionEvidenceFixture()
 	now := started
-	f.onRead = func() { now = started.Add(19 * time.Second) }
-	ev := collectOptionExitEvidence(context.Background(), f, pos, risk.DefaultRulebookPolicy(), started, func() time.Time { return now })
+	var mu sync.Mutex // the clock moves in one read while another reads it
+	f.onRead = func() { mu.Lock(); defer mu.Unlock(); now = started.Add(19 * time.Second) }
+	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	ev := collectOptionExitEvidence(context.Background(), f, pos, risk.DefaultRulebookPolicy(), started, clock)
 	if ev.Fingerprint == "" {
 		t.Fatalf("slow collection failed before the send-age witness: %+v", ev)
 	}

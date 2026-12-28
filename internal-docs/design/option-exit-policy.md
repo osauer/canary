@@ -156,10 +156,12 @@ Automatic sends:
 - A triggered `TRAIL LIMIT` can stay unfilled.
 - An unfilled expiry close can still leave an option to be exercised.
 - When the book evidence fails, every expiry close in that refresh is blocked.
-- The measurement reads one stock or currency after another, about half a second
-  each, inside its 20 seconds. In the simulator 35 stock lines fit and 41 did
-  not. A larger book stays unmeasured: its expiry closes are blocked and its
-  index puts stay protection.
+- The measurement reads the book's stocks, options and currencies four at a
+  time (`optionExitReadSlots`), about half a second each, inside its 20
+  seconds. In the simulator, beside 5 options, 60 stock lines took 9 seconds
+  and 100 took 18; 115 did not fit. A larger book stays unmeasured: its expiry
+  closes are blocked and its index puts stay protection. A busy connection
+  lowers the limit, because every request shares one message rate.
 - The high water lives in the published proposal row. An unmeasured refresh, a
   daemon restart, or a change of cost basis or quantity drops it. It therefore
   does not survive the overnight close. Carrying it through closed sessions
