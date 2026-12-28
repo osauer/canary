@@ -5,6 +5,7 @@ package ibkr
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -403,6 +404,22 @@ func (c *Connector) lockPositionsRefresh(ctx context.Context, timeout time.Durat
 // positionsRefreshPoll is how often a waiting snapshot looks for its turn.
 const positionsRefreshPoll = 20 * time.Millisecond
 
+// ErrPositionsRefreshBlocked refuses a positions snapshot because an earlier
+// one's subscription could not be cancelled and is not cancelled again. Only a
+// new broker session ends it.
+var ErrPositionsRefreshBlocked = errors.New("an earlier positions subscription could not be cancelled; only a new broker session clears it")
+
+// positionsCancelOwed is a positions subscription whose cancel did not go out.
+// Nothing new is subscribed until it does. One that is late only ran out of
+// time ahead of the wire, on a session that lives on: the next snapshot sends
+// it again first. It names its own request and changes nothing else, so
+// repeating it is safe.
+type positionsCancelOwed struct {
+	session ConnectorSessionBinding
+	reqID   int
+	late    bool
+}
+
 // RefreshPositionsForSession uses a correlated positions subscription on the
 // captured session. reqPositions has no request ID and cannot distinguish
 // queued updates from a retired subscription from a fresh initial snapshot.
@@ -422,9 +439,6 @@ func (c *Connector) RefreshPositionsForSession(ctx context.Context, binding Conn
 		return nil, err
 	}
 	defer c.positionsRefreshMu.Unlock()
-	if c.positionsRefreshUncancelled == binding {
-		return nil, fmt.Errorf("prior positions subscription cancellation is unconfirmed")
-	}
 	conn := binding.connection
 	// The current negotiated maximum is 203. Position Multi remains legacy
 	// on these sessions; account protobuf begins at 207.
@@ -443,6 +457,23 @@ func (c *Connector) RefreshPositionsForSession(ctx context.Context, binding Conn
 			return ErrAccountSummaryScopeConflict
 		}
 		return nil
+	}
+	// Cancellation needs its own bounded cleanup even when the reader's context
+	// expired. The caller's budget also bounds this cleanup.
+	cancelSubscription := func(reqID int) error {
+		cancelCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+		defer cancel()
+		return conn.sendMessageWithTypeContextForEpochGuarded(cancelCtx, conn.encodeMsg(cancelPositionsMulti, 1, reqID), RequestTypeGeneral, binding.epoch, true, guard)
+	}
+	if owed := c.positionsRefreshUncancelled; owed.session == binding {
+		if !owed.late {
+			return nil, ErrPositionsRefreshBlocked
+		}
+		if err := cancelSubscription(owed.reqID); err != nil {
+			c.positionsRefreshUncancelled.late = errors.Is(err, context.DeadlineExceeded)
+			return nil, fmt.Errorf("the prior positions subscription is not cancelled yet: %w", err)
+		}
+		c.positionsRefreshUncancelled = positionsCancelOwed{}
 	}
 	reqID, _, err := conn.reserveNextRequestIDForEpoch(binding.epoch)
 	if err != nil {
@@ -504,16 +535,9 @@ func (c *Connector) RefreshPositionsForSession(ctx context.Context, binding Conn
 		if !sentPossible {
 			return
 		}
-		// Cancellation needs its own bounded cleanup even when the reader's
-		// context expired. The caller's budget also bounds this cleanup.
-		cancelCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
-		defer cancel()
-		err := conn.sendMessageWithTypeContextForEpochGuarded(cancelCtx, conn.encodeMsg(cancelPositionsMulti, 1, reqID), RequestTypeGeneral, binding.epoch, true, guard)
-		if err != nil {
-			c.positionsRefreshUncancelled = binding
+		if err := cancelSubscription(reqID); err != nil {
+			c.positionsRefreshUncancelled = positionsCancelOwed{session: binding, reqID: reqID, late: errors.Is(err, context.DeadlineExceeded)}
 			rows, resultErr = nil, fmt.Errorf("cancel positions subscription: %w", err)
-		} else {
-			c.positionsRefreshUncancelled = ConnectorSessionBinding{}
 		}
 		if err := guard(); err != nil {
 			rows, resultErr = nil, err

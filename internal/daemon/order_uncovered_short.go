@@ -5,6 +5,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -171,6 +172,9 @@ func (s *Server) uncoveredShortRefusal(ctx context.Context, status rpc.TradingSt
 		if err := s.ensureCoverFillsShown(ctx, held, pos, normSym(draft.Contract.Symbol), coverRight(draft), orders); err != nil {
 			b := rpc.TradingBlocker{Code: previewUncoveredShortCode, Message: "Canary cannot tell whether this order takes the cover from a short option: " + err.Error() + "; preview again",
 				Action: "Try again in a moment: the order is judged as soon as the broker's portfolio shows the fill."}
+			if errors.Is(err, errPositionsNeedNewSession) {
+				b.Action = "Run canary restart, then preview the order again."
+			}
 			return s.fillFrontierError(frontier, refusePreview(errBadRequest(b.Message), b))
 		}
 	}

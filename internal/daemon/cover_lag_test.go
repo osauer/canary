@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -131,6 +132,47 @@ func TestCoverRuleWaitsForAFillTheHoldingsLag(t *testing.T) {
 				t.Fatalf("both answers were from before the fill: %v, want the order to wait", err)
 			}
 		})
+	}
+}
+
+// A snapshot that only a new broker session can give is not worth another try:
+// the refusal of the order, and of a stop's exemption, says what helps instead.
+func TestCoverRuleSaysWhenOnlyARestartHelps(t *testing.T) {
+	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
+	recordPreviewReads(srv)
+	scope := srv.currentBrokerStateScope()
+	now := srv.orderNow()
+	held := &rpc.PositionsResult{
+		Authority: &rpc.AccountDataAuthority{Scope: accountDataScope(scope), Availability: rpc.AccountDataAvailable, Freshness: rpc.AccountDataFreshnessCurrent, AsOf: now},
+		Stocks:    []rpc.PositionView{{Symbol: "SYNB", SecType: rpc.SecTypeStock, ConID: deltaTestStock, Quantity: 300, Multiplier: 1}},
+		Options:   []rpc.PositionView{{Symbol: "SYNB", SecType: rpc.SecTypeOption, ConID: deltaTestShortCalls, Quantity: -1, Multiplier: 100, Expiry: "20261218", Right: "C"}},
+	}
+	srv.testSeams.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return held, nil }
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
+		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, scope, nil
+	}
+	if err := srv.orders.orderJournal.Append(orderbook.OrderJournalEvent{Type: orderbook.OrderJournalEventStatusUpdated, At: now, Status: "Filled", Account: scope.Account, Mode: scope.Mode, Endpoint: "127.0.0.1:4002", ClientID: 31,
+		ReservedOrderID: 301, OrderRef: "synthetic-order", PreviewTokenID: "synthetic-token", Symbol: "SYNB", SecType: "STK", Action: "SELL", ConID: deltaTestStock, Quantity: 1, Filled: 1}); err != nil {
+		t.Fatal(err)
+	}
+	status := rpc.TradingStatus{Account: scope.Account, Mode: scope.Mode}
+	draft := rpc.OrderDraft{Action: "SELL", OrderType: "TRAIL", Quantity: 100, Contract: rpc.ContractParams{ConID: deltaTestStock, Symbol: "SYNB", SecType: "STK", Currency: "USD"}}
+	position := rpc.OrderPositionImpact{Before: 300, After: 200, Effect: rpc.OrderPositionEffectReduce}
+	for _, tc := range []struct {
+		err     error
+		restart bool
+	}{{errors.New("no answer"), false}, {fmt.Errorf("positions: %w", ibkrlib.ErrPositionsRefreshBlocked), true}} {
+		srv.testSeams.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkrlib.RawPosition, error) { return nil, tc.err }
+		blockers := previewFailureBlockers(srv.uncoveredShortRefusal(t.Context(), status, draft, position, true, orderPreviewReplaceTarget{}))
+		if len(blockers) != 1 || blockers[0].Code != previewUncoveredShortCode {
+			t.Fatalf("%v: %+v, want the order refused", tc.err, blockers)
+		}
+		stop := srv.captureProtectiveExitInventory(t.Context(), status, draft, position, orderPreviewReplaceTarget{}).CoverRefusal
+		for _, said := range []string{blockers[0].Action, stop} {
+			if restart, again := strings.Contains(said, "canary restart"), strings.Contains(strings.ToLower(said), "try again in a moment"); restart != tc.restart || again == tc.restart {
+				t.Errorf("%v: %q", tc.err, said)
+			}
+		}
 	}
 }
 

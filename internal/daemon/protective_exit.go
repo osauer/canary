@@ -5,6 +5,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -423,7 +424,10 @@ func (s *Server) captureProtectiveExitInventory(ctx context.Context, status rpc.
 			if b := uncoveredShortBlocker(pos, want, draft, inv); b != nil {
 				inv.CoverRefusal, _, _ = strings.Cut(b.Message, "; Canary does not send")
 			} else if err := s.ensureCoverFillsShown(ctx, pos, pos, normSym(draft.Contract.Symbol), coverRight(draft), snapshot.Orders); err != nil {
-				inv.CoverRefusal = "Canary cannot tell yet: " + err.Error() + "; try again in a moment"
+				inv.CoverRefusal = "Canary cannot tell yet: " + err.Error()
+				if !errors.Is(err, errPositionsNeedNewSession) {
+					inv.CoverRefusal += "; try again in a moment"
+				}
 			}
 		}
 	}

@@ -58,10 +58,11 @@ type Connector struct {
 	// symbolSearch serialises and paces listing searches.
 	symbolSearch symbolSearchPacing
 
-	// A failed cancellation retains the read subscription until the session
-	// changes; repeated refreshes must not accumulate live broker streams.
+	// A failed cancellation retains the read subscription until it is cancelled
+	// or the session changes; repeated refreshes must not accumulate live
+	// broker streams.
 	positionsRefreshMu          sync.Mutex
-	positionsRefreshUncancelled ConnectorSessionBinding
+	positionsRefreshUncancelled positionsCancelOwed
 
 	display displayChanges
 	name    string

@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 )
@@ -234,11 +235,45 @@ func TestRefreshPositionsUnconfirmedCancelBlocksFurtherSubscriptions(t *testing.
 	conn.writeMu.Lock()
 	conn.writer = bufio.NewWriter(wire)
 	conn.writeMu.Unlock()
-	if _, err := c.RefreshPositionsForSession(t.Context(), binding, time.Second); err == nil {
-		t.Fatal("new subscription admitted with prior cancellation unconfirmed")
+	if _, err := c.RefreshPositionsForSession(t.Context(), binding, time.Second); !errors.Is(err, ErrPositionsRefreshBlocked) {
+		t.Fatalf("a new subscription with the prior cancellation unconfirmed: %v", err)
 	}
 	if frames := decodeOutboundFrames(t, conn, wire.Bytes()); len(frames) != 1 {
 		t.Fatalf("new subscription reached wire after uncertain cancel: %+v", frames)
+	}
+}
+
+// A cancel that ran out of time on a session that lives on is sent again ahead
+// of the next request. Until it has gone out nothing new is subscribed, and one
+// late cancel does not refuse every snapshot until a reconnect.
+func TestRefreshPositionsSendsAnUnconfirmedCancelAgain(t *testing.T) {
+	c, conn, wire, binding := positionsRefreshFixture(t, maxClientVersion)
+	conn.publicationBarrier = &sync.RWMutex{}
+	answer := startPositionsRefresh(c, t.Context(), binding, 50*time.Millisecond)
+	id := positionsRequestID(t, positionsFrames(t, conn, wire, 1)[0])
+	conn.publicationBarrier.Lock() // sends wait for longer than the cancel's time
+	conn.processMessage(conn.encodeMsg(msgPositionMultiEnd, 1, id))
+	if got := positionsAnswer(t, answer); got.err == nil || got.rows != nil {
+		t.Fatal("failed cancellation returned a usable snapshot")
+	}
+	if got := positionsAnswer(t, startPositionsRefresh(c, t.Context(), binding, 50*time.Millisecond)); got.err == nil {
+		t.Fatal("a snapshot was taken while the cancel is still owed")
+	}
+	conn.publicationBarrier.Unlock()
+	if frames := decodeOutboundFrames(t, conn, wire.Bytes()); len(frames) != 1 {
+		t.Fatalf("on the wire while the cancel is owed: %+v", frames)
+	}
+
+	answer = startPositionsRefresh(c, t.Context(), binding, time.Second)
+	frames := positionsFrames(t, conn, wire, 3)
+	if frames[1][0] != "75" || frames[1][2] != strconv.Itoa(id) {
+		t.Fatalf("the owed cancel did not come first: %+v", frames)
+	}
+	second := positionsRequestID(t, frames[2])
+	feedPositionsMulti(conn, second, "DU_SYNTHETIC", "", "2")
+	conn.processMessage(conn.encodeMsg(msgPositionMultiEnd, 1, second))
+	if got := positionsAnswer(t, answer); got.err != nil || len(got.rows) != 1 || got.rows[0].Position != 2 {
+		t.Fatalf("the snapshot after it: %+v %v", got.rows, got.err)
 	}
 }
 

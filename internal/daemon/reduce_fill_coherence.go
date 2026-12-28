@@ -5,6 +5,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -281,6 +282,9 @@ func (s *Server) ensureCoverFillsShown(ctx context.Context, held, judged *rpc.Po
 	receipt, err := s.orderFillPositionsReceipt(ctx, binding, 0)
 	if err != nil {
 		s.debugf("cover on %s: positions after a fill: %v", underlying, err)
+		if errors.Is(err, errPositionsNeedNewSession) {
+			return errPositionsNeedNewSession
+		}
 		return fmt.Errorf("an order on %s filled and the broker has not confirmed the holdings after it", underlying)
 	}
 	if !coverLinesAgree(held, receipt, binding.scope, underlying) {
@@ -327,6 +331,10 @@ func (s *Server) unshownCoverFills(fills []coverFill) []coverFill {
 	return slices.DeleteFunc(fills, func(f coverFill) bool { return !f.at.IsZero() && f.at.Before(downloaded) })
 }
 
+// errPositionsNeedNewSession is the wait for the holdings after a fill that
+// does not end by itself: this broker connection no longer answers for them.
+var errPositionsNeedNewSession = errors.New("this broker connection can no longer confirm the holdings after a fill; run canary restart")
+
 // orderFillPositionsReceipt is the request-correlated account receipt shared by
 // subset reduction checks and the hedge's complete-book quantity check. It
 // never runs under the wire guard; the captured lifecycle frontier must survive
@@ -340,6 +348,9 @@ func (s *Server) orderFillPositionsReceipt(ctx context.Context, binding protecti
 		snapshot, err = binding.connector.RefreshPositionsForSession(ctx, binding.session, orderPreviewTimeout(timeoutMs))
 	} else {
 		err = fmt.Errorf("broker position snapshot unavailable")
+	}
+	if errors.Is(err, ibkrlib.ErrPositionsRefreshBlocked) {
+		return nil, fmt.Errorf("%w: %w", ErrTradingDisabled, errPositionsNeedNewSession)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: filled reduction position unconfirmed: %v", ErrTradingDisabled, err)
