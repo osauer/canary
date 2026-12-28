@@ -135,6 +135,24 @@ func TestCoverRuleWaitsForAFillTheHoldingsLag(t *testing.T) {
 	}
 }
 
+// Whether a call was sold that the holdings do not show yet is read from the
+// order journal. A journal that cannot be read does not say that none was.
+func TestCoverRuleWaitsWhenItCannotReadTheFills(t *testing.T) {
+	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
+	recordPreviewReads(srv)
+	held := &rpc.PositionsResult{Stocks: []rpc.PositionView{{Symbol: "SYNB", SecType: rpc.SecTypeStock, ConID: deltaTestStock, Quantity: 100, Multiplier: 1}}}
+	ask := func() error {
+		return srv.ensureCoverFillsShown(t.Context(), held, held, "SYNB", "C", nil)
+	}
+	if err := ask(); err != nil {
+		t.Fatalf("with nothing filled: %v", err)
+	}
+	srv.orders.orderJournal = nil
+	if err := ask(); err == nil {
+		t.Fatal("a sale of the shares passed without the fills")
+	}
+}
+
 // A snapshot that only a new broker session can give is not worth another try:
 // the refusal of the order, and of a stop's exemption, says what helps instead.
 func TestCoverRuleSaysWhenOnlyARestartHelps(t *testing.T) {

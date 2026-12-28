@@ -264,19 +264,18 @@ func (s *Server) ensureCoverFillsShown(ctx context.Context, held, judged *rpc.Po
 	if held == nil || underlying == "" || right == "" {
 		return nil // the cover rule itself answers for these
 	}
-	short := slices.ContainsFunc(bookdelta.UnderlyingCover(judged, underlying).Options, func(leg bookdelta.CoverLeg) bool { return leg.Quantity < 0 && leg.Right == right })
-	if !short {
-		journal, _ := s.journalOrderViewsForInventory()
-		if !slices.ContainsFunc(s.unshownCoverFills(coverFills(journal, orders, s.currentBrokerStateScope(), underlying, right)), func(f coverFill) bool { return f.soldRight }) {
-			return nil
-		}
-	}
+	// The fills are read behind the evidence barrier with or without a short
+	// option: a sold call whose callback is still being journaled is the one
+	// that no short shows yet. Only orders that sell held cover come here, and
+	// one overtaken in this read is previewed again.
 	binding := s.reduceFillBinding()
 	journal, ok := s.fillJournalAt(binding)
 	if !ok {
 		return fmt.Errorf("the orders on %s changed while it read them", underlying)
 	}
-	if len(s.unshownCoverFills(coverFills(journal, orders, binding.scope, underlying, right))) == 0 {
+	fills := s.unshownCoverFills(coverFills(journal, orders, binding.scope, underlying, right))
+	short := slices.ContainsFunc(bookdelta.UnderlyingCover(judged, underlying).Options, func(leg bookdelta.CoverLeg) bool { return leg.Quantity < 0 && leg.Right == right })
+	if len(fills) == 0 || !short && !slices.ContainsFunc(fills, func(f coverFill) bool { return f.soldRight }) {
 		return nil
 	}
 	receipt, err := s.orderFillPositionsReceipt(ctx, binding, 0)
