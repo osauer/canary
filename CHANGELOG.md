@@ -2,6 +2,28 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v5.1.1 — 2026-12-28 11:45 CET
+
+### What's new
+
+- A reviewed reduce basket now places all its legs. Before, the fill of the first leg made Canary refuse every later one. A later leg is now checked once more against every limit and IBKR's margin answer, and goes out at exactly the terms you reviewed or not at all. Its result says `"sent_on": "recheck"`.
+- The protection of sold calls has no gap after a fill any more. For a moment after an order filled, a sale by hand or in a reduction could sell the shares or the long call that covered a sold call, because the holdings still showed the old quantity. The same could happen after you sold a call in TWS. Canary now refuses such a sale until the holdings show the fill, and says so; try it again then. No order you relied on goes out differently.
+
+### Changed
+
+- Right after a fill, a sale on a stock with sold options, or a reduction of a line you just traded by hand in TWS, can be refused for a moment, also when it would have been harmless.
+- The first start after an update from v5.0.0 or earlier also counts the temporary space the upgrade of the database needs. It can ask for more free space than v5.1.0 did, and names the disk that is too small.
+- `canary proposals reduce --portfolio` says for a leg that ran out of time that nothing was sent for it.
+
+### Fixed
+
+- Large reduce baskets ran out of time: of 25 legs only some were placed. The whole account's quotes were read again for each leg.
+- When a stock had a stop that a reduction could not be linked to, Canary made the stop smaller and then refused the sale. The sale now follows. With two such stops and other orders resting it can still be refused; the message names the stop's new size.
+- An account with more than about 35 stock lines got no offer to close an in-the-money option near expiry, and its index puts always counted as protection.
+- Regime alerts stopped on a long weekend, because the option gamma reading of the last session counted as too old.
+- A day order that IBKR still reported after the close could show as expired that evening.
+- Two calendars of the European Central Bank were saved every few minutes although nothing in them had changed.
+
 ## v5.1.0 — 2026-12-27 21:20 CET
 
 ### What's new
