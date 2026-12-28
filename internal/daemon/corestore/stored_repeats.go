@@ -6,8 +6,10 @@ package corestore
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"math"
 )
@@ -116,6 +118,72 @@ func storedRepeatPruneMigration() migration {
 			RetireSourceBackup: true,
 		},
 	}
+}
+
+// Migration 14 compares every broker answer with the ones before it, and SQLite
+// sorts and buffers those answers in files in its temporary directory. On
+// stores of 10,000 to 40,000 answer events the files peaked at up to 10 bytes
+// for each byte of answers, and up to 13 more for each byte of the order with
+// the most of them, whatever else the store held. The factors leave a little
+// over that. The statements themselves are part of the migration's checksum in
+// every upgraded store, so they cannot be made to need less.
+const (
+	storedRepeatSortPerAnswerByte       = 12
+	storedRepeatSortPerLargestOrderByte = 14
+)
+
+// UpgradeTemporaryBytes estimates the space the pending migrations of the
+// authority at path need in SQLite's temporary directory, beside the copies the
+// upgrade keeps next to the authority. It reads the authority only. A store
+// without broker answers, or past migration 14, needs none worth counting.
+func UpgradeTemporaryBytes(ctx context.Context, path string) (uint64, error) {
+	before, err := snapshotReadOnlySidecars(path)
+	if err != nil {
+		return 0, err
+	}
+	db, err := sql.Open("sqlite", sqliteDSN(path, defaultBusyTimeout, true))
+	if err != nil {
+		return 0, err
+	}
+	db.SetMaxOpenConns(1)
+	needed, err := storedRepeatSortBytes(ctx, db)
+	if err := errors.Join(err, db.Close(), cleanupNewReadOnlySidecars(path, before)); err != nil {
+		return 0, fmt.Errorf("size the upgrade's temporary files: %w", err)
+	}
+	return needed, nil
+}
+
+func storedRepeatSortBytes(ctx context.Context, db *sql.DB) (uint64, error) {
+	var version int
+	if err := db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil {
+		return 0, err
+	}
+	if version >= storedRepeatPruneMigrationVersion {
+		return 0, nil
+	}
+	// Read in storage order and summed here: a GROUP BY would sort through a
+	// temporary file itself.
+	rows, err := db.QueryContext(ctx, `SELECT e.scope_key, coalesce(o.order_ref, ''), length(e.payload_json)
+  FROM event_log e CROSS JOIN order_events o ON o.event_seq = e.event_seq
+ WHERE e.event_type IN ('broker-acknowledged', 'status-updated')`)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	type order struct{ scope, ref string }
+	orders := map[order]uint64{}
+	var all, largest uint64
+	for rows.Next() {
+		var key order
+		var size uint64
+		if err := rows.Scan(&key.scope, &key.ref, &size); err != nil {
+			return 0, err
+		}
+		all += size
+		orders[key] += size
+		largest = max(largest, orders[key])
+	}
+	return all*storedRepeatSortPerAnswerByte + largest*storedRepeatSortPerLargestOrderByte, rows.Err()
 }
 
 func summarizeStoredRepeatPrune(ctx context.Context, q contextQueryer, m migration) (StoredRepeatPruneSummary, error) {

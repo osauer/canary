@@ -74,9 +74,16 @@ nor v4.6.4 opens it afterwards. The upgrade works on a copy and replaces the
 database only after the copy has passed every check. Before you update, check
 that the disk has free space of twice the size of
 `~/.local/state/ibkr/daemon.db` plus 1 GB, or a little more for a database
-above 20 GB. With less, the daemon does not start, the database stays as it
-was, and the daemon log says how much is needed and how much is free. Free the
-space and run `canary restart`.
+above 20 GB. The upgrade also sorts the broker's stored answers about waiting
+orders in temporary files. How large those get depends on how many answers are
+stored; when they make up most of the database, the files can take more than
+ten times its size for a short while. They go to the directory in
+`SQLITE_TMPDIR` or `TMPDIR`, or to `/var/tmp`, which may be on another disk.
+From version 5.1.1 the daemon works out this space too before it starts the
+upgrade; version 5.1.0 does not check it. With less than it needs, the daemon
+does not start, the database stays as it was, and the daemon log says how much
+is needed, where, and how much is free. Free the space and run
+`canary restart`.
 
 To move, install Canary again the same way you first installed it. With the
 shell installer, which always installs the newest release:

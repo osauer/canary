@@ -79,22 +79,25 @@ type coreSchemaUpgradeOps struct {
 	recompute      func(context.Context, corestore.RecomputeUpgradeMaintenanceOptions) (corestore.UpgradeMaintenanceResult, error)
 	targetBackup   func(context.Context, corestore.UpgradeTargetBackupOptions) (corestore.BackupInfo, error)
 	quiesce        func(context.Context, corestore.QuiesceOptions) (corestore.Inspection, error)
-	availableBytes func(string) (uint64, error)
+	temporaryBytes func(context.Context, string) (uint64, error)
+	disk           func(string) (coreSchemaUpgradeDisk, error)
 	after          func(string) error
 }
 
 func productionCoreSchemaUpgradeOps() coreSchemaUpgradeOps {
 	return coreSchemaUpgradeOps{
-		inspect:      corestore.Inspect,
-		prepare:      corestore.PrepareUpgrade,
-		recompute:    corestore.RecomputeUpgradeMaintenance,
-		targetBackup: corestore.PrepareUpgradeTargetBackup,
-		quiesce:      corestore.QuiesceForReplacement,
+		inspect:        corestore.Inspect,
+		prepare:        corestore.PrepareUpgrade,
+		recompute:      corestore.RecomputeUpgradeMaintenance,
+		targetBackup:   corestore.PrepareUpgradeTargetBackup,
+		quiesce:        corestore.QuiesceForReplacement,
+		temporaryBytes: corestore.UpgradeTemporaryBytes,
+		disk:           coreSchemaUpgradeDiskOf,
 	}
 }
 
 func (o coreSchemaUpgradeOps) validate() error {
-	if o.inspect == nil || o.prepare == nil || o.recompute == nil || o.targetBackup == nil || o.quiesce == nil {
+	if o.inspect == nil || o.prepare == nil || o.recompute == nil || o.targetBackup == nil || o.quiesce == nil || o.temporaryBytes == nil || o.disk == nil {
 		return fmt.Errorf("schema upgrade operations are incomplete")
 	}
 	return nil
@@ -259,7 +262,7 @@ func (r *coreSchemaUpgradeRun) recordIntent(ctx context.Context, now time.Time) 
 	if inspection.HeadTransition != expectedTransition {
 		return nil, rpc.Defect(fmt.Errorf("daemon schema inspection returned inconsistent authority-head transition"))
 	}
-	if err := ensureCoreSchemaUpgradeSpace(r.path, "candidate preparation", r.ops.availableBytes); err != nil {
+	if err := ensureCoreSchemaUpgradeSpace(ctx, r.path, "candidate preparation", r.ops); err != nil {
 		return nil, err
 	}
 	// Close the ordinary commit-observer crash window before binding the
@@ -297,7 +300,7 @@ func (r *coreSchemaUpgradeRun) prepareCandidate(ctx context.Context) error {
 	if *r.minimum != r.manifest.SourceHead {
 		return fmt.Errorf("preparing schema upgrade watermark does not match source head")
 	}
-	// The full two-footprint preflight is intentionally only before durable
+	// The full space preflight is intentionally only before durable
 	// intent. A resume may already own validated candidate/backup bytes that
 	// consume that allowance; PrepareUpgrade removes all unbound artifacts,
 	// rebuilds from the exact source, and reports any genuinely new ENOSPC
@@ -314,7 +317,7 @@ func (r *coreSchemaUpgradeRun) prepareCandidate(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf(
 			"prepare daemon schema upgrade: %w",
-			coreSchemaUpgradeNoSpaceError(r.path, "candidate preparation", r.ops.availableBytes, err),
+			coreSchemaUpgradeNoSpaceError(ctx, r.path, "candidate preparation", r.ops, err),
 		)
 	}
 	if err := validatePreparedCoreSchemaUpgrade(r.manifest, r.artifacts, result); err != nil {
@@ -375,7 +378,7 @@ func (r *coreSchemaUpgradeRun) rebuildLostCandidate(ctx context.Context, verifyE
 	if err != nil {
 		return fmt.Errorf(
 			"rebuild unpublished schema upgrade candidate: %w",
-			coreSchemaUpgradeNoSpaceError(r.path, "candidate rebuild", r.ops.availableBytes, err),
+			coreSchemaUpgradeNoSpaceError(ctx, r.path, "candidate rebuild", r.ops, err),
 		)
 	}
 	if err := validatePreparedCoreSchemaUpgrade(r.manifest, r.artifacts, result); err != nil {
@@ -508,6 +511,11 @@ func finalizePublishedCoreSchemaUpgrade(
 			return nil, err
 		}
 	} else if err := finalizeCoreSchemaUpgradeMaintenance(ctx, databasePath, &manifest, artifacts, live, ops); err != nil {
+		if corestore.IsDiskFull(err) {
+			// The proof sorts the old database's answers once more and the
+			// checked copy is another file, both after the new one is in place.
+			return nil, fmt.Errorf("the disk filled up after the upgraded database was put in place; free some space and start the daemon again, which finishes the upgrade: %w", err)
+		}
 		return nil, err
 	}
 	if err := removeCoreSchemaUpgradeManifest(databasePath); err != nil {

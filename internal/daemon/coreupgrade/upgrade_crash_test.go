@@ -206,6 +206,8 @@ func fakeCoreSchemaUpgradeOps() coreSchemaUpgradeOps {
 			}
 			return inspection, nil
 		},
+		temporaryBytes: func(context.Context, string) (uint64, error) { return 0, nil },
+		disk:           coreSchemaUpgradeDiskOf,
 	}
 }
 

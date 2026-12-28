@@ -881,6 +881,13 @@ func criticalSQLiteCode(err error) (string, bool) {
 	}
 }
 
+// IsDiskFull reports whether err comes from a file system without room, as the
+// operating system reports it or as SQLite does, whose error wraps no errno.
+func IsDiskFull(err error) bool {
+	code, _ := criticalSQLiteCode(err)
+	return code == "full" || errors.Is(err, syscall.ENOSPC)
+}
+
 func advanceHeadTx(ctx context.Context, tx *sql.Tx, lastEventSeq int64, now time.Time) (AuthorityHead, error) {
 	var h AuthorityHead
 	err := tx.QueryRowContext(ctx, `UPDATE store_meta
