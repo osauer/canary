@@ -35,7 +35,7 @@ func TestASharedRulebookEvaluationWarnsEachPreviewOnItsOwnOrder(t *testing.T) {
 		if impact.After < impact.Before {
 			order.Action = "sell"
 		}
-		res, err := srv.previewOrderWithRules(t.Context(), order, rules)
+		res, err := srv.previewOrderFor(t.Context(), order, previewBasis{rules: rules})
 		if err != nil {
 			t.Fatalf("preview of %s: %v", symbol, err)
 		}

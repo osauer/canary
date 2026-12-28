@@ -772,6 +772,9 @@ func renderReducePortfolioLeg(env *Env, out io.Writer, leg rpc.TradeProposalRedu
 	if leg.OrderRef != "" {
 		statusRow(env, out, "  order ref", leg.OrderRef)
 	}
+	if leg.SentOn == rpc.ReduceSentOnRecheck {
+		statusRow(env, out, "  checked", "again before it was sent, at the reviewed terms: an earlier fill had changed the portfolio")
+	}
 	if leg.Place != nil && leg.Place.OCAGroup != "" {
 		statusRow(env, out, "  OCA group", fmt.Sprintf("%s (type %d)", leg.Place.OCAGroup, leg.Place.OCAType))
 	}

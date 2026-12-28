@@ -5,12 +5,16 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/reduction"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -130,7 +134,7 @@ func (s *Server) reduceLegPrepare(ctx context.Context, c reduction.Candidate, ti
 	}
 	legCtx, cancel := legContext(ctx, timeoutMs)
 	defer cancel()
-	preview, err := s.previewOrderWithRules(legCtx, prep.Params, rules)
+	preview, err := s.previewOrderFor(legCtx, prep.Params, previewBasis{rules: rules})
 	if err != nil {
 		leg.Blockers = []rpc.TradingBlocker{basketTimeNote(ctx, rpc.TradingBlocker{Code: "preview_failed", Message: err.Error(), Action: "Refresh positions and preview again."})}
 		return leg, nil
@@ -347,8 +351,10 @@ func (s *Server) prepareReducePortfolioBasket(ctx context.Context, p rpc.TradePr
 // reducePortfolioSubmitTokens places the legs of a reviewed basket at exactly
 // their reviewed terms: each token is taken through the reduce submit checks
 // and placed on its own, so one refused leg never holds another, and the
-// whole basket is remembered under its RequestRef. The write gate and the
-// replay have already run.
+// whole basket is remembered under its RequestRef. A leg whose token no longer
+// binds because an earlier fill changed the portfolio is checked afresh and
+// sent at the same terms, or not at all (reduceRecheckLeg). The write gate and
+// the replay have already run.
 func (s *Server) reducePortfolioSubmitTokens(ctx context.Context, p rpc.TradeProposalReducePortfolioParams, res *rpc.TradeProposalReducePortfolioResult) (*rpc.TradeProposalReducePortfolioResult, error) {
 	res.RequestRef = strings.TrimSpace(p.RequestRef)
 	if len(p.PreviewTokens) > maxBasketLegs {
@@ -368,6 +374,7 @@ func (s *Server) reducePortfolioSubmitTokens(ctx context.Context, p rpc.TradePro
 		res.Blockers = []rpc.TradingBlocker{{Code: "locks_unavailable", Message: "the locked holdings could not be read: " + err.Error(), Action: "Retry; nothing was sent."}}
 		return res, nil
 	}
+	rules := s.basketRules(ctx, p.TimeoutMs)
 	seen := make(map[string]struct{}, len(p.PreviewTokens))
 	for _, token := range p.PreviewTokens {
 		token = strings.TrimSpace(token)
@@ -381,11 +388,184 @@ func (s *Server) reducePortfolioSubmitTokens(ctx context.Context, p rpc.TradePro
 			res.Legs = append(res.Legs, reduceLegFromTokenOutcome(reduceTokenOutcome{payload: payload, verified: len(blockers) == 0, blockers: []rpc.TradingBlocker{basketTimeUpBlocker()}}))
 			continue
 		}
-		res.Legs = append(res.Legs, reduceLegFromTokenOutcome(s.reduceTokenLeg(ctx, token, pos, p.TimeoutMs, p.Origin, locks.Resolve(pos).Locked)))
+		out := s.reduceTokenLeg(ctx, token, pos, p.TimeoutMs, p.Origin, locks.Resolve(pos).Locked)
+		if out.moved {
+			out = s.reduceRecheckLeg(ctx, out, p.TimeoutMs, p.Origin, rules)
+		}
+		res.Legs = append(res.Legs, reduceLegFromTokenOutcome(out))
 	}
 	reduction.Aggregate(res, true)
 	s.reduceRemember(p.RequestRef, reduceDedupeEntry{basket: res})
 	return res, nil
+}
+
+// reduceRecheckLeg places a reviewed basket leg whose token no longer binds
+// because another line of the portfolio changed, as the fill of an earlier leg
+// changes it. The token is not brought up to date: it is spent, and the same
+// order goes through the whole preview again, every gate and a fresh WhatIf
+// included, at the limit that was reviewed. It is placed on that fresh preview
+// only when everything the person confirmed is as it was (recheckChange).
+//
+// A leg gets one such check. One that is itself overtaken by a fill, refused or
+// changed is not sent, and one whose send is unclear is never sent again. The
+// review's own expiry still ends it.
+func (s *Server) reduceRecheckLeg(ctx context.Context, reviewed reduceTokenOutcome, timeoutMs int, origin string, rules func() *rpc.RulesResult) reduceTokenOutcome {
+	payload := reviewed.payload
+	if payload.Draft.Source != orderbook.SourceReduction {
+		return reviewed // a hedge sale opens a short: its token is good as reviewed or not at all
+	}
+	out := reviewed
+	refuse := func(code, message string) reduceTokenOutcome {
+		out.blockers = []rpc.TradingBlocker{{Code: code, Message: message, Action: "Preview the legs that are left and submit them again; nothing was sent for this one."}}
+		return out
+	}
+	expired := func() bool { return !s.reduceClock().Before(payload.ExpiresAt) }
+	if basketTimeUp(ctx) {
+		out.blockers = []rpc.TradingBlocker{basketTimeUpBlocker()}
+		return out
+	}
+	if expired() {
+		return refuse("token_expired", "the review expired before this leg's turn")
+	}
+	if err := s.spendReviewedToken(ctx, payload); err != nil {
+		if errors.Is(err, orderbook.ErrOrderPreviewTokenAlreadyUsed) {
+			out.blockers = []rpc.TradingBlocker{reducePlaceBlocker(err)}
+			return out
+		}
+		return refuse("recheck_unavailable", "the reviewed token could not be retired before a fresh check: "+err.Error())
+	}
+
+	draft := payload.Draft
+	params := rpc.OrderPreviewParams{
+		Action: draft.Action, Contract: draft.Contract, Quantity: draft.Quantity, OrderType: draft.OrderType, TIF: draft.TIF,
+		Strategy: draft.Strategy, Allowance: draft.Allowance, TriggerMethod: draft.TriggerMethod, OutsideRTH: draft.OutsideRTH,
+		AdaptivePriority: draft.AdaptivePriority, Source: draft.Source, RegisterEntry: draft.RegisterEntry, HandPlaced: payload.HandPlaced, TimeoutMs: timeoutMs,
+	}
+	checkCtx, cancel := legContext(ctx, timeoutMs)
+	defer cancel()
+	preview, err := s.previewOrderFor(checkCtx, params, previewBasis{rules: rules, reviewed: &draft})
+	if err != nil {
+		return refuse("recheck_refused", "checked again after an earlier fill, the leg is refused: "+err.Error())
+	}
+	if !preview.SubmitEligible {
+		out.blockers = previewNotSubmitEligibleBlockers(preview)
+		return out
+	}
+	fresh, err := s.orders.orderTokens.verify(preview.PreviewToken)
+	if err != nil {
+		return refuse("recheck_refused", "the fresh check cannot be read back: "+err.Error())
+	}
+	if change := recheckChange(payload, fresh); change != "" {
+		return refuse("recheck_changed", "checked again after an earlier fill, the leg is not what was reviewed: "+change)
+	}
+	switch {
+	case expired():
+		return refuse("token_expired", "the review expired while this leg was checked again")
+	case basketTimeUp(ctx):
+		out.blockers = []rpc.TradingBlocker{basketTimeUpBlocker()}
+		return out
+	}
+
+	placeCtx, stop := legContext(ctx, timeoutMs)
+	defer stop()
+	place, err := s.proposalPlaceOrder(placeCtx, rpc.OrderPlaceParams{PreviewToken: preview.PreviewToken, TimeoutMs: timeoutMs, Origin: origin})
+	if err != nil {
+		if _, moved := errors.AsType[*portfolioMovedError](err); moved {
+			return refuse("recheck_overtaken", "another fill changed the portfolio while this leg was checked again; it is checked once and was not sent")
+		}
+		out.blockers = []rpc.TradingBlocker{basketTimeNote(ctx, reducePlaceBlocker(err))}
+		if out.blockers[0].Code == "submit_unclear" {
+			out.sentOn = rpc.ReduceSentOnRecheck
+		}
+		return out
+	}
+	out.place, out.sentOn, out.blockers = place, rpc.ReduceSentOnRecheck, nil
+	return out
+}
+
+// spendReviewedToken retires a reviewed token before its leg is checked again,
+// so that it can never send that order too. A token that already sent one, or
+// was retired before, is refused. The caller holds brokerWriteMu.
+//
+// Remembering it in memory is enough. Away from this path the token cannot
+// bind again on its session, whose portfolio generation only grows, and it is
+// good on no other session, one after a restart included (token_session.go).
+func (s *Server) spendReviewedToken(ctx context.Context, payload orderPreviewTokenPayload) error {
+	if s.orders.orderJournal == nil {
+		return fmt.Errorf("the order journal is unavailable")
+	}
+	store, err := s.orders.orderJournal.CoreStore()
+	if err != nil {
+		return err
+	}
+	used, err := store.PreviewTokenConsumed(ctx, corestore.HashPreviewTokenID(payload.TokenID))
+	if err != nil {
+		return err
+	}
+	now := s.reduceClock()
+	maps.DeleteFunc(s.brokerWrites.reduceRechecked, func(_ string, expires time.Time) bool { return !now.Before(expires) })
+	if _, retired := s.brokerWrites.reduceRechecked[payload.TokenID]; used || retired {
+		return fmt.Errorf("%w: this leg was already sent or checked again", orderbook.ErrOrderPreviewTokenAlreadyUsed)
+	}
+	if s.brokerWrites.reduceRechecked == nil {
+		s.brokerWrites.reduceRechecked = make(map[string]time.Time)
+	}
+	s.brokerWrites.reduceRechecked[payload.TokenID] = payload.ExpiresAt
+	return nil
+}
+
+// recheckChange names what a fresh check of a reviewed leg changed, or "". The
+// two signed drafts are compared field by field and whole, so that a field
+// added later counts by default; only the reference, which every preview makes
+// anew, may differ. Of the evidence around them, the line's own position, the
+// account, the session and the trading controls must be the reviewed ones. The
+// token, its times, the quote, the notional and the portfolio generation are
+// the fresh check's own.
+func recheckChange(reviewed, fresh orderPreviewTokenPayload) string {
+	if !sameOrderPositionImpact(reviewed.Position, fresh.Position) {
+		return fmt.Sprintf("%s was held as %s and is now %s", reviewed.Draft.Contract.Symbol, formatPositionQuantity(reviewed.Position.Before), formatPositionQuantity(fresh.Position.Before))
+	}
+	was, is := reviewed.Draft, fresh.Draft
+	was.OrderRef, is.OrderRef = "", ""
+	var changed []string
+	a, b := reflect.ValueOf(was), reflect.ValueOf(is)
+	for i := range a.NumField() {
+		if !reflect.DeepEqual(a.Field(i).Interface(), b.Field(i).Interface()) {
+			changed = append(changed, a.Type().Field(i).Name)
+		}
+	}
+	if len(changed) > 0 {
+		return "the order's " + strings.Join(changed, ", ") + " changed"
+	}
+	switch {
+	case reviewed.Scope != fresh.Scope || reviewed.HandPlaced != fresh.HandPlaced:
+		return "the kind of order changed"
+	case reviewed.Account != fresh.Account || reviewed.Mode != fresh.Mode || reviewed.Endpoint != fresh.Endpoint || reviewed.ClientID != fresh.ClientID ||
+		reviewed.PortfolioAccount != fresh.PortfolioAccount || reviewed.BaseCurrency != fresh.BaseCurrency || reviewed.BaseCurrencyProvenance != fresh.BaseCurrencyProvenance:
+		return "the account changed"
+	case reviewed.BrokerSession != fresh.BrokerSession:
+		return "the broker session changed"
+	case reviewed.AuthorityEpoch != fresh.AuthorityEpoch || reviewed.SignerGeneration != fresh.SignerGeneration || reviewed.TradingControlGeneration != fresh.TradingControlGeneration:
+		return "the trading controls changed"
+	}
+	return ""
+}
+
+// reviewedLimitStands holds a reviewed limit to today's quote and returns the
+// allowance it was priced with. The quote must be one a new limit could be
+// priced from, and the market not already beyond the reviewed worst price.
+func reviewedLimitStands(reviewed rpc.OrderDraft, contract rpc.ContractParams, quote rpc.OrderQuoteSnapshot) (*rpc.OrderAllowanceLimit, error) {
+	if reviewed.Allowance == nil || reviewed.Strategy != rpc.OrderStrategyAllowanceLimit {
+		return nil, errBadRequest("only a reduction priced within an allowance is checked again")
+	}
+	if _, _, err := allowanceLimitPrice(reviewed.Action, reviewed.Allowance, nil, contract, quote); err != nil {
+		return nil, err
+	}
+	if _, blockers := reducePriceBoundCheck(reviewed, quote, quote); len(blockers) > 0 {
+		return nil, refusePreview(errBadRequest(blockers[0].Message), blockers[0])
+	}
+	allowance := *reviewed.Allowance
+	return &allowance, nil
 }
 
 // reduceLegFromTokenOutcome writes a token outcome into a basket leg: the
@@ -393,7 +573,7 @@ func (s *Server) reducePortfolioSubmitTokens(ctx context.Context, p rpc.TradePro
 // outcome or the blockers. The risk-contribution fields stay zero: a
 // tokened basket reports what was sent, not a fresh delta allocation.
 func reduceLegFromTokenOutcome(out reduceTokenOutcome) rpc.TradeProposalReduceLeg {
-	var leg rpc.TradeProposalReduceLeg
+	leg := rpc.TradeProposalReduceLeg{SentOn: out.sentOn}
 	if out.verified {
 		draft := out.payload.Draft
 		leg.ConID = draft.Contract.ConID

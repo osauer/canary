@@ -349,6 +349,10 @@ func (s *Server) previewPrice(pv *orderPreviewRun) error {
 	var err error
 	var notionalPrice float64
 	switch {
+	case pv.basis.reviewed != nil:
+		pv.strategy, pv.limit = pv.basis.reviewed.Strategy, pv.basis.reviewed.LimitPrice
+		pv.allowance, err = reviewedLimitStands(*pv.basis.reviewed, pv.contract, pv.quote)
+		notionalPrice = pv.limit
 	case pv.fixedChild:
 		if pv.p.LimitPrice != nil || pv.p.Trail != nil || pv.p.Bounded != nil || pv.p.Allowance != nil {
 			return errBadRequest("attached stop replacement changes quantity only")
@@ -618,8 +622,8 @@ func (s *Server) previewStockAdd(ctx context.Context, pv *orderPreviewRun) error
 // evaluation; the warnings are always this draft's and this position's own.
 func (s *Server) previewRulebookWarnings(ctx context.Context, pv *orderPreviewRun) {
 	var rules *rpc.RulesResult
-	if pv.rules != nil {
-		rules = pv.rules()
+	if pv.basis.rules != nil {
+		rules = pv.basis.rules()
 	} else {
 		rules = s.rulesForPreview(ctx)
 	}

@@ -108,10 +108,22 @@ func (s *Server) bindRiskPositionAuthority(ctx context.Context, ra *riskAuthorit
 		expectedImpact = ra.current.Impact
 	}
 	if !sameOrderPositionAuthority(ra.current, expectedGeneration, expectedAccount, expectedImpact, expectedBase, expectedBaseProvenance) {
-		return fmt.Errorf("%w: portfolio risk authority changed after preview; preview again", ErrTradingDisabled)
+		err := fmt.Errorf("%w: portfolio risk authority changed after preview; preview again", ErrTradingDisabled)
+		if sameOrderPositionAuthority(ra.current, ra.current.Generation, expectedAccount, expectedImpact, expectedBase, expectedBaseProvenance) {
+			return &portfolioMovedError{err: err}
+		}
+		return err
 	}
 	return nil
 }
+
+// portfolioMovedError is the refusal of a token whose own line, account and
+// currency stand as reviewed while another line of the portfolio changed. It
+// is raised before an order ID is reserved or the token consumed.
+type portfolioMovedError struct{ err error }
+
+func (e *portfolioMovedError) Error() string { return e.err.Error() }
+func (e *portfolioMovedError) Unwrap() error { return e.err }
 
 // bindRiskOptionExitEvidence verifies that a signed directional option-exit
 // token still matches the bound session's portfolio projection, terminal

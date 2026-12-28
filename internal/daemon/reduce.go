@@ -403,6 +403,12 @@ type reduceTokenOutcome struct {
 	bound    rpc.TradeProposalReducePriceBound
 	place    *rpc.OrderPlaceResult
 	blockers []rpc.TradingBlocker
+	// moved is true when the token no longer binds only because another line
+	// of the portfolio changed; nothing was reserved or sent.
+	moved bool
+	// sentOn is what the order went to the broker on, or may have: the
+	// reviewed token or a fresh check. Empty when none was sent.
+	sentOn string
 }
 
 // reduceVerifyToken checks that a token is a current, submit-eligible reduce
@@ -546,9 +552,13 @@ func (s *Server) reduceTokenLeg(ctx context.Context, token string, pos *rpc.Posi
 	place, err := s.proposalPlaceOrder(legCtx, rpc.OrderPlaceParams{PreviewToken: token, TimeoutMs: timeoutMs, Origin: origin})
 	if err != nil {
 		out.blockers = []rpc.TradingBlocker{reducePlaceBlocker(err)}
+		_, out.moved = errors.AsType[*portfolioMovedError](err)
+		if out.blockers[0].Code == "submit_unclear" {
+			out.sentOn = rpc.ReduceSentOnReview
+		}
 		return out
 	}
-	out.place = place
+	out.place, out.sentOn = place, rpc.ReduceSentOnReview
 	return out
 }
 

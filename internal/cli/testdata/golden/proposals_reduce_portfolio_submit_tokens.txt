@@ -13,6 +13,8 @@ Request ref    desk-basket-7f3a
   Worst price  24.66 · 1.00% below the bid 24.90; not sent if the bid is lower
   Expires      2026-09-05T12:10:00Z
   order ref    canary-20260905-140000
+  checked      again before it was sent, at the reviewed terms: an earlier fill
+               had changed the portfolio
   OCA group    canary-oca-canary-20260905-120000 (type 2)
   SELL 2 SYNB  [blocked]
   notional     $ 500.00
@@ -38,6 +40,8 @@ Portfolio Reduce Submit  accepted=false
 \x1b[2m  Worst price \x1b[0m 24.66 · 1.00% below the bid 24.90; not sent if the bid is lower
 \x1b[2m  Expires     \x1b[0m 2026-09-05T12:10:00Z
 \x1b[2m  order ref   \x1b[0m canary-20260905-140000
+\x1b[2m  checked     \x1b[0m again before it was sent, at the reviewed terms: an earlier fill
+               had changed the portfolio
 \x1b[2m  OCA group   \x1b[0m canary-oca-canary-20260905-120000 (type 2)
   SELL 2 SYNB  [blocked]
 \x1b[2m  notional    \x1b[0m $ 500.00

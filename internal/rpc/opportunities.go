@@ -1852,6 +1852,11 @@ type TradeProposalReduceLeg struct {
 	OrderRef                  string                     `json:"order_ref,omitempty"`
 	Blockers                  []TradingBlocker           `json:"blockers,omitempty"`
 	Message                   string                     `json:"message,omitempty"`
+	// SentOn says what a reviewed leg went to the broker on: "review", its own
+	// preview token, or "recheck", a fresh check at exactly the reviewed terms
+	// after an earlier fill had changed the portfolio. Empty when it was not
+	// sent, and for a basket submitted without reviewed tokens.
+	SentOn string `json:"sent_on,omitempty"`
 	// Contract is the exact contract a hedge leg sells (its month and
 	// multiplier); a sweep leg names its held line by ConID alone.
 	Contract *ContractParams `json:"contract,omitempty"`
@@ -1859,6 +1864,12 @@ type TradeProposalReduceLeg struct {
 	Sector string   `json:"sector,omitempty"`
 	Beta   *float64 `json:"beta,omitempty"`
 }
+
+// What a reviewed basket leg went to the broker on (SentOn).
+const (
+	ReduceSentOnReview  = "review"
+	ReduceSentOnRecheck = "recheck"
+)
 
 // TradeProposalReduceUntouchedPosition explains a held contract left unchanged
 // by the eligible preview orders. It does not change sweep selection or sizing.

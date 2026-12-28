@@ -411,6 +411,10 @@ type brokerWriteRuntime struct {
 	// races, not a throughput concern. Cancel stays outside so a protective
 	// cancel is never queued behind a longer placement flow.
 	brokerWriteMu sync.Mutex
+	// reduceRechecked holds the reviewed basket tokens whose leg was checked
+	// again, by token ID with the review's expiry; used under brokerWriteMu
+	// (spendReviewedToken).
+	reduceRechecked map[string]time.Time
 	// automaticGrant names the one proposal the pre-authorised scheduler is
 	// submitting right now; it is set and cleared under brokerWriteMu and is
 	// what lets the write gate accept the daemon-preauthorised origin.

@@ -174,6 +174,7 @@ func goldenReducePortfolioSubmit() rpc.TradeProposalReducePortfolioResult {
 		res.Legs[i].PreviewToken, res.Legs[i].DollarDelta, res.Legs[i].RiskContributionCut = "", 0, 0
 	}
 	res.Legs[0].Placed, res.Legs[0].Place, res.Legs[0].OrderRef, res.Legs[0].Message = true, goldenReducePlace(), "canary-20260905-140000", "paper broker placeOrder transmit attempted; waiting for broker lifecycle callback"
+	res.Legs[0].SentOn = rpc.ReduceSentOnRecheck
 	res.Legs[1].PositionQuantity = 1
 	res.Legs[1].Blockers = []rpc.TradingBlocker{{Code: "position_changed", Message: "SYNB is now 1 held; the reviewed reduction of 2 exceeds it", Action: "Preview the reduction again at the current position; nothing was sent."}}
 	return res
