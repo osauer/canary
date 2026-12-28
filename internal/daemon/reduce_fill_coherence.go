@@ -33,10 +33,10 @@ func (s *Server) reduceFillBinding() protectionOrderSnapshotBinding {
 }
 
 func (s *Server) reduceFillBindingCurrent(binding protectionOrderSnapshotBinding) bool {
-	current := s.reduceFillBinding()
-	if binding != current {
-		return false
-	}
+	return binding == s.reduceFillBinding() && s.reduceFillSessionCurrent(binding)
+}
+
+func (s *Server) reduceFillSessionCurrent(binding protectionOrderSnapshotBinding) bool {
 	if s.testSeams.reduceFillSnapshotForTest != nil || (binding.connector == nil && s.hasOrderPreviewBrokerTestSeam()) {
 		return true
 	}
@@ -48,12 +48,19 @@ func (s *Server) reduceFillBindingCurrent(binding protectionOrderSnapshotBinding
 // the broker reported on some order. A changed session, connection or account
 // is not that.
 func (s *Server) fillFrontierError(binding protectionOrderSnapshotBinding, err error) error {
-	moved := binding
-	moved.generation = s.reduceFillBinding().generation
-	if moved.generation != binding.generation && s.reduceFillBindingCurrent(moved) {
+	if s.fillFrontierMoved(binding) {
 		return &portfolioMovedError{err: err}
 	}
 	return err
+}
+
+// fillFrontierMoved reports that the broker reported on some order since
+// binding was taken and that nothing else about it changed.
+func (s *Server) fillFrontierMoved(binding protectionOrderSnapshotBinding) bool {
+	current := s.reduceFillBinding()
+	moved := binding.generation != current.generation
+	binding.generation = current.generation
+	return moved && binding == current && s.reduceFillSessionCurrent(binding)
 }
 
 // A fill can arrive before updatePortfolio changes the held quantity. A new
@@ -307,16 +314,31 @@ func (s *Server) ensureCoverFillsShown(ctx context.Context, held, judged *rpc.Po
 	}
 	// The fills are read behind the evidence barrier with or without a short
 	// option: a sold call whose callback is still being journaled is the one
-	// that no short shows yet. Only orders that sell held cover come here, and
-	// one overtaken in this read is previewed again.
+	// that no short shows yet. A report on any order overtakes the read, so it
+	// is made once more. If that one is overtaken too, a plain read says whether
+	// a short option or a possibly sold call is there to uncover, and then the
+	// order is refused. Only the leg of a reviewed basket is tried again by
+	// itself; whoever placed another order previews it again.
 	binding := s.reduceFillBinding()
 	journal, ok := s.fillJournalAt(binding)
+	if !ok && s.fillFrontierMoved(binding) {
+		binding = s.reduceFillBinding()
+		journal, ok = s.fillJournalAt(binding)
+	}
+	overtaken := !ok && s.fillFrontierMoved(binding)
+	if overtaken {
+		journal, ok = s.journalOrderViewsForInventory()
+	}
 	if !ok {
-		return fmt.Errorf("the orders on %s changed while it read them", underlying)
+		return fmt.Errorf("the orders on %s cannot be read", underlying)
 	}
 	fills := s.unshownCoverFills(coverFills(journal, orders, binding.scope, underlying, right))
 	short := slices.ContainsFunc(bookdelta.UnderlyingCover(judged, underlying).Options, func(leg bookdelta.CoverLeg) bool { return leg.Quantity < 0 && leg.Right == right })
-	if len(fills) == 0 || !short && !slices.ContainsFunc(fills, func(f coverFill) bool { return f.soldRight }) {
+	possible := short || slices.ContainsFunc(fills, func(f coverFill) bool { return f.soldRight })
+	if overtaken && possible {
+		return fmt.Errorf("the orders on %s changed while it read them", underlying)
+	}
+	if len(fills) == 0 || !possible {
 		return nil
 	}
 	receipt, err := s.orderFillPositionsReceipt(ctx, binding, 0)

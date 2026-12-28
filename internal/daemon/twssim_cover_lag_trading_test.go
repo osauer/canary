@@ -182,6 +182,48 @@ func TestSimulatedTWSNoSaleTakesTheCoverOfACallJustSoldInTWS(t *testing.T) {
 	}
 }
 
+// CL5. An order report that arrives while the fills are read holds up nothing
+// that is safe. The sale of a stock without options, and a stop's exemption,
+// pass however often it happens; the sale of shares under a sold call is
+// refused only when the second read is overtaken as well.
+func TestSimulatedTWSAReportDuringTheFillReadHoldsNothingSafe(t *testing.T) {
+	const spy = 756733 // no options on it
+	d, _, _ := lagDesk(t, 300, 0)
+	d.sim.Book().SetPosition(spy, 20, 590)
+	d.sim.PushAccount()
+	d.waitFor("the SPY line", 10*time.Second, func() bool {
+		pos := d.fullBook()
+		return pos != nil && slices.ContainsFunc(pos.Stocks, func(row rpc.PositionView) bool { return row.ConID == spy })
+	})
+	if _, err := d.sim.AddOutsideOrder(spy, "SELL", 1, 900); err != nil {
+		t.Fatal(err)
+	}
+	pos, _ := d.srv.coverPositions(t.Context())
+	generation := d.srv.gatewayConnectorForTest().OrderLifecycleGeneration
+	for _, tc := range []struct {
+		symbol    string
+		overtaken int
+		refused   bool
+	}{{"SPY", 1, false}, {"SPY", 2, false}, {"SYNA", 1, false}, {"SYNA", 2, true}} {
+		// A report arrives right after a read took its frontier: the first and
+		// the third look at it, the second asking whether it moved.
+		looks := 0
+		d.srv.testSeams.reduceFillGenerationForTest = func() uint64 {
+			at := generation()
+			if looks++; looks%2 == 1 && looks < 2*tc.overtaken {
+				d.sim.Churn(1)
+				d.waitFor("the report", 10*time.Second, func() bool { return generation() > at })
+			}
+			return at
+		}
+		err := d.srv.ensureCoverFillsShown(t.Context(), pos, pos, tc.symbol, "C", nil)
+		if (err != nil) != tc.refused {
+			t.Errorf("%s, overtaken %d times: %v, want refused %v", tc.symbol, tc.overtaken, err, tc.refused)
+		}
+	}
+	d.srv.testSeams.reduceFillGenerationForTest = nil
+}
+
 // CL2. The wait ends by itself. 300 shares under one sold call: 100 are sold
 // and filled unseen, the next 100 wait, and pass as they are once the holdings
 // show the fill. Meanwhile an order that takes no cover away is never held: a
