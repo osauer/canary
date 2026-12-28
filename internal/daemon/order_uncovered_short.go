@@ -273,13 +273,39 @@ func (s *Server) coverPositions(ctx context.Context) (pos *rpc.PositionsResult, 
 		pos, err = s.testSeams.orderDeltaPositionsForTest(ctx)
 	case s.hasOrderPreviewBrokerTestSeam():
 		return nil, true
-	default:
+	case s.opendBroker.opend != nil:
 		readCtx, cancel := requestCtx(ctx, rpc.MethodPositionsList)
 		defer cancel()
 		pos, err = s.handlePositionsList(readCtx, &rpc.Request{})
+	default:
+		pos, err = s.coverRows()
 	}
 	if err != nil {
 		return nil, false
 	}
 	return pos, false
+}
+
+// coverRows is the held book without the quotes, Greeks and rates of the
+// positions list. The cover rule reads the account, the contracts and the
+// quantities, and the full list asks the broker for a quote of every held
+// stock: a basket that reduced 25 lines read the whole book's quotes for each
+// of them, twice, and ran out of time. The rows are the portfolio stream's at
+// this moment, never kept from an earlier leg. As in the full list, a session
+// or account that changed while they were read withdraws their authority.
+func (s *Server) coverRows() (*rpc.PositionsResult, error) {
+	reads := s.brokerReads()
+	if reads == nil {
+		return nil, s.gatewayUnavailableError()
+	}
+	session, current := reads.Capture()
+	scope := s.currentBrokerStateScope()
+	pos, conIDs, _, err := heldBookRows(reads, scope, "", "")
+	if err != nil {
+		return nil, err
+	}
+	if conIDs != nil && (!current || !reads.Current(session) || !sameBrokerScope(scope, s.currentBrokerStateScope())) {
+		withdrawPositionsAuthority(pos)
+	}
+	return pos, nil
 }
