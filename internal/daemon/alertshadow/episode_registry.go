@@ -59,8 +59,10 @@ const (
 	// EpisodeIdlePersistInterval bounds SQLite writes while evaluations only
 	// repeat what the registry already holds. Material changes
 	// (alertEpisodeDocumentsMateriallyEqual) persist immediately; the clocks,
-	// cursors and counters of a repeat stay in memory and flush on this slower
-	// cadence, so a crash may lose up to one interval of them.
+	// cursors and counters of a repeat, and the evidence of an alert that
+	// stands as it stood, stay in memory and flush on this slower cadence. An
+	// orderly stop flushes them (SaveUnsaved), so only a crash may lose up to
+	// one interval of them.
 	EpisodeIdlePersistInterval = 5 * time.Minute
 )
 
@@ -111,7 +113,9 @@ type EpisodeRegistry struct {
 	document        alertEpisodeRegistryDocument
 	persistedDoc    alertEpisodeRegistryDocument
 	lastPersistedAt time.Time
-	inactiveLimit   int
+	// unsaved says the document holds something the store does not.
+	unsaved       bool
+	inactiveLimit int
 }
 
 type alertEpisodeRegistryDocument struct {
@@ -270,8 +274,9 @@ func newAlertEpisodeRegistryWithInactiveLimit(ctx context.Context, core *coresto
 //
 // Every transition is written with its own source time. The refusal of
 // out-of-order observations therefore survives a crash for everything before
-// the last transition, and what was applied after it repeats the stored state:
-// applying it again changes nothing.
+// the last transition. What was applied after it left every alert's state,
+// severity and occurrence as stored: applying it again changes none of them,
+// and brings the evidence back up to date.
 func (r *EpisodeRegistry) Apply(ctx context.Context, evaluation EpisodeEvaluation) (rpc.AlertCandidateSnapshot, error) {
 	if r == nil || r.core == nil {
 		return rpc.AlertCandidateSnapshot{}, errors.New("alert episode registry is unavailable")
@@ -293,7 +298,7 @@ func (r *EpisodeRegistry) Apply(ctx context.Context, evaluation EpisodeEvaluatio
 			evaluation.AsOf.Sub(r.lastPersistedAt) >= EpisodeIdlePersistInterval ||
 			!alertEpisodeDocumentsMateriallyEqual(r.persistedDoc, next)
 		if !needsPersist {
-			r.document = next
+			r.document, r.unsaved = next, true
 			scopeDocument, ok := findAlertEpisodeScope(next.Scopes, evaluation.AuthorityScope)
 			if !ok {
 				return rpc.AlertCandidateSnapshot{}, errors.New("alert episode scope is missing")
@@ -319,7 +324,7 @@ func (r *EpisodeRegistry) Apply(ctx context.Context, evaluation EpisodeEvaluatio
 			return rpc.AlertCandidateSnapshot{}, fmt.Errorf("persist alert episode registry: %w", err)
 		}
 		r.revision = saved.Revision
-		r.document = next
+		r.document, r.unsaved = next, false
 		r.persistedDoc = cloneAlertEpisodeRegistryDocument(next)
 		r.lastPersistedAt = evaluation.AsOf.UTC()
 		scopeDocument, ok := findAlertEpisodeScope(next.Scopes, evaluation.AuthorityScope)
@@ -390,7 +395,7 @@ func (r *EpisodeRegistry) RecordInputDisposition(ctx context.Context, authorityS
 		// never triggers a SQLite write; they flush on the next material write
 		// or heartbeat.
 		if disposition == DispositionDuplicate && r.revision > 0 {
-			r.document = next
+			r.document, r.unsaved = next, true
 			return nil
 		}
 		raw, err := json.Marshal(next)
@@ -411,7 +416,7 @@ func (r *EpisodeRegistry) RecordInputDisposition(ctx context.Context, authorityS
 			return fmt.Errorf("persist alert registry input disposition: %w", err)
 		}
 		r.revision = saved.Revision
-		r.document = next
+		r.document, r.unsaved = next, false
 		r.persistedDoc = cloneAlertEpisodeRegistryDocument(next)
 		r.lastPersistedAt = at.UTC()
 		return nil
@@ -495,7 +500,7 @@ func (r *EpisodeRegistry) RecordApplyFailure(ctx context.Context, authorityScope
 			return fmt.Errorf("persist alert registry apply failure: %w", err)
 		}
 		r.revision = saved.Revision
-		r.document = next
+		r.document, r.unsaved = next, false
 		return nil
 	}
 	return errors.New("persist alert registry apply failure: repeated revision conflict")
@@ -546,6 +551,34 @@ func (r *EpisodeRegistry) scopeState(authorityScope string) (alertEpisodeRegistr
 	return cloneAlertEpisodeScopeDocument(scopeDocument), true, nil
 }
 
+// SaveUnsaved stores what the idle pace has held back, so an orderly restart
+// reads the registry exactly as it stood. Only a crash can read it older.
+func (r *EpisodeRegistry) SaveUnsaved(ctx context.Context) error {
+	if r == nil || r.core == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.unsaved || r.revision == 0 {
+		return nil
+	}
+	raw, err := json.Marshal(r.document)
+	if err != nil {
+		return fmt.Errorf("encode alert episode registry: %w", err)
+	}
+	saved, err := r.core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
+		ScopeKey: stateio.DaemonStateScope, Kind: EpisodeRegistryStateKind,
+		ExpectedRevision: r.revision, JSON: raw,
+	})
+	if err != nil {
+		return fmt.Errorf("persist alert episode registry: %w", err)
+	}
+	r.revision, r.unsaved = saved.Revision, false
+	r.persistedDoc = cloneAlertEpisodeRegistryDocument(r.document)
+	r.lastPersistedAt = r.document.UpdatedAt.UTC()
+	return nil
+}
+
 func (r *EpisodeRegistry) reload(ctx context.Context) error {
 	doc, ok, err := r.core.GetStateDocument(ctx, stateio.DaemonStateScope, EpisodeRegistryStateKind)
 	if err != nil {
@@ -564,7 +597,7 @@ func (r *EpisodeRegistry) reload(ctx context.Context) error {
 		return fmt.Errorf("load alert episode registry revision %d: %w", doc.Revision, err)
 	}
 	r.revision = doc.Revision
-	r.document = decoded
+	r.document, r.unsaved = decoded, false
 	r.persistedDoc = cloneAlertEpisodeRegistryDocument(decoded)
 	r.lastPersistedAt = decoded.UpdatedAt.UTC()
 	return nil
@@ -575,6 +608,13 @@ func (r *EpisodeRegistry) reload(ctx context.Context) error {
 // episode records). Observation clocks, input cursors and counters are not
 // material, and neither is LastObservationFingerprint, which hashes those
 // clocks: each field it covers besides them is compared here by itself.
+//
+// An episode's evidence fingerprint is not material either. A producer hashes
+// the figures behind an alert into it, so on an open market it moves with the
+// prices while the alert stands as it stood: same state, severity, occurrence
+// and escalation. Stored at once, it wrote the whole registry up to 90 times
+// an hour. A new, reopened, escalated or recovered alert changes one of the
+// fields compared here and is stored with its evidence.
 func alertEpisodeDocumentsMateriallyEqual(a, b alertEpisodeRegistryDocument) bool {
 	if a.Version != b.Version || a.NextOccurrenceSequence != b.NextOccurrenceSequence || len(a.Scopes) != len(b.Scopes) {
 		return false
@@ -601,7 +641,7 @@ func alertEpisodeDocumentsMateriallyEqual(a, b alertEpisodeRegistryDocument) boo
 			ea, eb := sa.Episodes[j], sb.Episodes[j]
 			if ea.AuthorityScope != eb.AuthorityScope || ea.EpisodeKey != eb.EpisodeKey || ea.OccurrenceKey != eb.OccurrenceKey ||
 				ea.Source != eb.Source || ea.Kind != eb.Kind || ea.PresentationCode != eb.PresentationCode ||
-				ea.State != eb.State || ea.Severity != eb.Severity || ea.EvidenceFingerprint != eb.EvidenceFingerprint ||
+				ea.State != eb.State || ea.Severity != eb.Severity ||
 				ea.EvidenceHealth != eb.EvidenceHealth || ea.Destination != eb.Destination ||
 				!ea.StateChangedAt.Equal(eb.StateChangedAt) || ea.PolicyFingerprint != eb.PolicyFingerprint ||
 				ea.ProducerDecisionReason != eb.ProducerDecisionReason || ea.RegistryDecisionReason != eb.RegistryDecisionReason ||

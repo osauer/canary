@@ -141,7 +141,9 @@ func (r *persistRig) only(snapshot rpc.AlertCandidateSnapshot) rpc.AlertCandidat
 
 // An evaluation in which only time moved is not a change: it reaches SQLite
 // with the next interval write, whether the condition is active, absent or
-// held on degraded evidence.
+// held on degraded evidence. Neither is new evidence for an alert that stands
+// as it stood: a producer hashes the figures behind it, and they move with
+// every price.
 func TestRegistryWritesOnceWhileOnlyTimeAdvances(t *testing.T) {
 	held := func(evaluation *EpisodeEvaluation) {
 		evaluation.Coverage.State, evaluation.Coverage.CoveredSources = rpc.AlertCoverageUnavailable, []rpc.AlertSource{}
@@ -159,6 +161,9 @@ func TestRegistryWritesOnceWhileOnlyTimeAdvances(t *testing.T) {
 		edit  func(*EpisodeEvaluation)
 	}{
 		{"active", true, true, nil},
+		{"active on moving evidence", true, true, func(evaluation *EpisodeEvaluation) {
+			evaluation.Observations[0].EvidenceFingerprint = persistTestFingerprint("figures at " + evaluation.AsOf.String())
+		}},
 		{"no condition", false, false, nil},
 		{"held on degraded evidence", true, false, held},
 		{"omitted", true, false, omitted},
@@ -209,7 +214,6 @@ func TestRegistryWritesEachMaterialChangeAtOnce(t *testing.T) {
 		{"recovered", false, nil},
 		{"escalated", true, observation(func(o *EpisodeObservation) { o.EscalationFingerprint = persistTestFingerprint("escalation") })},
 		{"severity", true, observation(func(o *EpisodeObservation) { o.Severity = rpc.AlertSeverityAct })},
-		{"evidence fingerprint", true, observation(func(o *EpisodeObservation) { o.EvidenceFingerprint = persistTestFingerprint("other evidence") })},
 		{"evidence health", true, observation(func(o *EpisodeObservation) { o.EvidenceHealth = rpc.AlertEvidenceStale })},
 		{"destination", true, observation(func(o *EpisodeObservation) { o.Destination = rpc.AlertDestinationMonitor })},
 		{"policy fingerprint", true, observation(func(o *EpisodeObservation) { o.PolicyFingerprint = persistTestFingerprint("other policy") })},
