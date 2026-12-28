@@ -381,6 +381,11 @@ func renderGoldenCases() []renderGoldenCase {
 			}
 			renderStatusText(env, &res, nil)
 		}},
+		{name: "status_disk_writes", argv: []string{"status"}, conn: goldenConn{rpc.MethodStatusHealth: func() rpc.HealthResult {
+			h := goldenHealthReady(readyTrading)
+			h.DiskWrites = &rpc.DiskWriteReport{At: goldenAt.Add(-3 * time.Hour), Megabytes: 2147.49, Seconds: 43059, DayBytes: 1536 << 20, TopSource: "synthetic_type_1.current.v1"}
+			return h
+		}()}},
 		{name: "status_attention", argv: []string{"status"}, conn: goldenConn{rpc.MethodStatusHealth: goldenHealthAttention(), rpc.MethodAlertCandidates: goldenAlerts(2)}},
 		{name: "status_offline_no_gateway", argv: []string{"status"}, conn: goldenConn{rpc.MethodStatusHealth: statusOfflineCases()[0].res}, exit: 1},
 		{name: "status_offline_refused_pinned", argv: []string{"status"}, conn: goldenConn{rpc.MethodStatusHealth: statusOfflineCases()[1].res}, exit: 1},

@@ -564,6 +564,9 @@ type HealthResult struct {
 	// account, present when HealthParams.Work asked for it and the store
 	// could be read.
 	Work *WorkList `json:"work,omitempty"`
+	// DiskWrites is the operating system's report that the daemon wrote more
+	// than its daily allowance, as the last hourly reading found it.
+	DiskWrites *DiskWriteReport `json:"disk_writes,omitempty"`
 }
 
 // Trading status values describe MCP exposure and live-override readiness;

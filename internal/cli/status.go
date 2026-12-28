@@ -259,6 +259,24 @@ func renderStatusCanary(env *Env, out io.Writer, res *rpc.HealthResult, alerts *
 	if res.PushDelivery != nil {
 		statusHealthRow(env, out, "Phone push", formatPushDeliveryValue(env, *res.PushDelivery, time.Now()))
 	}
+	if res.DiskWrites != nil {
+		statusHealthRow(env, out, "Disk writes", env.yellow(formatDiskWrites(*res.DiskWrites)))
+	}
+}
+
+// formatDiskWrites says that the operating system reported Canary for
+// writing more to disk than it allows a program in a day, how fast the
+// allowance went, and which stored type Canary itself saved most.
+func formatDiskWrites(r rpc.DiskWriteReport) string {
+	value := fmt.Sprintf("macOS reported %s written in %s, over its daily allowance (%s)",
+		chainsBytes(int64(r.Megabytes*(1<<20))), workSpan(r.Seconds, 0), r.At.Local().Format("2006-01-02 15:04"))
+	if r.DayBytes > 0 {
+		value += " · Canary counts " + chainsBytes(r.DayBytes) + " of its own saves in 24 hours"
+	}
+	if r.TopSource != "" {
+		value += ", most for " + sanitizeRunText(r.TopSource)
+	}
+	return value + " · details: canary status --details"
 }
 
 // renderStatusNextSteps closes the screen: while the gateway is not

@@ -124,6 +124,8 @@ A `canary.mcpb` install carries its own binary, which `canary update` does not t
 
 `canary status --details` ends with a `Saved to disk` list: how often Canary saved in the last 24 hours and the last 7 days, beside the orders sent, the fills and the statements read in the same time. The `US closed` column is the part saved while the US market was closed. A stored type that was saved thousands of times with no order sent and the market closed is doing work nothing called for. The list sets no limit and raises no warning.
 
+On macOS, `canary status` shows an amber `Disk writes` row when the system reported Canary for writing more to disk in 24 hours than it allows a program. macOS files such a report without telling anyone; the row says when, how fast the allowance was used up, and which stored type Canary saved most. The allowance is the system's. The row goes once no report is younger than 24 hours.
+
 For the processor and memory, `canary profile cpu` samples the running daemon for 30 seconds and `canary profile heap` records what holds its memory. Each writes one file and prints the `go tool pprof` command that reads it; that needs a Go toolchain. A profile holds function names and sizes and no account data. Include the list and the top of a profile when you report the problem.
 
 ## Report a bug with `canary feedback`

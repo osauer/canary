@@ -410,6 +410,8 @@ func (s *Server) Start(ctx context.Context) error {
 	// rediscover. Otherwise the claim taken with serverCtx still stands, so
 	// neither the read loops started here nor a queued status request can
 	// launch reconnectFlow alongside the initial handshake.
+	// The work log is set before any loop that composes a status reads it.
+	s.startWorkReadings(serverCtx)
 	s.startMacroSources(serverCtx)
 	s.startCashSweepBillUniverse(serverCtx)
 	s.startRegimeRefreshLoop(serverCtx)
@@ -425,7 +427,6 @@ func (s *Server) Start(ctx context.Context) error {
 	s.startDataHealthChecks(serverCtx)
 	s.startOutsideOpenerWatch(serverCtx)
 	s.startDataRetentionLoop(serverCtx)
-	s.startWorkReadings(serverCtx)
 	s.bgWG.Go(func() { s.runCoreStoreRecoveryLoop(serverCtx) })
 	s.bgWG.Go(func() { s.runAccountPnLAuthorityLoop(serverCtx) })
 	s.bgWG.Go(func() { s.runAccountIntradayLoop(serverCtx) })

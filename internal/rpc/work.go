@@ -26,6 +26,9 @@ type WorkList struct {
 	// where the system does not say.
 	HeapBytes       int64 `json:"heap_bytes,omitempty"`
 	PeakMemoryBytes int64 `json:"peak_memory_bytes,omitempty"`
+	// DiskWrites is the operating system's report that the daemon wrote more
+	// than its daily allowance, when it filed one in the last 24 hours.
+	DiskWrites *DiskWriteReport `json:"disk_writes,omitempty"`
 	// Types lists every stored type that changed in either window, the most
 	// saved in the last 24 hours first.
 	Types []WorkType `json:"types,omitempty"`
@@ -82,4 +85,22 @@ type WorkAmount struct {
 	Count  int64 `json:"count"`
 	Closed int64 `json:"closed"`
 	Bytes  int64 `json:"bytes"`
+}
+
+// DiskWriteReport is the operating system's own notice that the daemon wrote
+// more to disk than the system allows a program in 24 hours. macOS files one;
+// the allowance is the system's, not Canary's.
+type DiskWriteReport struct {
+	// At is when the measured period ended.
+	At time.Time `json:"at"`
+	// Megabytes were written within Seconds, which is how fast the allowance
+	// was used up: a full day's allowance in an hour is a different fault
+	// from one that takes 23 hours.
+	Megabytes float64 `json:"megabytes"`
+	Seconds   int64   `json:"seconds"`
+	// DayBytes is the payload Canary counted for its own saves in the last 24
+	// hours and TopSource the stored type that took most of it; both are
+	// absent until the work list has a day to show.
+	DayBytes  int64  `json:"day_bytes,omitempty"`
+	TopSource string `json:"top_source,omitempty"`
 }

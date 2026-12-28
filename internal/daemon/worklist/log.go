@@ -73,6 +73,11 @@ type Log struct {
 	cpuAtLast float64
 	// expired counts the lines in the file that are no longer kept.
 	expired int
+	// reportDir and reportCommand say where the system files its disk-write
+	// reports and for which program; diskReport is the one the last reading
+	// found (diskreport.go).
+	reportDir, reportCommand string
+	diskReport               *rpc.DiskWriteReport
 }
 
 // Open returns the log kept at path, with the readings it still holds that
@@ -176,6 +181,7 @@ func (l *Log) Take(ctx context.Context, now time.Time, build string, marketOpen,
 	if metrics.Read(sample); sample[0].Value.Kind() == metrics.KindUint64 {
 		list.HeapBytes = int64(sample[0].Value.Uint64())
 	}
+	l.noteDiskReport(&list, now)
 	if !record {
 		return list, nil
 	}

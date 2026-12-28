@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -199,6 +200,7 @@ func (s *Server) statusHealthSnapshot() *rpc.HealthResult {
 	res.Trading = *s.handleTradingStatus()
 	res.PushDelivery = s.accounts.pushDeliveryProof.current()
 	res.Executions = s.executionVisibilityHealth(ep)
+	res.DiskWrites = s.storage.workLog.DiskWrites(s.nowUTC())
 	res.GatewaySetup = s.gatewaySetupHealth(res)
 	if s.opendBroker.opend != nil {
 		res.GatewaySetup, res.Executions, res.AnswerPath = nil, nil, nil
@@ -724,6 +726,9 @@ func (s *Server) startWorkReadings(ctx context.Context) {
 	}
 	s.storage.workLog = worklist.Open(filepath.Join(filepath.Dir(s.storage.coreStorePath), workReadingsFile), s.coreStore,
 		worklist.Activity{OrdersSentEvent: orderbook.OrderJournalEventSendCompleted, FillObservation: fillquotes.ObservationKind}, s.now())
+	if exe, err := os.Executable(); err == nil {
+		s.storage.workLog.WatchDiskReports(worklist.DefaultDiskReportDir(), filepath.Base(exe))
+	}
 	s.bgWG.Go(func() {
 		s.takeWorkReading(ctx, true)
 		ticker := time.NewTicker(worklist.Every)
