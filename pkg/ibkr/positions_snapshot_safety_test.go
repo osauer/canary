@@ -277,6 +277,40 @@ func TestRefreshPositionsSendsAnUnconfirmedCancelAgain(t *testing.T) {
 	}
 }
 
+// The pacing ahead of the wire refuses a cancel in plain words of its own, here
+// with an open circuit, on a session that lives on. The cancel is owed as a late
+// one is, also when it is refused again, and goes out before the next request.
+func TestRefreshPositionsSendsACancelThePacingRefusedAgain(t *testing.T) {
+	c, conn, wire, binding := positionsRefreshFixture(t, maxClientVersion)
+	answer := startPositionsRefresh(c, t.Context(), binding, time.Second)
+	id := positionsRequestID(t, positionsFrames(t, conn, wire, 1)[0])
+	circuit := func(until time.Time) {
+		conn.rateLimiter.circuitMu.Lock()
+		conn.rateLimiter.circuitOpenUntil = until
+		conn.rateLimiter.circuitMu.Unlock()
+	}
+	circuit(time.Now().Add(time.Hour))
+	conn.processMessage(conn.encodeMsg(msgPositionMultiEnd, 1, id))
+	for try := range 2 {
+		if got := positionsAnswer(t, answer); got.err == nil || got.rows != nil || errors.Is(got.err, ErrPositionsRefreshBlocked) {
+			t.Fatalf("try %d with the circuit open: %+v %v", try, got.rows, got.err)
+		}
+		answer = startPositionsRefresh(c, t.Context(), binding, time.Second)
+	}
+	positionsAnswer(t, answer)
+	circuit(time.Time{})
+	answer = startPositionsRefresh(c, t.Context(), binding, time.Second)
+	frames := positionsFrames(t, conn, wire, 3)
+	if frames[1][0] != "75" || frames[1][2] != strconv.Itoa(id) {
+		t.Fatalf("the owed cancel did not come first: %+v", frames)
+	}
+	second := positionsRequestID(t, frames[2])
+	conn.processMessage(conn.encodeMsg(msgPositionMultiEnd, 1, second))
+	if got := positionsAnswer(t, answer); got.err != nil {
+		t.Fatalf("the snapshot after it: %v", got.err)
+	}
+}
+
 // A second caller waits its turn instead of being refused: Reduce risk asks for
 // several plans at once, and on a day with fills on held contracts each needs a
 // snapshot, so all but one card read "another positions snapshot is in progress".

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -410,9 +411,9 @@ const positionsRefreshPoll = 20 * time.Millisecond
 var ErrPositionsRefreshBlocked = errors.New("an earlier positions subscription could not be cancelled; only a new broker session clears it")
 
 // positionsCancelOwed is a positions subscription whose cancel did not go out.
-// Nothing new is subscribed until it does. One that is late only ran out of
-// time ahead of the wire, on a session that lives on: the next snapshot sends
-// it again first. It names its own request and changes nothing else, so
+// Nothing new is subscribed until it does. One that is late was refused or ran
+// out of time ahead of the wire, on a session that lives on: the next snapshot
+// sends it again first. It names its own request and changes nothing else, so
 // repeating it is safe.
 type positionsCancelOwed struct {
 	session ConnectorSessionBinding
@@ -459,18 +460,28 @@ func (c *Connector) RefreshPositionsForSession(ctx context.Context, binding Conn
 		return nil
 	}
 	// Cancellation needs its own bounded cleanup even when the reader's context
-	// expired. The caller's budget also bounds this cleanup.
-	cancelSubscription := func(reqID int) error {
+	// expired. The caller's budget also bounds this cleanup. One that fails is
+	// owed: late when it never came to its write, or ran out of time. The send
+	// disposition alone does not say so: it calls a cancel unknown that timed
+	// out ahead of the write, and unsent one whose write failed before its first
+	// byte, on a socket that is not to be trusted.
+	cancelSubscription := func(reqID int) (late bool, err error) {
 		cancelCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 		defer cancel()
-		return conn.sendMessageWithTypeContextForEpochGuarded(cancelCtx, conn.encodeMsg(cancelPositionsMulti, 1, reqID), RequestTypeGeneral, binding.epoch, true, guard)
+		var writing atomic.Bool
+		err = conn.sendMessageWithTypeContextForEpochGuarded(cancelCtx, conn.encodeMsg(cancelPositionsMulti, 1, reqID), RequestTypeGeneral, binding.epoch, true, func() error {
+			err := guard()
+			writing.Store(err == nil)
+			return err
+		})
+		return err != nil && (!writing.Load() || errors.Is(err, context.DeadlineExceeded)), err
 	}
 	if owed := c.positionsRefreshUncancelled; owed.session == binding {
 		if !owed.late {
 			return nil, ErrPositionsRefreshBlocked
 		}
-		if err := cancelSubscription(owed.reqID); err != nil {
-			c.positionsRefreshUncancelled.late = errors.Is(err, context.DeadlineExceeded)
+		if late, err := cancelSubscription(owed.reqID); err != nil {
+			c.positionsRefreshUncancelled.late = late
 			return nil, fmt.Errorf("the prior positions subscription is not cancelled yet: %w", err)
 		}
 		c.positionsRefreshUncancelled = positionsCancelOwed{}
@@ -535,8 +546,8 @@ func (c *Connector) RefreshPositionsForSession(ctx context.Context, binding Conn
 		if !sentPossible {
 			return
 		}
-		if err := cancelSubscription(reqID); err != nil {
-			c.positionsRefreshUncancelled = positionsCancelOwed{session: binding, reqID: reqID, late: errors.Is(err, context.DeadlineExceeded)}
+		if late, err := cancelSubscription(reqID); err != nil {
+			c.positionsRefreshUncancelled = positionsCancelOwed{session: binding, reqID: reqID, late: late}
 			rows, resultErr = nil, fmt.Errorf("cancel positions subscription: %w", err)
 		}
 		if err := guard(); err != nil {
