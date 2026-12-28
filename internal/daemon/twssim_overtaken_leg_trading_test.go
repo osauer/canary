@@ -85,7 +85,7 @@ func TestSimulatedTWSReviewedLegOvertakenBeforeItsSendIsCheckedAgain(t *testing.
 			if !res.Legs[0].Placed || !res.Legs[2].Placed {
 				t.Errorf("the other legs: %+v and %+v", res.Legs[0].Blockers, res.Legs[2].Blockers)
 			}
-			d.onWire(review.Legs...)
+			d.onWireOnce(review.Legs...)
 			d.sim.HoldPortfolioRows(false)
 			d.waitFor("the overtaken leg's fill", 10*time.Second, func() bool {
 				return d.status(res.Legs[1].OrderRef).Order.Status == "Filled"
@@ -93,7 +93,7 @@ func TestSimulatedTWSReviewedLegOvertakenBeforeItsSendIsCheckedAgain(t *testing.
 			if again := d.submitSettled("another", review.Legs[1]).Legs[0]; again.Placed || len(again.Blockers) == 0 {
 				t.Errorf("the reviewed token once more: %+v", again)
 			}
-			d.onWire(review.Legs...)
+			d.onWireOnce(review.Legs...)
 		})
 	}
 }
