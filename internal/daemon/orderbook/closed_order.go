@@ -15,7 +15,8 @@ type StoredOrderEvent struct {
 }
 
 // ClosedOrderRepeats lists, in stored order, the broker answers that say nothing
-// more once their order is closed. events is the whole order history, oldest
+// more once their order is closed, each as the sequences of its acknowledgement
+// and its status: whoever deletes them deletes both or neither. events is the whole order history, oldest
 // first; an order counts when it closed before closedBefore.
 //
 // While an order works, its unchanged answers prove when it was last seen and
@@ -24,7 +25,7 @@ type StoredOrderEvent struct {
 // the first, the last and the first of each UTC day stay. They show how the
 // order was set, that the stop followed the price, and where it stood at the
 // end. Everything else that happened to the order stays, always.
-func ClosedOrderRepeats(events []StoredOrderEvent, closedBefore time.Time) []int64 {
+func ClosedOrderRepeats(events []StoredOrderEvent, closedBefore time.Time) [][2]int64 {
 	plain := make([]OrderJournalEvent, len(events))
 	for i := range events {
 		plain[i] = events[i].Event
@@ -42,23 +43,24 @@ func ClosedOrderRepeats(events []StoredOrderEvent, closedBefore time.Time) []int
 			byOrder[key] = append(byOrder[key], i)
 		}
 	}
-	drop := make([]bool, len(events))
+	statusOf := map[int]int{}
 	for _, order := range byOrder {
-		markRepeatedAnswers(plain, order, drop)
+		markRepeatedAnswers(plain, order, statusOf)
 	}
-	var seqs []int64
+	var repeats [][2]int64
 	for i := range events {
-		if drop[i] {
-			seqs = append(seqs, events[i].Seq)
+		if status, ok := statusOf[i]; ok {
+			repeats = append(repeats, [2]int64{events[i].Seq, events[status].Seq})
 		}
 	}
-	return seqs
+	return repeats
 }
 
-// markRepeatedAnswers marks one order's superfluous answers. An answer is an
+// markRepeatedAnswers adds one order's superfluous answers to statusOf, each
+// acknowledgement's place with its status's. An answer is an
 // acknowledgement and the status that is the order's next event; both go or
 // both stay, because a view follows whichever came last.
-func markRepeatedAnswers(events []OrderJournalEvent, order []int, drop []bool) {
+func markRepeatedAnswers(events []OrderJournalEvent, order []int, statusOf map[int]int) {
 	type answer struct {
 		ack, status int
 		terms       [2]OrderJournalEvent
@@ -69,7 +71,7 @@ func markRepeatedAnswers(events []OrderJournalEvent, order []int, drop []bool) {
 		for i, a := range stretch {
 			today := events[a.ack].At.UTC().Format(time.DateOnly)
 			if today == day && i != len(stretch)-1 {
-				drop[a.ack], drop[a.status] = true, true
+				statusOf[a.ack] = a.status
 			}
 			day = today
 		}

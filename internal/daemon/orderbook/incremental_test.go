@@ -181,11 +181,18 @@ func TestLinearityBoundCatchesTheQuadraticAliasPass(t *testing.T) {
 // openTestJournal is an order journal on an empty database.
 func openTestJournal(t *testing.T) *OrderJournalStore {
 	t.Helper()
+	return openObservedTestJournal(t, nil)
+}
+
+// openObservedTestJournal is openTestJournal with committed called after every
+// write that landed.
+func openObservedTestJournal(t *testing.T, committed func(corestore.AuthorityHead) error) *OrderJournalStore {
+	t.Helper()
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	store, err := corestore.Open(t.Context(), corestore.Options{Path: filepath.Join(dir, "daemon.db")})
+	store, err := corestore.Open(t.Context(), corestore.Options{Path: filepath.Join(dir, "daemon.db"), CommitObserver: committed})
 	if err != nil {
 		t.Fatal(err)
 	}

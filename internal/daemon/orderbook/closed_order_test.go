@@ -4,11 +4,13 @@
 package orderbook
 
 import (
+	"context"
 	"reflect"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -28,9 +30,9 @@ func storedAs(events []OrderJournalEvent) []StoredOrderEvent {
 	return out
 }
 
-func without(events []OrderJournalEvent, seqs []int64) (kept []OrderJournalEvent) {
+func without(events []OrderJournalEvent, repeats [][2]int64) (kept []OrderJournalEvent) {
 	for i := range events {
-		if !slices.Contains(seqs, int64(i+1)) {
+		if !slices.ContainsFunc(repeats, func(pair [2]int64) bool { return slices.Contains(pair[:], int64(i+1)) }) {
 			kept = append(kept, events[i])
 		}
 	}
@@ -63,7 +65,7 @@ func TestAClosedOrderKeepsWhatStillSaysSomething(t *testing.T) {
 
 	closedBefore := answerStart.Add(31 * hour)
 	seqs := ClosedOrderRepeats(storedAs(events), closedBefore)
-	if want := []int64{4, 5, 6, 7, 15, 16}; !slices.Equal(seqs, want) {
+	if want := [][2]int64{{4, 5}, {6, 7}, {15, 16}}; !slices.Equal(seqs, want) {
 		t.Fatalf("superfluous %v, want %v", seqs, want)
 	}
 	kept := without(events, seqs)
@@ -97,12 +99,96 @@ func TestTrimmingOneOrderLeavesTheOthers(t *testing.T) {
 	cancelled.SendState = OrderSendStateTerminal
 	events = append(events, cancelled)
 	seqs := ClosedOrderRepeats(storedAs(events), answerStart.AddDate(0, 0, 1))
-	if len(seqs) != 8 {
+	if len(seqs) != 4 {
 		t.Fatalf("superfluous %v, want the four middle answers of the closed order", seqs)
 	}
-	for _, seq := range seqs {
-		if ref := events[seq-1].OrderRef; ref != "ref-1" {
-			t.Fatalf("event %d of the open order %s would go", seq, ref)
+	for _, pair := range seqs {
+		for _, seq := range pair {
+			if ref := events[seq-1].OrderRef; ref != "ref-1" {
+				t.Fatalf("event %d of the open order %s would go", seq, ref)
+			}
 		}
+	}
+}
+
+// A cleanup that stops between two of its writes leaves every answer whole,
+// however the answers of two orders interleave, and the next one finishes it.
+func TestACleanupThatStopsLeavesNoHalfAnswer(t *testing.T) {
+	ctx, stop := context.WithCancel(t.Context())
+	trimming := false
+	journal := openObservedTestJournal(t, func(corestore.AuthorityHead) error {
+		if trimming {
+			stop()
+		}
+		return nil
+	})
+	store, err := journal.CoreStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := answerAt(0, "PreSubmitted")
+	for i := range 1100 {
+		at := time.Duration(i+1) * 10 * time.Second
+		one, other := answerAt(at, "PreSubmitted"), answerAt(at, "PreSubmitted")
+		for j := range other {
+			other[j].OrderRef, other[j].ReservedOrderID, other[j].PermID = "ref-2", 1002, 78
+		}
+		events = append(events, one[0], other[0], one[1], other[1])
+	}
+	for _, last := range events[len(events)-2:] {
+		last.At, last.Status, last.SendState = last.At.Add(time.Minute), "Cancelled", OrderSendStateTerminal
+		events = append(events, last)
+	}
+	if err := journal.AppendAll(events); err != nil {
+		t.Fatal(err)
+	}
+	stored := func() (out []StoredOrderEvent) {
+		t.Helper()
+		page, err := store.LoadOrderEvents(t.Context(), corestore.OrderQuery{Limit: 10_000})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, record := range page {
+			ev, err := DecodeCoreOrderEvent(record)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, StoredOrderEvent{Seq: record.EventSeq, Event: ev})
+		}
+		return out
+	}
+	closedBefore := answerStart.AddDate(0, 0, 1)
+	before := stored()
+	trimming = true
+	deleted, err := store.TrimOrderAnswers(ctx, ClosedOrderRepeats(before, closedBefore), closedBefore)
+	if err == nil || deleted == 0 {
+		t.Fatalf("%d deleted, %v; want a cleanup that stopped midway", deleted, err)
+	}
+	left := stored()
+	if len(left) != len(before)-deleted {
+		t.Fatalf("%d of %d events left after %d were deleted", len(left), len(before), deleted)
+	}
+	open := map[string]time.Time{}
+	for _, ev := range left {
+		ref := ev.Event.OrderRef
+		switch {
+		case ev.Event.Type == OrderJournalEventBrokerAcknowledged:
+			if _, waits := open[ref]; waits {
+				t.Fatalf("event %d of %s: the acknowledgement before it lost its status", ev.Seq, ref)
+			}
+			open[ref] = ev.Event.At
+		case ev.Event.Status != "Cancelled":
+			if at, waits := open[ref]; !waits || ev.Event.At.Sub(at) != time.Second {
+				t.Fatalf("event %d of %s: the status lost its acknowledgement", ev.Seq, ref)
+			}
+			delete(open, ref)
+		}
+	}
+	if _, err := store.TrimOrderAnswers(t.Context(), ClosedOrderRepeats(left, closedBefore), closedBefore); err != nil {
+		t.Fatal(err)
+	}
+	// The first and the last answer of each order and its cancellation.
+	if end := stored(); len(end) != 10 {
+		t.Fatalf("the next cleanup left %d events, want 10", len(end))
 	}
 }

@@ -24,7 +24,7 @@ func TestTrimOrderAnswersDeletesOnlyWaitingAnswers(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, seq := range map[string]int64{"a send": seqs[0], "a fill": seqs[3], "no event": seqs[3] + 100} {
-		if n, err := store.TrimOrderAnswers(t.Context(), []int64{seqs[1], seq}, repeatStart); err == nil || n != 0 {
+		if n, err := store.TrimOrderAnswers(t.Context(), [][2]int64{{seqs[1], seq}}, repeatStart); err == nil || n != 0 {
 			t.Errorf("%s: %d deleted, %v; want the batch refused", name, n, err)
 		}
 	}
@@ -35,7 +35,7 @@ func TestTrimOrderAnswersDeletesOnlyWaitingAnswers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n, err := store.TrimOrderAnswers(t.Context(), seqs[1:3], repeatStart); err != nil || n != 2 {
+	if n, err := store.TrimOrderAnswers(t.Context(), [][2]int64{{seqs[1], seqs[2]}}, repeatStart); err != nil || n != 2 {
 		t.Fatalf("%d deleted, %v", n, err)
 	}
 	if got := storedOrderKeys(t, store); !slices.Equal(got, []string{"a-0", "a-3"}) {
