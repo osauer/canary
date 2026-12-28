@@ -148,7 +148,10 @@ class of its rows.
   VIX leg only; the term ratio, and with it the term-inversion tape co-sign,
   needs VIX3M too.
 - A VVIX close on its dated `not_due` schedule is bounded by its next due
-  time, not by `max_age_seconds`.
+  time, not by `max_age_seconds`. So is a scheduled dealer gamma reading: it
+  holds until 30 minutes after the next options session opens, when a newer
+  one should exist, so a long weekend does not expire it. A reading that
+  missed a session has no due time and is `overdue`.
 - The blank floor of two (`RegimeCurrencyBlankFloor`,
   `internal/rpc/lifecycle.go`) counts impaired clusters as well as defective
   ones, the stricter reading. While a dark-witness warning is open only
@@ -334,7 +337,8 @@ Every decision-relevant snapshot appends one typed event to `daemon.db`: raw
 values, bands, depths, streaks, freshness, eligibility, cluster tallies, the
 lifecycle decision and governors. Events dedupe on the semantic fingerprint
 with an hourly heartbeat. Each carries `currency_policy`
-(`regime-currency-v1` from 2026-07-31); a replay partitions on it and never
+(`regime-currency-v1` from 2026-07-31, `regime-currency-v2` since a gamma
+reading is bounded by its due time); a replay partitions on it and never
 blends days from either side of a change. Events without the field predate
 2026-07-31. `RegimeCurrencyPolicyVersion` (`internal/rpc/history_index.go`)
 is bumped on every change to how a class is assigned or consumed; at startup

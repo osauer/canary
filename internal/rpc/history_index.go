@@ -580,11 +580,8 @@ func regimeRowWithinMaxAge(r RegimeSnapshotResult, row regimeRow) bool {
 		return true
 	}
 	now := r.AsOf
-	// Only the VVIX daily-close producer supplies this calendar proof.
-	// Other rows retain their original wall-clock bound.
-	if row.indicator == RegimeIndicatorVolOfVol && row.freshness != nil &&
-		row.freshness.Class == RegimeFreshnessNotDue && row.freshness.NextDueAt != nil {
-		return !now.IsZero() && now.Before(*row.freshness.NextDueAt)
+	if due, ok := RegimeScheduledUntil(row.indicator, row.freshness); ok {
+		return !now.IsZero() && now.Before(due)
 	}
 	return now.IsZero() || row.asOf.IsZero() || now.Sub(row.asOf) < time.Duration(maxAge)*time.Second
 }
@@ -690,8 +687,9 @@ const RegimeVerdictFloor = 3
 // Behaviour changes in how inputs report currency alter the daily fingerprint
 // sequence, so the calibration corpus has to be partitionable: a backtest must
 // never blend days either side of a cutover. Bump on every change to how a
-// class is assigned or consumed.
-const RegimeCurrencyPolicyVersion = "regime-currency-v1"
+// class is assigned or consumed. v2 bounds a scheduled gamma reading by its
+// due time (RegimeScheduledUntil) where v1 used the cluster's age bound.
+const RegimeCurrencyPolicyVersion = "regime-currency-v2"
 
 // RegimeGate is one indicator's confirmation-eligibility policy. Depth units
 // are per-indicator (documented at each table entry). A zero MinDepth means

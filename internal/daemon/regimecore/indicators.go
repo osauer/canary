@@ -490,6 +490,29 @@ func GammaCadenceClass(res *rpc.RegimeSnapshotResult, now time.Time) string {
 	return rpc.RegimeFreshnessOverdue
 }
 
+// GammaNextDue is the instant a scheduled gamma reading turns overdue: the
+// end of the publication window of the next options session, or of the running
+// one while its first compute is in flight. The calendar decides, so a holiday
+// moves it and a missed session never does: that reading is already overdue
+// and has no due time. Nil too where the calendar cannot name the session; the
+// cluster's age bound then decides.
+func GammaNextDue(res *rpc.RegimeSnapshotResult, now time.Time) *time.Time {
+	var open time.Time
+	ok := false
+	switch GammaCadenceClass(res, now) {
+	case rpc.RegimeFreshnessNotDue:
+		open, ok = marketcal.USOptionsNextOpen(now)
+	case rpc.RegimeFreshnessPending:
+		var current marketcal.Session
+		_, current, ok = lastCompletedOptionsSession(now)
+		open = current.Open
+	}
+	if !ok {
+		return nil
+	}
+	return new(open.Add(GammaPublicationWindow))
+}
+
 // BreadthCadenceClass keeps the raw row honest (the served snapshot is stale
 // once CompletedSessionKey rolls) while identifying the one expected gap: the
 // immediately prior last-good is typed pending while an active HMDS refresh is

@@ -39,11 +39,8 @@ func regimeRowWithinMaxAge(r rpc.RegimeSnapshotResult, row regimeRow) bool {
 		return true
 	}
 	now := r.AsOf
-	// Only the VVIX daily-close producer supplies this calendar proof.
-	// Other rows retain their original wall-clock bound.
-	if row.indicator == rpc.RegimeIndicatorVolOfVol && row.freshness != nil &&
-		row.freshness.Class == rpc.RegimeFreshnessNotDue && row.freshness.NextDueAt != nil {
-		return !now.IsZero() && now.Before(*row.freshness.NextDueAt)
+	if due, ok := rpc.RegimeScheduledUntil(row.indicator, row.freshness); ok {
+		return !now.IsZero() && now.Before(due)
 	}
 	return now.IsZero() || row.asOf.IsZero() || now.Sub(row.asOf) < time.Duration(maxAge)*time.Second
 }

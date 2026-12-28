@@ -6,6 +6,7 @@ package regime
 import (
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -938,8 +939,9 @@ func regimeLifecycleInputVerdict(r rpc.RegimeSnapshotResult) regimeLifecycleInpu
 // regimeSourceHealthGrade grades the cluster's aggregate source contract, which
 // the row currency does not cover: a missing health row is untyped evidence and
 // fails closed, an age past the served policy is overdue however the rows read
-// (except a vol cluster whose VVIX row is on a typed not-due calendar close),
-// and a failed or unknown refresh state is a gap.
+// (except a vol cluster whose VVIX row is on a typed not-due calendar close,
+// and gamma, which its due time bounds instead), and a failed or unknown
+// refresh state is a gap.
 func regimeSourceHealthGrade(r rpc.RegimeSnapshotResult, name string) string {
 	health, ok := regimeLifecycleSourceHealth(r, name)
 	if !ok {
@@ -948,7 +950,13 @@ func regimeSourceHealthGrade(r rpc.RegimeSnapshotResult, name string) string {
 	scheduled, isScheduled := ClusterScheduledContext(r, name)
 	calendarClose := isScheduled && name == "vol" && r.VolOfVol.Freshness != nil &&
 		r.VolOfVol.Freshness.Class == rpc.RegimeFreshnessNotDue && r.VolOfVol.Freshness.NextDueAt != nil
-	if health.MaxAgeSeconds > 0 && health.AgeSeconds >= health.MaxAgeSeconds && !calendarClose {
+	overAge := health.MaxAgeSeconds > 0 && health.AgeSeconds >= health.MaxAgeSeconds && !calendarClose
+	if due, ok := rpc.RegimeScheduledUntil(rpc.RegimeIndicatorGammaZero, r.GammaZero.Freshness); ok && isScheduled && name == "gamma" {
+		// The age dates the read, which can be later than the snapshot: a
+		// retained snapshot's schedule ends with the session, not with r.AsOf.
+		overAge = !health.AsOf.Add(time.Duration(health.AgeSeconds) * time.Second).Before(due)
+	}
+	if overAge {
 		return rpc.RegimeCurrencyGradeFatal
 	}
 	switch strings.ToLower(strings.TrimSpace(health.Status)) {

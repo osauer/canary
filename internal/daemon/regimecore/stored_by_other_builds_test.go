@@ -170,3 +170,23 @@ func TestStartAcceptsADecisionLineALaterBuildRendered(t *testing.T) {
 		t.Fatalf("later-version line of another snapshot err=%v, want a fingerprint mismatch", err)
 	}
 }
+
+// A decision line a prior build stored under another input-currency policy is
+// bound by its publication identity, so an upgrade that changes the policy
+// still starts on it.
+func TestStartAcceptsADecisionLineOfThePriorCurrencyPolicy(t *testing.T) {
+	snapshot, publication := laterBuildSnapshot(t)
+	line := BuildDecisionLine(publication.PublishedAt, snapshot, publication)
+	line.CurrencyPolicy = "regime-currency-v1"
+	record := corestore.EventRecord{
+		EventKey:   fmt.Sprintf("%s:snapshot:%020d", DecisionEventType, publication.Revision),
+		OccurredAt: publication.PublishedAt,
+	}
+	if err := validateDecisionProjectionEvent(record, line, snapshot, publication); err != nil {
+		t.Fatalf("a v1 line bound to this snapshot: %v", err)
+	}
+	line.SnapshotFingerprint.Key, line.Fingerprint = "another-snapshot", "another-snapshot"
+	if err := validateDecisionProjectionEvent(record, line, snapshot, publication); err == nil {
+		t.Fatal("a v1 line of another snapshot was accepted")
+	}
+}

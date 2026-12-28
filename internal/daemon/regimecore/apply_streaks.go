@@ -85,8 +85,11 @@ func ApplyStreaks(res *rpc.RegimeSnapshotResult, streaks *StreakStore) map[strin
 			Class:         freshnessClass,
 			MaxAgeSeconds: rpc.RegimeSourceMaxAgeSeconds(rpc.RegimeIndicatorCluster(key)),
 		}
-		if key == rpc.RegimeIndicatorVolOfVol && freshnessClass == rpc.RegimeFreshnessNotDue {
+		switch key {
+		case rpc.RegimeIndicatorVolOfVol:
 			freshness.NextDueAt = VolOfVolNextDue(res, now)
+		case rpc.RegimeIndicatorGammaZero:
+			freshness.NextDueAt = GammaNextDue(res, now)
 		}
 		// A reading may change only because the measured thing changed. When
 		// the row's banding inputs are absent — the market is shut, or TWS

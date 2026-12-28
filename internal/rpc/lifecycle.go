@@ -233,7 +233,9 @@ const RegimeConfirmedByTape = "tape"
 // cadence (VVIX daily close over a weekend, FRED publication lag, a Friday
 // gamma compute read on Monday pre-open); the binding eligibility gate uses
 // trading-date logic daemon-side. Served so renderers derive their stale
-// badges from the wire instead of hardcoding twins.
+// badges from the wire instead of hardcoding twins. No holiday is sized in:
+// a scheduled VVIX close or gamma reading is bounded by its due time instead
+// (RegimeScheduledUntil).
 func RegimeSourceMaxAgeSeconds(source string) int64 {
 	const day = int64(24 * 60 * 60)
 	switch source {

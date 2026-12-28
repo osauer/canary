@@ -124,9 +124,34 @@ type RegimeIndicatorMeta struct {
 type RegimeFreshness struct {
 	Class         string `json:"class"`
 	MaxAgeSeconds int64  `json:"max_age_seconds,omitempty"`
-	// NextDueAt is a producer-verified publication boundary for a not_due
-	// daily close. It never makes the observation confirmation-eligible.
+	// NextDueAt is a producer-verified publication boundary for a scheduled
+	// VVIX close or dealer gamma reading (RegimeScheduledUntil). It never
+	// makes the observation confirmation-eligible.
 	NextDueAt *time.Time `json:"next_due_at,omitempty"`
+}
+
+// RegimeScheduledUntil is when a scheduled reading stops being the newest its
+// source's calendar allows. Where the producer stamped it, it bounds the
+// reading instead of the cluster's age (RegimeSourceMaxAgeSeconds): a VVIX
+// close holds until the next one is due, and a dealer gamma reading holds
+// until the next options session has had its chance to produce a newer one,
+// so a long weekend does not expire it and a missed session does. ok is false
+// for every other row and class, and without a stamp; the age bound then
+// decides.
+func RegimeScheduledUntil(indicator string, f *RegimeFreshness) (due time.Time, ok bool) {
+	if f == nil || f.NextDueAt == nil {
+		return time.Time{}, false
+	}
+	switch indicator {
+	case RegimeIndicatorVolOfVol:
+		ok = f.Class == RegimeFreshnessNotDue
+	case RegimeIndicatorGammaZero:
+		ok = f.Class == RegimeFreshnessNotDue || f.Class == RegimeFreshnessPending
+	}
+	if !ok {
+		return time.Time{}, false
+	}
+	return *f.NextDueAt, true
 }
 
 // Regime freshness values compare a row with its native publication cadence.

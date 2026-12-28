@@ -158,9 +158,9 @@ func applyRegimeFreshness(row *rpc.DataSourceHealth, source regimeSource, now ti
 			row.NextAttempt = *m.Freshness.NextDueAt
 		}
 		// Gamma recomputes only inside the regular options session, so a
-		// not-due snapshot becomes due at the next open. The time belongs
-		// on this row only: RegimeFreshness.NextDueAt is the daily-close
-		// boundary that lifecycle and history evaluate.
+		// not-due snapshot is next attempted at the next open. The time
+		// belongs on this row only: RegimeFreshness.NextDueAt is when the
+		// reading expires, a publication window after that open.
 		if source.id == "gamma" {
 			if next, ok := marketcal.USOptionsNextOpen(now); ok {
 				row.NextAttempt = next
