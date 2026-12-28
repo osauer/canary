@@ -21,8 +21,8 @@ import (
 // underlying that the daemon knows of, by whatever order: a single line, a
 // combination through its legs, a sold call that made a new short, another
 // client's execution, or a partly filled order still open at the broker. It
-// asks the broker for its positions only then, once for each fill, and an
-// underlying without a short option the order could uncover is never asked for.
+// asks the broker for its positions only then, and an underlying without a
+// short option the order could uncover is never asked for.
 func TestCoverRuleWaitsForAFillTheHoldingsLag(t *testing.T) {
 	const under, longCall, shortCall, longPut = "SYNB", deltaTestLongCalls, deltaTestShortCalls, deltaTestLongPuts
 	option := func(conID int, right string, qty float64) rpc.PositionView {
@@ -118,9 +118,17 @@ func TestCoverRuleWaitsForAFillTheHoldingsLag(t *testing.T) {
 				}
 				return
 			}
-			// An agreement is remembered: the next order asks nothing.
-			if err := ask(); err != nil || queries != tc.queries {
-				t.Fatalf("asked again: %v after %d positions requests, want none beyond %d", err, queries, tc.queries)
+			// The broker's answer may lag the fill as the holdings do. The next
+			// order asks again, and waits once the answer shows the fill.
+			if err := ask(); err != nil || queries != 2*tc.queries {
+				t.Fatalf("asked again: %v after %d positions requests, want %d", err, queries, 2*tc.queries)
+			}
+			if tc.queries == 0 {
+				return
+			}
+			delete(tc.broker, deltaTestStock)
+			if err := ask(); err == nil || !strings.Contains(err.Error(), "filled and the holdings do not show it yet") {
+				t.Fatalf("both answers were from before the fill: %v, want the order to wait", err)
 			}
 		})
 	}

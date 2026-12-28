@@ -464,9 +464,6 @@ type orderRuntime struct {
 	// and later handlers share one state primitive.
 	orderJournal *orderbook.OrderJournalStore
 	orderReads   orderbook.OrderReadCache
-	// coverFillsShown are the fills the current session's holdings were found
-	// to agree with (ensureCoverFillsShown).
-	coverFillsShown atomic.Pointer[shownFills]
 	// strategyLineage is a read-through cache of durable submitted group
 	// drafts. Position polling uses it to detect broken leg ratios without
 	// rereading the complete order journal on every refresh.

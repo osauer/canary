@@ -6,7 +6,6 @@ package daemon
 import (
 	"context"
 	"fmt"
-	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -173,21 +172,11 @@ func (s *Server) fillJournalAt(binding protectionOrderSnapshotBinding) (inventor
 	return inventory, ok
 }
 
-// shownFills are the fills a broker session's positions were found to agree
-// with, by order (coverFill.order) and filled quantity. A stream that has shown
-// a fill keeps showing it, so an order is asked about once for each fill.
-type shownFills struct {
-	session ibkrlib.ConnectorSessionBinding
-	filled  map[string]float64
-}
-
 // coverFill is one order on an underlying that has filled, in whole or in
 // part, as far as the daemon knows: its own, and another client's whose
 // executions the broker reports to it or that is still open and partly filled.
 type coverFill struct {
-	order  string
-	filled float64
-	at     time.Time // the journal's last word on it; zero for a broker snapshot row
+	at time.Time // the journal's last word on it; zero for a broker snapshot row
 	// soldRight is true when it sold an option of the right that is asked
 	// about, or when that cannot be ruled out.
 	soldRight bool
@@ -240,12 +229,11 @@ func coverFills(journal journalInventory, orders []ibkrlib.OrderLifecycleEvent, 
 				soldRight = soldRight || orderbook.ExecutionMayBe(ev, rpc.OrderActionSell) && sold(ev.SecType, "", ev.Right, legs)
 			}
 		}
-		out = append(out, coverFill{order: fmt.Sprintf("journal/%s/%d/%d/%d", view.OrderRef, view.PermID, view.ReservedOrderID, view.ClientID),
-			filled: view.Filled, at: view.UpdatedAt, soldRight: soldRight})
+		out = append(out, coverFill{at: view.UpdatedAt, soldRight: soldRight})
 	}
 	for _, o := range orders {
 		if o.Filled > 0 && normSym(o.Symbol) == underlying && scope.AccountMatches(o.Account) {
-			out = append(out, coverFill{order: fmt.Sprintf("broker/%d/%d/%d", o.PermID, o.OrderID, o.ClientID), filled: o.Filled, soldRight: sold(o.SecType, o.Action, o.Right, nil)})
+			out = append(out, coverFill{soldRight: sold(o.SecType, o.Action, o.Right, nil)})
 		}
 	}
 	return out
@@ -259,13 +247,18 @@ func coverFills(journal journalInventory, orders []ibkrlib.OrderLifecycleEvent, 
 // judges; judged are they with the pending sold calls.
 //
 // It asks the broker only when the underlying has short options of the right,
-// or a fill that may have sold one, and a fill the holdings have not been found
-// to agree with: one from before the stream's current download is in it, and an
-// agreement is remembered for the session (shownFills). Every line of the
-// underlying must then match a request-correlated positions receipt, as a
-// reduction's own line does (ensureOrderFillCoherence). It ends by itself with
-// the portfolio update that shows the fill. A fill the broker has not reported
-// to the daemon, as another client's can be, is not known here.
+// or a fill that may have sold one, and a fill from after the stream's current
+// download began. Every line of the underlying must then match a
+// request-correlated positions receipt, as a reduction's own line does
+// (ensureOrderFillCoherence). It ends by itself with the portfolio update that
+// shows the fill. A fill the broker has not reported to the daemon, as another
+// client's can be, is not known here.
+//
+// The two agreeing is no proof that they show the fill: both can be from before
+// it, and nothing the stream sends says that it is. A row's own time moves with
+// every price, the projection's generation with any line, and a fill that nets
+// to nothing moves no quantity. So an agreement lets this order pass and is not
+// remembered: the next order asks again, until a new download holds the fill.
 func (s *Server) ensureCoverFillsShown(ctx context.Context, held, judged *rpc.PositionsResult, underlying, right string, orders []ibkrlib.OrderLifecycleEvent) error {
 	if held == nil || underlying == "" || right == "" {
 		return nil // the cover rule itself answers for these
@@ -282,8 +275,7 @@ func (s *Server) ensureCoverFillsShown(ctx context.Context, held, judged *rpc.Po
 	if !ok {
 		return fmt.Errorf("the orders on %s changed while it read them", underlying)
 	}
-	fills := s.unshownCoverFills(coverFills(journal, orders, binding.scope, underlying, right))
-	if len(fills) == 0 {
+	if len(s.unshownCoverFills(coverFills(journal, orders, binding.scope, underlying, right))) == 0 {
 		return nil
 	}
 	receipt, err := s.orderFillPositionsReceipt(ctx, binding, 0)
@@ -294,7 +286,6 @@ func (s *Server) ensureCoverFillsShown(ctx context.Context, held, judged *rpc.Po
 	if !coverLinesAgree(held, receipt, binding.scope, underlying) {
 		return fmt.Errorf("an order on %s filled and the holdings do not show it yet", underlying)
 	}
-	s.rememberShownFills(binding.session, fills)
 	return nil
 }
 
@@ -323,8 +314,8 @@ func coverLinesAgree(held *rpc.PositionsResult, receipt []*ibkrlib.RawPosition, 
 	return true
 }
 
-// unshownCoverFills leaves out the fills the current session's holdings are
-// known to show.
+// unshownCoverFills leaves out the fills that the stream's current download
+// holds.
 func (s *Server) unshownCoverFills(fills []coverFill) []coverFill {
 	binding := s.reduceFillBinding()
 	var downloaded time.Time
@@ -333,26 +324,7 @@ func (s *Server) unshownCoverFills(fills []coverFill) []coverFill {
 			downloaded = projection.Health.RequestedAt
 		}
 	}
-	shown := s.orders.coverFillsShown.Load()
-	return slices.DeleteFunc(fills, func(f coverFill) bool {
-		if !f.at.IsZero() && f.at.Before(downloaded) {
-			return true
-		}
-		return shown != nil && shown.session == binding.session && shown.filled[f.order] == f.filled
-	})
-}
-
-// rememberShownFills adds fills to those the session's holdings agree with. Two
-// callers at once can lose one's entry, which costs one more positions request.
-func (s *Server) rememberShownFills(session ibkrlib.ConnectorSessionBinding, fills []coverFill) {
-	next := &shownFills{session: session, filled: map[string]float64{}}
-	if shown := s.orders.coverFillsShown.Load(); shown != nil && shown.session == session {
-		maps.Copy(next.filled, shown.filled)
-	}
-	for _, f := range fills {
-		next.filled[f.order] = f.filled
-	}
-	s.orders.coverFillsShown.Store(next)
+	return slices.DeleteFunc(fills, func(f coverFill) bool { return !f.at.IsZero() && f.at.Before(downloaded) })
 }
 
 // orderFillPositionsReceipt is the request-correlated account receipt shared by
