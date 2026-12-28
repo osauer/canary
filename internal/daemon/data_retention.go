@@ -110,6 +110,7 @@ func (s *Server) trimClosedOrders(ctx context.Context, now time.Time) {
 		s.logger.Warnf("data retention: %v", err)
 	}
 	if deleted > 0 {
+		s.orders.orderJournal.HistoryTrimmed()
 		s.logger.Infof("data retention: removed %d repeated broker answers of closed orders", deleted)
 	}
 }

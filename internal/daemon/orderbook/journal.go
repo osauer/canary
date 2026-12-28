@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
@@ -77,6 +78,8 @@ type OrderJournalStore struct {
 
 	historyMu sync.Mutex
 	history   OrderJournalHistory
+	// trims counts the cleanups that deleted events (HistoryTrimmed).
+	trims atomic.Int64
 }
 
 type OrderJournalEvent struct {
@@ -289,6 +292,7 @@ type OrderJournalHistory struct {
 	epoch string
 	Rows  []TimedRow[OrderJournalEvent]
 	seq   int64
+	trims int64 // OrderJournalStore.trims when the first event was read
 	// origin is made anew whenever the events are decoded from the start, so a
 	// reader that folded some of them can tell a longer history from another.
 	origin *historyOrigin
@@ -297,9 +301,19 @@ type OrderJournalHistory struct {
 // historyOrigin has a size, so no two origins share an address.
 type historyOrigin struct{ _ byte }
 
-// ReadHistory returns every order event the store holds now. The journal is
-// append-only within an authority epoch, so each read asks the store for the
-// events after the last one it decoded, and decodes only those.
+// HistoryTrimmed says that a cleanup deleted order events from the store: the
+// next read decodes the history from the start, once, and what was deleted
+// leaves memory. The cleanup calls it after its last delete, because a read
+// that is under way may still hold events deleted meanwhile.
+func (s *OrderJournalStore) HistoryTrimmed() {
+	if s != nil {
+		s.trims.Add(1)
+	}
+}
+
+// ReadHistory returns every order event the store holds now. Between cleanups
+// the journal is append-only within an authority epoch, so each read asks the
+// store for the events after the last one it decoded, and decodes only those.
 func (s *OrderJournalStore) ReadHistory(ctx context.Context) (OrderJournalHistory, error) {
 	store, err := s.CoreStore()
 	if err != nil {
@@ -311,9 +325,9 @@ func (s *OrderJournalStore) ReadHistory(ctx context.Context) (OrderJournalHistor
 	if err != nil {
 		return OrderJournalHistory{}, fmt.Errorf("read order authority head: %w", err)
 	}
-	next := s.history
-	if next.store != store || next.epoch != head.AuthorityEpoch || head.LastEventSeq < next.seq {
-		next = OrderJournalHistory{store: store, epoch: head.AuthorityEpoch, origin: new(historyOrigin)}
+	next, trims := s.history, s.trims.Load()
+	if next.store != store || next.epoch != head.AuthorityEpoch || head.LastEventSeq < next.seq || next.trims != trims {
+		next = OrderJournalHistory{store: store, epoch: head.AuthorityEpoch, trims: trims, origin: new(historyOrigin)}
 	}
 	// One page at a time, so a long journal is never in memory as stored rows.
 	const pageSize = 2_000

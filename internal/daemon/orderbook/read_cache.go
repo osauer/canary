@@ -27,6 +27,7 @@ type OrderReadCache struct {
 	// appends one event and the next frame reads the journal).
 	folded int
 	origin *historyOrigin
+	trims  int64 // the history's
 	// state is the fold of events, kept so appended events fold into their
 	// own orders (orderReadState).
 	state *orderReadState
@@ -44,7 +45,8 @@ type OrderReadProjection struct {
 }
 
 // Load is the journal folded as it stands now: the kept fold when no order
-// event came since, that fold with the new events added, or a full fold.
+// event came or was trimmed since, that fold with the new events added, or a
+// full fold.
 // Writers never make it fail: events that land during the read leave Head at
 // the last order event the read holds.
 func (c *OrderReadCache) Load(journal *OrderJournalStore) (*OrderReadProjection, error) {
@@ -60,7 +62,7 @@ func (c *OrderReadCache) Load(journal *OrderJournalStore) (*OrderReadProjection,
 		return nil, err
 	}
 	reuse := false
-	if c.store == store {
+	if c.store == store && c.trims == journal.trims.Load() {
 		if reuse, err = orderReadHistoryUnchanged(ctx, store, c.head, now); err != nil {
 			return nil, err
 		}
@@ -94,7 +96,7 @@ func (c *OrderReadCache) Load(journal *OrderJournalStore) (*OrderReadProjection,
 		next = newOrderReadState(JournalEventsOf(history.Rows))
 	}
 	c.store, c.head = history.store, head
-	c.state, c.folded, c.origin = next, len(history.Rows), history.origin
+	c.state, c.folded, c.origin, c.trims = next, len(history.Rows), history.origin, history.trims
 	c.projection = &OrderReadProjection{Rows: history.Rows, views: next.views, EventsByKey: next.eventsBy}
 	if len(history.Rows) > 0 {
 		last := journalEventOf(history.Rows[len(history.Rows)-1])
