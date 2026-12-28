@@ -235,21 +235,14 @@ func (s *Server) observeRulebookAlertShadowHeartbeatWithReadContext(ctx context.
 		result = &unavailable
 		s.debugf("alert producer: Rulebook heartbeat unavailable: %v", readErr)
 	}
-	if binding.connector == nil {
-		// A Connector may appear while an unbound evaluation is in flight. Even
+	if !binding.brokerCaptured {
+		// A session may appear while an unbound evaluation is in flight. Even
 		// if that read happens to look complete, it has no before/after session
 		// frontier and therefore cannot recover an episode.
 		unavailable := ruleresult.Clone(result)
 		if unavailable.Status == "ok" {
 			unavailable.Status = "degraded"
 		}
-		s.observeRulebookAlertShadow(ctx, unavailable, scope)
-		return
-	}
-	if !binding.brokerCaptured {
-		unavailable := ruleresult.Clone(result)
-		unavailable.Status = "degraded"
-		unavailable.Rules = nil
 		s.observeRulebookAlertShadow(ctx, unavailable, scope)
 		return
 	}

@@ -71,14 +71,15 @@ func (s *Server) currentRulebookBinding() rulebookCacheBinding {
 	return binding
 }
 
+// sameRulebookBinding reports whether two evaluations rest on the same broker
+// evidence. Without a ready session there is none, and that is one state
+// however it arises: each failed reconnect makes a new connector and epoch, and
+// a result judged without a broker is as good after the attempt as before it.
 func sameRulebookBinding(a, b rulebookCacheBinding) bool {
-	if !sameBrokerScope(a.scope, b.scope) || a.connector != b.connector || a.connectorEpoch != b.connectorEpoch {
+	if !sameBrokerScope(a.scope, b.scope) || a.brokerCaptured != b.brokerCaptured {
 		return false
 	}
-	if a.connector == nil {
-		return true
-	}
-	return a.brokerCaptured && b.brokerCaptured && a.broker == b.broker
+	return !a.brokerCaptured || a.connector == b.connector && a.connectorEpoch == b.connectorEpoch && a.broker == b.broker
 }
 
 func (s *Server) cachedRulebookResult(binding rulebookCacheBinding, maxAge time.Duration, now time.Time) (*rpc.RulesResult, bool) {
@@ -189,7 +190,7 @@ func (s *Server) publishCanonicalRulebookResult(ctx context.Context, result *rpc
 		}
 		return nil
 	}
-	if binding.connector == nil {
+	if !binding.brokerCaptured {
 		// A real unbound evaluation is necessarily degraded because neither
 		// account nor portfolio authority is available. Preserve that useful
 		// diagnostic and the test seam, but make the candidate copy explicitly
@@ -199,9 +200,6 @@ func (s *Server) publishCanonicalRulebookResult(ctx context.Context, result *rpc
 			shadowResult.Status = "degraded"
 		}
 		return commit(shadowResult) == nil
-	}
-	if !binding.brokerCaptured {
-		return false
 	}
 	committed, err := s.withCheckedBrokerEvidence(daemonBrokerEvidenceBinding{
 		scope: binding.scope, connector: binding.connector, connectorEpoch: binding.connectorEpoch, broker: binding.broker,
