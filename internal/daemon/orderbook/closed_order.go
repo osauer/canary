@@ -16,8 +16,9 @@ type StoredOrderEvent struct {
 
 // ClosedOrderRepeats lists, in stored order, the broker answers that say nothing
 // more once their order is closed, each as the sequences of its acknowledgement
-// and its status: whoever deletes them deletes both or neither. events is the whole order history, oldest
-// first; an order counts when it closed before closedBefore.
+// and its status: whoever deletes them deletes both or neither. events is the
+// whole order history, oldest first; an order counts when it closed before
+// closedBefore.
 //
 // While an order works, its unchanged answers prove when it was last seen and
 // its trail's stop is where the broker says it is. Afterwards neither matters:

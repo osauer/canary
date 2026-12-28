@@ -490,13 +490,13 @@ func GammaCadenceClass(res *rpc.RegimeSnapshotResult, now time.Time) string {
 	return rpc.RegimeFreshnessOverdue
 }
 
-// GammaNextDue is the instant a scheduled gamma reading turns overdue: the
+// gammaNextDue is the instant a scheduled gamma reading turns overdue: the
 // end of the publication window of the next options session, or of the running
 // one while its first compute is in flight. The calendar decides, so a holiday
 // moves it and a missed session never does: that reading is already overdue
 // and has no due time. Nil too where the calendar cannot name the session; the
 // cluster's age bound then decides.
-func GammaNextDue(res *rpc.RegimeSnapshotResult, now time.Time) *time.Time {
+func gammaNextDue(res *rpc.RegimeSnapshotResult, now time.Time) *time.Time {
 	var open time.Time
 	ok := false
 	switch GammaCadenceClass(res, now) {
