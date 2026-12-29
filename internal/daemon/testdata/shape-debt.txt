@@ -87,35 +87,25 @@ internal/daemon/accountday/feed.go 2
 internal/daemon/accountday/samples.go 2
 internal/daemon/alertshadow/episode_registry.go 4
 internal/daemon/broker_permissions.go 1
-internal/daemon/cash_sweep_preferences.go 2
-internal/daemon/cash_sweep_trace.go 1
 internal/daemon/cashplan/fees.go 1
 internal/daemon/charthistory/save.go 2
 internal/daemon/closeseries/store.go 2
 internal/daemon/core_resolve.go 1
 internal/daemon/core_store_cutover.go 1
-internal/daemon/desk_authority.go 1
 internal/daemon/earnings/store.go 4
-internal/daemon/earnings/terminal.go 1
 internal/daemon/edge_authority.go 1
 internal/daemon/edge_forward_tests.go 1
 internal/daemon/edge_levels.go 1
 internal/daemon/edge_session_stamps.go 1
-internal/daemon/exercise_reconcile.go 1
-internal/daemon/exercise_release.go 1
 internal/daemon/flexstatements/check.go 2
-internal/daemon/holding_locks.go 2
 internal/daemon/mandate_episode.go 1
 internal/daemon/mandate_status.go 2
 internal/daemon/marketevents/fee_rate_store.go 1
 internal/daemon/markettape/archive.go 2
 internal/daemon/order_staging_store.go 1
-internal/daemon/platform_settings.go 1
 internal/daemon/policy_files_start.go 3
-internal/daemon/proposal_automatic.go 1
 internal/daemon/proposal_currency_leveling_bundle.go 1
 internal/daemon/proposal_prepared.go 1
-internal/daemon/proposal_queue.go 1
 internal/daemon/proposallog/store.go 3
 internal/daemon/push_delivery_proof.go 1
 internal/daemon/regime_projection_recovery.go 1
@@ -128,7 +118,6 @@ internal/daemon/setuprecord/coverage.go 1
 internal/daemon/setuprecord/markouts.go 3
 internal/daemon/stateio/stateio.go 1
 internal/daemon/strategy_target.go 1
-internal/daemon/watchlist.go 2
 
 [forward]
 
@@ -176,3 +165,14 @@ misplaced: platform_settings.go 275 # holds the freeze and the lock a send keeps
 misplaced: proposal_automatic.go 380 # the notice, veto window and due time an unattended send rests on, and which rows may have one at all
 misplaced: proposal_cash_sweep.go 230 # turns the cash plan into a proposal and hands the plan its inputs
 misplaced: rulebook_regime_stage.go 215 # the stage the rules are judged under: its stored form, the outage floor and the publication that waits for a running evaluation, read as one
+save: internal/daemon/cash_sweep_preferences.go 2 # a changed cash sweep setting and the event that records it land together
+save: internal/daemon/cash_sweep_trace.go 1 # the newest cash sweep decision and its event land together
+save: internal/daemon/desk_authority.go 1 # what Desk may send unattended and the event that granted or ended it land together
+save: internal/daemon/earnings/terminal.go 1 # a change to the reviewed evidence and the observation that proves it land together
+save: internal/daemon/exercise_reconcile.go 1 # the outcome of an exercise and its event land together, on exactly the order evidence it was read from
+save: internal/daemon/exercise_release.go 1 # the release of an exercise and its event land together
+save: internal/daemon/holding_locks.go 2 # a changed holding lock and the event that records it land together
+save: internal/daemon/platform_settings.go 1 # a changed setting, the freeze included, and the event that says who changed it land together
+save: internal/daemon/proposal_automatic.go 1 # the unattended orders and the event that announced or ended one land together
+save: internal/daemon/proposal_queue.go 1 # the queued orders and the event that queued or ended one land together
+save: internal/daemon/watchlist.go 2 # a change to the watchlist and the event that records it land together
