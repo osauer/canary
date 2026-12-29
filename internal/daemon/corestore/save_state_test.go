@@ -216,9 +216,13 @@ func TestABlockedStoreRefusesIdenticalBytes(t *testing.T) {
 	at := time.Date(2026, 9, 24, 15, 0, 0, 0, time.UTC)
 	first := save(at, reading(at, 1))
 	s.latchHealth("a_test")
-	_, err := s.saveUnder(t.Context(), saveRule{}, at, StateDocumentCAS{ScopeKey: savedScope, Kind: savedKind, ExpectedRevision: first.Revision, JSON: reading(at, 1)})
-	if !errors.Is(err, ErrBlocked) {
+	again := StateDocumentCAS{ScopeKey: savedScope, Kind: savedKind, ExpectedRevision: first.Revision, JSON: reading(at, 1)}
+	if _, err := s.saveUnder(t.Context(), saveRule{}, at, again); !errors.Is(err, ErrBlocked) {
 		t.Fatalf("a blocked store: %v, want ErrBlocked", err)
+	}
+	// Without a time a paced save asks for its record on the disk as well.
+	if _, err := s.saveUnder(t.Context(), savedReadings, time.Time{}, again); !errors.Is(err, ErrBlocked) {
+		t.Fatalf("a paced save without a time on a blocked store: %v, want ErrBlocked", err)
 	}
 }
 

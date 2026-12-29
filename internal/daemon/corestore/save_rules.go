@@ -114,6 +114,33 @@ var saveRules = map[string]saveRule{
 		"frozen_at":      "when the month was decided; sent orders are looked for from then on",
 		"row.decided_at": "when the month's row was recorded",
 	}},
+	// The state of one account and mode. An account read that brings the same
+	// figures moves only these. After a crash the drawdown brake reads the same
+	// equity, stamped up to the wait earlier; an age limit on it can only refuse
+	// sooner, and the first new reading replaces it.
+	"risk_capital": {every: 5 * time.Minute, times: []string{
+		"state.last_equity_as_of",
+		"state.daily_valuation.*.as_of",
+		"state.daily_valuation.*.positions.*.observed_at",
+		"state.daily_valuation.*.currencies.*.fx_observed_at",
+		"state.mandate.last_observation.at",
+		"state.mandate_owner_sleeve.last_at",
+	}, counts: map[string]string{
+		"state.genesis_at":                                  "when the record of this account began",
+		"state.peak_as_of":                                  "the reading that set the peak the drawdown is measured from",
+		"state.latched_at":                                  "when the drawdown brake engaged; the statement of that day decides it",
+		"state.overrides.*.granted_at":                      "when a limit was lifted",
+		"state.overrides.*.expires_at":                      "when the limit is back",
+		"state.statement_coverage_to":                       "the day the statements reach, by which the brake is decided",
+		"state.mandate.hwm_as_of":                           "the reading that set the mandate's high",
+		"state.mandate.pending_high_at":                     "since when a new high waits to be confirmed; the wait counts from it",
+		"state.mandate.flow_suspect.at":                     "when an unexplained move was found; a statement of that day explains it",
+		"state.mandate.flow_suspect.base.at":                "the reading the move is measured from",
+		"state.mandate.flow_suspect.pnl_reset_ambiguous_at": "the reading a statement must cover to settle the move",
+		"state.mandate_owner_sleeve.hwm_as_of":              "the reading that set the sleeve's high",
+		"state.mandate_owner_sleeve.pending_high_at":        "since when a new high waits to be confirmed; the wait counts from it",
+		"state.mandate_owner_sleeve.engaged_at":             "when the sleeve's stop engaged",
+	}},
 	"governance_nudges": {counts: map[string]string{
 		"shadow.occurred_at":               "when the episode began that a notice names",
 		"confirmed_coverage.coverage_from": "from when on new account flows are told",
@@ -371,8 +398,9 @@ var saveRules = map[string]saveRule{
 type saveRule struct {
 	// everyCall, when set, is why every save writes, unchanged bytes included.
 	everyCall string
-	// times are the fields that say only when something was read. A path is
-	// field names joined by dots; "*" stands for every entry of a map or list.
+	// times are the fields that say only when something was read, or that it
+	// was read once more. A path is field names joined by dots; "*" stands for
+	// every entry of a map or list, and a path to a part takes the whole part.
 	// All a path does not name counts as a change, a field added later
 	// included.
 	times []string

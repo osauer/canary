@@ -4,7 +4,6 @@
 package riskcapital
 
 import (
-	"encoding/json"
 	"testing"
 	"time"
 
@@ -102,8 +101,8 @@ func TestRiskCapitalRepeatIsComparedOnceAMinute(t *testing.T) {
 		if err := st.persistLocked(false); err != nil {
 			t.Fatal(err)
 		}
-		if !st.repeatSeenAt.Equal(looked) {
-			t.Fatalf("the state was compared again at %s, %s after the last look", st.repeatSeenAt, st.repeatSeenAt.Sub(looked))
+		if !st.lastPersistAt.Equal(looked) {
+			t.Fatalf("the state was compared again at %s, %s after the last look", st.lastPersistAt, st.lastPersistAt.Sub(looked))
 		}
 		*now = now.Add(time.Second)
 	}
@@ -115,35 +114,6 @@ func TestRiskCapitalRepeatIsComparedOnceAMinute(t *testing.T) {
 	if st.committed.State.LastEquityBase != 238000 {
 		t.Fatal("a changed equity was not committed within a minute of the last look")
 	}
-}
-
-// BenchmarkRiskCapitalAccountRead is an account read that repeats the last
-// one, on a state with 45 days of valuations.
-func BenchmarkRiskCapitalAccountRead(b *testing.B) {
-	now := time.Date(2026, 9, 7, 12, 0, 0, 0, time.UTC)
-	st := &Store{now: func() time.Time { return now }}
-	st.state = StateFileV1{Version: StateVer, DailyEquity: map[string]float64{}, DailyValuation: map[string]rpc.ReconRuntimeValuation{}}
-	for d := range 45 {
-		day := now.AddDate(0, 0, -d)
-		v := rpc.ReconRuntimeValuation{AsOf: day, EquityBase: 1, Currencies: map[string]rpc.ReconNativeValuation{"USD": {Equity: 1, FXRate: 1}}}
-		for c := range 15 {
-			v.Positions = append(v.Positions, rpc.ReconPositionValuation{ConID: int64(c + 1), Currency: "USD", AssetClass: "STK", ObservedAt: day})
-		}
-		st.state.DailyEquity[day.Format(time.DateOnly)], st.state.DailyValuation[day.Format(time.DateOnly)] = 1, v
-	}
-	st.committed = cloneRiskCapitalDocument(st.sqliteDocumentLocked())
-	raw, _ := json.Marshal(st.committed)
-	b.Run("compare", func(b *testing.B) {
-		b.ReportMetric(float64(len(raw))/1000, "KB-state")
-		for b.Loop() {
-			st.repeatsCommittedLocked()
-		}
-	})
-	b.Run("read", func(b *testing.B) {
-		for b.Loop() {
-			st.repeatStandsLocked()
-		}
-	})
 }
 
 // An orderly stop commits what the pace held back, the reading's time

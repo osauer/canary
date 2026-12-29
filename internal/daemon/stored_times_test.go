@@ -35,6 +35,10 @@ func TestEveryStoredTimeIsDecided(t *testing.T) {
 	}
 }
 
+// stands says whether a path in times takes the field at path: the field
+// itself, or the whole part it is in.
+func stands(named, path string) bool { return named == path || strings.HasPrefix(path, named+".") }
+
 func undecidedTimes(k corestore.StoredKind) []string {
 	var out []string
 	var paths, fields []string
@@ -45,13 +49,14 @@ func undecidedTimes(k corestore.StoredKind) []string {
 		}
 	})
 	for _, path := range paths {
-		if _, counts := k.Counts[path]; counts == slices.Contains(k.Times, path) {
+		read := slices.ContainsFunc(k.Times, func(named string) bool { return stands(named, path) })
+		if _, counts := k.Counts[path]; counts == read {
 			out = append(out, path+" must be in either times or counts of its save rule")
 		}
 	}
 	for _, named := range k.Times {
 		// A time inside a text is named here too, and only a reader can tell.
-		if !slices.Contains(fields, named) {
+		if !slices.ContainsFunc(fields, func(path string) bool { return stands(named, path) }) {
 			out = append(out, named+" is in times and is no field of the type")
 		}
 	}

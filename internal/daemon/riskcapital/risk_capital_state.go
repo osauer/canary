@@ -4,7 +4,6 @@
 package riskcapital
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -49,11 +48,10 @@ const (
 	// feeding the same-day recon equity check and the backtest replay.
 	riskCapitalDailySampleKeep = 45 * 24 * time.Hour
 	// persistEvery throttles equity-cache persistence; latch,
-	// peak, and event writes always persist immediately.
-	persistEvery = time.Minute
-	// repeatPersistEvery throttles a reading that repeats the committed one in
-	// everything but its clocks (repeatsCommittedLocked).
-	repeatPersistEvery      = 5 * time.Minute
+	// peak, and event writes always persist immediately. A reading that repeats
+	// the stored one in everything but its clocks waits longer, as the save
+	// rule of this kind says.
+	persistEvery            = time.Minute
 	riskCapitalAutoOrigin   = "daemon-auto"
 	riskCapitalScopeVersion = "risk-capital-scope-v1"
 )
@@ -144,6 +142,8 @@ type capitalEventReplay struct {
 	reconciledReportIDs    map[string]struct{}
 }
 
+var _ = corestore.StoredAs[SQLiteDocument](stateio.StateKindRiskCapital)
+
 // SQLiteDocument is the complete authoritative capital state.
 // Capital declarations and governance evidence live with the current facts
 // so a state transition and the evidence explaining it commit under one CAS.
@@ -184,11 +184,10 @@ type Store struct {
 	lastAutoExtendedAt     time.Time
 	lastAutoExtendReportID string
 	reconciledReportIDs    map[string]struct{}
-	lastPersistAt          time.Time
-	// repeatSeenAt is when the state was last found to repeat the committed
-	// one; zero after a commit.
-	repeatSeenAt time.Time
-	overrideSeq  int
+	// lastPersistAt is when the state was last handed to the store, which may
+	// have held it back.
+	lastPersistAt time.Time
+	overrideSeq   int
 	// scopeRejectionsJournaled throttles equity_observation_rejected journal
 	// rows to one per (reason, account) per process.
 	scopeRejectionsJournaled map[string]bool
@@ -309,7 +308,7 @@ func migrateLegacyRiskCapitalScope(ctx context.Context, core *corestore.Store, s
 	}
 	update := corestore.StateDocumentCAS{ScopeKey: scopeKey, Kind: stateio.StateKindRiskCapital, JSON: raw}
 	if len(inputs) == 0 {
-		_, err = core.CompareAndSwapStateDocument(ctx, update)
+		_, err = core.SaveStateDocument(ctx, time.Time{}, update)
 	} else {
 		_, _, err = core.CompareAndSwapStateDocumentWithEvents(ctx, update, inputs)
 	}
@@ -402,38 +401,9 @@ func cloneRiskCapitalDocument(in SQLiteDocument) SQLiteDocument {
 	return out
 }
 
-// repeatStandsLocked answers repeatsCommittedLocked at most once per
-// persistEvery, since comparing encodes the whole state twice and an account
-// is read far more often. In between, a repeat stands: a figure that changes
-// then waits for the next look, no longer than persistEvery, which is what a
-// change just after a commit has always waited.
-func (st *Store) repeatStandsLocked() bool {
-	now := st.now()
-	if since := now.Sub(st.repeatSeenAt); !st.repeatSeenAt.IsZero() && since >= 0 && since < persistEvery {
-		return true
-	}
-	if !st.repeatsCommittedLocked() {
-		return false
-	}
-	st.repeatSeenAt = now
-	return true
-}
-
-// repeatsCommittedLocked reports whether the state differs from the committed
-// one in nothing but the time of its readings: on a closed market the account
-// answers the same figures every minute. Every other field counts as a change,
-// one added later included, so a changed figure is never held back. After a
-// restart the drawdown brake then reads the same equity, stamped at most
-// repeatPersistEvery earlier; an age limit on it can only refuse sooner, and
-// the first new reading replaces it.
-func (st *Store) repeatsCommittedLocked() bool {
-	now, nowErr := json.Marshal(withoutReadingClocks(st.sqliteDocumentLocked()))
-	committed, committedErr := json.Marshal(withoutReadingClocks(st.committed))
-	return nowErr == nil && committedErr == nil && bytes.Equal(now, committed)
-}
-
-// SaveUnsaved commits what the save pace has held back, so an orderly restart
-// reads the state exactly as it stood. Only a crash can read it older.
+// SaveUnsaved commits what persistEvery and the save rule have held back, so an
+// orderly restart reads the state exactly as it stood. Only a crash can read it
+// older.
 func (st *Store) SaveUnsaved() error {
 	if st == nil {
 		return nil
@@ -443,43 +413,7 @@ func (st *Store) SaveUnsaved() error {
 	if st.core == nil || st.scopeKey == "" || st.scopeKey == stateio.DaemonStateScope || st.lastPersistAt.IsZero() {
 		return nil
 	}
-	now, err := json.Marshal(st.sqliteDocumentLocked())
-	if err != nil {
-		return err
-	}
-	committed, err := json.Marshal(st.committed)
-	if err != nil {
-		return err
-	}
-	if len(st.pendingEvents) == 0 && bytes.Equal(now, committed) {
-		return nil
-	}
 	return st.persistLocked(true)
-}
-
-// withoutReadingClocks returns a copy of doc without the times its readings
-// were taken at. It leaves doc and all it points to untouched.
-func withoutReadingClocks(doc SQLiteDocument) SQLiteDocument {
-	doc = cloneRiskCapitalDocument(doc)
-	doc.State.LastEquityAsOf = time.Time{}
-	if m := doc.State.Mandate; m != nil && m.Last != nil {
-		m.Last.At = time.Time{}
-	}
-	if m := doc.State.OwnerSleeve; m != nil {
-		m.LastAt = time.Time{}
-	}
-	for day, v := range doc.State.DailyValuation {
-		v.AsOf = time.Time{}
-		for i := range v.Positions {
-			v.Positions[i].ObservedAt = time.Time{}
-		}
-		for currency, native := range v.Currencies {
-			native.FXObservedAt = time.Time{}
-			v.Currencies[currency] = native
-		}
-		doc.State.DailyValuation[day] = v
-	}
-	return doc
 }
 
 func (st *Store) sqliteDocumentLocked() SQLiteDocument {
@@ -759,9 +693,13 @@ func (st *Store) persistLocked(force bool) error {
 		// the first reading of a day is forced by the caller.
 		// A wall-clock step backwards reads as elapsed, so it cannot hold
 		// writes back until the clock catches up.
-		if since := st.now().Sub(st.lastPersistAt); !force && len(st.pendingEvents) == 0 && !st.saveFailed && !st.lastPersistAt.IsZero() && since >= 0 &&
-			(since < persistEvery || since < repeatPersistEvery && st.repeatStandsLocked()) {
+		if since := st.now().Sub(st.lastPersistAt); !force && len(st.pendingEvents) == 0 && !st.saveFailed && !st.lastPersistAt.IsZero() && since >= 0 && since < persistEvery {
 			return nil
+		}
+		// No time asks for this very state on the disk.
+		at := st.now()
+		if force || st.saveFailed {
+			at = time.Time{}
 		}
 		doc := st.sqliteDocumentLocked()
 		raw, err := json.Marshal(doc)
@@ -774,15 +712,20 @@ func (st *Store) persistLocked(force bool) error {
 				if len(st.pendingEvents) > 0 {
 					saved, _, err = st.core.CompareAndSwapStateDocumentWithEvents(context.Background(), update, st.pendingEvents)
 				} else {
-					saved, err = st.core.CompareAndSwapStateDocument(context.Background(), update)
+					saved, err = st.core.SaveStateDocument(context.Background(), at, update)
 				}
+			}
+			if err == nil && saved.JSON == nil {
+				// Held: committed stays what the database has.
+				st.lastPersistAt = st.now()
+				return nil
 			}
 			if err == nil {
 				st.revision = saved.Revision
 				st.committed = cloneRiskCapitalDocument(doc)
 				st.committedCapitalEvents = append([]CapitalEventV1(nil), st.capitalEvents...)
 				st.pendingEvents = nil
-				st.lastPersistAt, st.repeatSeenAt = st.now(), time.Time{}
+				st.lastPersistAt = st.now()
 				if st.saveFailed {
 					st.saveFailed = false
 					st.warn("risk capital state saves again at revision %d", saved.Revision)
