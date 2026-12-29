@@ -60,12 +60,21 @@ func (w *backgroundWork) admit(ctx context.Context) (jobCtx context.Context, end
 	}, true
 }
 
-// pastStop is ctx for a step that a stop must not cut off: when ctx ends, it
-// lives on for grace, so whoever waits for the step waits no longer than that.
-func pastStop(ctx context.Context, grace time.Duration) (context.Context, context.CancelFunc) {
+// pastEnd is ctx for a step that the end of ctx must not cut off, be it the
+// request's deadline or the daemon's stop: when ctx ends, or if it already has,
+// it lives on for grace, so whoever waits for the step waits no longer than that.
+func pastEnd(ctx context.Context, grace time.Duration) (context.Context, context.CancelFunc) {
 	out, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	release := context.AfterFunc(ctx, func() { time.AfterFunc(grace, cancel) })
 	return out, func() { release(); cancel() }
+}
+
+// toRecordOutcome is ctx for writing down what became of something sent to the
+// broker. The request that sent it may be over by then; what was sent stays
+// sent, and without its outcome nothing later could say so. A stop waits for a
+// running request as long as this lets the write go on (requestStopGrace).
+func toRecordOutcome(ctx context.Context) (context.Context, context.CancelFunc) {
+	return pastEnd(ctx, requestStopGrace)
 }
 
 // stopAndWait ends every job, admits no other and returns when all have

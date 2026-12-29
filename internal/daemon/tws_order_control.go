@@ -450,8 +450,12 @@ func refuseTWS(result *rpc.OrderTWSControlResult, blocker rpc.TradingBlocker) *r
 }
 
 // finishTWSOrderControl journals the outcome and, after an accepted paper
-// outcome, records the paper proof the live switch waits for.
+// outcome, records the paper proof the live switch waits for. Both are written
+// even if the request has ended meanwhile (toRecordOutcome): a request row
+// without an outcome reads uncertain for good.
 func (s *Server) finishTWSOrderControl(ctx context.Context, scope stateio.BrokerScope, p rpc.OrderTWSControlParams, result *rpc.OrderTWSControlResult) (*rpc.OrderTWSControlResult, error) {
+	ctx, done := toRecordOutcome(ctx)
+	defer done()
 	result.AsOf = s.orderNow()
 	if p.RequestID != "" {
 		if err := s.recordTWSOrderControlOutcome(ctx, scope, p.RequestID, twsOrderControlOutcomeRow{

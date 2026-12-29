@@ -80,3 +80,10 @@ Request and outcome rows live in the core store's event log under
 `tws-control:<account>:<mode>:…`, marked `bound_from_tws`. They are not
 order-journal rows. So a bound client-0 id never advances Canary's own
 order-id floor.
+
+The outcome is recorded even when the request has ended: its deadline passed,
+or the daemon stops. A request that ends before TWS has answered is recorded
+as uncertain, one that ends before the send as refused. An outcome is missing
+only when the daemon dies, or its store cannot be written, between the send
+and the record. No later run fills it in: the request id reads uncertain for
+good, and `orders open` says what became of the order.

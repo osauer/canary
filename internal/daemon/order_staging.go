@@ -496,6 +496,8 @@ func (s *Server) stageTransmitUntransmitted(ctx context.Context, st *orderStageR
 // stageFinalizeRecord records the claimed broker order ID and client ID, reads
 // the updated waiting and 24-hour counts, and returns the user-facing receipt.
 func (s *Server) stageFinalizeRecord(ctx context.Context, st *orderStageRun) *rpc.OrderStageResult {
+	ctx, done := toRecordOutcome(ctx)
+	defer done()
 	data, err := s.orders.orderStaging.update(ctx, func(d *orderStagingData) error {
 		for i, o := range d.Orders {
 			if o.OrderRef == st.record.OrderRef {

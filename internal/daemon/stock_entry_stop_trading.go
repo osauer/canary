@@ -134,7 +134,7 @@ func (s *Server) withdrawUnprotectedEntries(ctx context.Context) {
 	if s == nil || ctx == nil || s.orders.orderJournal == nil || !s.orderBrokerWritesEnabled() {
 		return
 	}
-	ctx, done := pastStop(ctx, entryWithdrawalStopGrace)
+	ctx, done := pastEnd(ctx, entryWithdrawalStopGrace)
 	defer done()
 	projection, err := s.loadOrderReadProjection()
 	if err != nil {

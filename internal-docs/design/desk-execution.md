@@ -55,6 +55,9 @@ the readiness object and the decision log.
   - `accepted`;
   - `refused`: nothing was sent;
   - `unknown`: it may have been sent, and only a lookup resolves it.
+- The outcome is recorded even when the request has ended: its deadline
+  passed, or the daemon stops. A request row without an outcome reads
+  `unknown`, and no later run fills it in.
 - A lookup answers `absent` only from a readable journal with no row for the
   request.
 - After an `unknown` item, later additions are not sent. Protection and

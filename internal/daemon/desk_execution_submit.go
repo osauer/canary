@@ -366,7 +366,11 @@ func (s *Server) deskExecutionSubmitItem(ctx context.Context, scope stateio.Brok
 	if outcome.Message == "" && len(outcome.Blockers) > 0 {
 		outcome.Message = outcome.Blockers[0].Message
 	}
-	if err := s.recordDeskExecutionOutcome(ctx, scope, item.RequestID, outcome); err != nil {
+	// Recorded even if the request has ended meanwhile: without its outcome the
+	// request reads unknown for good, and Desk sends nothing behind an unknown.
+	recordCtx, recorded := toRecordOutcome(ctx)
+	defer recorded()
+	if err := s.recordDeskExecutionOutcome(recordCtx, scope, item.RequestID, outcome); err != nil {
 		s.warnf("desk execution: record outcome for %s: %v", item.RequestID, err)
 	}
 	switch outcome.Outcome {
