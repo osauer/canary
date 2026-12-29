@@ -97,13 +97,13 @@ func TestAlertRegistryOrderlyStopStoresTheHeldEvidence(t *testing.T) {
 		return doc.Revision
 	}
 	before := revision()
-	if err := reg.SaveUnsaved(ctx); err != nil {
+	if err := store.SaveHeldDocuments(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if got := revision(); got != before+1 {
 		t.Fatalf("the stop stored revision %d, want %d", got, before+1)
 	}
-	if err := reg.SaveUnsaved(ctx); err != nil || revision() != before+1 {
+	if err := store.SaveHeldDocuments(ctx); err != nil || revision() != before+1 {
 		t.Fatalf("a second stop wrote again: revision %d, %v", revision(), err)
 	}
 	reopened, err := alertshadow.NewEpisodeRegistry(ctx, store)

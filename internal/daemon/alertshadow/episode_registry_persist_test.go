@@ -414,3 +414,32 @@ func TestProducerReplayAfterACrashAnnouncesNothing(t *testing.T) {
 		t.Fatalf("five identical observations wrote %d times, want once", writes)
 	}
 }
+
+// A duplicate input is only counted: however long after the last evaluation it
+// comes, it makes no save due. The stop stores the count.
+func TestADuplicateInputWaitsForTheStop(t *testing.T) {
+	r := newPersistRig(t)
+	r.apply(persistEvaluation(persistTestStart, true, nil))
+	r.apply(persistEvaluation(persistTestStart.Add(time.Second), true, nil))
+	before := r.writes()
+	for i := range 3 {
+		at := persistTestStart.Add(time.Duration(i+1) * 2 * EpisodeIdlePersistInterval)
+		if err := r.registry.RecordInputDisposition(t.Context(), persistTestAuthority(), at, []rpc.AlertSource{rpc.AlertSourceStress}, DispositionDuplicate); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := r.writes(); got != before {
+		t.Fatalf("duplicate inputs wrote %d times", got-before)
+	}
+	if err := r.store.SaveHeldDocuments(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	r.restart()
+	durable, _, err := r.registry.scopeState(persistTestAuthority())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := alertShadowDurableSourceMetric(&durable.Metrics, rpc.AlertSourceStress).DuplicateInputs; got != 3 {
+		t.Fatalf("after the stop %d duplicate inputs are counted, want 3", got)
+	}
+}

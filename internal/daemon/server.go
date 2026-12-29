@@ -15,7 +15,6 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
 	"github.com/osauer/canary/v5/internal/config"
-	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/fxrates"
 	"github.com/osauer/canary/v5/internal/daemon/gammazero"
@@ -590,9 +589,6 @@ func (s *Server) saveUnsavedState() {
 	defer cancel()
 	if err := s.engines.tradeProposals.saveUnsaved(ctx); err != nil {
 		s.warnf("the last served proposals were not saved at the stop; a restart shows them up to %s older: %v", proposallog.ProposalsIdlePersistInterval, err)
-	}
-	if err := s.alerts.alertEpisodes.SaveUnsaved(ctx); err != nil {
-		s.warnf("the alert register was not saved at the stop; a restart reads evidence up to %s older: %v", alertshadow.EpisodeIdlePersistInterval, err)
 	}
 	if err := s.policies.riskCapital.SaveUnsaved(); err != nil {
 		s.warnf("the last risk capital reading was not saved at the stop: %v", err)

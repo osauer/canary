@@ -141,6 +141,33 @@ var saveRules = map[string]saveRule{
 		"state.mandate_owner_sleeve.pending_high_at":        "since when a new high waits to be confirmed; the wait counts from it",
 		"state.mandate_owner_sleeve.engaged_at":             "when the sleeve's stop engaged",
 	}},
+	// The alerts and what became of them. An evaluation that changes none moves
+	// the clocks, the cursors of its inputs and the counters. An alert's
+	// evidence waits with them: a producer hashes the figures behind an alert
+	// into it, so on an open market it moves with the prices while the alert
+	// stands as it stood. A new, reopened, escalated or recovered alert changes
+	// another field and is stored with its evidence. The observation
+	// fingerprint hashes these clocks; what else it covers stands beside it.
+	"alert_episode_registry": {every: 5 * time.Minute, times: []string{
+		"updated_at",
+		"scopes.*.as_of",
+		"scopes.*.coverage.as_of",
+		"scopes.*.source_states.*.input_as_of",
+		"scopes.*.source_states.*.observed_at",
+		"scopes.*.source_states.*.evidence_as_of",
+		"scopes.*.source_states.*.fresh_until",
+		"scopes.*.input_cursors",
+		"scopes.*.commissioning_metrics",
+		"scopes.*.episodes.*.evidence_fingerprint",
+		"scopes.*.episodes.*.evidence_as_of",
+		"scopes.*.episodes.*.observed_at",
+		"scopes.*.episodes.*.last_source_observed_at",
+		"scopes.*.episodes.*.last_observation_fingerprint",
+	}, counts: map[string]string{
+		"scopes.*.episodes.*.state_changed_at": "when an alert opened, escalated or recovered",
+		"legacy_unscoped.migrated_at":          "when an older register was set aside, once",
+		"legacy_unscoped.document":             "that register as it was, never read again",
+	}},
 	"governance_nudges": {counts: map[string]string{
 		"shadow.occurred_at":               "when the episode began that a notice names",
 		"confirmed_coverage.coverage_from": "from when on new account flows are told",

@@ -71,7 +71,9 @@ func undecidedTimes(k corestore.StoredKind) []string {
 
 // eachField visits the values in the JSON of doc by the path a save rule names
 // them with, and says which are times. What the type does not show counts as
-// one: a value of any type, or one that writes its own JSON.
+// one: a value of any type, or one that writes its own JSON. A struct that does is
+// read by its fields all the same: those stored check themselves and then write
+// them as they are.
 func eachField(doc reflect.Type, at string, above []reflect.Type, visit func(path string, isTime bool)) {
 	below := func(name string) string { return strings.TrimPrefix(at+"."+name, ".") }
 	for doc.Kind() == reflect.Pointer {
@@ -82,7 +84,7 @@ func eachField(doc reflect.Type, at string, above []reflect.Type, visit func(pat
 	}
 	above = append(slices.Clone(above), doc)
 	switch {
-	case doc == reflect.TypeFor[time.Time](), doc.Kind() == reflect.Interface, writesItself(doc):
+	case doc == reflect.TypeFor[time.Time](), doc.Kind() == reflect.Interface, doc.Kind() != reflect.Struct && writesItself(doc):
 		visit(at, true)
 	case doc.Kind() == reflect.Map, doc.Kind() == reflect.Slice, doc.Kind() == reflect.Array:
 		eachField(doc.Elem(), below("*"), above, visit)

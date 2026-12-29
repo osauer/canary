@@ -159,7 +159,6 @@ var legacyDaemonPartClockFiles = map[string]bool{
 // shape-debt.txt); TestAllowlistsMatchCurrentDebt locks this map to that
 // section and to its accepted entries.
 var legacyRawSaveFiles = map[string]bool{
-	"internal/daemon/alertshadow/episode_registry.go":   true,
 	"internal/daemon/cash_sweep_preferences.go":         true,
 	"internal/daemon/cash_sweep_trace.go":               true,
 	"internal/daemon/charthistory/save.go":              true,

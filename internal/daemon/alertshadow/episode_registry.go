@@ -56,13 +56,11 @@ const (
 	alertShadowDispositionStale        = "stale"
 	alertShadowDispositionEquivocation = "equivocation"
 
-	// EpisodeIdlePersistInterval bounds SQLite writes while evaluations only
-	// repeat what the registry already holds. Material changes
-	// (alertEpisodeDocumentsMateriallyEqual) persist immediately; the clocks,
-	// cursors and counters of a repeat, and the evidence of an alert that
-	// stands as it stood, stay in memory and flush on this slower cadence. An
-	// orderly stop flushes them (SaveUnsaved), so only a crash may lose up to
-	// one interval of them.
+	// EpisodeIdlePersistInterval is the wait in this kind's save rule
+	// (corestore/save_rules.go), which says what may wait: the clocks, cursors
+	// and counters of an evaluation that repeats what the registry holds, and
+	// the evidence of an alert that stands as it stood. An orderly stop stores
+	// them, so only a crash may lose up to one interval of them.
 	EpisodeIdlePersistInterval = 5 * time.Minute
 )
 
@@ -107,16 +105,18 @@ type EpisodeEvaluation struct {
 // EpisodeRegistry owns producer lifecycle identity and its durable audit.
 // It has no sender, target, page policy, cooldown, or threshold.
 type EpisodeRegistry struct {
-	mu              sync.Mutex
-	core            *corestore.Store
-	revision        int64
-	document        alertEpisodeRegistryDocument
-	persistedDoc    alertEpisodeRegistryDocument
-	lastPersistedAt time.Time
-	// unsaved says the document holds something the store does not.
-	unsaved       bool
+	mu       sync.Mutex
+	core     *corestore.Store
+	revision int64
+	// document is the registry as it stands; the store may hold back what is
+	// new in it.
+	document alertEpisodeRegistryDocument
+	// handedAt is the time the document was last handed to the store at.
+	handedAt      time.Time
 	inactiveLimit int
 }
+
+var _ = corestore.StoredAs[alertEpisodeRegistryDocument](EpisodeRegistryStateKind)
 
 type alertEpisodeRegistryDocument struct {
 	Version                int                                 `json:"version"`
@@ -292,19 +292,6 @@ func (r *EpisodeRegistry) Apply(ctx context.Context, evaluation EpisodeEvaluatio
 		if err != nil {
 			return rpc.AlertCandidateSnapshot{}, err
 		}
-		needsPersist := r.revision == 0 ||
-			r.lastPersistedAt.IsZero() ||
-			evaluation.AsOf.Before(r.lastPersistedAt) ||
-			evaluation.AsOf.Sub(r.lastPersistedAt) >= EpisodeIdlePersistInterval ||
-			!alertEpisodeDocumentsMateriallyEqual(r.persistedDoc, next)
-		if !needsPersist {
-			r.document, r.unsaved = next, true
-			scopeDocument, ok := findAlertEpisodeScope(next.Scopes, evaluation.AuthorityScope)
-			if !ok {
-				return rpc.AlertCandidateSnapshot{}, errors.New("alert episode scope is missing")
-			}
-			return alertEpisodeSnapshot(scopeDocument, evaluation.AsOf)
-		}
 		documentJSON, err := json.Marshal(next)
 		if err != nil {
 			return rpc.AlertCandidateSnapshot{}, fmt.Errorf("encode alert episode registry: %w", err)
@@ -313,7 +300,7 @@ func (r *EpisodeRegistry) Apply(ctx context.Context, evaluation EpisodeEvaluatio
 			ScopeKey: stateio.DaemonStateScope, Kind: EpisodeRegistryStateKind,
 			ExpectedRevision: r.revision, JSON: documentJSON,
 		}
-		saved, err := r.core.CompareAndSwapStateDocument(ctx, update)
+		saved, err := r.core.SaveStateDocument(ctx, evaluation.AsOf, update)
 		if errors.Is(err, corestore.ErrRevisionConflict) {
 			if reloadErr := r.reload(ctx); reloadErr != nil {
 				return rpc.AlertCandidateSnapshot{}, reloadErr
@@ -324,12 +311,10 @@ func (r *EpisodeRegistry) Apply(ctx context.Context, evaluation EpisodeEvaluatio
 			return rpc.AlertCandidateSnapshot{}, fmt.Errorf("persist alert episode registry: %w", err)
 		}
 		r.revision = saved.Revision
-		r.document, r.unsaved = next, false
-		r.persistedDoc = cloneAlertEpisodeRegistryDocument(next)
-		r.lastPersistedAt = evaluation.AsOf.UTC()
+		r.document, r.handedAt = next, evaluation.AsOf
 		scopeDocument, ok := findAlertEpisodeScope(next.Scopes, evaluation.AuthorityScope)
 		if !ok {
-			return rpc.AlertCandidateSnapshot{}, errors.New("persisted alert episode scope is missing")
+			return rpc.AlertCandidateSnapshot{}, errors.New("alert episode scope is missing")
 		}
 		return alertEpisodeSnapshot(scopeDocument, evaluation.AsOf)
 	}
@@ -391,18 +376,18 @@ func (r *EpisodeRegistry) RecordInputDisposition(ctx context.Context, authorityS
 		if err := validateAlertEpisodeRegistryDocument(next, r.inactiveLimit); err != nil {
 			return err
 		}
-		// Keep duplicate-input commissioning counters in memory so idle polling
-		// never triggers a SQLite write; they flush on the next material write
-		// or heartbeat.
-		if disposition == DispositionDuplicate && r.revision > 0 {
-			r.document, r.unsaved = next, true
-			return nil
+		// A duplicate input is counted at the time of the last evaluation, so
+		// idle polling never makes a save due: the count waits for the next
+		// evaluation or the stop. Any other disposition is stored at once.
+		var saveAt time.Time
+		if disposition == DispositionDuplicate {
+			saveAt = r.handedAt
 		}
 		raw, err := json.Marshal(next)
 		if err != nil {
 			return fmt.Errorf("encode alert episode registry disposition: %w", err)
 		}
-		saved, err := r.core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
+		saved, err := r.core.SaveStateDocument(ctx, saveAt, corestore.StateDocumentCAS{
 			ScopeKey: stateio.DaemonStateScope, Kind: EpisodeRegistryStateKind,
 			ExpectedRevision: r.revision, JSON: raw,
 		})
@@ -416,9 +401,10 @@ func (r *EpisodeRegistry) RecordInputDisposition(ctx context.Context, authorityS
 			return fmt.Errorf("persist alert registry input disposition: %w", err)
 		}
 		r.revision = saved.Revision
-		r.document, r.unsaved = next, false
-		r.persistedDoc = cloneAlertEpisodeRegistryDocument(next)
-		r.lastPersistedAt = at.UTC()
+		r.document = next
+		if saved.JSON != nil {
+			r.handedAt = saved.UpdatedAt
+		}
 		return nil
 	}
 	return errors.New("persist alert registry input disposition: repeated revision conflict")
@@ -486,7 +472,7 @@ func (r *EpisodeRegistry) RecordApplyFailure(ctx context.Context, authorityScope
 		if err != nil {
 			return fmt.Errorf("encode alert registry apply failure: %w", err)
 		}
-		saved, err := r.core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
+		saved, err := r.core.SaveStateDocument(ctx, time.Time{}, corestore.StateDocumentCAS{
 			ScopeKey: stateio.DaemonStateScope, Kind: EpisodeRegistryStateKind,
 			ExpectedRevision: r.revision, JSON: raw,
 		})
@@ -500,7 +486,7 @@ func (r *EpisodeRegistry) RecordApplyFailure(ctx context.Context, authorityScope
 			return fmt.Errorf("persist alert registry apply failure: %w", err)
 		}
 		r.revision = saved.Revision
-		r.document, r.unsaved = next, false
+		r.document, r.handedAt = next, saved.UpdatedAt
 		return nil
 	}
 	return errors.New("persist alert registry apply failure: repeated revision conflict")
@@ -551,34 +537,6 @@ func (r *EpisodeRegistry) scopeState(authorityScope string) (alertEpisodeRegistr
 	return cloneAlertEpisodeScopeDocument(scopeDocument), true, nil
 }
 
-// SaveUnsaved stores what the idle pace has held back, so an orderly restart
-// reads the registry exactly as it stood. Only a crash can read it older.
-func (r *EpisodeRegistry) SaveUnsaved(ctx context.Context) error {
-	if r == nil || r.core == nil {
-		return nil
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if !r.unsaved || r.revision == 0 {
-		return nil
-	}
-	raw, err := json.Marshal(r.document)
-	if err != nil {
-		return fmt.Errorf("encode alert episode registry: %w", err)
-	}
-	saved, err := r.core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
-		ScopeKey: stateio.DaemonStateScope, Kind: EpisodeRegistryStateKind,
-		ExpectedRevision: r.revision, JSON: raw,
-	})
-	if err != nil {
-		return fmt.Errorf("persist alert episode registry: %w", err)
-	}
-	r.revision, r.unsaved = saved.Revision, false
-	r.persistedDoc = cloneAlertEpisodeRegistryDocument(r.document)
-	r.lastPersistedAt = r.document.UpdatedAt.UTC()
-	return nil
-}
-
 func (r *EpisodeRegistry) reload(ctx context.Context) error {
 	doc, ok, err := r.core.GetStateDocument(ctx, stateio.DaemonStateScope, EpisodeRegistryStateKind)
 	if err != nil {
@@ -597,61 +555,8 @@ func (r *EpisodeRegistry) reload(ctx context.Context) error {
 		return fmt.Errorf("load alert episode registry revision %d: %w", doc.Revision, err)
 	}
 	r.revision = doc.Revision
-	r.document, r.unsaved = decoded, false
-	r.persistedDoc = cloneAlertEpisodeRegistryDocument(decoded)
-	r.lastPersistedAt = decoded.UpdatedAt.UTC()
+	r.document, r.handedAt = decoded, doc.UpdatedAt
 	return nil
-}
-
-// alertEpisodeDocumentsMateriallyEqual reports whether two registry documents
-// carry identical durable state (scopes, coverage posture, source statuses, and
-// episode records). Observation clocks, input cursors and counters are not
-// material, and neither is LastObservationFingerprint, which hashes those
-// clocks: each field it covers besides them is compared here by itself.
-//
-// An episode's evidence fingerprint is not material either. A producer hashes
-// the figures behind an alert into it, so on an open market it moves with the
-// prices while the alert stands as it stood: same state, severity, occurrence
-// and escalation. Stored at once, it wrote the whole registry up to 90 times
-// an hour. A new, reopened, escalated or recovered alert changes one of the
-// fields compared here and is stored with its evidence.
-func alertEpisodeDocumentsMateriallyEqual(a, b alertEpisodeRegistryDocument) bool {
-	if a.Version != b.Version || a.NextOccurrenceSequence != b.NextOccurrenceSequence || len(a.Scopes) != len(b.Scopes) {
-		return false
-	}
-	for i := range a.Scopes {
-		sa, sb := a.Scopes[i], b.Scopes[i]
-		if sa.AuthorityScope != sb.AuthorityScope ||
-			sa.Coverage.State != sb.Coverage.State ||
-			sa.Coverage.Freshness != sb.Coverage.Freshness ||
-			!slices.Equal(sa.Coverage.ExpectedSources, sb.Coverage.ExpectedSources) ||
-			!slices.Equal(sa.Coverage.CoveredSources, sb.Coverage.CoveredSources) ||
-			len(sa.SourceStates) != len(sb.SourceStates) ||
-			len(sa.Episodes) != len(sb.Episodes) {
-			return false
-		}
-		for j := range sa.SourceStates {
-			xa, xb := sa.SourceStates[j], sb.SourceStates[j]
-			if xa.Source != xb.Source || xa.Status != xb.Status || xa.Reason != xb.Reason ||
-				xa.EvidenceHealth != xb.EvidenceHealth || xa.Covered != xb.Covered {
-				return false
-			}
-		}
-		for j := range sa.Episodes {
-			ea, eb := sa.Episodes[j], sb.Episodes[j]
-			if ea.AuthorityScope != eb.AuthorityScope || ea.EpisodeKey != eb.EpisodeKey || ea.OccurrenceKey != eb.OccurrenceKey ||
-				ea.Source != eb.Source || ea.Kind != eb.Kind || ea.PresentationCode != eb.PresentationCode ||
-				ea.State != eb.State || ea.Severity != eb.Severity ||
-				ea.EvidenceHealth != eb.EvidenceHealth || ea.Destination != eb.Destination ||
-				!ea.StateChangedAt.Equal(eb.StateChangedAt) || ea.PolicyFingerprint != eb.PolicyFingerprint ||
-				ea.ProducerDecisionReason != eb.ProducerDecisionReason || ea.RegistryDecisionReason != eb.RegistryDecisionReason ||
-				ea.LastEscalationFingerprint != eb.LastEscalationFingerprint ||
-				ea.EmitRecovered != eb.EmitRecovered {
-				return false
-			}
-		}
-	}
-	return true
 }
 
 func applyAlertEpisodeEvaluation(base alertEpisodeRegistryDocument, evaluation EpisodeEvaluation, inactiveLimit int) (alertEpisodeRegistryDocument, []alertEpisodeDecision, error) {

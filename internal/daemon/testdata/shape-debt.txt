@@ -80,7 +80,6 @@ rulefacts/names.go 1
 [write]
 
 [save]
-internal/daemon/alertshadow/episode_registry.go 4
 internal/daemon/charthistory/save.go 2
 internal/daemon/core_store_cutover.go 1
 internal/daemon/proposallog/store.go 3
