@@ -4,4 +4,6 @@
 // X is a stand-in command.
 package main
 
-func main() {}
+import "github.com/osauer/canary/v5/pkg/ibkr"
+
+func main() { new(ibkr.Connector).SaveChartCache() }

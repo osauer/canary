@@ -21,6 +21,9 @@
 //	            for by whoever holds that field, and one that closes or sends
 //	            on a channel its starter receives from is waited for there
 //	write       a part calls a method that sends the broker an order
+//	save        a file outside the store writes a stored document by a raw
+//	            write call instead of Store.SaveStateDocument; this one counts
+//	            all of internal, cmd and pkg, and canaryvet names a new file
 //	forward     a declaration only renames or passes on what a part exports
 //	surface     a part exports a function, constant or variable that no other
 //	            package uses, its tests included, or a signature with a type
@@ -82,11 +85,15 @@ const (
 )
 
 // sections are the list's sections in the order they are written.
-var sections = []string{"edge", "doc", "fanout", "misplaced", "global", "clock", "goroutine", "write", "forward", "surface", "total", "lock"}
+var sections = []string{"edge", "doc", "fanout", "misplaced", "global", "clock", "goroutine", "write", "save", "forward", "surface", "total", "lock"}
 
 // brokerWrite matches the connector methods that place, cancel, stage or
 // preview an order; scripts/test-sim-scope.sh uses the same names.
 var brokerWrite = regexp.MustCompile(`^(Submit(Paper)?Order|Cancel(Paper)?Order|StageOrder|PlaceOrder|PreviewOrderWhatIf)`)
+
+// rawSave matches the store's unconditional document writes; tools/canaryvet
+// uses the same names.
+var rawSave = regexp.MustCompile(`^(CompareAndSwapStateDocument(With(Events|Observations|BoundObservations))?|AppendEventsAtStateRevision|SaveChartCache|SaveSetupCoverage)$`)
 
 func main() {
 	root := flag.String("C", "..", "Canary repository root")
@@ -317,6 +324,7 @@ func analyse(root string, pkgs []*packages.Package, used map[export]bool, rootIm
 		d.add("lock", e, 1)
 	}
 	for _, p := range pkgs {
+		rawSaves(p, d)
 		name, part := strings.CutPrefix(p.PkgPath, rootPath+"/")
 		importer := name
 		if !part {
@@ -1004,6 +1012,20 @@ func brokerWrites(p *packages.Package, name string, d debt) {
 	for id, o := range p.TypesInfo.Uses {
 		if fn, ok := o.(*types.Func); ok && brokerWrite.MatchString(fn.Name()) && fn.Type().(*types.Signature).Recv() != nil {
 			d.add("write", name+" calls "+fn.Name()+" in "+where(p, id.Pos()), 1)
+		}
+	}
+}
+
+// rawSaves counts the raw document writes of a package outside the store, by
+// file from the repository root.
+func rawSaves(p *packages.Package, d debt) {
+	if p.PkgPath == rootPath+"/corestore" {
+		return
+	}
+	for id, o := range p.TypesInfo.Uses {
+		if fn, ok := o.(*types.Func); ok && rawSave.MatchString(fn.Name()) && fn.Type().(*types.Signature).Recv() != nil {
+			file := filepath.Base(p.Fset.Position(id.Pos()).Filename)
+			d.add("save", strings.TrimPrefix(p.PkgPath, module+"/")+"/"+file, 1)
 		}
 	}
 }

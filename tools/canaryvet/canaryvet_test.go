@@ -108,6 +108,65 @@ func BadCalls(ctx context.Context, c *rpc.Client) {
 	)
 }
 
+// A stored document is written through the save function. Only the listed
+// files still make the raw call, through the store or an interface of it.
+func TestARawSaveIsRefused(t *testing.T) {
+	runFixture(t, vetrules.Layers(canaryConfig, canaryLayers()), map[string]string{
+		"src/canary.test/internal/daemon/corestore/state.go": `package corestore
+
+type Store struct{}
+
+func (s *Store) CompareAndSwapStateDocument(doc string) error { return nil }
+
+func (s *Store) CompareAndSwapStateDocumentWithEvents(doc string, events []string) error { return nil }
+
+func (s *Store) SaveStateDocument(doc string) error { return s.CompareAndSwapStateDocument(doc) }
+`,
+		"src/canary.test/internal/daemon/newpart/store.go": `package newpart
+
+import "canary.test/internal/daemon/corestore"
+
+type states interface {
+	CompareAndSwapStateDocument(doc string) error
+}
+
+func Good(s *corestore.Store) error { return s.SaveStateDocument("{}") }
+
+func Raw(s *corestore.Store) error {
+	return s.CompareAndSwapStateDocument("{}") // want "internal/daemon/newpart references method CompareAndSwapStateDocument; it writes whether or not anything changed; call corestore.Store.SaveStateDocument"
+}
+
+func ThroughAnInterface(s states) error {
+	return s.CompareAndSwapStateDocument("{}") // want "call corestore.Store.SaveStateDocument"
+}
+
+func Passed(s *corestore.Store) func(string) error {
+	return s.CompareAndSwapStateDocument // want "call corestore.Store.SaveStateDocument"
+}
+
+func WithEvents(s *corestore.Store) error {
+	return s.CompareAndSwapStateDocumentWithEvents("{}", nil) // want "for an event or observation that must land with the document"
+}
+`,
+		"src/canary.test/internal/daemon/newpart/store_test.go": `package newpart
+
+import "canary.test/internal/daemon/corestore"
+
+func plant(s *corestore.Store) error { return s.CompareAndSwapStateDocument("{}") }
+`,
+		"src/canary.test/internal/daemon/watchlist.go": `package daemon
+
+import "canary.test/internal/daemon/corestore"
+
+func listed(s *corestore.Store) error { return s.CompareAndSwapStateDocument("{}") }
+`,
+	},
+		"canary.test/internal/daemon/corestore",
+		"canary.test/internal/daemon/newpart",
+		"canary.test/internal/daemon",
+	)
+}
+
 func TestCanaryBoundVetrules(t *testing.T) {
 	runFixture(t, vetrules.CheckLocks(canaryConfig, "internal/daemon/"), map[string]string{
 		"src/canary.test/internal/daemon/autopart/store.go": `package autopart
@@ -254,7 +313,7 @@ func TestAllowlistsMatchCurrentDebt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read shape-debt.txt: %v", err)
 	}
-	shapeClockFiles := map[string]bool{}
+	shapeClockFiles, shapeSaveFiles := map[string]bool{}, map[string]bool{}
 	section := ""
 	for line := range strings.SplitSeq(string(raw), "\n") {
 		line = strings.TrimSpace(line)
@@ -265,10 +324,27 @@ func TestAllowlistsMatchCurrentDebt(t *testing.T) {
 			section = line[1 : len(line)-1]
 			continue
 		}
-		if section == "clock" {
-			fields := strings.Fields(line)
-			if len(fields) >= 1 && strings.Contains(fields[0], "/") {
-				shapeClockFiles[fields[0]] = true
+		in := section
+		if section == "accepted" {
+			in, line, _ = strings.Cut(line, ": ")
+		}
+		file, _, _ := strings.Cut(line, " ")
+		switch {
+		case section == "clock" && strings.Contains(file, "/"):
+			shapeClockFiles[file] = true
+		case in == "save":
+			shapeSaveFiles[file] = true
+		}
+	}
+	if !maps.Equal(legacyRawSaveFiles, shapeSaveFiles) {
+		for f := range legacyRawSaveFiles {
+			if !shapeSaveFiles[f] {
+				t.Errorf("legacyRawSaveFiles contains %q, which is no longer in shape-debt.txt [save]", f)
+			}
+		}
+		for f := range shapeSaveFiles {
+			if !legacyRawSaveFiles[f] {
+				t.Errorf("shape-debt.txt [save] contains %q missing from legacyRawSaveFiles", f)
 			}
 		}
 	}

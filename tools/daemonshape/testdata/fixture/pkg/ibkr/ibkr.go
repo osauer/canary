@@ -9,3 +9,6 @@ type Connector struct{}
 
 // SubmitOrder sends one.
 func (*Connector) SubmitOrder() {}
+
+// SaveChartCache is named as one of the store's raw writes.
+func (*Connector) SaveChartCache() {}

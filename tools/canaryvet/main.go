@@ -8,6 +8,9 @@
 package main
 
 import (
+	"maps"
+	"slices"
+
 	"github.com/osauer/vetrules"
 	"golang.org/x/tools/go/analysis/unitchecker"
 )
@@ -151,6 +154,63 @@ var legacyDaemonPartClockFiles = map[string]bool{
 	"rulefacts/names.go":             true,
 }
 
+// legacyRawSaveFiles are the files that still write a stored document by a raw
+// store call. tools/daemonshape ratchets the calls in each down ([save] in
+// shape-debt.txt); TestAllowlistsMatchCurrentDebt locks this map to that
+// section and to its accepted entries.
+var legacyRawSaveFiles = map[string]bool{
+	"internal/breadth/spx/members.go":                      true,
+	"internal/breadth/spx/store.go":                        true,
+	"internal/daemon/accountday/close.go":                  true,
+	"internal/daemon/accountday/feed.go":                   true,
+	"internal/daemon/accountday/samples.go":                true,
+	"internal/daemon/alertshadow/episode_registry.go":      true,
+	"internal/daemon/broker_permissions.go":                true,
+	"internal/daemon/cash_sweep_preferences.go":            true,
+	"internal/daemon/cash_sweep_trace.go":                  true,
+	"internal/daemon/cashplan/fees.go":                     true,
+	"internal/daemon/charthistory/store.go":                true,
+	"internal/daemon/closeseries/store.go":                 true,
+	"internal/daemon/core_resolve.go":                      true,
+	"internal/daemon/core_store_cutover.go":                true,
+	"internal/daemon/desk_authority.go":                    true,
+	"internal/daemon/earnings/store.go":                    true,
+	"internal/daemon/earnings/terminal.go":                 true,
+	"internal/daemon/edge_authority.go":                    true,
+	"internal/daemon/edge_forward_tests.go":                true,
+	"internal/daemon/edge_levels.go":                       true,
+	"internal/daemon/edge_session_stamps.go":               true,
+	"internal/daemon/exercise_reconcile.go":                true,
+	"internal/daemon/exercise_release.go":                  true,
+	"internal/daemon/flexstatements/check.go":              true,
+	"internal/daemon/holding_locks.go":                     true,
+	"internal/daemon/mandate_episode.go":                   true,
+	"internal/daemon/mandate_status.go":                    true,
+	"internal/daemon/marketevents/fee_rate_store.go":       true,
+	"internal/daemon/marketevents/store.go":                true,
+	"internal/daemon/markettape/archive.go":                true,
+	"internal/daemon/order_staging_store.go":               true,
+	"internal/daemon/platform_settings.go":                 true,
+	"internal/daemon/policy_files_start.go":                true,
+	"internal/daemon/proposal_automatic.go":                true,
+	"internal/daemon/proposal_currency_leveling_bundle.go": true,
+	"internal/daemon/proposal_prepared.go":                 true,
+	"internal/daemon/proposal_queue.go":                    true,
+	"internal/daemon/proposallog/store.go":                 true,
+	"internal/daemon/push_delivery_proof.go":               true,
+	"internal/daemon/regime_projection_recovery.go":        true,
+	"internal/daemon/regimecore/decision_projection.go":    true,
+	"internal/daemon/regimecore/snapshot_cache.go":         true,
+	"internal/daemon/replay_history.go":                    true,
+	"internal/daemon/riskcapital/nudge_store.go":           true,
+	"internal/daemon/riskcapital/risk_capital_state.go":    true,
+	"internal/daemon/setuprecord/coverage.go":              true,
+	"internal/daemon/setuprecord/markouts.go":              true,
+	"internal/daemon/stateio/stateio.go":                   true,
+	"internal/daemon/strategy_target.go":                   true,
+	"internal/daemon/watchlist.go":                         true,
+}
+
 func canaryClockRules() vetrules.ClockRules {
 	pkgs := make([]string, 0, len(pureCorePackages)+1)
 	pkgs = append(pkgs, pureCorePackages...)
@@ -170,6 +230,7 @@ func canaryLayers() vetrules.LayerRules {
 	verdictCallers := make([]string, 0, len(pureCorePackages)+2)
 	verdictCallers = append(verdictCallers, "internal/daemon/...", "regimelab/...")
 	verdictCallers = append(verdictCallers, pureCorePackages...)
+	rawSavers := append([]string{"internal/daemon/corestore"}, slices.Sorted(maps.Keys(legacyRawSaveFiles))...)
 	const verdictMsg = "readers must fetch the daemon's computed verdict over RPC instead of evaluating locally"
 
 	return vetrules.LayerRules{
@@ -251,6 +312,16 @@ func canaryLayers() vetrules.LayerRules {
 				ForbidIn:        []string{"internal/broker/...", "pkg/futu"},
 				ForbidDeclareIn: []string{"pkg/futu"},
 				Message:         "read-only broker surface must not declare or reference broker write methods",
+			},
+			{
+				MethodPattern: `^(CompareAndSwapStateDocument|SaveChartCache|SaveSetupCoverage)$`,
+				AllowIn:       rawSavers,
+				Message:       "it writes whether or not anything changed; call corestore.Store.SaveStateDocument and declare the kind's rule in internal/daemon/corestore/save_rules.go",
+			},
+			{
+				MethodPattern: `^(CompareAndSwapStateDocumentWith(Events|Observations|BoundObservations)|AppendEventsAtStateRevision)$`,
+				AllowIn:       rawSavers,
+				Message:       "it writes whether or not anything changed; call corestore.Store.SaveStateDocument, or, for an event or observation that must land with the document, list the file with that reason (internal-docs/guides/daemon-shape.md)",
 			},
 		},
 	}

@@ -40,6 +40,7 @@ func TestAnalyseFindsEachBreach(t *testing.T) {
 		"clock":     {"mute/mute.go": 1},
 		"goroutine": {"reach.go": 1, "mute/mute.go": 1},
 		"write":     {"mute calls SubmitOrder in mute/mute.go": 1},
+		"save":      {"cmd/x/main.go": 1, "internal/daemon/mute/mute.go": 1},
 		"forward":   {"limit in server.go": 1, "twice in server.go": 1},
 		"surface":   {"NewBox in good/good.go": 1, "Reveal in mute/mute.go": 1, "Reveal has a hidden type in mute/mute.go": 1, "Send in mute/mute.go": 1, "Count in mute/mute.go": 1, "UnusedExportedType in mute/mute.go": 1},
 	}

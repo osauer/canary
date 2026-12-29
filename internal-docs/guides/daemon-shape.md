@@ -29,6 +29,7 @@ The root is `internal/daemon` itself. A part is a package below it.
 | **Locks are taken in one order.** Which lock may be taken while another is held—walked over each function's control-flow graph—stands in the list. A new pair is read before it is accepted, and a circle always fails. | `lock` |
 | **Background work has an owner** that can stop it and that waits for it at shutdown. Start it with the owner's `sync.WaitGroup.Go`, never with a bare `go` statement. | `goroutine` |
 | **Only the root sends orders.** A part calls no method that places, cancels, stages or previews one. | `write` |
+| **A stored document is written by `Store.SaveStateDocument`.** Whether a save reaches the disk is declared once for each stored kind in `internal/daemon/corestore/save_rules.go`, never decided by the caller. The raw calls (`CompareAndSwapStateDocument` and its variants, `AppendEventsAtStateRevision`, `SaveChartCache`, `SaveSetupCoverage`) write every time; `canaryvet` refuses them in a file that is not listed, anywhere in the repository, and `[save]` counts those that are left. | `save` + `canaryvet` (`archlayer`) |
 | **No pass-through code.** A move leaves no alias, constant or function behind that only repeats what a part exports. | `forward` |
 
 ## Repository-wide anti-entropy rules (`tools/canaryvet`)
@@ -71,6 +72,10 @@ five of its findings are right, judged by readers who do not know what it says;
 a rule that misses that bar is taken out and left to review. An empty list is
 worth nothing if the code got worse on the way. So do not add a `Server`
 parameter, split a file or hide a lock to satisfy the check.
+
+A new file that must land an event or observation together with its document is
+such a case for `[save]`: list it in `[accepted]` with that reason, and in
+`legacyRawSaveFiles` in `tools/canaryvet/main.go`.
 
 ## What stays in the root
 

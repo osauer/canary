@@ -25,11 +25,12 @@ func Reveal() []*secret {
 	return nil
 }
 
-// Send breaks three rules: it has no package comment above it, it changes a
-// package variable and it sends an order.
+// Send breaks four rules: it has no package comment above it, it changes a
+// package variable, it sends an order and it makes a raw save.
 func Send(c *ibkr.Connector) {
 	last = good.Twice(last)
 	c.SubmitOrder()
+	c.SaveChartCache()
 }
 
 var calls int64
