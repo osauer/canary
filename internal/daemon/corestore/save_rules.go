@@ -32,7 +32,9 @@ var saveRules = map[string]saveRule{
 	// and the journal, which keeps it, records a waiting order's unchanged
 	// answer every five minutes; what an order event changes here (the open
 	// orders, a holding, a blocker) is a change of its own. So is the account
-	// value and the order cap beside nlv_as_of.
+	// value and the order cap beside nlv_as_of. A preview sets checked_at of the
+	// permission it shows; the permission's own document keeps that time, and
+	// what the preview changes about the permission is a change here.
 	//
 	// After a crash these are up to the wait too old until the first refresh,
 	// which replaces them all. Nothing is decided on them before it: the app
@@ -45,11 +47,13 @@ var saveRules = map[string]saveRule{
 		"policy_status.last_checked_at",
 		"trading.last_order_event",
 		"trading.order_limits.nlv_as_of",
+		"trading.broker_permissions.*.checked_at",
 		"status.as_of",
 		"status.policy.loaded_at",
 		"status.policy.last_checked_at",
 		"status.trading.last_order_event",
 		"status.trading.order_limits.nlv_as_of",
+		"status.trading.broker_permissions.*.checked_at",
 	}},
 	// The writer (regimecore) still makes the raw call.
 	"regime_snapshot.current.v1": {everyCall: "the stored time says how fresh the regime is, and each revision is one publication that its projections are bound to"},

@@ -18,12 +18,14 @@ import (
 
 // opportunitiesReadAt is one refresh of an unchanged list: every clock the
 // refresh sets stands at at, the order journal has recorded a waiting order's
-// unchanged answer again, and nothing else differs from the refresh before.
+// unchanged answer again, a preview has shown an unchanged permission again,
+// and nothing else differs from the refresh before.
 func opportunitiesReadAt(at time.Time) rpc.OpportunitySnapshot {
 	policy := rpc.OpportunityPolicyStatus{Status: rpc.OpportunityPolicyStatusActive, PolicyID: "p", PolicyVersion: 3, LoadedAt: at, LastCheckedAt: at}
 	trading := func() rpc.TradingStatus {
 		return rpc.TradingStatus{Mode: "live", CanPreview: true, OpenOrders: 1, LastOrderEvent: "status-updated synthetic at " + at.Format(time.RFC3339),
-			OrderLimits: &risk.OrderLimitsInForce{Complete: true, NLVBase: new(100_000.0), NLVAsOf: at, CapBase: 5_000}}
+			OrderLimits:       &risk.OrderLimitsInForce{Complete: true, NLVBase: new(100_000.0), NLVAsOf: at, CapBase: 5_000},
+			BrokerPermissions: []rpc.BrokerPermission{{Class: rpc.BrokerPermissionOptions, State: rpc.BrokerPermissionEnabled, CheckedAt: at, Source: brokerPermissionSourcePreview}}}
 	}
 	return rpc.OpportunitySnapshot{
 		Kind: rpc.OpportunitySnapshotKind, SchemaVersion: rpc.OpportunitySnapshotSchemaVersion, AsOf: at, Revision: "list-1",
@@ -105,8 +107,11 @@ func TestOpportunitiesAreStoredForAChangeAndNotForAnotherReading(t *testing.T) {
 		"the account value": func(s *rpc.OpportunitySnapshot) { s.Trading.OrderLimits.NLVBase = new(99_000.0) },
 		"the order cap":     func(s *rpc.OpportunitySnapshot) { s.Status.Trading.OrderLimits.CapBase = 4_000 },
 		"an open order":     func(s *rpc.OpportunitySnapshot) { s.Trading.OpenOrders = 2 },
-		"the freeze":        func(s *rpc.OpportunitySnapshot) { s.Trading.Freeze = true },
-		"the policy":        func(s *rpc.OpportunitySnapshot) { s.PolicyStatus.PolicyVersion = 4 },
+		"a permission": func(s *rpc.OpportunitySnapshot) {
+			s.Trading.BrokerPermissions[0].State = rpc.BrokerPermissionNotEnabled
+		},
+		"the freeze": func(s *rpc.OpportunitySnapshot) { s.Trading.Freeze = true },
+		"the policy": func(s *rpc.OpportunitySnapshot) { s.PolicyStatus.PolicyVersion = 4 },
 		"a policy that broke": func(s *rpc.OpportunitySnapshot) {
 			s.Status.Policy.Status = rpc.OpportunityPolicyStatusError
 		},
