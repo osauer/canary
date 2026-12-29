@@ -69,7 +69,9 @@ wait.
 | When | Run |
 | --- | --- |
 | While iterating on Go | `make check-fast` |
-| Before a commit | `make check`: every Go test leg CI runs, and the simulator tier when the order path changed |
+| Before landing a change that can break only what its own tests cover: a log or CLI wording, a comment, a test, a tool under `internal/cmd` or `tools` | `make check-fast`, then `go test` on each package touched, in both builds where it has trading files |
+| Before landing any other change | `make check`: every Go test leg CI runs, and the simulator tier when the order path changed |
+| Orders, risk rules, policy, an RPC contract, or anything you are unsure of | `make check`, never the fast tier |
 | Process lifetime, recovery, authentication, stored state or the app | `make test` instead: `check` plus the integration, store-compatibility and browser legs |
 | Markdown only | `make account-data-check` and the documentation gates the change touches |
 | A new order shape, or a change to what Canary sends the broker | also a scenario in the [simulator tier](internal-docs/guides/tws-simulator.md) |
@@ -78,6 +80,10 @@ wait.
 | Before installing a build that changes stored state | `make store-compat-check STORE_COMPAT_PREVIOUS=<the running build's commit>` |
 | Before deleting a safety test | `make regression-spine-check` |
 
+- Pick the tier by what the change can break, not by its size, and say in
+  one line which you picked and why. The fast tier is safe to land on because
+  hosted CI runs `make check` on every push and a release runs the full gate
+  on its final commit; neither excuses a wrong pick on the order path.
 - A change is done when the [canary-verify](.agents/skills/canary-verify/SKILL.md)
   skill has run it from this tree and tried one case that must fail.
 - A schema bump is one-way; adding its version to `oneWaySchemaUpgrades` in
