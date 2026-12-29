@@ -730,7 +730,21 @@ func (s *Server) startWorkReadings(ctx context.Context) {
 		s.storage.workLog.WatchDiskReports(worklist.DefaultDiskReportDir(), filepath.Base(exe))
 	}
 	s.bgWG.Go(func() {
-		s.takeWorkReading(ctx, true)
+		// The summary goes to the log at the first reading that has a window
+		// and once a day after it, so that the log says what was saved to
+		// someone who never asks for the list.
+		var summarised time.Time
+		reading := func() {
+			list := s.takeWorkReading(ctx, true)
+			if list == nil || !summarised.IsZero() && list.AsOf.Sub(summarised) < worklist.SummaryEvery {
+				return
+			}
+			if line := worklist.Summary(*list); line != "" {
+				s.logger.Infof("%s", line)
+				summarised = list.AsOf
+			}
+		}
+		reading()
 		ticker := time.NewTicker(worklist.Every)
 		defer ticker.Stop()
 		for {
@@ -738,7 +752,7 @@ func (s *Server) startWorkReadings(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				s.takeWorkReading(ctx, true)
+				reading()
 			}
 		}
 	})
