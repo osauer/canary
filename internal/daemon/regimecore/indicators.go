@@ -243,9 +243,12 @@ func (vixTermStreaks) Fresh(res *rpc.RegimeSnapshotResult, _ time.Time) bool {
 	return res.VIXTermStructure.Status == rpc.RegimeStatusOK
 }
 
-// Cboe keeps publishing VIX3M for a quarter hour past the equity close, so the
-// dissemination window runs 09:31 to close+15m.
-const vix3mDisseminationTail = 15 * time.Minute
+// Cboe publishes VIX3M from a minute after the options open, which is 09:31 ET
+// on every official session, and for a quarter hour past the equity close.
+const (
+	vix3mFirstPublication  = time.Minute
+	vix3mDisseminationTail = 15 * time.Minute
+)
 
 // vix3mCrossSourceTolerance is how far the broker's VIX3M may sit from Cboe's
 // published close for the same session before the leg is called stuck, in index
@@ -257,11 +260,11 @@ const vix3mCrossSourceTolerance = 0.25
 
 // vix3mWindow is the single definition of one session's VIX3M publication
 // window. Every VIX3M schedule question — cadence class, honest age, carry
-// bound — resolves through it.
+// bound — resolves through it. It is measured from the session's own open: a
+// simulated session opens at any hour, in the machine's zone, where 09:31 on
+// the clock says nothing about it.
 func vix3mWindow(session marketcal.Session) (start, end time.Time) {
-	open := session.Open
-	start = time.Date(open.Year(), open.Month(), open.Day(), 9, 31, 0, 0, open.Location())
-	return start, session.Close.Add(vix3mDisseminationTail)
+	return session.Open.Add(vix3mFirstPublication), session.Close.Add(vix3mDisseminationTail)
 }
 
 // VIX3MDisseminating reports whether VIX3M is being published at nowNY.
