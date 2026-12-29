@@ -36,7 +36,13 @@ import (
 //
 // The counters are the store's own (the commit number, each document's
 // revision, the rows of the append-only tables), so a build that knows
-// nothing of this comparison is measured like any other.
+// nothing of this comparison is measured like any other. Only the split of
+// the quiet stretch by type comes from the daemon's work list, because the
+// stopped store no longer says when a save happened.
+//
+// What moved between the two builds is a report. The candidate's quiet
+// stretch is also held to a limit per stored type (limits.go), and that
+// fails the run: waste both builds share shows in no comparison.
 //
 // What it does not show: work on an interval longer than the run, anything
 // the simulator switches off (the public calendar and macro sources), and a
@@ -53,6 +59,7 @@ type workMeters struct {
 	label       string
 	commits     [2]int64 // after the start and the busy stretch, and at the end
 	types       map[string][2]int64
+	quiet       map[string]int64 // saves and rows of the quiet stretch; nil from a build without a work list
 	databaseKB  int64
 	cpu         time.Duration
 	peakMemoryK int64
@@ -65,11 +72,23 @@ type workMeters struct {
 // most one comparison in ten.
 const workRuns = 3
 
+// workBusy and workQuiet are how long the script's two stretches last. The
+// limits on the quiet one are counts over exactly this script.
+const (
+	workBusy  = 3 * time.Minute
+	workQuiet = 3 * time.Minute
+)
+
 // workProcesses are the comparison's daemons; a gate cut short kills them.
 var workProcesses [2 * workRuns]atomic.Pointer[os.Process]
 
 func runWork(previous, candidate string, busy, quiet time.Duration, raw string, keep bool) error {
-	previous, err := previousRevision(previous, candidate)
+	// A file that cannot be read fails here, not after the runs.
+	limits, err := parseQuietLimits(quietLimitsFile)
+	if err != nil {
+		return err
+	}
+	previous, err = previousRevision(previous, candidate)
 	if err != nil {
 		return err
 	}
@@ -109,7 +128,14 @@ func runWork(previous, candidate string, busy, quiet time.Duration, raw string, 
 		return err
 	}
 	printWork(meters[0][:], meters[1][:])
-	return writeRawWork(raw, meters)
+	if err := writeRawWork(raw, meters); err != nil {
+		return err
+	}
+	if busy != workBusy || quiet != workQuiet {
+		fmt.Printf("work-compare: the limits of quiet-limits.txt count for %s busy and %s quiet; this run is not judged\n", workBusy, workQuiet)
+		return nil
+	}
+	return checkQuiet(limits, meters[1][:])
 }
 
 // writeRawWork keeps every run's counts in a file, for a reader who wants to
@@ -122,11 +148,12 @@ func writeRawWork(path string, meters [2][workRuns]workMeters) error {
 		Build   string           `json:"build"`
 		Commits [2]int64         `json:"commits"`
 		Types   map[string]int64 `json:"types"`
+		Quiet   map[string]int64 `json:"quiet,omitempty"`
 	}
 	var runs []run
 	for _, build := range meters {
 		for _, m := range build {
-			r := run{Build: m.label, Commits: m.commits, Types: map[string]int64{}}
+			r := run{Build: m.label, Commits: m.commits, Types: map[string]int64{}, Quiet: m.quiet}
 			for name, v := range m.types {
 				r.Types[name] = v[0]
 			}
@@ -208,6 +235,10 @@ func workRun(bin, stack string, busy, quiet time.Duration, slot *atomic.Pointer[
 	if out.commits[0], err = commitNumber(head); err != nil {
 		return fail(err)
 	}
+	before, err := workSoFar(socket)
+	if err != nil {
+		return fail(err)
+	}
 
 	// Quiet: the markets are closed, the price stands still and nobody asks.
 	if err := errors.Join(ctl("session", "us_equity", "closed"), ctl("session", "us_options", "closed"), ctl("feed", "SYNA", "corrected-frozen")); err != nil {
@@ -221,6 +252,11 @@ func workRun(bin, stack string, busy, quiet time.Duration, slot *atomic.Pointer[
 	if out.commits[1], err = commitNumber(head); err != nil {
 		return fail(err)
 	}
+	after, err := workSoFar(socket)
+	if err != nil {
+		return fail(err)
+	}
+	out.quiet = quietWork(before, after)
 	stop()
 	if state := cmd.ProcessState; state != nil {
 		out.cpu = state.UserTime() + state.SystemTime()
@@ -270,6 +306,58 @@ func clientReads(socket string) error {
 	var account rpc.AccountResult
 	var positions rpc.PositionsResult
 	return errors.Join(rpc.Call(ctx, conn, api.AccountSummary, rpc.AccountSummaryParams{}, &account), rpc.Call(ctx, conn, api.PositionsList, rpc.PositionsListParams{}, &positions))
+}
+
+// workSoFar asks the daemon's own work list what it has saved per stored type
+// since its first reading, taken at the start. It answers nil for a build
+// that keeps no list. The store cannot be read from outside while the daemon
+// runs, and the stopped store no longer says in which stretch a save fell.
+func workSoFar(socket string) (map[string]int64, error) {
+	conn, err := dial.Connect(socket)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	var health rpc.HealthResult
+	if err := rpc.Call(ctx, conn, api.StatusHealth, rpc.HealthParams{Work: true}, &health); err != nil {
+		return nil, fmt.Errorf("read the work list: %w", err)
+	}
+	if health.Work == nil || health.Work.Day == nil {
+		return nil, nil
+	}
+	saved := map[string]int64{}
+	for _, t := range health.Work.Types {
+		saved[workTypeName(t)] = t.Day.Count
+	}
+	return saved, nil
+}
+
+// workTypeName names a type as readStoredWork does.
+func workTypeName(t rpc.WorkType) string {
+	switch t.Source {
+	case rpc.WorkSourceDocument:
+		return t.Name
+	case rpc.WorkSourceObservation:
+		return t.Name + " (record)"
+	}
+	return t.Name + " (" + t.Source + ")"
+}
+
+// quietWork is what was saved between two readings of the work list, the
+// types that saved nothing left out; nil when either reading is missing.
+func quietWork(before, after map[string]int64) map[string]int64 {
+	if before == nil || after == nil {
+		return nil
+	}
+	saved := map[string]int64{}
+	for name, n := range after {
+		if n > before[name] {
+			saved[name] = n - before[name]
+		}
+	}
+	return saved
 }
 
 // commitNumber reads the store's commit counter from the watermark file the

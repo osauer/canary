@@ -46,7 +46,8 @@
 //	go run ./internal/cmd/store-compat [-previous REV] [-candidate REV] [-keep]
 //
 // With -work it runs no store check. It reports what the two builds save and
-// use over one scripted day instead (work.go):
+// use over one scripted day instead (work.go), and fails when the candidate
+// saves more than quiet-limits.txt allows while nothing happens (limits.go):
 //
 //	go run ./internal/cmd/store-compat -work [-previous REV] [-candidate REV] [-busy 3m] [-quiet 3m] [-raw FILE]
 package main
@@ -100,8 +101,8 @@ func main() {
 	candidate := flag.String("candidate", "", "the candidate's revision (default: the working tree)")
 	keep := flag.Bool("keep", false, "keep the scratch directory")
 	work := flag.Bool("work", false, "compare what the two builds save and use over one scripted day, each on a store of its own, and run no store check")
-	busy := flag.Duration("busy", 3*time.Minute, "with -work: how long the market is open and busy")
-	quiet := flag.Duration("quiet", 3*time.Minute, "with -work: how long the market is closed and quiet")
+	busy := flag.Duration("busy", workBusy, "with -work: how long the market is open and busy; the limits are judged at the default only")
+	quiet := flag.Duration("quiet", workQuiet, "with -work: how long the market is closed and quiet; the limits are judged at the default only")
 	raw := flag.String("raw", "", "with -work: also write every run's counts to this file as JSON")
 	flag.Parse()
 	// A gate that is cut short leaves no daemon running and no scratch

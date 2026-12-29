@@ -93,7 +93,7 @@ last tag of that major, before its first fix:
 - `make release-candidate` gets a commit there, from a worktree of the same
   name. It fast-forward-pushes HEAD only after the privacy scan and the local
   checks have passed on it (stamps, changelog, site, membership refresh,
-  plugin, spine contract, simulator tier), so a failed check leaves nothing on
+  plugin, spine contract, simulator tier, quiet-save limits), so a failed check leaves nothing on
   the public branch; then it waits for hosted CI. Fix a red run with a new
   commit and run it again. Never push the release branch by hand instead: only
   this target scans before the first push. Dirty files and
@@ -193,13 +193,28 @@ equal the target:
   rolled back: the check fails unless the owner has accepted the version as
   one-way (`oneWaySchemaUpgrades`), and its OK line then says so. Run it by hand first when the
   release changes what the daemon stores.
-- Run `make work-compare` on the candidate and read it: the previous release
-  and the candidate go through one scripted day on the simulator, three
-  times each, and every stored type one of them saves more or less often is
-  marked. Explain or fix each `MORE` before the release. It reports and
-  stops nothing. It cannot see work on an interval longer than its six
-  minutes, the public calendar and macro sources (the simulator switches
-  them off) or a store that has grown for months.
+- `make work-compare` takes the previous release and the candidate through
+  one scripted day on the simulator, three times each: a busy stretch, then a
+  quiet one with the markets closed and nobody asking. The candidate and the
+  release both run it, about seven minutes each time. Run it by hand first
+  when the release changes what the daemon stores.
+  - It blocks when any run of the candidate saves a stored type more often in
+    the quiet stretch than `internal/cmd/store-compat/quiet-limits.txt`
+    allows; a type not listed there may save nothing. The failure names the
+    type, its limit and the count of each run. Clear it by fixing the save,
+    or by changing the file with the reason in the same commit. The limits
+    only go down otherwise: when it says that one can be lowered, lower it
+    unless its comment says that the count varies.
+  - It reports, and stops nothing on, each stored type one build saves more
+    or less often than the other. Explain or fix each `MORE` before the
+    release.
+  - It cannot see work on an interval longer than its six minutes, the public
+    calendar and macro sources (the simulator switches them off) or a store
+    that has grown for months.
+  - Sessions are simulated but the hour is the machine's, and a count can
+    follow it. On a breach in a type the release did not touch, first
+    run `go run ./internal/cmd/store-compat -work -candidate <earlier commit>`
+    at the same hour: a breach there too is not the release's.
 - Read what the running daemon saved: `canary status --details`. Explain or
   fix what does not fit the activity beside it, such as a type saved
   thousands of times with no order sent and the market closed.
@@ -263,7 +278,7 @@ push, `release-auth-preflight`, `changelog-lint`, `release-site-check`,
 `daemon-shape-check`,
 `futu-proto-check`, `ci-gate-scope-check`, `changelog-check`,
 `test-sim-scope-check`, and `docs-html-check` into a temporary directory),
-`test-sim`. The candidate then pushes the commit and runs `release-ci-wait`.
+`test-sim`, `work-compare`. The candidate then pushes the commit and runs `release-ci-wait`.
 The release, which began by requiring that push and that result, goes on with
 `store-compat-check`, build, `release-ci-wait`, a local tag, artifact assembly, `release-ci-wait`
 again, an atomic push of the branch and tag, the plugin tag, a staged draft

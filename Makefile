@@ -315,11 +315,12 @@ test: ## Full gate: check + render + pkg, support, and daemon/integration tests 
 # running build's commit: make store-compat-check
 # STORE_COMPAT_PREVIOUS=<commit>. The release body sets it empty: its
 # baseline is the previous release.
-work-compare: ## Report what the previous release and the candidate save and use over one scripted day (canary-sim, hermetic; WORK_COMPARE_PREVIOUS=<rev>, default the previous release)
-	$(LEG) work-compare go run ./internal/cmd/store-compat -work $(if $(WORK_COMPARE_PREVIOUS),-previous $(WORK_COMPARE_PREVIOUS))
-
 store-compat-check: ## Candidate starts on the previous build's store and the previous build on the candidate's (canary-sim, hermetic; STORE_COMPAT_PREVIOUS=<rev>, default the previous release)
 	$(LEG) store-compat go run ./internal/cmd/store-compat $(if $(STORE_COMPAT_PREVIOUS),-previous $(STORE_COMPAT_PREVIOUS))
+
+# Only a save above internal/cmd/store-compat/quiet-limits.txt fails; the rest is a report.
+work-compare: ## Compare what the previous release and the candidate save over one scripted day; fails when the candidate saves more than its limits while nothing happens (canary-sim, hermetic; WORK_COMPARE_PREVIOUS=<rev>, default the previous release)
+	$(LEG) work-compare go run ./internal/cmd/store-compat -work $(if $(WORK_COMPARE_PREVIOUS),-previous $(WORK_COMPARE_PREVIOUS))
 
 # A gate that passes ends with one line naming the tree it proved, for the
 # completion report to quote verbatim: `gate check at <HEAD>[-dirty] exit 0`.
@@ -1166,8 +1167,8 @@ version: ## Print the version string the next build would embed
 # - origin/<MAIN_BRANCH> contains commits HEAD lacks (release would omit
 #   already-landed work)
 # - tag already exists locally or on origin
-# release-candidate: privacy gate, stamps, static lint/docs parity & TWS
-# simulator → push (starts the exact full Actions matrix) → Actions wait.
+# release-candidate: privacy gate, stamps, static lint/docs parity, TWS
+# simulator & quiet-save limits → push (starts the exact full Actions matrix) → Actions wait.
 # release: refuse a commit not on origin or not green → the same local checks
 # → store-compat + stamped build → recoverable local tag/artifact assembly → final Actions/main recheck → atomic tag publish → plugin tag →
 # staged draft GitHub release → MCP Registry & self-update proof → Homebrew tap.
@@ -1293,6 +1294,8 @@ _release-local-gates:
 	@# simulated TWS on loopback (no broker, no network); hosted CI does not
 	@# run it, so a tag never ships an order path it has not driven.
 	$(MAKE) test-sim
+	@# The baseline is set empty, as for store-compat-check below.
+	$(MAKE) work-compare WORK_COMPARE_PREVIOUS=
 
 # What a release commit must pass on this machine, before it is pushed and
 # again before it is tagged.

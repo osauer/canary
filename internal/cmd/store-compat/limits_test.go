@@ -1,0 +1,125 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
+package main
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/osauer/canary/v5/internal/rpc"
+)
+
+const testLimits = `
+# a comment line
+2 registry   # one per close and one for the feed
+1 sent (event)  # the journal closes its hour
+report prices # follows the clock
+`
+
+func TestQuietLimitsHoldEveryRunOfTheCandidate(t *testing.T) {
+	limits, err := parseQuietLimits(testLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	full := map[string]int64{"registry": 2, "sent (event)": 1}
+	for _, tc := range []struct {
+		name   string
+		runs   []map[string]int64
+		breach string // the one breach expected, by its start; empty for none
+		hint   string
+	}{
+		{name: "equal passes", runs: []map[string]int64{full, full, full}},
+		{name: "one of three runs over the limit fails", runs: []map[string]int64{full, {"registry": 3, "sent (event)": 1}, full},
+			breach: "registry: limit 2, saved 2, 3, 2 times"},
+		{name: "an unlisted type may save nothing", runs: []map[string]int64{full, full, {"registry": 2, "sent (event)": 1, "new": 1}},
+			breach: "new: limit 0, saved 0, 0, 1 times"},
+		{name: "below in every run is a hint", runs: []map[string]int64{{"registry": 1, "sent (event)": 1}, {"registry": 1}, {}},
+			hint: "registry: limit 2, saved 1, 1, 0 times in the runs: the limit can be lowered to 1"},
+		{name: "a reported type stops nothing", runs: []map[string]int64{{"registry": 2, "sent (event)": 1, "prices": 90}},
+			hint: "prices: saved 90 times"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			breaches, hints, err := limits.judge(tc.runs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Join(breaches, "\n"); (tc.breach == "") != (got == "") || len(breaches) > 1 || !strings.HasPrefix(got, tc.breach) {
+				t.Errorf("breaches %q, want %q", breaches, tc.breach)
+			}
+			if tc.hint != "" && !strings.Contains(strings.Join(hints, "\n"), tc.hint) {
+				t.Errorf("hints %q, want %q", hints, tc.hint)
+			}
+			meters := make([]workMeters, len(tc.runs))
+			for i, run := range tc.runs {
+				meters[i].quiet = run
+			}
+			err = checkQuiet(limits, meters)
+			if (err != nil) != (tc.breach != "") {
+				t.Errorf("checkQuiet = %v, want an error only on a breach", err)
+			}
+			if err != nil && (!strings.Contains(err.Error(), tc.breach) || !strings.Contains(err.Error(), "with the reason in the same commit")) {
+				t.Errorf("the failure %q does not name the breach and how to clear it", err)
+			}
+		})
+	}
+}
+
+// A run without counts is a check that did not happen, never a quiet one.
+func TestQuietLimitsNeedTheCandidatesCounts(t *testing.T) {
+	limits, err := parseQuietLimits(testLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := checkQuiet(limits, []workMeters{{quiet: map[string]int64{}}, {}}); err == nil {
+		t.Error("a run without counts passed")
+	}
+	if err := checkQuiet(limits, nil); err == nil {
+		t.Error("no run at all passed")
+	}
+}
+
+func TestQuietLimitsFileFailsLoudly(t *testing.T) {
+	if _, err := parseQuietLimits(quietLimitsFile); err != nil {
+		t.Errorf("the checked-in file: %v", err)
+	}
+	for name, line := range map[string]string{
+		"no number":         "registry # why",
+		"a word":            "many registry # why",
+		"zero":              "0 registry # why",
+		"below zero":        "-1 registry # why",
+		"no type":           "3 # why",
+		"no reason":         "3 registry",
+		"an empty reason":   "3 registry #  ",
+		"listed twice":      "3 registry # why\n4 registry # why",
+		"listed two ways":   "report registry # why\n4 registry # why",
+		"a fractional save": "1.5 registry # why",
+	} {
+		if _, err := parseQuietLimits("1 other # why\n" + line); err == nil || !strings.Contains(err.Error(), "quiet-limits.txt line") {
+			t.Errorf("%s: %q gave %v, want an error naming the line", name, line, err)
+		}
+	}
+}
+
+// The quiet stretch is the difference of two readings of the daemon's list.
+func TestQuietWorkIsTheDifferenceOfTwoReadings(t *testing.T) {
+	before := map[string]int64{"registry": 5, "still": 3}
+	after := map[string]int64{"registry": 7, "still": 3, "new": 1}
+	got := quietWork(before, after)
+	if len(got) != 2 || got["registry"] != 2 || got["new"] != 1 {
+		t.Errorf("quietWork = %v", got)
+	}
+	if quietWork(nil, after) != nil || quietWork(before, nil) != nil {
+		t.Error("a missing reading gave counts")
+	}
+	for want, typ := range map[string]rpc.WorkType{
+		"registry":         {Source: rpc.WorkSourceDocument, Name: "registry"},
+		"sent (event)":     {Source: rpc.WorkSourceEvent, Name: "sent"},
+		"bars (record)":    {Source: rpc.WorkSourceObservation, Name: "bars"},
+		"fees (statement)": {Source: rpc.WorkSourceStatement, Name: "fees"},
+	} {
+		if got := workTypeName(typ); got != want {
+			t.Errorf("workTypeName(%v) = %q, want %q", typ, got, want)
+		}
+	}
+}
