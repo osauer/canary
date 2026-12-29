@@ -208,6 +208,20 @@ func TestAStaleRevisionConflictsWhateverTheBytesSay(t *testing.T) {
 	}
 }
 
+// A send that asks for its record first must not pass a blocked store because
+// the record happens to say nothing new.
+func TestABlockedStoreRefusesIdenticalBytes(t *testing.T) {
+	s, _ := openTestStore(t)
+	save := saver(t, s, saveRule{})
+	at := time.Date(2026, 9, 24, 15, 0, 0, 0, time.UTC)
+	first := save(at, reading(at, 1))
+	s.latchHealth("a_test")
+	_, err := s.saveUnder(t.Context(), saveRule{}, at, StateDocumentCAS{ScopeKey: savedScope, Kind: savedKind, ExpectedRevision: first.Revision, JSON: reading(at, 1)})
+	if !errors.Is(err, ErrBlocked) {
+		t.Fatalf("a blocked store: %v, want ErrBlocked", err)
+	}
+}
+
 func TestEveryCallWritesWhereTheRuleSaysSo(t *testing.T) {
 	s, _ := openTestStore(t)
 	save := saver(t, s, saveRule{everyCall: "a test"})

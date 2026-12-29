@@ -38,7 +38,8 @@ type pacedDocument struct {
 // whenever it has something to save; the rule decides whether that reaches the
 // disk:
 //
-//   - bytes equal to the stored ones write nothing;
+//   - bytes equal to the stored ones write nothing, and are refused like any
+//     others while the store is blocked, unless the kind has a pace;
 //   - a document that differs only in the times of its readings, for a kind
 //     that names them, is held until its pace is due or the daemon stops;
 //   - anything else is written at once.
@@ -66,6 +67,12 @@ func (s *Store) saveUnder(ctx context.Context, rule saveRule, at time.Time, upda
 	}
 	if update.ExpectedHead != nil || !update.UpdatedAtNotBefore.IsZero() {
 		return StateDocument{}, errorsf("a condition on the commit needs a kind that every call writes")
+	}
+	// A blocked store says so though the bytes are stored already: a caller
+	// that may go on only with its record safe asks by saving it. It also says
+	// so before the read below, which waits while the store is proven sound.
+	if rule.every == 0 && !s.Health().Ready {
+		return StateDocument{}, ErrBlocked
 	}
 	s.savesMu.Lock()
 	defer s.savesMu.Unlock()
