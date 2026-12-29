@@ -15,6 +15,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/macrosource"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -24,6 +25,8 @@ import (
 const macroStateKind = "macro_public_sources_v1"
 
 const macroPersistenceUnavailable = "Public source persistence unavailable"
+
+var _ = corestore.StoredAs[macroRecord](macroStateKind)
 
 // macroRecord is one source's persisted evidence. Failure is the typed cause of
 // the latest failed attempt in the current streak and is dated at that attempt;

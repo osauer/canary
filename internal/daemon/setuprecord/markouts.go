@@ -30,6 +30,8 @@ const (
 	MaxPendingMarkouts = 256
 )
 
+var _ = corestore.StoredAs[MarkoutSchedule](stateKind)
+
 // MarkoutSchedule is the bounded current schedule. Resolved targets
 // leave it atomically with their append-only observation.
 type MarkoutSchedule struct {
@@ -70,7 +72,7 @@ func OpenMarkouts(ctx context.Context, core *corestore.Store, now time.Time) (*M
 		}
 	} else {
 		raw, _ := json.Marshal(state)
-		doc, err = core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: scopeKey, Kind: stateKind, JSON: raw})
+		doc, err = core.SaveStateDocument(ctx, now, corestore.StateDocumentCAS{ScopeKey: scopeKey, Kind: stateKind, JSON: raw})
 		if err != nil {
 			return nil, fmt.Errorf("initialize setup markout schedule: %w", err)
 		}
@@ -206,7 +208,7 @@ func (st *Markouts) commitLocked(ctx context.Context, pending, resolved []rpc.Se
 	update := corestore.StateDocumentCAS{ScopeKey: scopeKey, Kind: stateKind, ExpectedRevision: st.revision, JSON: raw}
 	var saved corestore.StateDocument
 	if len(resolved) == 0 {
-		saved, err = st.core.CompareAndSwapStateDocument(ctx, update)
+		saved, err = st.core.SaveStateDocument(ctx, time.Time{}, update)
 	} else {
 		inputs := make([]corestore.ObservationInput, 0, len(resolved))
 		for _, r := range resolved {

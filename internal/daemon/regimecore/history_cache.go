@@ -45,6 +45,8 @@ type HistoryCache struct {
 	opend bool
 }
 
+var _ = corestore.StoredAs[HistoryCacheEntry](HistoryStateKind)
+
 type HistoryCacheEntry struct {
 	Key       string                  `json:"key"`
 	Symbol    string                  `json:"symbol"`

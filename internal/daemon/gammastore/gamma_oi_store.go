@@ -35,6 +35,8 @@ type OpenInterestStore struct {
 	authority *corestore.Store
 }
 
+var _ = corestore.StoredAs[gammaOIStateEnvelope](gammaOIStateKind)
+
 type gammaOIStateEnvelope struct {
 	Version   int                 `json:"version"`
 	UpdatedAt time.Time           `json:"updated_at"`

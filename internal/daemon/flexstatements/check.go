@@ -41,6 +41,8 @@ type stateV1 struct {
 	NextAttempt        time.Time `json:"next_attempt,omitzero"`
 }
 
+var _ = corestore.StoredAs[stateV2](stateKind)
+
 type stateV2 struct {
 	Version          int       `json:"version"`
 	QueryFingerprint string    `json:"query_fingerprint,omitempty"`
@@ -120,7 +122,7 @@ func (st *DailyCheck) Bind(ctx context.Context, core *corestore.Store) error {
 		}
 	} else {
 		raw, _ := json.Marshal(state)
-		doc, err = core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
+		doc, err = core.SaveStateDocument(ctx, time.Time{}, corestore.StateDocumentCAS{
 			ScopeKey: stateio.DaemonStateScope, Kind: stateKind, JSON: raw,
 		})
 		if err != nil {
@@ -175,7 +177,7 @@ func (st *DailyCheck) persistLocked(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	saved, err := st.core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
+	saved, err := st.core.SaveStateDocument(ctx, time.Time{}, corestore.StateDocumentCAS{
 		ScopeKey: stateio.DaemonStateScope, Kind: stateKind,
 		ExpectedRevision: st.revision, JSON: raw,
 	})

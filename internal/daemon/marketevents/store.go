@@ -55,7 +55,12 @@ const (
 	borrowInventorySource          = "ibkr.tws.generic_tick_236"
 )
 
-var _ = corestore.StoredAs[borrowFeesState](borrowFeesStateKind)
+var (
+	_ = corestore.StoredAs[regSHOState](regSHOStateKind)
+	_ = corestore.StoredAs[haltsState](HaltsStateKind)
+	_ = corestore.StoredAs[borrowFeesState](borrowFeesStateKind)
+	_ = corestore.StoredAs[borrowInventoryState](borrowInventoryStateKind)
+)
 
 // unchangedSaveEvery is how often an observation that says nothing new is
 // still saved, so the saved copy shows it was being read.

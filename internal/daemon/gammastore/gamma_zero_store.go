@@ -36,6 +36,8 @@ func gammaZeroAuthorityScope(scope string) string {
 	return "market/gamma/zero/" + scope
 }
 
+var _ = corestore.StoredAs[gammaZeroPersistEnvelope](ZeroStateKind)
+
 // gammaZeroPersistEnvelope is the persisted payload shape. The header
 // fields are independent cold-cache gates:
 //

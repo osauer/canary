@@ -30,6 +30,8 @@ type persistedRate struct {
 	At   time.Time `json:"at"`
 }
 
+var _ = corestore.StoredAs[persistEnvelope](stateKind)
+
 type persistEnvelope struct {
 	Version int                      `json:"version"`
 	Rates   map[string]persistedRate `json:"rates"`

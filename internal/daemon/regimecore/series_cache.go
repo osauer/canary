@@ -84,6 +84,8 @@ type regimeSeriesRefusal struct {
 	Failure     rpc.SourceFailure `json:"failure"`
 }
 
+var _ = corestore.StoredAs[regimeSeriesCacheEntry](SeriesStateKind)
+
 type regimeSeriesCacheEntry struct {
 	SeriesID  string               `json:"series_id"`
 	FetchedAt time.Time            `json:"fetched_at"`

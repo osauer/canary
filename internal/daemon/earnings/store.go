@@ -39,7 +39,7 @@ func (s *earningsStore) useCoreStore(store *corestore.Store, now time.Time) (loa
 		if err != nil {
 			return nil, 0, fmt.Errorf("encode initial earnings authority: %w", err)
 		}
-		doc, err = store.CompareAndSwapStateDocument(context.Background(), corestore.StateDocumentCAS{
+		doc, err = store.SaveStateDocument(context.Background(), now, corestore.StateDocumentCAS{
 			ScopeKey: AuthorityScope, Kind: earningsStateKind, JSON: raw,
 		})
 		if err != nil {
@@ -105,7 +105,7 @@ func persistMigratedEarnings(store *corestore.Store, revision int64, symbols map
 	if err != nil {
 		return corestore.StateDocument{}, fmt.Errorf("encode migrated earnings authority: %w", err)
 	}
-	doc, err := store.CompareAndSwapStateDocument(context.Background(), corestore.StateDocumentCAS{
+	doc, err := store.SaveStateDocument(context.Background(), time.Time{}, corestore.StateDocumentCAS{
 		ScopeKey: AuthorityScope, Kind: earningsStateKind,
 		ExpectedRevision: revision, JSON: raw,
 	})
@@ -168,7 +168,7 @@ func (s *earningsStore) commitBound(
 		if err != nil {
 			return nil, fmt.Errorf("encode earnings authority: %w", err)
 		}
-		saved, err := s.authority.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
+		saved, err := s.authority.SaveStateDocument(ctx, now, corestore.StateDocumentCAS{
 			ScopeKey: AuthorityScope, Kind: earningsStateKind,
 			ExpectedRevision: s.revision, JSON: payload,
 		})

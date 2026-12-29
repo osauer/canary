@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 )
 
@@ -31,6 +32,8 @@ const (
 	lendingContractVerdictScope = "lending-market"
 	lendingContractVerdictKind  = "lending_contract_verdicts"
 )
+
+var _ = corestore.StoredAs[lendingContractVerdictDoc](lendingContractVerdictKind)
 
 type lendingContractVerdictDoc struct {
 	Version int `json:"version"`

@@ -654,7 +654,7 @@ func (s *Server) levelSave(ctx context.Context, symbol, month string, sessions m
 		if err != nil {
 			return err
 		}
-		if _, err = s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: levelBarsScope(symbol, month), Kind: stateKindLevelBars, ExpectedRevision: revision, JSON: raw}); err == nil {
+		if _, err = s.coreStore.SaveStateDocument(ctx, s.edgeNow(), corestore.StateDocumentCAS{ScopeKey: levelBarsScope(symbol, month), Kind: stateKindLevelBars, ExpectedRevision: revision, JSON: raw}); err == nil {
 			return nil
 		}
 	}

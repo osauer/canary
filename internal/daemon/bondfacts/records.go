@@ -40,6 +40,8 @@ type yieldRecord struct {
 	BenchmarkYieldPct *float64 `json:"benchmark_yield_pct,omitempty"`
 }
 
+var _ = corestore.StoredAs[recordsDocument](recordsKind)
+
 // recordsDocument is the persisted shape: records by contract id,
 // each list in date order.
 type recordsDocument struct {

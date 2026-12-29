@@ -46,6 +46,8 @@ type StreakEntry struct {
 	LastBandAt time.Time `json:"last_band_at"`
 }
 
+var _ = corestore.StoredAs[streakStoreFile](streakStateKind)
+
 // streakStoreFile is the stored shape. Version field for future
 // migrations; Notes documents the daemon-side band classification
 // choice so a human reading it knows it's spec-default bands

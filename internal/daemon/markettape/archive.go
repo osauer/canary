@@ -37,6 +37,8 @@ type ArchiveDay struct {
 // dayScope is the storage scope of one session's archive.
 func dayScope(date string) string { return archiveScope + "/" + date }
 
+var _ = corestore.StoredAs[rpc.MarketTapeArchiveStatus](archiveKind)
+
 // ReadArchiveStatus returns the archive's progress; not_started when nothing
 // was collected.
 func ReadArchiveStatus(ctx context.Context, store *corestore.Store) (rpc.MarketTapeArchiveStatus, error) {
@@ -85,7 +87,7 @@ func UpdateArchiveStatus(ctx context.Context, store *corestore.Store, now time.T
 		if err != nil {
 			return status, err
 		}
-		_, err = store.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: archiveScope, Kind: archiveKind, ExpectedRevision: doc.Revision, JSON: data})
+		_, err = store.SaveStateDocument(ctx, now, corestore.StateDocumentCAS{ScopeKey: archiveScope, Kind: archiveKind, ExpectedRevision: doc.Revision, JSON: data})
 		if errors.Is(err, corestore.ErrRevisionConflict) {
 			continue
 		}

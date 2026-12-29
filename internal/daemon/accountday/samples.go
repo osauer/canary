@@ -53,6 +53,8 @@ const keptScopes = 4
 //   - Readers break the line where two points are more than two buckets
 //     apart and label a session that is not today's by its date.
 
+var _ = corestore.StoredAs[samplesDocument](samplesKind)
+
 type samplesDocument struct {
 	Version int `json:"version"`
 	// Scopes is keyed by the opaque broker-scope fingerprint the Daily P&L
@@ -103,7 +105,7 @@ func (a *Samples) Bind(ctx context.Context, core *corestore.Store) error {
 		}
 	} else {
 		raw, _ := json.Marshal(state)
-		doc, err = core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
+		doc, err = core.SaveStateDocument(ctx, time.Time{}, corestore.StateDocumentCAS{
 			ScopeKey: stateio.DaemonStateScope, Kind: samplesKind, JSON: raw,
 		})
 		if err != nil {
@@ -196,7 +198,7 @@ func (a *Samples) Record(ctx context.Context, sourceKey string, sess marketcal.S
 	if err != nil {
 		return false, fmt.Errorf("encode account intraday authority: %w", err)
 	}
-	saved, err := a.core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
+	saved, err := a.core.SaveStateDocument(ctx, now, corestore.StateDocumentCAS{
 		ScopeKey: stateio.DaemonStateScope, Kind: samplesKind, ExpectedRevision: a.revision, JSON: raw,
 	})
 	if err != nil {

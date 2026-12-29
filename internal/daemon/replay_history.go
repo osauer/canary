@@ -68,6 +68,8 @@ const (
 // replayHistorySource is the method line the result carries.
 const replayHistorySource = "Daily bars come from the history earlier replays retained, then the mandate's decision-grade closes (no high or low), then the market-history cache, and from the broker only when those do not span the days a name needs; a cash-index underlying is read as the index. The bars used are retained, so a later run without the gateway gives the same answer."
 
+var _ = corestore.StoredAs[replayHistoryDoc](stateKindReplayHistory)
+
 // replayHistoryDoc is one underlying's retained daily history.
 type replayHistoryDoc struct {
 	Version  int                `json:"version"`
@@ -413,7 +415,7 @@ func (s *Server) saveReplayHistory(ctx context.Context, contract rpc.ContractPar
 	}
 	raw, err := json.Marshal(doc)
 	if err == nil {
-		_, err = s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: replayHistoryScope(contract), Kind: stateKindReplayHistory, ExpectedRevision: revision, JSON: raw})
+		_, err = s.coreStore.SaveStateDocument(ctx, s.nowUTC(), corestore.StateDocumentCAS{ScopeKey: replayHistoryScope(contract), Kind: stateKindReplayHistory, ExpectedRevision: revision, JSON: raw})
 	}
 	if err != nil && s.logger != nil {
 		s.logger.Warnf("edge replay: keeping %d daily bars of %s failed: %v; this run's answer stands, the next run reads again", len(doc.Bars), strings.ToUpper(contract.Symbol), err)

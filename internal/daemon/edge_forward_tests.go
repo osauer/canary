@@ -22,6 +22,8 @@ const (
 	edgeForwardTestsVersion   = 1
 )
 
+var _ = corestore.StoredAs[edgeForwardTestRegistry](edgeForwardTestsStateKind)
+
 // edgeForwardTestRegistry records when each forward-test rule was first
 // registered, per account scope. It is the one Edge document that is not
 // regenerable: the instants are the evidence that a rule was written before
@@ -102,7 +104,7 @@ func (s *Server) registerEdgeForwardTests(ctx context.Context, scopeFingerprint 
 		if err != nil {
 			return err
 		}
-		_, err = s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: edgeForwardTestsStateKind, ExpectedRevision: revision, JSON: raw})
+		_, err = s.coreStore.SaveStateDocument(ctx, now, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: edgeForwardTestsStateKind, ExpectedRevision: revision, JSON: raw})
 		if err == nil {
 			return nil
 		}

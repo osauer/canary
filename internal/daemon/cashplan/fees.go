@@ -21,6 +21,8 @@ import (
 // fee evidence across restarts.
 const feeRatesKind = "cash_sweep_fee_rates"
 
+var _ = corestore.StoredAs[map[string]FeeRate](feeRatesKind)
+
 // FeeRate is the broker fee per unit of face one accepted WhatIf of
 // a sweep buy implied, and when it was observed.
 type FeeRate struct {
@@ -110,7 +112,7 @@ func (m *FeeMemory) Note(ctx context.Context, key string, rate FeeRate) error {
 		if err != nil {
 			return err
 		}
-		doc, err := m.core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: feeRatesKind, ExpectedRevision: m.revision, JSON: raw})
+		doc, err := m.core.SaveStateDocument(ctx, time.Time{}, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: feeRatesKind, ExpectedRevision: m.revision, JSON: raw})
 		if err == nil {
 			m.revision = doc.Revision
 			return nil

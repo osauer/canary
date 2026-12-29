@@ -15,7 +15,7 @@ import (
 func TestSaveMarketDocumentSkipsAnUnchangedPayload(t *testing.T) {
 	store := openAlertRegistryTestStore(t, alertRegistryTestPath(t))
 	t.Cleanup(func() { _ = store.Close() })
-	const scope, kind = "market/synthetic", "synthetic.current.v1"
+	const scope, kind = "market/synthetic", entitlementGapKind
 
 	if err := stateio.SaveMarketDocument(t.Context(), store, scope, kind, []byte(`{"version":1,"value":1}`)); err != nil {
 		t.Fatal(err)

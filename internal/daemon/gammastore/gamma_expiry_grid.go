@@ -49,6 +49,8 @@ type expiryGridEntry struct {
 	asOf    time.Time
 }
 
+var _ = corestore.StoredAs[expiryGridPersistEnvelope](ExpiryGridStateKind)
+
 // expiryGridPersistEnvelope is the stored shape. Version bumps on
 // incompatible changes; the classed map reuses the wire type the
 // connector returns so load → use needs no conversion.

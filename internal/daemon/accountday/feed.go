@@ -22,6 +22,8 @@ import (
 
 const feedKind = "daily_pnl_health"
 
+var _ = corestore.StoredAs[feedDocument](feedKind)
+
 type feedDocument struct {
 	Version int          `json:"version"`
 	Failure *feedFailure `json:"failure,omitempty"`
@@ -66,7 +68,7 @@ func (a *Feed) Bind(ctx context.Context, core *corestore.Store) error {
 		}
 	} else {
 		raw, _ := json.Marshal(state)
-		doc, err = core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
+		doc, err = core.SaveStateDocument(ctx, time.Time{}, corestore.StateDocumentCAS{
 			ScopeKey: stateio.DaemonStateScope, Kind: feedKind, JSON: raw,
 		})
 		if err != nil {
@@ -188,7 +190,7 @@ func (a *Feed) persistLocked(ctx context.Context, state feedDocument) error {
 	if err != nil {
 		return fmt.Errorf("encode Daily P&L observation authority: %w", err)
 	}
-	saved, err := a.core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
+	saved, err := a.core.SaveStateDocument(ctx, time.Time{}, corestore.StateDocumentCAS{
 		ScopeKey: stateio.DaemonStateScope, Kind: feedKind, ExpectedRevision: a.revision, JSON: raw,
 	})
 	if err != nil {

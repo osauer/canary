@@ -40,6 +40,8 @@ func ScopeSource(scope stateio.BrokerScope) string {
 	return scope.Mode + "|" + strings.TrimSpace(scope.KeyAccount())
 }
 
+var _ = corestore.StoredAs[closesDocument](closesKind)
+
 type closesDocument struct {
 	Version int `json:"version"`
 	// Captures holds the newest close capture per opaque broker-scope
@@ -91,7 +93,7 @@ func (a *Closes) Bind(ctx context.Context, core *corestore.Store) error {
 		}
 	} else {
 		raw, _ := json.Marshal(state)
-		doc, err = core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
+		doc, err = core.SaveStateDocument(ctx, time.Time{}, corestore.StateDocumentCAS{
 			ScopeKey: stateio.DaemonStateScope, Kind: closesKind, JSON: raw,
 		})
 		if err != nil {
@@ -130,7 +132,7 @@ func (a *Closes) Keep(ctx context.Context, source string, record Capture) error 
 		if err != nil {
 			return fmt.Errorf("encode Daily P&L close-capture authority: %w", err)
 		}
-		saved, err := a.core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
+		saved, err := a.core.SaveStateDocument(ctx, time.Time{}, corestore.StateDocumentCAS{
 			ScopeKey: stateio.DaemonStateScope, Kind: closesKind, ExpectedRevision: a.revision, JSON: raw,
 		})
 		if err != nil {

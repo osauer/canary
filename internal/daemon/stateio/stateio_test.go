@@ -94,14 +94,14 @@ func TestSaveAndLoadMarketDocument(t *testing.T) {
 	t.Cleanup(func() { _ = store.Close() })
 
 	payload := []byte(`{"v":1}`)
-	if err := SaveMarketDocument(context.Background(), store, DaemonStateScope, "stateio_test", payload); err != nil {
+	if err := SaveMarketDocument(context.Background(), store, DaemonStateScope, "entitlement_gaps", payload); err != nil {
 		t.Fatalf("SaveMarketDocument: %v", err)
 	}
 	// Idempotent digest match must succeed without bumping revision.
-	if err := SaveMarketDocument(context.Background(), store, DaemonStateScope, "stateio_test", payload); err != nil {
+	if err := SaveMarketDocument(context.Background(), store, DaemonStateScope, "entitlement_gaps", payload); err != nil {
 		t.Fatalf("SaveMarketDocument second write: %v", err)
 	}
-	got, ok, err := LoadMarketState(store, DaemonStateScope, "stateio_test")
+	got, ok, err := LoadMarketState(store, DaemonStateScope, "entitlement_gaps")
 	if err != nil || !ok || string(got) != string(payload) {
 		t.Fatalf("LoadMarketState=(%q, %v, %v)", string(got), ok, err)
 	}

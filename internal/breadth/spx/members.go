@@ -253,7 +253,7 @@ func saveAuthorityDocument(ctx context.Context, authority *corestore.Store, kind
 		if ok {
 			revision = doc.Revision
 		}
-		_, err = authority.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
+		_, err = authority.SaveStateDocument(ctx, time.Time{}, corestore.StateDocumentCAS{
 			ScopeKey: membersAuthorityScope, Kind: kind,
 			ExpectedRevision: revision, JSON: payload,
 		})
@@ -263,6 +263,11 @@ func saveAuthorityDocument(ctx context.Context, authority *corestore.Store, kind
 	}
 	return fmt.Errorf("save SPX %s authority: %w", kind, corestore.ErrRevisionConflict)
 }
+
+var (
+	_ = corestore.StoredAs[membersFile](membersStateKind)
+	_ = corestore.StoredAs[sectorsFile](sectorsStateKind)
+)
 
 // membersFile is the stored envelope. Mirrors the gamma-zero store's
 // shape (version + descriptive fields + payload) but kept distinct

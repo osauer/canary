@@ -22,6 +22,8 @@ const (
 	edgeSessionStampsVersion   = 1
 )
 
+var _ = corestore.StoredAs[edgeSessionStampLog](edgeSessionStampsStateKind)
+
 // edgeSessionStampLog keeps what Canary served when each US session ended:
 // Regime's stage, and the Rulebook's premium budget act level in force. Two
 // forward tests label a decision with them (option_buys_after_regime_warning
@@ -207,7 +209,7 @@ func (s *Server) appendEdgeSessionStamp(ctx context.Context, stamp edgeSessionSt
 		if err != nil {
 			return err
 		}
-		_, err = s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: edgeSessionStampsStateKind, ExpectedRevision: revision, JSON: raw})
+		_, err = s.coreStore.SaveStateDocument(ctx, stamp.RecordedAt, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: edgeSessionStampsStateKind, ExpectedRevision: revision, JSON: raw})
 		if err == nil {
 			return nil
 		}

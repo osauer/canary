@@ -5,6 +5,7 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -105,6 +106,8 @@ const (
 	contractAuthorityScope = "market/contracts"
 	contractStateKind      = "contract_cache.current.v3"
 )
+
+var _ = corestore.StoredAs[json.RawMessage](contractStateKind)
 
 type coreContractCacheAuthority struct {
 	store *corestore.Store

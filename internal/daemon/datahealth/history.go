@@ -24,6 +24,8 @@ const historyKind = "data_health.diagnostics.v1"
 // legacyDiagnosticLastSuccess.
 const diagnosticVersion = 2
 
+var _ = corestore.StoredAs[[]diagnostic](historyKind)
+
 type diagnostic struct {
 	Version       int                        `json:"version,omitempty"`
 	ID            string                     `json:"id"`

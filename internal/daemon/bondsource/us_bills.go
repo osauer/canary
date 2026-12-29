@@ -55,6 +55,8 @@ type USBill struct {
 	Term         string `json:"term,omitempty"`
 }
 
+var _ = corestore.StoredAs[treasuryBillUniverseRecord](treasuryBillUniverseKind)
+
 // treasuryBillUniverseRecord is the persisted list.
 type treasuryBillUniverseRecord struct {
 	FetchedAt time.Time `json:"fetched_at"`

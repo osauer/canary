@@ -36,6 +36,16 @@ const (
 	edgeStatementLoadTimeout = 30 * time.Second
 )
 
+// What Edge and the scorecard keep, the bars of the level replay included.
+var (
+	_ = corestore.StoredAs[edgePublication](edgePublicationStateKind)
+	_ = corestore.StoredAs[decisioncloses.EdgeCloses](edgeBarCacheStateKind)
+	_ = corestore.StoredAs[edgeFlexAcquisition](edgeFlexAcquisitionStateKind)
+	_ = corestore.StoredAs[levelBarsDoc](stateKindLevelBars)
+	_ = corestore.StoredAs[decisioncloses.ScorecardCloses](scorecardBarsStateKind)
+	_ = corestore.StoredAs[scorecardPublication](scorecardPublicationStateKind)
+)
+
 type edgePublication struct {
 	LocalContextFingerprint string                     `json:"local_context_fingerprint,omitempty"`
 	LocalContextAsOf        time.Time                  `json:"local_context_as_of,omitzero"`
@@ -548,20 +558,15 @@ func (s *Server) saveEdgeBarCache(ctx context.Context, cache decisioncloses.Edge
 }
 
 // replaceEdgeStateDocument saves raw as the document of kind, whatever is
-// stored. It asks the store for the stored revision and digest only, never
-// for the document, which can be megabytes; and it writes nothing when raw is
-// what is stored already, byte for byte.
+// stored. It asks the store for the stored revision only, never for the
+// document, which can be megabytes.
 func (s *Server) replaceEdgeStateDocument(ctx context.Context, kind string, raw []byte) error {
-	digest := sha256.Sum256(raw)
 	for range 4 {
-		expected, stored, ok, err := s.coreStore.StateDocumentDigest(ctx, stateio.DaemonStateScope, kind)
+		expected, _, _, err := s.coreStore.StateDocumentDigest(ctx, stateio.DaemonStateScope, kind)
 		if err != nil {
 			return err
 		}
-		if ok && stored == digest {
-			return nil
-		}
-		_, err = s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: kind, ExpectedRevision: expected, JSON: raw})
+		_, err = s.coreStore.SaveStateDocument(ctx, s.edgeNow(), corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: kind, ExpectedRevision: expected, JSON: raw})
 		if err == nil {
 			return nil
 		}

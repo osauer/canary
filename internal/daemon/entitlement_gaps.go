@@ -9,6 +9,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -36,6 +37,8 @@ const (
 	entitlementGapScope = "market-data"
 	entitlementGapKind  = "entitlement_gaps"
 )
+
+var _ = corestore.StoredAs[entitlementGapDoc](entitlementGapKind)
 
 type entitlementGapDoc struct {
 	Version int `json:"version"`

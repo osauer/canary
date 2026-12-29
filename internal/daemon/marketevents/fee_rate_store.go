@@ -26,6 +26,8 @@ const (
 	feeRateSource          = "ibkr.tws.historical_fee_rate"
 )
 
+var _ = corestore.StoredAs[feeRateState](feeRateStateKind)
+
 type feeRateObservation struct {
 	StateKey string
 	Attempt  feeRateAttempt
@@ -98,7 +100,7 @@ func (c *Cache) persistFeeRateState(
 	if err != nil {
 		return 0, err
 	}
-	saved, err := store.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
+	saved, err := store.SaveStateDocument(ctx, now, corestore.StateDocumentCAS{
 		ScopeKey: feeRateScope, Kind: feeRateStateKind,
 		ExpectedRevision: revision, JSON: statePayload,
 	})

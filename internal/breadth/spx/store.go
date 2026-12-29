@@ -5,7 +5,6 @@ package spx
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,6 +31,12 @@ const (
 	breadthWindowsObservationKind  = "breadth_spx.windows.v2"
 	breadthHistoryStateKind        = "breadth_spx.history.current.v2"
 	breadthHistoryObservationKind  = "breadth_spx.history.v2"
+)
+
+var (
+	_ = corestore.StoredAs[Snapshot](breadthSnapshotStateKind)
+	_ = corestore.StoredAs[WindowSet](breadthWindowsStateKind)
+	_ = corestore.StoredAs[HistorySet](breadthHistoryStateKind)
 )
 
 // LoadSnapshot returns the persisted snapshot or (nil, nil) when no current
@@ -135,16 +140,12 @@ func (s *Store) checkpointWindows(windows map[string]ConstituentWindow, asOf tim
 		return err
 	}
 	ctx := context.Background()
-	digest := sha256.Sum256(payload)
 	for range 4 {
-		revision, stored, ok, err := s.authority.StateDocumentDigest(ctx, breadthAuthorityScope, breadthWindowsStateKind)
+		revision, _, _, err := s.authority.StateDocumentDigest(ctx, breadthAuthorityScope, breadthWindowsStateKind)
 		if err != nil {
 			return err
 		}
-		if ok && stored == digest {
-			return nil
-		}
-		_, err = s.authority.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
+		_, err = s.authority.SaveStateDocument(ctx, time.Time{}, corestore.StateDocumentCAS{
 			ScopeKey: breadthAuthorityScope, Kind: breadthWindowsStateKind,
 			ExpectedRevision: revision, JSON: payload,
 		})
@@ -228,16 +229,12 @@ func (s *Store) saveAuthorityPayload(ctx context.Context, stateKind, observation
 	if s.authority == nil {
 		return errStoreNotAttached
 	}
-	digest := sha256.Sum256(payload)
 	for range 4 {
-		revision, stored, ok, err := s.authority.StateDocumentDigest(ctx, breadthAuthorityScope, stateKind)
+		revision, _, _, err := s.authority.StateDocumentDigest(ctx, breadthAuthorityScope, stateKind)
 		if err != nil {
 			return err
 		}
-		if ok && stored == digest {
-			return nil
-		}
-		_, err = s.authority.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
+		_, err = s.authority.SaveStateDocument(ctx, time.Time{}, corestore.StateDocumentCAS{
 			ScopeKey: breadthAuthorityScope, Kind: stateKind,
 			ExpectedRevision: revision, JSON: payload,
 		})

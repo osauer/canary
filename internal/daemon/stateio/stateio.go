@@ -360,22 +360,19 @@ func SaveMarketStateContext(ctx context.Context, store *corestore.Store, scopeKe
 	return SaveMarketDocument(ctx, store, scopeKey, stateKind, input.Payload)
 }
 
-// SaveMarketDocument atomically writes payload to daemon.db using optimistic CAS,
-// skipping the write when the stored SHA-256 digest already matches.
+// SaveMarketDocument saves payload over whatever revision is stored, under the
+// save rule of stateKind. It knows no time, so a kind with a pace saves through
+// the store itself.
 func SaveMarketDocument(ctx context.Context, store *corestore.Store, scopeKey, stateKind string, payload []byte) error {
 	if store == nil {
 		return errors.New("market observation authority is not attached")
 	}
-	digest := sha256.Sum256(payload)
 	for range MarketAuthorityWriteAttempts {
-		revision, stored, ok, err := store.StateDocumentDigest(ctx, scopeKey, stateKind)
+		revision, _, _, err := store.StateDocumentDigest(ctx, scopeKey, stateKind)
 		if err != nil {
 			return err
 		}
-		if ok && stored == digest {
-			return nil
-		}
-		_, err = store.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
+		_, err = store.SaveStateDocument(ctx, time.Time{}, corestore.StateDocumentCAS{
 			ScopeKey:         scopeKey,
 			Kind:             stateKind,
 			ExpectedRevision: revision,

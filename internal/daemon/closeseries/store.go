@@ -25,6 +25,8 @@ import (
 // StateKind is the kind of a kept series in daemon.db.
 const StateKind = "mandate_history"
 
+var _ = corestore.StoredAs[Series](StateKind)
+
 // ReadRetryAfter spaces failed attempts within a session.
 const ReadRetryAfter = 15 * time.Minute
 
@@ -35,6 +37,8 @@ const ReadAttemptsPerSession = 3
 // permission, so a reconnect or restart does not ask again inside the session
 // the refusal answered.
 const refusalStateKind = "mandate_history_refusals"
+
+var _ = corestore.StoredAs[map[string]Refusal](refusalStateKind)
 
 // Refusal is IBKR's refusal of a series for want of a market
 // data permission: final for the completed session it answered (Session, on
@@ -178,7 +182,7 @@ func (st *Store) Save(ctx context.Context, a Access, series *Series) error {
 	if err != nil {
 		return err
 	}
-	saved, err := a.Core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: ScopeKey(series.Key), Kind: StateKind, ExpectedRevision: st.revisions[series.Key], JSON: raw})
+	saved, err := a.Core.SaveStateDocument(ctx, time.Time{}, corestore.StateDocumentCAS{ScopeKey: ScopeKey(series.Key), Kind: StateKind, ExpectedRevision: st.revisions[series.Key], JSON: raw})
 	if err != nil {
 		var conflict *corestore.RevisionConflictError
 		if errors.As(err, &conflict) && conflict.Exists {
@@ -350,7 +354,7 @@ func (st *Store) setRefusal(ctx context.Context, a Access, key string, r *Refusa
 	raw, err := json.Marshal(st.refusals)
 	if err == nil {
 		var doc corestore.StateDocument
-		doc, err = a.Core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: refusalStateKind, ExpectedRevision: st.refusalsVersion, JSON: raw})
+		doc, err = a.Core.SaveStateDocument(ctx, time.Time{}, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: refusalStateKind, ExpectedRevision: st.refusalsVersion, JSON: raw})
 		if err == nil {
 			st.refusalsVersion = doc.Revision
 		}

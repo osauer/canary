@@ -9,7 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
+	"github.com/osauer/canary/v5/internal/daemon/closeseries"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/markettape"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -57,6 +60,40 @@ func TestADocumentThatSaysTheSameIsSavedOnce(t *testing.T) {
 		stateKindCoreTarget: func(_ *testing.T, s *Server, _ *corestore.Store) func() error {
 			return func() error {
 				return s.freezeCore(ctx, &coreFrozenTarget{Version: coreTargetDocVer, Scope: "synthetic", Decision: "2026-09-30", FrozenAt: at})
+			}
+		},
+		"cash_sweep_fee_rates": func(t *testing.T, _ *Server, core *corestore.Store) func() error {
+			var fees cashplan.FeeMemory
+			if err := fees.Bind(ctx, core); err != nil {
+				t.Fatal(err)
+			}
+			return func() error {
+				return fees.Note(ctx, cashplan.BillUnitKey("USD", "bill"), cashplan.FeeRate{PerFace: 0.0001, ObservedAt: at})
+			}
+		},
+		closeseries.StateKind: func(_ *testing.T, _ *Server, core *corestore.Store) func() error {
+			var series closeseries.Store
+			return func() error {
+				return series.Save(ctx, closeseries.Access{Core: core}, &closeseries.Series{Version: closeseries.Version, Key: "synthetic", FetchedAt: at})
+			}
+		},
+		"market_tape.archive.v1": func(_ *testing.T, _ *Server, core *corestore.Store) func() error {
+			return func() error {
+				_, err := markettape.UpdateArchiveStatus(ctx, core, at, true)
+				return err
+			}
+		},
+		stateKindLevelBars: func(_ *testing.T, s *Server, _ *corestore.Store) func() error {
+			return func() error {
+				return s.levelSave(ctx, "SYNA", "2026-09", map[string]levelBarsSession{"2026-09-24": {ReadAt: at, Bars: []levelBarRow{}}})
+			}
+		},
+		edgeFlexAcquisitionStateKind: func(_ *testing.T, s *Server, _ *corestore.Store) func() error {
+			return func() error { return s.saveEdgeFlexAcquisition(ctx, edgeFlexAcquisition{NextAttempt: at}) }
+		},
+		macroStateKind: func(_ *testing.T, _ *Server, core *corestore.Store) func() error {
+			return func() error {
+				return stateio.SaveMarketDocument(ctx, core, "public-macro:synthetic", macroStateKind, []byte(`{"synthetic":true}`))
 			}
 		},
 	} {
