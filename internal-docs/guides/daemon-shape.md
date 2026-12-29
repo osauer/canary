@@ -67,11 +67,13 @@ not fail on them.
 A breach that is right as it is moves to the list's `[accepted]` section with
 its reason: a validator beside the broker write it guards, a test seam, a path
 set once at start, a bounded fan-out its own function waits for. The check is a
-first reader, not a judge. A rule may fail a build only when at least four of
-five of its findings are right, judged by readers who do not know what it says;
-a rule that misses that bar is taken out and left to review. An empty list is
-worth nothing if the code got worse on the way. So do not add a `Server`
-parameter, split a file or hide a lock to satisfy the check.
+first reader, not a judge. A rule may fail a build only when more than nine of
+ten of its findings are right, judged by readers who do not know what it says;
+a rule that misses that bar is narrowed, or taken out and left to review. A
+list that only ever grows is not a check: when every finding is answered by
+adding a line, the exact rule underneath it takes the list's place. An empty
+list is worth nothing if the code got worse on the way. So do not add a
+`Server` parameter, split a file or hide a lock to satisfy the check.
 
 A new file that must land an event or observation together with its document is
 such a case for `[save]`: list it in `[accepted]` with that reason, and in
