@@ -116,19 +116,27 @@ func (l quietLimits) judge(runs []map[string]int64) (breaches, hints []string, e
 // returns an error on a breach.
 func checkQuiet(limits quietLimits, candidate []workMeters) error {
 	runs := make([]map[string]int64, len(candidate))
+	reads := make([]string, len(candidate))
+	unread := false
 	for i, m := range candidate {
 		runs[i] = m.quiet
+		reads[i] = strconv.Itoa(m.chartReads)
+		unread = unread || m.chartReads == 0
 	}
 	breaches, hints, err := limits.judge(runs)
 	if err != nil {
 		return err
 	}
+	fmt.Printf("work-compare: quiet stretch: the followed chart of %s was read %s times in the runs\n", chartSymbol, strings.Join(reads, ", "))
 	for _, h := range hints {
 		fmt.Println("work-compare: quiet stretch:", h)
 	}
 	if len(breaches) > 0 {
 		return fmt.Errorf("the candidate saves more in the quiet stretch, where nothing happens, than quiet-limits.txt allows:\n  %s\nclear it by fixing the save, or by changing internal/cmd/store-compat/quiet-limits.txt with the reason in the same commit",
 			strings.Join(breaches, "\n  "))
+	}
+	if unread {
+		return fmt.Errorf("a run's quiet stretch saw no read of the followed chart of %s, so it cannot say that such a read saves nothing: the machine was too slow for the script, or the daemon no longer follows the chart", chartSymbol)
 	}
 	fmt.Printf("work-compare: OK: the candidate's quiet stretch is within the limits of %d listed types, and no other type saved\n", len(limits.most))
 	return nil

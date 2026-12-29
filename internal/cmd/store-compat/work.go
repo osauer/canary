@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,14 +26,16 @@ import (
 	"github.com/osauer/canary/v5/internal/dial"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
+	"github.com/osauer/canary/v5/pkg/ibkr/twssim"
 )
 
 // The work comparison runs the previous build and the candidate side by side
 // on the simulator, each on a store of its own, through one scripted day: a
 // busy stretch with the market open (prices move, a waiting order's status
-// comes in again and again, a client reads the account) and a quiet stretch
-// with the market closed and nothing to do. Then it reads what each build
-// saved, per stored type, from its stopped store, and what its process used.
+// comes in again and again, a client reads the account and opens charts) and
+// a quiet stretch with the market closed and nothing to do but keep those
+// charts current. Then it reads what each build saved, per stored type, from
+// its stopped store, and what its process used.
 //
 // The counters are the store's own (the commit number, each document's
 // revision, the rows of the append-only tables), so a build that knows
@@ -44,8 +47,8 @@ import (
 // stretch is also held to a limit per stored type (limits.go), and that
 // fails the run: waste both builds share shows in no comparison.
 //
-// What it does not show: work on an interval longer than the run, anything
-// the simulator switches off (the public calendar and macro sources), and a
+// What it does not show: work on an interval longer than the run (a daily
+// chart is read again after an hour), anything the simulator switches off (the public calendar and macro sources), and a
 // store that has grown for months.
 
 // syna is the simulated book's stock the script trades and moves.
@@ -54,12 +57,38 @@ const (
 	synaPrice = 50.0
 )
 
+// chartRequests are the charts a client opens in the busy stretch; the daemon
+// then keeps each current for a day. The Hong Kong stock is one the daemon's
+// US calendar does not cover, so its five-minute chart is read again every
+// five minutes with its market shut, and no read brings a new bar. The future
+// trades around the clock on weekdays: its next read brings a bar that has
+// to wait for its save.
+func chartRequests(now time.Time) ([]rpc.MarketHistoryParams, error) {
+	stock := rpc.ContractParams{Symbol: chartSymbol, SecType: "STK", Exchange: "SEHK", Currency: "HKD"}
+	book := twssim.FuturesBook(now)
+	conID, ok := book.FutureConID("MES", 0)
+	month, listed := book.Contract(conID)
+	if !ok || !listed {
+		return nil, errors.New("the simulator lists no future to chart")
+	}
+	future := rpc.ContractParams{ConID: conID, Symbol: month.Symbol, SecType: month.SecType, Exchange: month.Exchange, Currency: month.Currency, Expiry: month.Expiry}
+	return []rpc.MarketHistoryParams{
+		{Contract: stock, Range: "1D"},
+		{Contract: stock, Range: "1Y"},
+		{Contract: future, Range: "1D"},
+	}, nil
+}
+
+// chartSymbol is the Hong Kong stock of [chartRequests].
+const chartSymbol = "SYNH"
+
 // workMeters is what one build saved and used over the script.
 type workMeters struct {
 	label       string
 	commits     [2]int64 // after the start and the busy stretch, and at the end
 	types       map[string][2]int64
 	quiet       map[string]int64 // saves and rows of the quiet stretch; nil from a build without a work list
+	chartReads  int              // how often the daemon read chartSymbol's five-minute bars in the quiet stretch
 	databaseKB  int64
 	cpu         time.Duration
 	peakMemoryK int64
@@ -74,9 +103,17 @@ const workRuns = 3
 
 // workBusy and workQuiet are how long the script's two stretches last. The
 // limits on the quiet one are counts over exactly this script.
+//
+// The quiet one holds the five-minute regime snapshot, about four minutes
+// after the start, and the next read of a followed intraday chart, five to
+// seven minutes after the chart was asked for: it is due after five, the
+// worker takes a series up every half minute or every other one, and until a
+// minute has passed it gets the answer of its last turn. Asked for as the
+// busy stretch begins, the chart is read half a minute before the quiet one
+// ends at the latest.
 const (
 	workBusy  = 3 * time.Minute
-	workQuiet = 3 * time.Minute
+	workQuiet = 4*time.Minute + 30*time.Second
 )
 
 // workProcesses are the comparison's daemons; a gate cut short kills them.
@@ -149,11 +186,12 @@ func writeRawWork(path string, meters [2][workRuns]workMeters) error {
 		Commits [2]int64         `json:"commits"`
 		Types   map[string]int64 `json:"types"`
 		Quiet   map[string]int64 `json:"quiet,omitempty"`
+		Charts  int              `json:"quiet_chart_reads"`
 	}
 	var runs []run
 	for _, build := range meters {
 		for _, m := range build {
-			r := run{Build: m.label, Commits: m.commits, Types: map[string]int64{}, Quiet: m.quiet}
+			r := run{Build: m.label, Commits: m.commits, Types: map[string]int64{}, Quiet: m.quiet, Charts: m.chartReads}
 			for name, v := range m.types {
 				r.Types[name] = v[0]
 			}
@@ -212,9 +250,15 @@ func workRun(bin, stack string, busy, quiet time.Duration, slot *atomic.Pointer[
 	// Busy: the market is open. One order fills at once and one waits below
 	// the market; a hand order from TWS waits beside it. The price moves
 	// every 5 seconds, the broker repeats the waiting orders' status every
-	// 15 and a client reads the account.
+	// 15 and a client reads the account. Hong Kong is shut, as it is in New
+	// York's day, so its chart gets no new bar at any hour the script runs.
 	cli := workCLI{bin: filepath.Join(filepath.Dir(bin), "canary"), env: stackEnv(stdout.String())}
-	if err := errors.Join(ctl("session", "us_options", "open"), cli.buy("51"), cli.buy("45"), ctl("outside-order", synaConID, "BUY", "10", "44")); err != nil {
+	if err := errors.Join(ctl("session", "us_options", "open"), ctl("session", "hk_hkex", "closed"), cli.buy("51"), cli.buy("45"), ctl("outside-order", synaConID, "BUY", "10", "44")); err != nil {
+		return fail(err)
+	}
+	// Once, as the stretch begins, so that the next read falls into the quiet
+	// one (workBusy).
+	if err := openCharts(socket); err != nil {
 		return fail(err)
 	}
 	for tick, end := 0, time.Now().Add(busy); time.Now().Before(end); tick++ {
@@ -244,6 +288,7 @@ func workRun(bin, stack string, busy, quiet time.Duration, slot *atomic.Pointer[
 	if err := errors.Join(ctl("session", "us_equity", "closed"), ctl("session", "us_options", "closed"), ctl("feed", "SYNA", "corrected-frozen")); err != nil {
 		return fail(err)
 	}
+	quietFrom := time.Now()
 	select {
 	case <-exited:
 		return fmt.Errorf("%s: the daemon exited during the quiet stretch (%v): %s", out.label, waitErr, lastLine(stderr.String()))
@@ -257,7 +302,16 @@ func workRun(bin, stack string, busy, quiet time.Duration, slot *atomic.Pointer[
 		return fail(err)
 	}
 	out.quiet = quietWork(before, after)
+	quietTo := time.Now()
 	stop()
+	frames, err := os.Open(filepath.Join(stack, "twssim-frames.jsonl"))
+	if err != nil {
+		return err
+	}
+	defer frames.Close()
+	if out.chartReads, err = countChartReads(frames, quietFrom, quietTo); err != nil {
+		return err
+	}
 	if state := cmd.ProcessState; state != nil {
 		out.cpu = state.UserTime() + state.SystemTime()
 		if ru, ok := state.SysUsage().(*syscall.Rusage); ok {
@@ -306,6 +360,51 @@ func clientReads(socket string) error {
 	var account rpc.AccountResult
 	var positions rpc.PositionsResult
 	return errors.Join(rpc.Call(ctx, conn, api.AccountSummary, rpc.AccountSummaryParams{}, &account), rpc.Call(ctx, conn, api.PositionsList, rpc.PositionsListParams{}, &positions))
+}
+
+// openCharts asks for each of chartRequests as a client that shows a chart
+// does.
+func openCharts(socket string) error {
+	conn, err := dial.Connect(socket)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	charts, err := chartRequests(time.Now())
+	if err != nil {
+		return err
+	}
+	for _, chart := range charts {
+		var history rpc.MarketHistoryResult
+		if err := rpc.Call(ctx, conn, api.MarketHistory, chart, &history); err != nil {
+			return fmt.Errorf("chart %s %s: %w", chart.Contract.Symbol, chart.Range, err)
+		}
+	}
+	return nil
+}
+
+// countChartReads counts the requests for chartSymbol's five-minute bars
+// among the frames the simulator recorded from one time to another.
+func countChartReads(frames io.Reader, from, to time.Time) (int, error) {
+	reads := 0
+	for dec := json.NewDecoder(frames); ; {
+		var frame struct {
+			At     time.Time
+			Name   string
+			Fields []string
+		}
+		if err := dec.Decode(&frame); errors.Is(err, io.EOF) {
+			return reads, nil
+		} else if err != nil {
+			return 0, fmt.Errorf("read the simulator's frames: %w", err)
+		}
+		if frame.Name == "reqHistoricalData" && !frame.At.Before(from) && !frame.At.After(to) &&
+			slices.Contains(frame.Fields, chartSymbol) && slices.Contains(frame.Fields, "5 mins") {
+			reads++
+		}
+	}
 }
 
 // workSoFar asks the daemon's own work list what it has saved per stored type

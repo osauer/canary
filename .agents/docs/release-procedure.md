@@ -195,8 +195,9 @@ equal the target:
   release changes what the daemon stores.
 - `make work-compare` takes the previous release and the candidate through
   one scripted day on the simulator, three times each: a busy stretch, then a
-  quiet one with the markets closed and nobody asking. The candidate and the
-  release both run it, about seven minutes each time. Run it by hand first
+  quiet one with the markets closed and nobody asking. The charts a client
+  opened in the busy stretch are still kept current in the quiet one. The
+  candidate and the release both run it, about eight minutes each time. Run it by hand first
   when the release changes what the daemon stores.
   - It blocks when any run of the candidate saves a stored type more often in
     the quiet stretch than `internal/cmd/store-compat/quiet-limits.txt`
@@ -205,12 +206,16 @@ equal the target:
     or by changing the file with the reason in the same commit. The limits
     only go down otherwise: when it says that one can be lowered, lower it
     unless its comment says that the count varies.
+  - It also blocks when a run's quiet stretch holds no read of the followed
+    chart, because no save would then show nothing. On a loaded machine, run
+    it again.
   - It reports, and stops nothing on, each stored type one build saves more
     or less often than the other. Explain or fix each `MORE` before the
     release.
-  - It cannot see work on an interval longer than its six minutes, the public
-    calendar and macro sources (the simulator switches them off) or a store
-    that has grown for months.
+  - It cannot see work on an interval longer than its seven and a half
+    minutes (a daily chart is read again after an hour), the public calendar
+    and macro sources (the simulator switches them off) or a store that has
+    grown for months.
   - Sessions are simulated but the hour is the machine's, and a count can
     follow it. On a breach in a type the release did not touch, first
     run `go run ./internal/cmd/store-compat -work -candidate <earlier commit>`

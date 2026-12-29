@@ -6,6 +6,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -52,7 +53,7 @@ func TestQuietLimitsHoldEveryRunOfTheCandidate(t *testing.T) {
 			}
 			meters := make([]workMeters, len(tc.runs))
 			for i, run := range tc.runs {
-				meters[i].quiet = run
+				meters[i].quiet, meters[i].chartReads = run, 1
 			}
 			err = checkQuiet(limits, meters)
 			if (err != nil) != (tc.breach != "") {
@@ -71,11 +72,33 @@ func TestQuietLimitsNeedTheCandidatesCounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := checkQuiet(limits, []workMeters{{quiet: map[string]int64{}}, {}}); err == nil {
+	if err := checkQuiet(limits, []workMeters{{quiet: map[string]int64{}, chartReads: 1}, {chartReads: 1}}); err == nil {
 		t.Error("a run without counts passed")
 	}
 	if err := checkQuiet(limits, nil); err == nil {
 		t.Error("no run at all passed")
+	}
+	// No save of a chart nobody read shows nothing.
+	if err := checkQuiet(limits, []workMeters{{quiet: map[string]int64{}, chartReads: 1}, {quiet: map[string]int64{}}}); err == nil || !strings.Contains(err.Error(), "no read of the followed chart") {
+		t.Errorf("a run that never read the followed chart: %v", err)
+	}
+}
+
+// Only the stock's five-minute bars count, and only inside the stretch.
+func TestChartReadsAreCountedInTheQuietStretch(t *testing.T) {
+	frames := `{"At":"2026-06-08T14:00:00Z","Name":"reqHistoricalData","Fields":["1","0","SYNH","STK","5 mins","6 D"]}
+{"At":"2026-06-08T14:05:00Z","Name":"reqHistoricalData","Fields":["2","0","SYNH","STK","5 mins","4 D"]}
+{"At":"2026-06-08T14:05:01Z","Name":"reqHistoricalData","Fields":["3","0","SYNH","STK","1 day","4 D"]}
+{"At":"2026-06-08T14:05:02Z","Name":"reqHistoricalData","Fields":["4","0","MES","FUT","5 mins","4 D"]}
+{"At":"2026-06-08T14:05:03Z","Name":"reqMktData","Fields":["5","0","SYNH"]}
+{"At":"2026-06-08T14:10:00Z","Name":"reqHistoricalData","Fields":["6","0","SYNH","STK","5 mins","4 D"]}
+`
+	from := time.Date(2026, 6, 8, 14, 3, 0, 0, time.UTC)
+	if n, err := countChartReads(strings.NewReader(frames), from, from.Add(3*time.Minute)); err != nil || n != 1 {
+		t.Errorf("counted %d reads, %v; want 1", n, err)
+	}
+	if _, err := countChartReads(strings.NewReader(frames+"{"), from, from.Add(3*time.Minute)); err == nil {
+		t.Error("a cut record passed")
 	}
 }
 
