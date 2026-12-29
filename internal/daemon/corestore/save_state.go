@@ -155,15 +155,17 @@ func (s *Store) rememberLocked(key documentKey, p *pacedDocument) {
 // SaveHeldDocuments writes every document a pace has held back, and ends all
 // holding. The daemon calls it once at an orderly stop, after the work that
 // saves documents has ended, so a restart reads each document as it last stood.
+// The smallest go first: the large ones are lists a source supplies again, and
+// ctx may end while one is written.
 func (s *Store) SaveHeldDocuments(ctx context.Context) error {
 	s.savesMu.Lock()
 	defer s.savesMu.Unlock()
 	s.stopping = true
 	var failed []error
-	for key, p := range s.paced {
-		if p.held == nil {
-			continue
-		}
+	waiting := slices.DeleteFunc(slices.Collect(maps.Keys(s.paced)), func(key documentKey) bool { return s.paced[key].held == nil })
+	slices.SortFunc(waiting, func(a, b documentKey) int { return len(s.paced[a].held) - len(s.paced[b].held) })
+	for _, key := range waiting {
+		p := s.paced[key]
 		_, err := s.CompareAndSwapStateDocument(ctx, StateDocumentCAS{ScopeKey: key.scope, Kind: key.kind, ExpectedRevision: p.revision, JSON: p.held})
 		if conflict, ok := errors.AsType[*RevisionConflictError](err); ok && !conflict.LostWrite() {
 			err = nil // a newer document was written past the pace

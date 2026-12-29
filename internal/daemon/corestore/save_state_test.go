@@ -6,6 +6,7 @@ package corestore
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -158,6 +159,38 @@ func TestAHeldDocumentIsWrittenAtTheStop(t *testing.T) {
 }
 
 // The pace of a document written before a restart runs from its stored time.
+// The stop has little time, and a large document is one a source supplies again.
+func TestTheStopWritesTheSmallestHeldDocumentFirst(t *testing.T) {
+	s, _ := openTestStore(t)
+	at := time.Date(2026, 9, 24, 15, 0, 0, 0, time.UTC)
+	sizes := []int{400, 3, 90, 1}
+	for _, size := range sizes {
+		scope := fmt.Sprintf("market/%d", size)
+		var revision int64
+		for i := range 2 {
+			stamp := at.Add(time.Duration(i) * time.Second).Format(time.RFC3339)
+			payload := fmt.Appendf(nil, `{"read_at":%q,"text":%q}`, stamp, strings.Repeat("x", size))
+			doc, err := s.saveUnder(t.Context(), savedReadings, at.Add(time.Duration(i)*time.Second), StateDocumentCAS{ScopeKey: scope, Kind: savedKind, ExpectedRevision: revision, JSON: payload})
+			if err != nil {
+				t.Fatal(err)
+			}
+			revision = doc.Revision
+		}
+	}
+	if err := s.SaveHeldDocuments(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(sizes)
+	var last time.Time
+	for _, size := range sizes {
+		doc, _, err := s.GetStateDocument(t.Context(), fmt.Sprintf("market/%d", size), savedKind)
+		if err != nil || doc.Revision != 2 || doc.UpdatedAt.Before(last) {
+			t.Fatalf("size %d: revision %d at %v, after one at %v (%v)", size, doc.Revision, doc.UpdatedAt, last, err)
+		}
+		last = doc.UpdatedAt
+	}
+}
+
 func TestTheFirstSaveAfterARestartReadsTheStoredDocument(t *testing.T) {
 	s, _ := openTestStore(t)
 	at := time.Date(2026, 9, 24, 15, 0, 0, 0, time.UTC)
