@@ -296,7 +296,7 @@ internal/daemon/broker_permissions.go 1
 internal/daemon/cash_sweep_preferences.go 2
 internal/daemon/cash_sweep_trace.go 1
 internal/daemon/cashplan/fees.go 1
-internal/daemon/charthistory/store.go 2
+internal/daemon/charthistory/save.go 2
 internal/daemon/closeseries/store.go 2
 internal/daemon/core_resolve.go 1
 internal/daemon/core_store_cutover.go 1
@@ -526,6 +526,7 @@ cashSweepBonds.mu -> bondfacts.YieldRecords.mu 1
 cashSweepBonds.mu -> corestore.Store.healthMu 1
 cashplan.FeeMemory.mu -> corestore.Store.healthMu 1
 cashplan.FeeMemory.mu -> corestore.Store.writeMu 1
+charthistory.Cache.storeMu -> charthistory.Cache.mu 1
 charthistory.Cache.storeMu -> corestore.Store.healthMu 1
 charthistory.Cache.storeMu -> corestore.Store.writeMu 1
 closeseries.Store.mu -> corestore.Store.healthMu 1

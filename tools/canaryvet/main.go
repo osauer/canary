@@ -169,7 +169,7 @@ var legacyRawSaveFiles = map[string]bool{
 	"internal/daemon/cash_sweep_preferences.go":            true,
 	"internal/daemon/cash_sweep_trace.go":                  true,
 	"internal/daemon/cashplan/fees.go":                     true,
-	"internal/daemon/charthistory/store.go":                true,
+	"internal/daemon/charthistory/save.go":                 true,
 	"internal/daemon/closeseries/store.go":                 true,
 	"internal/daemon/core_resolve.go":                      true,
 	"internal/daemon/core_store_cutover.go":                true,
