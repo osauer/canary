@@ -900,10 +900,11 @@ func (ss *session) marketData(reqID int, cq contractQuery, genericTicks string, 
 	}
 }
 
-// history answers reqHistoricalData with daily bars (dailyBars). The bars
-// used to end on the day before the clock's UTC date, so from the close until
-// 19:00 New York time the series lacked the session a daemon had just
-// completed and read stale.
+// history answers reqHistoricalData: 5 and 30 minute bars (intradayBars), and
+// daily bars (dailyBars) for every other size. The daily bars used to end on
+// the day before the clock's UTC date, so from the close until 19:00 New York
+// time the series lacked the session a daemon had just completed and read
+// stale.
 func (ss *session) history(fs []string) {
 	reqID := atoi(field(fs, 0))
 	found := ss.srv.book.lookup(atoi(field(fs, 1)), field(fs, 2), field(fs, 3), field(fs, 10))
@@ -916,6 +917,10 @@ func (ss *session) history(fs []string) {
 	for i := 14; i+1 < len(fs); i++ {
 		if barSize(fs[i]) {
 			duration = fs[i+1]
+			if size, ok := intradaySizes[fs[i]]; ok {
+				ss.intradayHistory(reqID, in, size, durationDays(duration), fs[i-1], field(fs, i+4))
+				return
+			}
 			break
 		}
 	}
@@ -939,7 +944,37 @@ func (ss *session) history(fs []string) {
 	ss.send(textMessage(msgHistoricalData, fields...), textMessage(msgHistoricalDataEnd, itoa(reqID), first, last))
 }
 
-// dailyBar is one simulated daily bar.
+// intradayHistory answers a request for bars inside the session. As EClient
+// documents formatDate, 2 dates an intraday bar in seconds since 1970. The
+// other form is a text whose time zone the API sources do not settle, so it is
+// refused as not simulated.
+func (ss *session) intradayHistory(reqID int, in Instrument, size time.Duration, sessions int, until, formatDate string) {
+	var end time.Time
+	var err error
+	if until != "" {
+		end, err = time.Parse(historyInstant, until)
+	}
+	if err != nil || formatDate != "2" {
+		ss.srv.rec.noteUnsimulated("reqHistoricalData intraday end or date format")
+		ss.fail(reqID, 10000+reqHistoricalData, "twssim: an intraday history request with the end "+strconv.Quote(until)+" and the date format "+strconv.Quote(formatDate)+" is not simulated")
+		return
+	}
+	bars := intradayBars(in, ss.srv.now(), end, sessions, size)
+	if len(bars) == 0 {
+		ss.fail(reqID, 162, "Historical Market Data Service error message:HMDS query returned no data")
+		return
+	}
+	fields := []string{itoa(reqID), itoa(len(bars))}
+	for _, b := range bars {
+		fields = append(fields, strconv.FormatInt(b.date.Unix(), 10), num(b.open), num(b.high), num(b.low), num(b.close), "10000", num(b.close), "100")
+	}
+	ss.send(textMessage(msgHistoricalData, fields...), textMessage(msgHistoricalDataEnd, itoa(reqID), bars[0].date.Format(historyInstant), bars[len(bars)-1].date.Format(historyInstant)))
+}
+
+// historyInstant is IBKR's UTC form of an instant (EClient: "yyyyMMdd-HH:mm:ss").
+const historyInstant = "20060102-15:04:05"
+
+// dailyBar is one simulated bar; date is its day, or its start inside one.
 type dailyBar struct {
 	date                   time.Time
 	open, high, low, close float64
@@ -975,14 +1010,20 @@ func dailyBars(in Instrument, now time.Time, days int) []dailyBar {
 		default:
 			closeP = roundTo(anchor/(1+drift*k)*(1+0.004*math.Sin(k/5)), in.MinTick)
 		}
-		openP := roundTo(closeP*(1-0.001*math.Cos(k/3)), in.MinTick)
-		bars = append(bars, dailyBar{
-			date: d, open: openP, close: closeP,
-			high: roundTo(max(openP, closeP)*1.004, in.MinTick),
-			low:  roundTo(min(openP, closeP)*0.996, in.MinTick),
-		})
+		bars = append(bars, barAround(d, closeP, k, in.MinTick))
 	}
 	return bars
+}
+
+// barAround is the bar that closes at closeP; k is its place in the wave that
+// sets its open.
+func barAround(at time.Time, closeP, k, tick float64) dailyBar {
+	openP := roundTo(closeP*(1-0.001*math.Cos(k/3)), tick)
+	return dailyBar{
+		date: at, open: openP, close: closeP,
+		high: roundTo(max(openP, closeP)*1.004, tick),
+		low:  roundTo(min(openP, closeP)*0.996, tick),
+	}
 }
 
 // newYork is the exchange clock the simulated daily bars settle on.

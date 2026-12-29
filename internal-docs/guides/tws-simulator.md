@@ -344,6 +344,40 @@ admits it, which is off by default. `twssim_library_short_trading_test.go` drive
 entry, a cover, the borrow read and the margin check. No short sale, BUY stop
 or BUY trail has been sent live, so each is `proof pending: first live order`.
 
+### Price history
+
+`reqHistoricalData` is answered by the bar size it names:
+
+- `5 mins` and `30 mins`, the sizes the daemon's intraday charts ask for: bars
+  on that size's grid, dated by their start in seconds since 1970, inside the
+  sessions of the instrument's market. The last bar is the one holding the
+  broker's present, and it closes on the current price. An end date in the
+  request is honoured.
+- Every other size, the hourly one of option closes included: daily bars.
+
+The sessions are the daemon's calendar's: a simulated session where one is
+installed, and the official hours on the days before it, also when the market
+is simulated closed. Currencies and futures get every hour of a weekday (UTC).
+`N D` is N sessions, the one under way among them.
+
+A completed bar follows from its start and the instrument's price, so the next
+read repeats it and adds the new ones. The simulator keeps no record of past
+prices: after `Book.SetPrice` the completed bars stand around the new price.
+
+Not modelled: trading outside regular hours (`useRTH` 0 gets the regular
+session too), a volume that grows inside a bar (every bar has the same),
+`keepUpToDate`, and an intraday request that wants its dates as text
+(`formatDate` 1), which is refused as not simulated. How a live TWS shapes the
+bar under way has not been compared.
+
+New bars come with the broker's clock, which is the wall clock. A scenario
+that needs a later bar moves that clock and the daemon's together: one
+function as `twssim.Options.Now` and as the daemon's `now`, set before it
+starts (`twssim_chart_history_trading_test.go`). Moving only the broker's
+makes the daemon refuse the bar as one from the future; moving only the
+daemon's brings a read with no new bar. `ctl clock` moves neither, so with
+`canary-sim` a new bar takes five minutes.
+
 ## The simulated clock
 
 A simulated daemon's executor reads `marketcal.SimulatedNow`: the wall clock

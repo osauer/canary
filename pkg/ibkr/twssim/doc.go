@@ -7,7 +7,7 @@
 // account or the network.
 //
 // The state is a [Book]: one account with cash per currency, positions,
-// a contract catalogue with deterministic quotes and daily bars, orders and
+// a contract catalogue with deterministic quotes and bars, orders and
 // executions. A [Server] answers the handshake, startAPI, account updates and
 // summary, positions, PnL, contract details, market data, history, open
 // orders, executions, WhatIf previews, placed and cancelled orders, option
@@ -153,6 +153,16 @@
 //	daily bars on weekdays only, no exchange holidays       assumed
 //	the last daily bar is the last weekday whose New York   assumed
 //	  open (09:30) has passed: the session's forming bar
+//	5 and 30 minute bars dated in seconds since 1970 for     names from
+//	  formatDate 2; every other size answered with daily       Types.BarSize, dates
+//	  bars; formatDate 1 inside a session refused as not       from EClient; the
+//	  simulated                                                refusal is the
+//	                                                          simulator's
+//	an intraday bar dated by its start on the size's grid,   assumed
+//	  the one under way included, closing on the last price;
+//	  "N D" as N sessions, today's among them; the end
+//	  message naming the first and last bar
+//	hours outside the regular session under useRTH 0         not modelled
 //	execution time "yyyyMMdd-HH:mm:ss" in UTC               assumed
 //	error 10354 for attachedOrders (Options, off by default) read from the
 //	                                                        10.50 bytecode
