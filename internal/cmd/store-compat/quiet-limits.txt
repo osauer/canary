@@ -28,4 +28,4 @@
 1 trade_proposals_current                # figures and clocks of unchanged proposals, once in five minutes
 1 opportunities_current                  # the first refresh after the close: the account value and the order cap follow the last price
 1 risk_capital                           # an unchanged account reading, once in five minutes, so 0 or 1 in this stretch; varies
-report alert_episode_registry            # unexplained: the rulebook's alert input turns unavailable and back, each turn is saved; varies from 1 to 5 a run
+report alert_episode_registry            # moved evidence, clocks and counters of standing alerts, once in five minutes; 1 a run in one hour of the day, other hours not measured
