@@ -52,10 +52,36 @@ func (d *stopDesk) start(t *testing.T, sim *twssim.Server) {
 	})
 }
 
+// beginStop starts the daemon's stop and returns once it has ended the work
+// the daemon owns. The channel closes when the daemon has stopped.
+func (d *stopDesk) beginStop() <-chan struct{} {
+	done := make(chan struct{})
+	go func() { d.stop(); close(done) }()
+	begun := func() bool {
+		d.srv.background.mu.Lock()
+		defer d.srv.background.mu.Unlock()
+		return d.srv.background.stopped
+	}
+	for deadline := time.Now().Add(10 * time.Second); !begun() && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
+	return done
+}
+
 // refuseTheStop makes the broker refuse the next attached stop and hold its
 // entry untransmitted.
 func (d *stopDesk) refuseTheStop() {
 	d.sim.ArmFault(twssim.Fault{Kind: twssim.FaultRejectChild, Code: 201, Message: "child order not supported"})
+}
+
+// atTheCancel runs hook in the withdrawal's write, just before its frame.
+func (d *stopDesk) atTheCancel(hook func()) {
+	sends := 0
+	d.srv.testSeams.orderWriteBeforeBrokerSend = func() {
+		if sends++; sends == 2 {
+			hook()
+		}
+	}
 }
 
 // cancelUnsent makes the withdrawal's first cancel fail before any byte
@@ -86,6 +112,81 @@ func (d *stopDesk) journaled(ref, event string) int {
 		}
 	}
 	return n
+}
+
+// The broker refuses an entry's stop as the daemon is stopped. The stop
+// waits until the cancel of the entry has left, whether it was about to be
+// sent or still waited for another order write.
+func TestSimulatedTWSStopFinishesTheWithdrawal(t *testing.T) {
+	for _, at := range []string{"the send", "the write lock"} {
+		t.Run(at, func(t *testing.T) {
+			d := startStopDesk(t)
+			d.refuseTheStop()
+			var placed rpc.OrderPlaceResult
+			if at == "the send" {
+				stopped := make(chan (<-chan struct{}), 1)
+				d.atTheCancel(func() { stopped <- d.beginStop() })
+				placed = d.placeProtected(protectedAdd)
+				<-<-stopped
+			} else {
+				// The pair is sent under the write lock; the withdrawal waits
+				// for it while the stop begins.
+				preview, rerr := d.preview(protectedAdd)
+				if rerr != nil {
+					t.Fatalf("add.preview: %+v", rerr)
+				}
+				d.srv.brokerWrites.brokerWriteMu.Lock()
+				var err error
+				res, err := d.srv.placeOrder(t.Context(), rpc.OrderPlaceParams{PreviewToken: preview.PreviewToken, AcceptAddWarnings: true, Origin: rpc.OrderOriginAgent})
+				if err != nil {
+					d.srv.brokerWrites.brokerWriteMu.Unlock()
+					t.Fatalf("order.place: %v", err)
+				}
+				placed = *res
+				d.waitStatus(placed.AttachedStopOrderRef, func(v rpc.OrderView) bool { return !v.Open })
+				time.Sleep(200 * time.Millisecond)
+				stopped := d.beginStop()
+				d.srv.brokerWrites.brokerWriteMu.Unlock()
+				<-stopped
+			}
+			d.start(t, d.sim)
+			if b := brokerOrder(t, d.sim, placed.ReservedOrderID); b.Status != "Cancelled" || d.cancels() != 1 {
+				t.Fatalf("%d cancels reached the broker, which holds the entry %q: %s", d.cancels(), b.Status, orderLine(d.status(placed.OrderRef).Order))
+			}
+		})
+	}
+}
+
+// A stop ends although another order write never gives the write lock back.
+// The withdrawal then records no cancel, since none was sent.
+func TestSimulatedTWSStopDoesNotWaitForeverForTheWithdrawal(t *testing.T) {
+	d := startStopDesk(t)
+	d.refuseTheStop()
+	preview, rerr := d.preview(protectedAdd)
+	if rerr != nil {
+		t.Fatalf("add.preview: %+v", rerr)
+	}
+	d.srv.brokerWrites.brokerWriteMu.Lock()
+	placed, err := d.srv.placeOrder(t.Context(), rpc.OrderPlaceParams{PreviewToken: preview.PreviewToken, AcceptAddWarnings: true, Origin: rpc.OrderOriginAgent})
+	if err != nil {
+		d.srv.brokerWrites.brokerWriteMu.Unlock()
+		t.Fatalf("order.place: %v", err)
+	}
+	d.waitStatus(placed.AttachedStopOrderRef, func(v rpc.OrderView) bool { return !v.Open })
+	began := time.Now()
+	select {
+	case <-d.beginStop():
+	case <-time.After(8 * time.Second):
+		d.srv.brokerWrites.brokerWriteMu.Unlock()
+		t.Fatal("the stop still waits for the withdrawal")
+	}
+	d.srv.brokerWrites.brokerWriteMu.Unlock()
+	t.Logf("stopped after %s", time.Since(began).Round(10*time.Millisecond))
+	d.start(t, d.sim)
+	v := d.status(placed.OrderRef).Order
+	if d.cancels() != 0 || d.journaled(placed.OrderRef, orderbook.OrderJournalEventCancelRequested) != 0 || !v.Open || !strings.Contains(v.LastMessage, "has not been withdrawn") {
+		t.Fatalf("%d cancels sent: %s", d.cancels(), orderLine(v))
+	}
 }
 
 // A cancel that failed before any byte left does not count as sent: the

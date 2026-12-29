@@ -155,7 +155,6 @@ goroutine: earnings/releases.go 1 # downloads the release list on a deadline of 
 goroutine: gateway_app_watch.go 1 # ends with the server context or the outage it watches; a wait could sit behind the dial it starts
 goroutine: handlers_quote.go 1 # ends when its client connection closes, which ends the stream
 goroutine: marketlines/marketlines.go 1 # one loop per line, which ends with its line; Close ends every line at shutdown
-goroutine: order_lifecycle.go 1 # a defect: it withdraws an unprotected entry at the broker, and shutdown does not wait for it
 goroutine: protection_order_snapshot.go 1 # one open-order read at the broker, on a deadline of its own; shutdown must not wait for the broker
 goroutine: regime_gate.go 1 # one measurement of at most 45 seconds; ended early it would publish a gate without readings
 goroutine: regimecore/rows_macro.go 2 # two reads on deadlines of their own under the caller's context, which ends both when the function stops waiting

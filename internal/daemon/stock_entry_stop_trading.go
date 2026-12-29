@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
@@ -116,15 +117,25 @@ func (s *Server) submitBoundStockEntryStop(ctx context.Context, binding brokerWr
 	})
 }
 
+// entryWithdrawalStopGrace is how long a stop lets a withdrawal go on until its
+// cancel has left, the broker's answer not included. Together with the other
+// waits of Server.Stop it stays inside the 10 s the process gives its teardown
+// (daemonShutdownGrace in cmd/canary).
+const entryWithdrawalStopGrace = 3 * time.Second
+
 // withdrawUnprotectedEntries cancels, through the ordinary gated cancel path,
 // each entry whose attached stop the broker refused while the entry itself
 // was never acknowledged (orderbook.StockEntryAwaitingWithdrawal). A cancel is allowed
 // while trading is frozen; it is sent at most once per entry, and only a
-// cancel that provably never left is tried again.
+// cancel that provably never left is tried again. A stop that arrives before
+// the cancel has left waits for it (entryWithdrawalStopGrace), since no later
+// daemon can withdraw the entry (validateReportedOwnOrder).
 func (s *Server) withdrawUnprotectedEntries(ctx context.Context) {
-	if s == nil || ctx == nil || ctx.Err() != nil || s.orders.orderJournal == nil || !s.orderBrokerWritesEnabled() {
+	if s == nil || ctx == nil || s.orders.orderJournal == nil || !s.orderBrokerWritesEnabled() {
 		return
 	}
+	ctx, done := pastStop(ctx, entryWithdrawalStopGrace)
+	defer done()
 	projection, err := s.loadOrderReadProjection()
 	if err != nil {
 		return
@@ -145,8 +156,20 @@ func (s *Server) withdrawUnprotectedEntries(ctx context.Context) {
 }
 
 func (s *Server) withdrawUnprotectedEntry(ctx context.Context, parent rpc.OrderView) error {
-	s.brokerWrites.brokerWriteMu.Lock()
+	// Another order write can hold the lock past the stop, and no context ends
+	// a wait on a mutex: try for it until ctx ends.
+	for !s.brokerWrites.brokerWriteMu.TryLock() {
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("another order write did not finish: %w", ctx.Err())
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
 	defer s.brokerWrites.brokerWriteMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		// Too late to send, so no cancel is recorded either.
+		return err
+	}
 	projection, err := s.loadOrderReadProjection()
 	if err != nil {
 		return err

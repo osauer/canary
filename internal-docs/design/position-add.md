@@ -121,6 +121,15 @@ for the added lot. There is no default stop distance.
   working-child report with the exact terms. A partial fill, holdings alone or
   a send return prove nothing.
 - An attached stop can only shrink.
+- When the broker refuses the stop and never acknowledged the entry, Canary
+  cancels the entry. That cancel is sent at most once; one that provably never
+  left is sent again.
+- A daemon stop waits until that cancel has left, at most 3 seconds. After a
+  restart Canary cannot withdraw the entry: the broker reports no untransmitted
+  order, so nothing proves that the order ID is the entry's. The record then
+  says that the entry may still stand in TWS without its stop. The reconcile
+  sweep leaves it open; it closes with the end of its trading day.
+- The record says "withdrawn" only when Canary's cancel left.
 - A full-position stop mandate (a queued `full_position` stock stop, see
   [queued-authorisations.md](queued-authorisations.md), "Owner orders
   (version 2)") conflicts with the stop protecting the added lot, and needs

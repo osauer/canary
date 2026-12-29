@@ -197,8 +197,15 @@ func (s *Server) appendOrderLifecycleEvent(ev ibkrlib.OrderLifecycleEvent) bool 
 		// A refused attached stop may leave its entry untransmitted at the
 		// broker. A broker error often carries no order reference, so any
 		// refusal triggers the check. The withdrawal runs outside this
-		// callback's barrier, under brokerWriteMu, and rechecks the journal.
-		go s.withdrawUnprotectedEntries(s.serverCtx)
+		// callback's barrier, under brokerWriteMu, and rechecks the journal;
+		// a stop waits for it.
+		// Admitted first, so bgWG is never added to once the stop waits on it.
+		if ctx, end, ok := s.background.admit(s.serverCtx); ok {
+			s.bgWG.Go(func() {
+				defer end()
+				s.withdrawUnprotectedEntries(ctx)
+			})
+		}
 	}
 	s.offerSetupMarkoutFill(journalEvent)
 	s.offerFillQuoteCapture(journalEvent)

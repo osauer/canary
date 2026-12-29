@@ -240,7 +240,10 @@ func (e *proposalEngine) Run(ctx context.Context) {
 		e.server.runProtectiveStopGuard(ctx)
 		// An entry whose attached stop the broker refused before the entry
 		// was acknowledged is withdrawn (orderbook.StockEntryAwaitingWithdrawal).
-		e.server.withdrawUnprotectedEntries(ctx)
+		// None is begun here once the daemon stops, or the stop waits twice.
+		if ctx.Err() == nil {
+			e.server.withdrawUnprotectedEntries(ctx)
+		}
 		wait := proposalRefreshWait(e.cadence, failures)
 		if next, ok := e.queuedWake(e.clock()); ok {
 			wait = min(wait, next)
