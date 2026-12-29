@@ -314,7 +314,6 @@ internal/daemon/holding_locks.go 2
 internal/daemon/mandate_episode.go 1
 internal/daemon/mandate_status.go 2
 internal/daemon/marketevents/fee_rate_store.go 1
-internal/daemon/marketevents/store.go 2
 internal/daemon/markettape/archive.go 2
 internal/daemon/order_staging_store.go 1
 internal/daemon/platform_settings.go 1
@@ -391,6 +390,7 @@ brokerWriteRuntime.brokerWriteMu -> cashplan.FeeMemory.mu 1
 brokerWriteRuntime.brokerWriteMu -> closeseries.Store.mu 1
 brokerWriteRuntime.brokerWriteMu -> coreTargetStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> corestore.Store.healthMu 1
+brokerWriteRuntime.brokerWriteMu -> corestore.Store.savesMu 1
 brokerWriteRuntime.brokerWriteMu -> corestore.Store.writeMu 1
 brokerWriteRuntime.brokerWriteMu -> currencyLevelingPairs.mu 1
 brokerWriteRuntime.brokerWriteMu -> currencyLevelingRatesCache.mu 1

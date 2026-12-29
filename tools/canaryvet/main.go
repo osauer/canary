@@ -187,7 +187,6 @@ var legacyRawSaveFiles = map[string]bool{
 	"internal/daemon/mandate_episode.go":                   true,
 	"internal/daemon/mandate_status.go":                    true,
 	"internal/daemon/marketevents/fee_rate_store.go":       true,
-	"internal/daemon/marketevents/store.go":                true,
 	"internal/daemon/markettape/archive.go":                true,
 	"internal/daemon/order_staging_store.go":               true,
 	"internal/daemon/platform_settings.go":                 true,

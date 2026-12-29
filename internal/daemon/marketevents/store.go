@@ -131,7 +131,7 @@ func (c *Cache) UseCoreStore(store *corestore.Store) error {
 	if err := validateStoredBorrowInventory(store); err != nil {
 		return err
 	}
-	borrowFees, borrowFeesRevision, err := loadBorrowFees(store)
+	borrowFees, borrowFeesRevision, err := loadBorrowFees(store, c.now().UTC())
 	if err != nil {
 		return err
 	}
@@ -231,7 +231,7 @@ func loadHalts(store *corestore.Store) (HaltsEntry, error) {
 	return cloneHaltsEntry(state.Entry), nil
 }
 
-func loadBorrowFees(store *corestore.Store) (borrowFeesState, int64, error) {
+func loadBorrowFees(store *corestore.Store, now time.Time) (borrowFeesState, int64, error) {
 	for range stateio.MarketAuthorityWriteAttempts {
 		doc, ok, err := store.GetStateDocument(context.Background(), borrowFeesScope, borrowFeesStateKind)
 		if err != nil {
@@ -264,7 +264,7 @@ func loadBorrowFees(store *corestore.Store) (borrowFeesState, int64, error) {
 			if err != nil {
 				return borrowFeesState{}, 0, fmt.Errorf("encode borrow-fees v2 migration: %w", err)
 			}
-			saved, err := store.CompareAndSwapStateDocument(context.Background(), corestore.StateDocumentCAS{
+			saved, err := store.SaveStateDocument(context.Background(), now, corestore.StateDocumentCAS{
 				ScopeKey: borrowFeesScope, Kind: borrowFeesStateKind,
 				ExpectedRevision: doc.Revision, JSON: raw,
 			})
@@ -397,7 +397,9 @@ func (c *Cache) persistBorrowFeeState(ctx context.Context, lastGood *BorrowFeeEn
 	if err != nil {
 		return 0, err
 	}
-	saved, err := store.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
+	// The save rule holds back a reading that brought no new file and no new
+	// failure: the document is the whole file and a week of rates.
+	saved, err := store.SaveStateDocument(ctx, c.now().UTC(), corestore.StateDocumentCAS{
 		ScopeKey: borrowFeesScope, Kind: borrowFeesStateKind,
 		ExpectedRevision: revision, JSON: statePayload,
 	})
