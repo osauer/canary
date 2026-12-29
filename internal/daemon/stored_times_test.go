@@ -44,16 +44,8 @@ func undecidedTimes(k corestore.StoredKind) []string {
 			paths = append(paths, path)
 		}
 	})
-	under := func(named, path string) bool {
-		return named == path || !k.Paced && strings.HasPrefix(path, named+".")
-	}
 	for _, path := range paths {
-		read := slices.Contains(k.Times, path)
-		means := false
-		for named := range k.Counts {
-			means = means || under(named, path)
-		}
-		if read == means {
+		if _, counts := k.Counts[path]; counts == slices.Contains(k.Times, path) {
 			out = append(out, path+" must be in either times or counts of its save rule")
 		}
 	}
@@ -64,7 +56,7 @@ func undecidedTimes(k corestore.StoredKind) []string {
 		}
 	}
 	for named, why := range k.Counts {
-		if why == "" || !slices.ContainsFunc(paths, func(path string) bool { return under(named, path) }) {
+		if why == "" || !slices.Contains(paths, named) {
 			out = append(out, named+" is in counts without a reason, or is no time of the type")
 		}
 	}
@@ -139,12 +131,9 @@ func TestATimeOfAStoredTypeIsFoundWhereverItStands(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("the times are %v, want %v", got, want)
 	}
-	k := corestore.StoredKind{Type: reflect.TypeFor[document](), Paced: true, Times: []string{"as_of"}, Counts: map[string]string{
+	k := corestore.StoredKind{Type: reflect.TypeFor[document](), Times: []string{"as_of"}, Counts: map[string]string{
 		"days": "a test", "raw": "a test", "Plain": "a test"}}
 	if got := undecidedTimes(k); len(got) != 2 || !strings.HasPrefix(got[0], "days is") || !strings.HasPrefix(got[1], "days.*.*.seen_at must") {
-		t.Fatalf("under a pace a path stands for itself alone: %v", got)
-	}
-	if k.Times, k.Paced = nil, false; len(undecidedTimes(k)) != 1 {
-		t.Fatalf("without one it stands for all below: %v", undecidedTimes(k))
+		t.Fatalf("a path stands for itself and not for what is below it: %v", got)
 	}
 }

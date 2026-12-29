@@ -84,7 +84,22 @@ var saveRules = map[string]saveRule{
 	// The app reports at each send and receipt, and between them so that the
 	// newest report shows the app is still there.
 	"push_delivery_proof": {counts: map[string]string{
-		"status": "one report as the app made it: which is newer, when the app last spoke and when a phone was last reached",
+		"status.proof.intake_rejected_since":    "since when alerts are refused",
+		"status.proof.last_alert_sent_at":       "when an alert was last sent",
+		"status.proof.last_diagnostic_sent_at":  "when a test notice was last sent",
+		"status.proof.last_displayed.at":        "when a phone last showed a notice",
+		"status.proof.last_displayed.device_at": "the same by the phone's own clock",
+		"status.proof.last_opened.at":           "when a notice was last opened",
+		"status.proof.last_opened.device_at":    "the same by the phone's own clock",
+		"status.proof.last_sent.at":             "when anything was last sent",
+		"status.proof.recent.*.acknowledged_at": "when the notice was answered",
+		"status.proof.recent.*.displayed_at":    "when the notice was shown",
+		"status.proof.recent.*.opened_at":       "when the notice was opened",
+		"status.proof.recent.*.sent_at":         "when the notice was sent",
+		"status.proof.reported_at":              "which of two reports is the newer, and that the app is still there",
+		"status.proof.silent_since":             "since when no alert can have reached a phone",
+		"status.proof.subscription_expired_at":  "when a phone's subscription ended",
+		"status.received_at":                    "when the app last spoke, which the status shows",
 	}},
 	"policy_dir_adoption": {counts: map[string]string{
 		"*.at": "when an old policy file was settled, once for each file",
@@ -105,14 +120,17 @@ var saveRules = map[string]saveRule{
 		"confirmed_events.*.occurred_at":   "when a flow was confirmed",
 	}},
 	"daily_pnl_close_capture": {counts: map[string]string{
-		"captures.*": "one session's close and when its figure was seen, kept once a session",
+		"captures.*.captured_at":   "when the figure was seen, kept once a session",
+		"captures.*.session_close": "the close the figure belongs to",
 	}},
 	"daily_pnl_health": {counts: map[string]string{
 		"failure.as_of": "when the failure was found; only a newer figure ends it",
 	}},
 	"account_intraday": {counts: map[string]string{
-		"scopes.*.sessions":   "the hours of a session and the time of each point on its line",
-		"scopes.*.updated_at": "which account's line is dropped when there are too many; it is saved with a new point",
+		"scopes.*.updated_at":             "which account's line is dropped when there are too many; it is saved with a new point",
+		"scopes.*.sessions.*.close":       "when the session closed",
+		"scopes.*.sessions.*.open":        "when the session opened",
+		"scopes.*.sessions.*.points.*.at": "where the point stands on the day's line",
 	}},
 	"cash_sweep_fee_rates": {counts: map[string]string{
 		"*.observed_at": "which of two fees for one bill is the newer",
@@ -135,21 +153,33 @@ var saveRules = map[string]saveRule{
 		"last_stored_at": "saved with a new capture only",
 	}},
 	"borrow_fee_tws.current.v1": {counts: map[string]string{
-		"last_good":     "IBKR's time of the fee, and when it was read, once for each request",
-		"last_attempts": "one request to TWS; the next waits its time from here, or TWS counts it as a pacing violation",
+		"last_attempts.*.attempted_at": "when TWS was asked; a second request too soon is a pacing violation",
+		"last_attempts.*.completed_at": "when TWS answered; the wait counts from it",
+		"last_attempts.*.next_attempt": "TWS is not asked before it",
+		"last_good.*.as_of":            "IBKR's own time of the fee",
+		"last_good.*.observed_at":      "when the fee was read, once for each request",
 	}},
 	"setup_markouts.schedule.v1": {counts: map[string]string{
-		"tracking_since": "an earlier fill is never measured",
-		"pending":        "when a fill is due to be measured, and what it was filled on",
+		"tracking_since":            "an earlier fill is never measured",
+		"pending.*.fill_at":         "when the order was filled",
+		"pending.*.quote_as_of":     "when the price measured against was quoted",
+		"pending.*.read_at":         "when the measurement was read",
+		"pending.*.read_started_at": "when the measurement began",
+		"pending.*.resolved_at":     "when the measurement ended",
+		"pending.*.scheduled_at":    "when the fill was put on the schedule",
+		"pending.*.target_at":       "when the fill is due to be measured",
 	}},
 	"edge_forward_tests": {counts: map[string]string{
-		"scopes": "only decisions after a rule was registered count for it",
+		"scopes.*.*.registered_at": "only decisions after it count for the rule",
 	}},
 	"edge_session_stamps": {counts: map[string]string{
-		"sessions": "one record a session, never written again",
+		"sessions.*.closed_at":   "when the session closed",
+		"sessions.*.recorded_at": "when the record was made, once a session",
+		"sessions.*.served_at":   "when the stage recorded was measured",
 	}},
 	"edge_level_bars": {counts: map[string]string{
-		"sessions": "the time of each bar, and when its session was read, once",
+		"sessions.*.bars.*.t": "the time of the bar",
+		"sessions.*.read_at":  "when the session was read, once",
 	}},
 	"edge_replay_history": {counts: map[string]string{
 		"as_of": "the newest source of the bars; it is saved with new bars only",
@@ -158,22 +188,51 @@ var saveRules = map[string]saveRule{
 	// happens. A step that finds its record in place writes nothing, and is
 	// refused all the same while the store is blocked.
 	"order_staging": {counts: map[string]string{
-		"orders":      "when an order was staged, from which the limits count it, and last heard of",
-		"switched_at": "when staging was switched on or off",
-		"pinned_at":   "when staging was tied to its account",
+		"switched_at":        "when staging was switched on or off",
+		"pinned_at":          "when staging was tied to its account",
+		"orders.*.seen_at":   "when the broker last said something new of the order",
+		"orders.*.staged_at": "when the order was staged, from which the limits count it",
 	}},
 	"earnings_dates.current.v1": {everyCall: "a proof in it names the revision it was saved as, and each save is one revision"},
 	"edge_publication": {counts: map[string]string{
-		"windows":                "the times of the owner's own trades and of the figures judged",
-		"local_context_as_of":    "when the protection beside the trades was read, which the view shows",
-		"last_full_revalidation": "when every close was last read again",
-		"updated_at":             "saved with a new publication",
+		"local_context_as_of":                                     "when the protection beside the trades was read, which the view shows",
+		"last_full_revalidation":                                  "when every close was last read again",
+		"updated_at":                                              "saved with a new publication",
+		"windows.*.account.actual_from":                           "the first day the statements cover",
+		"windows.*.account.actual_to":                             "the last day the statements cover",
+		"windows.*.account.requested_from":                        "the first day asked for",
+		"windows.*.as_of":                                         "when these figures were made",
+		"windows.*.changes.*.executed_at":                         "when the owner traded",
+		"windows.*.changes.*.position.closed_at":                  "when the position was closed",
+		"windows.*.changes.*.position.opened_at":                  "when the position was opened",
+		"windows.*.changes.*.protection_context.evidence_at":      "the newest record of the protection the trade was made under",
+		"windows.*.changes.*.scores.*.horizon_day":                "the day the trade is judged on",
+		"windows.*.changes.*.scores.*.market_context.*.end_day":   "the last day the market is compared over",
+		"windows.*.changes.*.scores.*.market_context.*.start_day": "the first day the market is compared over",
+		"windows.*.findings.*.executed_at":                        "when the owner traded",
+		"windows.*.findings.*.market_context.*.end_day":           "the last day the market is compared over",
+		"windows.*.findings.*.market_context.*.start_day":         "the first day the market is compared over",
+		"windows.*.options.cycles.cycles.*.closed_at":             "when the position was closed",
+		"windows.*.options.cycles.cycles.*.opened_at":             "when the position was opened",
+		"windows.*.options.open.positions.*.snapshot_date":        "the day the open options were valued",
+		"windows.*.options.open.snapshot_date":                    "the day the open options were valued",
+		"windows.*.options.realized.episodes.*.activity_from":     "the first trade of the episode",
+		"windows.*.options.realized.episodes.*.activity_to":       "the last trade of the episode",
 	}},
 	"edge_bar_cache": {counts: map[string]string{
-		"contracts":              "the time of each bar, and when its name was read, failed or is due again",
-		"market_context":         "the time of each bar, and when its name was read, failed or is due again",
-		"parked":                 "the closes of another account's trades, with the same times",
-		"last_full_revalidation": "every close is read again a fixed time after it",
+		"last_full_revalidation":               "every close is read again a fixed time after it",
+		"contracts.*.bars.*.day":               "the day of the bar",
+		"contracts.*.failed_at":                "when a read of the name failed",
+		"contracts.*.fetched_at":               "when the name was read, by which it is read again",
+		"contracts.*.full_revalidated_at":      "when all its closes were last read again",
+		"market_context.*.bars.*.day":          "the day of the bar",
+		"market_context.*.failed_at":           "when a read of the name failed",
+		"market_context.*.fetched_at":          "when the name was read, by which it is read again",
+		"market_context.*.full_revalidated_at": "when all its closes were last read again",
+		"parked.*.*.bars.*.day":                "the day of the bar",
+		"parked.*.*.failed_at":                 "when a read of the name failed",
+		"parked.*.*.fetched_at":                "when the name was read, by which it is read again",
+		"parked.*.*.full_revalidated_at":       "when all its closes were last read again",
 	}},
 	"edge_flex_acquisition": {counts: map[string]string{
 		"anchor_date":            "the day the older statements are counted back from",
@@ -181,24 +240,42 @@ var saveRules = map[string]saveRule{
 		"last_full_revalidation": "when all statements were last fetched again",
 	}},
 	"scorecard_bars": {counts: map[string]string{
-		"names":   "the time of each bar, and when its name was read, failed or is due again",
-		"market":  "the time of each bar, and when its name was read, failed or is due again",
-		"sectors": "the time of each bar, and when its name was read, failed or is due again",
+		"market.bars.*.day":    "the day of the bar",
+		"market.failed_at":     "when a read of the name failed",
+		"market.fetched_at":    "when the name was read, by which it is read again",
+		"market.retry_at":      "the name is not asked for before it",
+		"names.*.bars.*.day":   "the day of the bar",
+		"names.*.failed_at":    "when a read of the name failed",
+		"names.*.fetched_at":   "when the name was read, by which it is read again",
+		"names.*.retry_at":     "the name is not asked for before it",
+		"sectors.*.bars.*.day": "the day of the bar",
+		"sectors.*.failed_at":  "when a read of the name failed",
+		"sectors.*.fetched_at": "when the name was read, by which it is read again",
+		"sectors.*.retry_at":   "the name is not asked for before it",
 	}},
 	"scorecard_publication": {counts: map[string]string{
-		"result":     "the times of the decisions judged and of the evidence",
-		"updated_at": "saved with a new publication",
+		"updated_at":                              "saved with a new publication",
+		"result.as_of":                            "when the scorecard was made",
+		"result.decisions.*.entry.session_day":    "the session the decision was made in",
+		"result.decisions.*.executed_at":          "when the owner traded",
+		"result.decisions.*.scores.*.horizon_day": "the day the decision is judged on",
+		"result.evidence_to":                      "the last day the statements cover",
+		"result.history.failures.*.failed_at":     "when a name's closes could not be read",
+		"result.history.failures.*.retry_at":      "the name is not asked for before it",
+		"result.history.last_fetched_at":          "when closes were last read",
 	}},
 	"breadth_spx.snapshot.current.v1": {counts: map[string]string{
-		"as_of":         "the session the reading is of; a restart shows its age",
-		"participation": "when the prices were seen and the reading recorded",
+		"as_of":                           "the session the reading is of; a restart shows its age",
+		"participation.input_observed_at": "when the prices were seen",
+		"participation.recorded_at":       "when the reading was recorded",
 	}},
 	"breadth_spx.windows.current.v2": {counts: map[string]string{
-		"as_of":   "saved with new bars only",
-		"windows": "the day of each bar",
+		"as_of":                        "saved with new bars only",
+		"windows.*.bars.*.observed_at": "when the bar was read, once",
 	}},
 	"breadth_spx.history.current.v2": {counts: map[string]string{
-		"points": "when each day's prices were seen and its reading recorded",
+		"points.*.participation.input_observed_at": "when that day's prices were seen",
+		"points.*.participation.recorded_at":       "when that day's reading was recorded, once",
 	}},
 	"spx_members.current.v1": {counts: map[string]string{
 		"as_of": "how old the list of members is",
@@ -207,60 +284,78 @@ var saveRules = map[string]saveRule{
 		"as_of": "how old the list of sectors is; a build's own list replaces an older one",
 	}},
 	"entitlement_gaps": {counts: map[string]string{
-		"gaps": "when a gap was warned about; the next warning waits a day from it",
+		"gaps.*": "when a gap was warned about; the next warning waits a day from it",
 	}},
 	"contract_cache.current.v3": {counts: map[string]string{
 		"": "the JSON is pkg/ibkr's own; its store saves only contracts that changed, and stamps them",
 	}},
 	"lending_contract_verdicts": {counts: map[string]string{
-		"verdicts": "when IBKR last did not know a contract; it is not asked again for a time from it",
+		"verdicts.*": "when IBKR last did not know the contract; it is not asked again for a time from it",
 	}},
 	"macro_public_sources_v1": {counts: map[string]string{
-		"batch":             "when each figure was or will be published",
-		"source":            "when the source was read and is due again; macroSaveDue holds back a reading that brought nothing",
-		"failure.failed_at": "when the source failed",
+		"failure.failed_at":                 "when the source failed",
+		"batch.events.*.retrieved_at":       "when it was read; macroSaveDue holds back a reading that brought nothing",
+		"batch.events.*.scheduled_at":       "when the figure is due",
+		"batch.publications.*.published_at": "when the figure was published",
+		"batch.publications.*.retrieved_at": "when it was read; macroSaveDue holds back a reading that brought nothing",
+		"source.first_failure":              "since when the source fails",
+		"source.last_attempt":               "when the source was asked; macroSaveDue holds back a save for this alone",
+		"source.last_success":               "when the source last answered; macroSaveDue holds back a save for this alone",
+		"source.next_attempt":               "the source is not asked before it",
+		"source.valid_until":                "until when the figures are current",
 	}},
 	"data_health.diagnostics.v1": {counts: map[string]string{
-		"*.first_observed": "since when a source is watched",
-		"*.last_success":   "when it last worked; datahealth holds back a save for this alone",
-		"*.transitions":    "when it failed and recovered",
+		"*.first_observed":   "since when a source is watched",
+		"*.last_success":     "when it last worked; datahealth holds back a save for this alone",
+		"*.transitions.*.at": "when the source failed or recovered",
 	}},
 	"fx_rates.current.v1": {counts: map[string]string{
-		"rates": "how old each rate is, by which a restart may use it",
+		"rates.*.at": "how old the rate is, by which a restart may use it; fxrates holds back a save for this alone",
 	}},
 	"reg_sho.current.v1": {counts: map[string]string{
-		"entry": "the list's own date, and the age by which it is read again",
+		"entry.as_of":      "the list's own date",
+		"entry.fetched_at": "when the list was read, by which it is read again",
 	}},
 	"trading_halts.current.v1": {counts: map[string]string{
-		"entry": "when each halt began and ends, and when the list was read; marketevents holds back a list that says nothing new",
+		"entry.as_of":                         "the list's own time; marketevents holds back a list that says nothing new",
+		"entry.fetched_at":                    "when the list was read; marketevents holds back a save for this alone",
+		"entry.records.*.halted_at":           "when the halt began",
+		"entry.records.*.resumption_quote_at": "when quotes come back",
+		"entry.records.*.resumption_trade_at": "when trading comes back",
 	}},
 	"borrow_inventory.current.v1": {counts: map[string]string{
-		"observed_at": "the newest answer; marketevents saves one every quarter of an hour",
-		"records":     "when each share count was seen",
+		"observed_at":     "the newest answer; marketevents saves one every quarter of an hour",
+		"records.*.as_of": "when this share count was seen",
 	}},
 	"regime_streaks.current.v1": {counts: map[string]string{
-		"as_of":                 "when the streaks were last counted, once a publication",
-		"snapshot_published_at": "the one publication they were counted on",
-		"entries":               "when a row was last in a band, from which its age is told",
+		"as_of":                  "when the streaks were last counted, once a publication",
+		"snapshot_published_at":  "the one publication they were counted on",
+		"entries.*.last_band_at": "when a row was last in a band, from which its age is told",
 	}},
 	"regime_hmds.current.v1": {counts: map[string]string{
-		"bars":       "the day of each bar",
-		"fetched_at": "the age by which a history is read again",
+		"fetched_at":  "the age by which a history is read again",
+		"bars.*.Time": "the time of the bar",
 	}},
 	"regime_official_series.current.v1": {counts: map[string]string{
-		"points":     "the day of each figure",
-		"fetched_at": "the age by which a series is read again",
-		"refusal":    "since when a source refuses, and when it may be asked again",
+		"fetched_at":                "the age by which a series is read again",
+		"points.*.Date":             "the day of the figure",
+		"refusal.failure.failed_at": "when the source refused",
+		"refusal.next_attempt":      "the source is not asked before it",
+		"refusal.since":             "since when the source refuses",
 	}},
 	"gamma_zero.current.v1": {counts: map[string]string{
-		"result": "when the options and the price were read, which every view of it shows",
+		"result.as_of":           "when the figure was made, which every view of it shows",
+		"result.insight.as_of":   "when the figure was made, which every view of it shows",
+		"result.insight.spot_at": "when the price under it was read",
+		"result.quality.as_of":   "when the figure was made, which every view of it shows",
+		"result.spot_at":         "when the price under it was read",
 	}},
 	"gamma_expiry_grid.current.v1": {counts: map[string]string{
 		"as_of": "the age by which the expiries are read again",
 	}},
 	"gamma_open_interest.current.v1": {counts: map[string]string{
-		"contracts":  "how old an open interest is, by which it may still be used",
-		"updated_at": "saved with new figures only",
+		"updated_at":              "saved with new figures only",
+		"contracts.*.observed_at": "how old an open interest is, by which it may still be used",
 	}},
 	"cash_sweep_us_bill_universe_v1": {counts: map[string]string{
 		"fetched_at": "a bill list older than two days is not used",
@@ -280,8 +375,7 @@ type saveRule struct {
 	// included.
 	times []string
 	// counts are the other times: the fields where a new time alone is saved,
-	// each with why. Under a rule without a pace a path stands for all below
-	// it too.
+	// each with why. A path stands for one time, never for all below it.
 	counts map[string]string
 	// every is how old the stored times may grow while nothing else changes.
 	// Only a crash can leave them older than what was served.
@@ -303,10 +397,10 @@ func StoredAs[T any](kind string) struct{} {
 
 // StoredKind is a declared kind as the test of its times reads it.
 type StoredKind struct {
-	Type             reflect.Type
-	EveryCall, Paced bool
-	Times            []string
-	Counts           map[string]string
+	Type      reflect.Type
+	EveryCall bool
+	Times     []string
+	Counts    map[string]string
 }
 
 // StoredKinds has every kind that has a rule or a type.
@@ -316,7 +410,7 @@ func StoredKinds() map[string]StoredKind {
 		out[kind] = StoredKind{Type: doc}
 	}
 	for kind, rule := range saveRules {
-		out[kind] = StoredKind{storedTypes[kind], rule.everyCall != "", rule.every > 0, rule.times, rule.counts}
+		out[kind] = StoredKind{storedTypes[kind], rule.everyCall != "", rule.times, rule.counts}
 	}
 	return out
 }

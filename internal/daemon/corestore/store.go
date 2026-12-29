@@ -76,7 +76,9 @@ type Store struct {
 	closeErr            error
 
 	// savesMu guards the paced saves and is held over the write that ends a
-	// hold, so a document cannot be held behind one just written.
+	// hold, so a document cannot be held behind one just written. The health
+	// observer runs under it when that write blocks the store, so an observer
+	// that saved a document would wait for itself.
 	savesMu sync.Mutex
 	// +checklocks:savesMu
 	paced map[documentKey]*pacedDocument
