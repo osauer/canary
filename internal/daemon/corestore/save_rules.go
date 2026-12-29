@@ -154,6 +154,14 @@ var saveRules = map[string]saveRule{
 	"edge_replay_history": {counts: map[string]string{
 		"as_of": "the newest source of the bars; it is saved with new bars only",
 	}},
+	// The orders staged in TWS. Each step of one is recorded before or after it
+	// happens. A step that finds its record in place writes nothing, and is
+	// refused all the same while the store is blocked.
+	"order_staging": {counts: map[string]string{
+		"orders":      "when an order was staged, from which the limits count it, and last heard of",
+		"switched_at": "when staging was switched on or off",
+		"pinned_at":   "when staging was tied to its account",
+	}},
 	"earnings_dates.current.v1": {everyCall: "a proof in it names the revision it was saved as, and each save is one revision"},
 	"edge_publication": {counts: map[string]string{
 		"windows":                "the times of the owner's own trades and of the figures judged",

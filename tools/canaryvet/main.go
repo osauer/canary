@@ -171,7 +171,6 @@ var legacyRawSaveFiles = map[string]bool{
 	"internal/daemon/exercise_release.go":                  true,
 	"internal/daemon/holding_locks.go":                     true,
 	"internal/daemon/markettape/archive.go":                true,
-	"internal/daemon/order_staging_store.go":               true,
 	"internal/daemon/platform_settings.go":                 true,
 	"internal/daemon/proposal_automatic.go":                true,
 	"internal/daemon/proposal_currency_leveling_bundle.go": true,

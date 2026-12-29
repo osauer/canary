@@ -38,6 +38,8 @@ const (
 	orderStagingKeep = 1200
 )
 
+var _ = corestore.StoredAs[orderStagingData](orderStagingKind)
+
 // orderStagingData is the stored document. Staging is on unless Disabled:
 // on from the start, switchable from the CLI and from MCP.
 type orderStagingData struct {
@@ -213,7 +215,7 @@ func (m *orderStagingStore) update(ctx context.Context, change func(*orderStagin
 		if err != nil {
 			return orderStagingData{}, err
 		}
-		doc, err := m.core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: orderStagingKind, ExpectedRevision: m.revision, JSON: raw})
+		doc, err := m.core.SaveStateDocument(ctx, time.Time{}, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: orderStagingKind, ExpectedRevision: m.revision, JSON: raw})
 		if err == nil {
 			m.revision, m.data = doc.Revision, next
 			return next.clone(), nil

@@ -96,6 +96,19 @@ func TestADocumentThatSaysTheSameIsSavedOnce(t *testing.T) {
 				return stateio.SaveMarketDocument(ctx, core, "public-macro:synthetic", macroStateKind, []byte(`{"synthetic":true}`))
 			}
 		},
+		orderStagingKind: func(t *testing.T, _ *Server, core *corestore.Store) func() error {
+			var staging orderStagingStore
+			if err := staging.bindCore(ctx, core); err != nil {
+				t.Fatal(err)
+			}
+			return func() error {
+				_, err := staging.update(ctx, func(d *orderStagingData) error {
+					d.Orders = []rpc.StagedOrder{{OrderRef: "synthetic", OrderID: 7, StagedAt: at, State: rpc.StagedOrderWaiting}}
+					return nil
+				})
+				return err
+			}
+		},
 	} {
 		t.Run(kind, func(t *testing.T) {
 			s := storedServer(t)

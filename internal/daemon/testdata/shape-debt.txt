@@ -83,7 +83,6 @@ rulefacts/names.go 1
 internal/daemon/alertshadow/episode_registry.go 4
 internal/daemon/charthistory/save.go 2
 internal/daemon/core_store_cutover.go 1
-internal/daemon/order_staging_store.go 1
 internal/daemon/proposal_currency_leveling_bundle.go 1
 internal/daemon/proposal_prepared.go 1
 internal/daemon/proposallog/store.go 3
@@ -104,7 +103,7 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 23978
+lines that need nothing of Server 23979
 methods of Server and functions that take it 1736
 
 [accepted]
