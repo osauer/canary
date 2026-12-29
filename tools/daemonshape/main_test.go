@@ -25,7 +25,7 @@ func TestAnalyseFindsEachBreach(t *testing.T) {
 		t.Fatal(err)
 	}
 	uses(pkgs, used)
-	got, err := analyse(root, pkgs, used)
+	got, order, err := analyse(root, pkgs, used)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,6 @@ func TestAnalyseFindsEachBreach(t *testing.T) {
 		"fanout":    nil,
 		"misplaced": {"long.go": 164},
 		"total":     {"lines that need nothing of Server": 214, "methods of Server and functions that take it": 5},
-		"lock":      {"pair.a -> pair.b": 1, "pair.a -> pair.c": 1},
 		"global":    {"last in mute/mute.go": 1, "calls in mute/mute.go": 1},
 		"clock":     {"mute/mute.go": 1},
 		"goroutine": {"reach.go": 1, "mute/mute.go": 1},
@@ -47,6 +46,9 @@ func TestAnalyseFindsEachBreach(t *testing.T) {
 		if !maps.Equal(got[s], want[s]) {
 			t.Errorf("%s = %v, want %v", s, got[s], want[s])
 		}
+	}
+	if taken := slices.Sorted(maps.Keys(order)); !slices.Equal(taken, []string{"pair.a -> pair.b", "pair.a -> pair.c"}) {
+		t.Errorf("lock order = %v", order)
 	}
 }
 
@@ -181,14 +183,19 @@ func TestAcceptedCasesHoldTheirBound(t *testing.T) {
 	}
 }
 
-func TestALockCircleIsFound(t *testing.T) {
-	straight := map[string]int{"a -> b": 1, "b -> c": 1, "a -> c": 1}
-	if c := cyclesIn(straight); len(c) != 0 {
-		t.Errorf("straight order refused: %v", c)
+// A new pair of locks passes as long as the order stays straight; the same two
+// taken the other way round fail, through a call as well.
+func TestALockCircleFails(t *testing.T) {
+	const file = "internal/daemon/more.go"
+	put, check := gated(t)
+	put(file, "package daemon\n\nfunc (p *pair) more() {\n\tp.b.Lock()\n\tdefer p.b.Unlock()\n\tp.c.Lock()\n\tdefer p.c.Unlock()\n}\n")
+	if err := check(); err != nil {
+		t.Errorf("a new pair in a straight order is refused: %v", err)
 	}
-	straight["c -> a"] = 1
-	if c := cyclesIn(straight); len(c) == 0 || !strings.Contains(c[0], "c -> a") {
-		t.Errorf("circle = %v", c)
+	put(file, "package daemon\n\nfunc (p *pair) takeA() {\n\tp.a.Lock()\n\tdefer p.a.Unlock()\n}\n\nfunc (p *pair) more() {\n\tp.b.Lock()\n\tdefer p.b.Unlock()\n\tp.takeA()\n}\n")
+	err := check()
+	if err == nil || !strings.Contains(err.Error(), "locks are taken in a circle") || !strings.Contains(err.Error(), "pair.b -> pair.a (more.go)") {
+		t.Errorf("a circle passed: %v", err)
 	}
 }
 

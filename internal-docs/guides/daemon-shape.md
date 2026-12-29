@@ -27,7 +27,7 @@ The root is `internal/daemon` itself. A part is a package below it.
 | **The root connects things.** Code that needs nothing of the running daemon lives in a part. A file of the root may keep up to 150 lines of small helpers beside their caller. | `misplaced` |
 | **No package variable changes** after it is declared. | `global` |
 | **Parts take a clock, never the wall clock.** Direct `time.Now`, `time.Since` and `time.Until` reads are forbidden in clean parts (`canaryvet`) and ratcheted down by file in `[clock]`. | `clock` + `canaryvet` (`wallclock`) |
-| **Locks are taken in one order.** Which lock may be taken while another is held—walked over each function's control-flow graph—stands in the list. A new pair is read before it is accepted, and a circle always fails. | `lock` |
+| **Locks are taken in one order.** No lock is taken while another is held if anywhere the two are taken the other way round, directly or through further locks. A new pair of locks needs no permission; [what the rule cannot see](#what-the-lock-rule-cannot-see) is left to the race run and to review. | not listed: a circle always fails |
 | **Background work has an owner** that can stop it and that waits for it at shutdown. Start it with the owner's `sync.WaitGroup.Go`, never with a bare `go` statement. | `goroutine` |
 | **Only the root sends orders.** A part calls no method that places, cancels, stages or previews one. | `write` |
 | **A stored document is written by `Store.SaveStateDocument`.** Whether a save reaches the disk is declared once for each stored kind in `internal/daemon/corestore/save_rules.go`, never decided by the caller. The raw calls (`CompareAndSwapStateDocument` and its variants, `AppendEventsAtStateRevision`, `SaveChartCache`, `SaveSetupCoverage`) write every time; `canaryvet` refuses them in a file that is not listed, anywhere in the repository, and `[save]` counts those that are left. | `save` + `canaryvet` (`archlayer`) |
@@ -79,6 +79,32 @@ list is worth nothing if the code got worse on the way. So do not add a
 A new file that must land an event or observation together with its document is
 such a case for `[save]`: list it in `[accepted]` with that reason, and in
 `legacyRawSaveFiles` in `tools/canaryvet/main.go`.
+
+## What the lock rule cannot see
+
+The tool walks each function's control-flow graph, follows direct calls inside
+`internal/daemon` and its parts, and names a lock by the type and field that
+hold it. `go -C tools run ./daemonshape -locks` prints each pair it found with
+its place. A circle passes unseen when it runs through one of these:
+
+- two instances of one type, or one lock taken twice: a pair of a lock with
+  itself is left out;
+- a call through an interface or a function value, and any call that leaves the
+  daemon's packages, with the callbacks that come back from it;
+- a closure: its body is read on its own, as if nothing were held, and what it
+  takes is not counted for the function that runs it;
+- anything in a `defer` statement but the release of a lock, such as a deferred
+  function that takes one;
+- a function that returns with a lock held: its caller is read as not holding
+  it;
+- `TryLock`, a lock reached through a parameter or a local variable, and one in
+  an unnamed struct inside a struct;
+- waiting for something that is no lock: a channel, a `WaitGroup`, a
+  `sync.Once`, a file lock or a database transaction.
+
+It errs the other way too: it holds a lock on every path that may hold it, and
+one that a called function releases counts as held. A circle it reports may
+therefore be impossible; untangle it all the same.
 
 ## What stays in the root
 

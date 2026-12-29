@@ -19,7 +19,8 @@ import (
 // function body it walks the control-flow graph (golang.org/x/tools/go/cfg)
 // using forward may-hold dataflow, so an early-return branch that unlocks and
 // exits does not hide the lock still held on the fallthrough path. Across
-// functions it follows direct calls.
+// functions it follows direct calls. What it cannot see stands in
+// internal-docs/guides/daemon-shape.md.
 type lockGraph struct {
 	names  map[types.Object]string // a mutex field or variable -> its name
 	edges  map[string]string
@@ -389,13 +390,4 @@ func circles(edges map[string]string) []string {
 		out = append(out, strings.Join(steps, ", "))
 	}
 	return out
-}
-
-// cyclesIn reads the graph of both builds together.
-func cyclesIn(edges map[string]int) []string {
-	found := map[string]string{}
-	for e := range edges {
-		found[e] = "see -v"
-	}
-	return circles(found)
 }
