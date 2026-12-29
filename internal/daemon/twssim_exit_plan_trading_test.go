@@ -521,8 +521,9 @@ func restartExitPlanDesk(t *testing.T, d *simDesk, stop func(), db string) (*sim
 }
 
 // startSimDaemon starts a daemon on an existing simulator and state
-// database, as startSimDeskPolicies does, and returns its stop.
-func startExitPlanDaemon(t *testing.T, sim *twssim.Server, db string) (*simDesk, func()) {
+// database, as startSimDeskPolicies does, and returns its stop. prepare
+// changes the daemon before it starts, its clock for one.
+func startExitPlanDaemon(t *testing.T, sim *twssim.Server, db string, prepare ...func(*Server)) (*simDesk, func()) {
 	t.Helper()
 	port := sim.Port()
 	cfg, err := (&config.Config{
@@ -544,6 +545,9 @@ func startExitPlanDaemon(t *testing.T, sim *twssim.Server, db string) (*simDesk,
 		out = &lockedBuffer{}
 		srv = New(Options{Config: cfg, SocketPath: filepath.Join(filepath.Dir(db), "ibkr.sock"), Version: "v3.44.1", Logger: NewLogger(out, "info"),
 			StateDatabasePath: db, DisableMacroSources: true, Simulator: true})
+		for _, change := range prepare {
+			change(srv)
+		}
 		serving := make(chan struct{}, 1)
 		srv.testSeams.initialAcceptLoopStartedForTest = func() { serving <- struct{}{} }
 		var ctx context.Context
