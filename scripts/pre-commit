@@ -11,10 +11,11 @@
 # Fix the lines it names; never bypass it with --no-verify.
 #
 # It also runs the regression-spine contract, which reads the index too: a
-# commit that moves code under a mutation patch is refused until the patch is
-# regenerated. `make check` carries that contract too, yet pushes reached
-# hosted CI with a patch that no longer applied, because nothing ran the gate
-# on the commit itself.
+# commit that rewrites the code a mutation patch plants its defect in is
+# refused until a person has decided about the case. Code that only moved is
+# followed and named here. `make check` carries that contract too, yet pushes
+# reached hosted CI with a patch that no longer applied, because nothing ran
+# the gate on the commit itself.
 root="$(git rev-parse --show-toplevel)"
 gate="$root/scripts/check-no-account-data.sh"
 if [ -x "$gate" ] && ! "$gate" >/dev/null; then
@@ -23,7 +24,7 @@ if [ -x "$gate" ] && ! "$gate" >/dev/null; then
 fi
 spine="$root/scripts/test-regression-spine.sh"
 if [ -x "$spine" ] && ! "$spine" --contract-only >/dev/null; then
-	echo "pre-commit: the regression-spine contract blocked this commit; regenerate the patch named above against the staged code" >&2
+	echo "pre-commit: the regression-spine contract blocked this commit; it says above what to decide" >&2
 	exit 1
 fi
 exit 0

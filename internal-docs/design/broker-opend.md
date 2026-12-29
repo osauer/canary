@@ -314,8 +314,10 @@ bin/canary daemon --foreground --config "$CANARY_CONFIG" --socket "$CANARY_SOCKE
 ```
 
 The regression spine reintroduces selected old bugs as patches and proves
-that the current tests catch them. Re-basing a regression-spine patch after a
-change counts as a change to a safety test. Run the spine on the previous
-revision first, and re-base in the same commit. After a landing that touches
-the seam, run `make regression-spine-check` by hand on local main. It
-mutates HEAD.
+that the current tests catch them. A patch whose code only moved is carried
+over by the check itself; `make regression-spine-rebase` writes it down, after
+it saw the test catch the defect in its new place. A patch whose code was
+rewritten is written anew by hand, and that counts as a change to a safety
+test: run the spine on the previous revision first, and change the patch in
+the same commit. After a landing that touches the seam, run
+`make regression-spine-check` by hand on local main. It mutates HEAD.

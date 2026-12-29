@@ -7,16 +7,31 @@
 # focused spine, applies the current equivalent of one historical bug, and
 # requires the named test to fail for the expected reason. No live Gateway is
 # involved.
+#
+# Code moves under the patches. A patch that stopped applying is carried over
+# by internal/cmd/spine-rebase when only the place of the defect changed, and a
+# test that moved is followed when its name stands once. The modes differ in
+# what they do with that:
+#
+#   (none)           prove every case at HEAD, carrying patches over in memory
+#   --contract-only  check the index without running a test: every patch
+#                    applies, or can be carried over and still compiles
+#   --rewrite        write what was carried over to the working tree, each case
+#                    only after its test was seen to catch the defect again
+#
+# Only --rewrite changes a tracked file. A check that did would change a commit
+# or a release behind its author's back.
 
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
 manifest="$repo_root/scripts/regression-spine.tsv"
-contract_only=false
+mode=prove
 case "${1:-}" in
 "") ;;
---contract-only) contract_only=true ;;
-*) echo "usage: scripts/test-regression-spine.sh [--contract-only]" >&2; exit 2 ;;
+--contract-only) mode=contract ;;
+--rewrite) mode=rewrite ;;
+*) echo "usage: scripts/test-regression-spine.sh [--contract-only|--rewrite]" >&2; exit 2 ;;
 esac
 
 if [ ! -f "$manifest" ] || [ -L "$manifest" ]; then
@@ -25,6 +40,33 @@ if [ ! -f "$manifest" ] || [ -L "$manifest" ]; then
 fi
 
 candidate=$(git -C "$repo_root" rev-parse --verify HEAD)
+# The index, not the working tree: other sessions edit a shared checkout. The
+# hosted proof is of the commit itself.
+if [ "$mode" = prove ]; then
+	tree=$(git -C "$repo_root" rev-parse --verify "$candidate^{tree}")
+else
+	tree=$(git -C "$repo_root" write-tree)
+fi
+test_root="$(mktemp -d "${TMPDIR:-/tmp}/canary-regression-spine.XXXXXX")"
+trap 'rm -rf "$test_root"' EXIT HUP INT TERM
+tree_index="$test_root/index"
+GIT_INDEX_FILE="$tree_index" git -C "$repo_root" read-tree "$tree"
+
+# plant_defect ID PATCH unpacks the tree under test and applies the patch.
+plant_defect() {
+	# Archive the tree once, to a file. Piped into bsdtar, git archive can die
+	# of SIGPIPE: tar exits at the end-of-archive records while the writer still
+	# holds trailing padding, and pipefail turns that into a failed gate.
+	if [ ! -f "$test_root/tree.tar" ]; then
+		git -C "$repo_root" archive -o "$test_root/tree.tar" "$tree"
+	fi
+	mkdir -p "$test_root/$1"
+	tar -xf "$test_root/tree.tar" -C "$test_root/$1"
+	# A Git hook exports the repository it runs for; the copy is not that one.
+	# shellcheck disable=SC2046
+	(unset $(git rev-parse --local-env-vars) && cd "$test_root/$1" && git apply "$2")
+}
+
 cases=0
 while IFS=$'\t' read -r id fix mutation_patch package test_name expected_failure extra; do
 	case "$id" in "" | \#*) continue ;; esac
@@ -55,18 +97,37 @@ while IFS=$'\t' read -r id fix mutation_patch package test_name expected_failure
 		echo "regression-spine: $id mutation must touch production Go only" >&2
 		exit 1
 	fi
-	# A patch that no longer applies proves nothing and fails only in the hosted
-	# leg, past every local gate. The index, not the working tree: other sessions
-	# edit a shared checkout.
-	if ! git -C "$repo_root" apply --cached --check "$mutation_patch" 2>/dev/null; then
-		echo "regression-spine: $id mutation no longer applies to the code; regenerate $mutation_patch" >&2
-		exit 1
+	if ! GIT_INDEX_FILE="$tree_index" git -C "$repo_root" apply --cached --check "$mutation_patch" 2>/dev/null; then
+		carried="$test_root/$id.patch"
+		person="regression-spine: the code in which $id plants its defect was rewritten, so a person must decide: if the defect can still be made there, write it anew in $mutation_patch and run make regression-spine-check; if it cannot, remove the case from scripts/regression-spine.tsv"
+		if ! (cd "$repo_root" && GOFLAGS='' go run ./internal/cmd/spine-rebase -tree "$tree" -patch "$mutation_patch") \
+			</dev/null >"$carried" 2>"$test_root/why"; then
+			{ echo "$person"; sed '/^exit status/d; s/^/  /' "$test_root/why"; } >&2
+			exit 1
+		fi
+		# A renamed identifier leaves a patch that applies and does not compile.
+		# Said here, or only the hosted proof would find it.
+		plant_defect "$id" "$carried"
+		if ! (cd "$test_root/$id" && sed -n 's|^+++ b/\(.*\)/[^/]*$|./\1|p' "$carried" | sort -u \
+			| xargs go build -trimpath) >"$test_root/why" 2>&1; then
+			{ echo "$person"; echo "  the defect no longer compiles where the code moved to:"; sed 's/^/  /' "$test_root/why"; } >&2
+			exit 1
+		fi
+		rm -rf "${test_root:?}/$id"
+		# Standard error, because the commit hook shows nothing else.
+		echo "regression-spine: $id follows the moved code to $(sed -n 's|^+++ b/||p' "$carried" | paste -sd ' ' -)" >&2
 	fi
-	# The test must sit in the named package itself: a recursive search let a
-	# parent directory answer for a package that had moved.
-	if ! grep -qs "func $test_name(" "$repo_root/${package#./}"/*_test.go; then
-		echo "regression-spine: current suite is missing $test_name" >&2
-		exit 1
+	# The test must sit in the named package itself: a parent directory must not
+	# answer for a package that moved. A test that moved is followed when one
+	# package alone holds its name.
+	if ! git -C "$repo_root" grep -q "^func $test_name(" "$tree" -- ":(glob)${package#./}/*_test.go"; then
+		holders=$(git -C "$repo_root" grep -l "^func $test_name(" "$tree" -- '*_test.go' | sed 's|^[^:]*:\(.*\)/[^/]*$|./\1|' | sort -u) || true
+		if ! [[ "$holders" =~ ^\./[A-Za-z0-9_./-]+$ ]]; then
+			echo "regression-spine: current suite is missing $test_name" >&2
+			exit 1
+		fi
+		echo "$holders" >"$test_root/$id.package"
+		echo "regression-spine: $id follows $test_name to $holders" >&2
 	fi
 	cases=$((cases + 1))
 done <"$manifest"
@@ -74,33 +135,32 @@ if [ "$cases" -eq 0 ]; then
 	echo "regression-spine: manifest has no cases" >&2
 	exit 1
 fi
-if [ "$contract_only" = true ]; then
+moved=$(find "$test_root" -maxdepth 1 \( -name '*.patch' -o -name '*.package' \) | sed 's|.*/||; s|\.[a-z]*$||' | sort -u)
+if [ "$mode" = contract ]; then
+	if [ -n "$moved" ]; then
+		echo "regression-spine: these cases still hold; make regression-spine-rebase writes their new places down" >&2
+	fi
 	echo "regression-spine contract: OK ($cases cases)"
 	exit 0
 fi
 
-test_root="$(mktemp -d "${TMPDIR:-/tmp}/canary-regression-spine.XXXXXX")"
-trap 'rm -rf "$test_root"' EXIT HUP INT TERM
-# Archive the candidate once, to a file. Piped into bsdtar, git archive can die
-# of SIGPIPE: tar exits at the end-of-archive records while the writer still
-# holds trailing padding, and pipefail turns that into a failed gate.
-candidate_tar="$test_root/candidate.tar"
-git -C "$repo_root" archive -o "$candidate_tar" "$candidate"
 killed=0
 while IFS=$'\t' read -r id fix mutation_patch package test_name expected_failure extra; do
 	case "$id" in "" | \#*) continue ;; esac
-	case_root="$test_root/$id"
+	if [ "$mode" = rewrite ] && ! grep -Fxq -- "$id" <<<"$moved"; then
+		continue
+	fi
+	patch_file="$repo_root/$mutation_patch"
+	[ ! -f "$test_root/$id.patch" ] || patch_file="$test_root/$id.patch"
+	[ ! -f "$test_root/$id.package" ] || package=$(cat "$test_root/$id.package")
 	log_file="$test_root/$id.log"
-	mkdir -p "$case_root"
-	tar -xf "$candidate_tar" -C "$case_root"
-
-	(cd "$case_root" && git apply "$repo_root/$mutation_patch") || {
+	plant_defect "$id" "$patch_file" || {
 		echo "regression-spine: $id historical mutation no longer applies" >&2
 		exit 1
 	}
 
 	set +e
-	(cd "$case_root" && go test -count=1 -run "^${test_name}$" "$package") >"$log_file" 2>&1
+	(cd "$test_root/$id" && go test -count=1 -run "^${test_name}$" "$package") >"$log_file" 2>&1
 	status=$?
 	set -e
 	if [ "$status" -eq 0 ]; then
@@ -115,7 +175,22 @@ while IFS=$'\t' read -r id fix mutation_patch package test_name expected_failure
 	echo "regression-spine: KILLED $id via $expected_failure"
 	killed=$((killed + 1))
 	# Keep one disposable checkout at a time; successful cases need no source copy.
-	rm -rf "$case_root"
+	rm -rf "${test_root:?}/$id"
+	if [ "$mode" = rewrite ]; then
+		if [ -f "$test_root/$id.patch" ]; then
+			cat "$test_root/$id.patch" >"$repo_root/$mutation_patch"
+			echo "regression-spine: rewrote $mutation_patch"
+		fi
+		if [ -f "$test_root/$id.package" ]; then
+			awk -F '\t' -v OFS='\t' -v id="$id" -v package="$package" '$1 == id { $4 = package } { print }' "$manifest" >"$test_root/manifest"
+			mv "$test_root/manifest" "$manifest"
+			echo "regression-spine: $id names $package in scripts/regression-spine.tsv"
+		fi
+	fi
 done <"$manifest"
 
+if [ "$mode" = rewrite ]; then
+	echo "regression-spine: OK ($killed of $cases cases moved; review and stage what was written)"
+	exit 0
+fi
 echo "regression-spine: OK ($killed/$cases historical regressions killed)"

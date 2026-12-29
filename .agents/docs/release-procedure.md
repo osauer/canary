@@ -231,7 +231,10 @@ equal the target:
   and hand it to the user.
 - Hosted CI runs checks local `make check` does not, chiefly `make
   regression-spine-check`. Run it locally when a file a patch under
-  `scripts/regression-spine/` names has changed.
+  `scripts/regression-spine/` names has changed. The local contract check
+  follows a patch whose code only moved and says so; that stops no release and
+  changes no file. It fails when the code was rewritten: decide whether the
+  defect can still be made there, then write the patch anew or remove the case.
 - Before the fire, read hosted CI on the release branch (`gh run list
   --branch main --limit 4`) and `git reflog show origin/main -3`: a push
   made outside the release may already be red. A test that fails only after

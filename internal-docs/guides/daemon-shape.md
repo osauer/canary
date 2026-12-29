@@ -153,9 +153,10 @@ order path is rewritten when it is hard to follow, not to meet a number.
    part. Never pass `Server`, and pass a store or a connector only when reading
    it is the part's job.
 3. Move the declarations with their tests. Export only what a caller uses.
-4. Fix what names files by path: `scripts/regression-spine/`,
-   `scripts/deadcode-allow.txt`,
+4. Fix what names files by path: `scripts/deadcode-allow.txt`,
    `internal/daemon/testdata/direct-ibkr-reads.txt`, the architecture page.
+   `scripts/regression-spine/` needs no hand: its check follows moved code, and
+   `make regression-spine-rebase` writes the new places down.
 5. If the part imports a broker client, name it in
    `internal/daemon/testdata/broker-boundary.txt`. Then shrink the list:
    `go -C tools run ./daemonshape -write`. `-edges` prints who imports whom.
