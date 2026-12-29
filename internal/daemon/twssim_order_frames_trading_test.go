@@ -67,7 +67,16 @@ func TestSimulatedTWSOrderFramesStayFastOnALargeJournal(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	time.Sleep(3 * time.Second)
+	working := func() (n int) {
+		for _, o := range d.sim.Book().Orders() {
+			if o.Working() {
+				n++
+			}
+		}
+		return n
+	}
+	d.waitFor("the sixteen orders working at the broker", 30*time.Second, func() bool { return working() == 16 })
+	time.Sleep(3 * time.Second) // the setup's own frames, before the burst is counted
 	// The sixteen working orders the scenario set up, by broker identity.
 	placed := map[[2]int]bool{}
 	for _, o := range d.sim.Book().Orders() {

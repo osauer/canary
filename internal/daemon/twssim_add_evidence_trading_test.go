@@ -63,8 +63,7 @@ func TestSimulatedTWSAddEvidenceIgnoresUnrelatedMoves(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.sim.Churn(1)
-	time.Sleep(time.Second)
-	if d.srv.stockAddEvidenceCurrent(t.Context(), &ev) {
-		t.Fatal("a buy on the same cash left the evidence current")
-	}
+	d.waitFor("the buy on the same cash to make the evidence stale", 30*time.Second, func() bool {
+		return !d.srv.stockAddEvidenceCurrent(t.Context(), &ev)
+	})
 }

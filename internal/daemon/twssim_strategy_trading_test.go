@@ -131,10 +131,11 @@ func TestSimulatedTWSStrategyAddRefusals(t *testing.T) {
 		if rerr != nil {
 			t.Fatalf("preview: %+v", rerr)
 		}
-		if _, rerr := d.place(pv.PreviewToken); rerr != nil {
+		first, rerr := d.place(pv.PreviewToken)
+		if rerr != nil {
 			t.Fatalf("place: %+v", rerr)
 		}
-		time.Sleep(time.Second)
+		d.waitStatus(first.OrderRef, func(v rpc.OrderView) bool { return v.Status == "Submitted" })
 		second, rerr := d.strategyPreview(st, "add", 1, &limit)
 		if rerr == nil {
 			placed, perr := d.place(second.PreviewToken)
@@ -408,7 +409,7 @@ func TestSimulatedTWSStrategyOpenWhileWorking(t *testing.T) {
 	if rerr != nil || !first.Accepted {
 		t.Fatalf("place: %+v", rerr)
 	}
-	time.Sleep(time.Second)
+	d.waitStatus(first.OrderRef, func(v rpc.OrderView) bool { return v.Status == "Submitted" })
 	// The working order reads as the spread it is, in the open-orders view
 	// and in its status.
 	open, rerr := dispatchJSON[rpc.OrdersOpenResult](t, d.srv, rpc.MethodOrdersOpen, rpc.OrdersOpenParams{})
@@ -474,8 +475,7 @@ func TestSimulatedTWSStrategyOpenWhileWorking(t *testing.T) {
 		t.Fatalf("single call place: %+v", rerr)
 	}
 	d.waitStatus(bought.OrderRef, func(v rpc.OrderView) bool { return v.Status == "Filled" })
-	d.waitFor("the call held", 15*time.Second, func() bool { p, _ := d.sim.Book().Position(long.ConID); return p.Quantity == 1 })
-	time.Sleep(time.Second)
+	d.waitHeld(long.ConID, 1)
 	pos, perr := dispatchJSON[rpc.PositionsResult](t, d.srv, rpc.MethodPositionsList, rpc.PositionsListParams{})
 	if perr != nil {
 		t.Fatalf("positions: %+v", perr)

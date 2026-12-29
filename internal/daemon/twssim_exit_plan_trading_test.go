@@ -25,6 +25,7 @@ import (
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 	"github.com/osauer/canary/v5/pkg/ibkr/twssim"
 )
 
@@ -836,9 +837,7 @@ func TestSimulatedTWSExitPlanPositionChangedByHand(t *testing.T) {
 		d, opt := planDesk(t, 50, 20)
 		planStartIn(t, -10*time.Minute, 0)
 		trail := d.queuePlan(rpc.QueuedExitPlanParams{Contract: opt, WaitMinutes: planWait, Trail: planTrail(48.50)})[0]
-		d.sim.Book().SetPosition(opt.ConID, 12, 250)
-		d.sim.PushAccount()
-		time.Sleep(2 * time.Second)
+		d.planSetLine(opt.ConID, 12)
 		d.planStock(48)
 		rec := d.planDrive("the trail to sell", trail, 60*time.Second, func(r queuedAuthRecord) bool { return trailSold(r) || r.final() })
 		sells := d.planSells(opt.ConID)
@@ -1461,11 +1460,27 @@ func TestSimulatedTWSExitPlanFirstSaleWithoutMinimum(t *testing.T) {
 	}
 }
 
-// planSetLine sets the held option line as a hand trade would.
+// planSetLine sets the held option line as a hand trade would and returns
+// once the daemon holds the new quantity.
 func (d *simDesk) planSetLine(conID int, qty float64) {
+	d.t.Helper()
 	d.sim.Book().SetPosition(conID, qty, 250)
 	d.sim.PushAccount()
-	time.Sleep(2 * time.Second)
+	d.waitHeld(conID, qty)
+}
+
+// waitHeld waits until the broker's portfolio rows, as the daemon last read
+// them, hold qty of a contract. The simulator's book is ahead of them.
+func (d *simDesk) waitHeld(conID int, qty float64) {
+	d.t.Helper()
+	d.waitFor(fmt.Sprintf("%g of contract %d in the daemon's holdings", qty, conID), 30*time.Second, func() bool {
+		c := d.srv.gatewayConnectorForTest()
+		if c == nil {
+			return false
+		}
+		rows, err := c.CachedPositions()
+		return err == nil && slices.ContainsFunc(rows, func(p *ibkrlib.RawPosition) bool { return p.Contract.ConID == conID && p.Position == qty })
+	})
 }
 
 // X26. The owner adds to the line before the first sale: it still sends its

@@ -7,6 +7,7 @@ package daemon
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -293,7 +294,9 @@ func TestSimulatedTWSBrokerAnswersToAnAdd(t *testing.T) {
 				t.Fatalf("place: %+v", rerr)
 			}
 			if tc.after != nil {
-				time.Sleep(200 * time.Millisecond)
+				d.waitFor("the order on the broker's book", 15*time.Second, func() bool {
+					return slices.ContainsFunc(d.sim.Book().Orders(), func(o twssim.Order) bool { return o.OrderID == placed.ReservedOrderID })
+				})
 				tc.after(d, placed.ReservedOrderID)
 			}
 			v := d.waitStatus(placed.OrderRef, func(v rpc.OrderView) bool { return v.LifecycleStatus == tc.lifecycle })

@@ -23,16 +23,22 @@ func TestSimulatedTWSSessionLostDuringAQuote(t *testing.T) {
 	if err := d.sim.SetFeed(900001, twssim.FeedNone); err != nil {
 		t.Fatal(err)
 	}
-	asked := func() int {
-		n := 0
-		for _, f := range d.sim.Recorder().Frames() {
-			if f.Name == "reqMktData" && slices.Contains(f.Fields, "900001") {
-				n++
+	// The review looks its contract up and then asks for the quote. The
+	// daemon's other readers quote SYNA too, so a quote alone does not say
+	// that the review has come this far.
+	before := len(d.sim.Recorder().Frames())
+	quoting := func() bool {
+		lookedUp := false
+		for _, f := range d.sim.Recorder().Frames()[before:] {
+			switch {
+			case f.Name == "reqContractDetails" && slices.Contains(f.Fields, "SYNA"):
+				lookedUp = true
+			case f.Name == "reqMktData" && lookedUp && slices.Contains(f.Fields, "900001"):
+				return true
 			}
 		}
-		return n
+		return false
 	}
-	before := asked()
 	type answer struct {
 		res  rpc.OrderPreviewResult
 		rerr *rpc.Error
@@ -45,7 +51,7 @@ func TestSimulatedTWSSessionLostDuringAQuote(t *testing.T) {
 			Strategy: "explicit-limit", TIF: "DAY", TimeoutMs: 30_000})
 		done <- answer{res, rerr}
 	}()
-	d.waitFor("the review's quote request", 20*time.Second, func() bool { return asked() > before })
+	d.waitFor("the review's quote request", 20*time.Second, quoting)
 	d.sim.DropSessions()
 	dropped := time.Now()
 	got := <-done
