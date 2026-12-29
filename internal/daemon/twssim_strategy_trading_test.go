@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -475,11 +476,12 @@ func TestSimulatedTWSStrategyOpenWhileWorking(t *testing.T) {
 		t.Fatalf("single call place: %+v", rerr)
 	}
 	d.waitStatus(bought.OrderRef, func(v rpc.OrderView) bool { return v.Status == "Filled" })
-	d.waitHeld(long.ConID, 1)
-	pos, perr := dispatchJSON[rpc.PositionsResult](t, d.srv, rpc.MethodPositionsList, rpc.PositionsListParams{})
-	if perr != nil {
-		t.Fatalf("positions: %+v", perr)
-	}
+	var pos rpc.PositionsResult
+	d.waitFor("the call in the positions list", 30*time.Second, func() bool {
+		var perr *rpc.Error
+		pos, perr = dispatchJSON[rpc.PositionsResult](t, d.srv, rpc.MethodPositionsList, rpc.PositionsListParams{})
+		return perr == nil && slices.ContainsFunc(pos.Options, func(p rpc.PositionView) bool { return p.ConID == long.ConID && p.Quantity == 1 })
+	})
 	view := rpc.NewPositionStrategiesView(&pos)
 	for _, st := range view.Strategies {
 		if st.Underlying == "SYNC" {
