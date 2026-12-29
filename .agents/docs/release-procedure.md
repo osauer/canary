@@ -211,8 +211,8 @@ equal the target:
   when the release changes what the daemon stores.
   - It blocks when any run of the candidate saves a stored type more often in
     the quiet stretch than `internal/cmd/store-compat/quiet-limits.txt`
-    allows and more often than every run of the previous release beside it; a
-    type not listed there may save nothing. The failure names the type, its
+    allows, also when the previous release beside it saves as often; a type
+    not listed there may save nothing. The failure names the type, its
     limit and the count of each run of both. Clear it by fixing the save,
     or by changing the file with the reason in the same commit. The limits
     only go down otherwise: when it says that one can be lowered, lower it
@@ -227,12 +227,10 @@ equal the target:
     minutes (a daily chart is read again after an hour), the public calendar
     and macro sources (the simulator switches them off) or a store that has
     grown for months.
-  - Sessions are simulated but the hour is the machine's, and a count can
-    follow it. A type above its limit that the previous release saved as often
-    in the same minutes is therefore reported and stops nothing. Read that
-    line: when this release was to save the type less often, its fix is undone
-    and the save needs fixing before the release. When the line comes back at
-    other hours, fix the save too; do not raise the limit.
+  - The counts do not follow the hour of the run: the script sets every
+    market's session before the daemon starts, and waits a few minutes first
+    when midnight UTC would fall into the runs. If one ever does, find what
+    reads the real clock or calendar and fix that; do not raise the limit.
 - Read what the running daemon saved: `canary status --details`. Explain or
   fix what does not fit the activity beside it, such as a type saved
   thousands of times with no order sent and the market closed.

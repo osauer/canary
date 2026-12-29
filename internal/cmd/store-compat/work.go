@@ -44,8 +44,8 @@ import (
 // stopped store no longer says when a save happened.
 //
 // What moved between the two builds is a report. The candidate's quiet
-// stretch is also held to a limit per stored type (limits.go), and saving
-// more than both the limit and the previous release fails the run.
+// stretch is also held to a limit per stored type (limits.go), and that
+// fails the run: waste both builds share shows in no comparison.
 //
 // What it does not show: work on an interval longer than the run (a daily
 // chart is read again after an hour), anything the simulator switches off (the public calendar and macro sources), and a
@@ -124,6 +124,21 @@ const (
 // is shut, as it is in New York's day, so its chart gets no new bar.
 const workSessions = "us_equity open, us_options open, hk_hkex closed, de_xetra closed, uk_lse closed"
 
+// workLead is more than the script needs before its busy stretch begins.
+const workLead = 3 * time.Minute
+
+// untilNewDay is how long to wait so that no run of the script crosses
+// midnight UTC: zero, or the time to it. The daemon counts days in UTC where
+// it saves once a day (the day's first account reading, the mark of a filled
+// proposal, a daily series turned a day older), and in a run across midnight
+// those saves would fall into the quiet stretch.
+func untilNewDay(now time.Time, run time.Duration) time.Duration {
+	if wait := now.UTC().Truncate(24 * time.Hour).Add(24 * time.Hour).Sub(now); wait <= run {
+		return wait
+	}
+	return 0
+}
+
 // workProcesses are the comparison's daemons; a gate cut short kills them.
 var workProcesses [2 * workRuns]atomic.Pointer[os.Process]
 
@@ -156,6 +171,10 @@ func runWork(previous, candidate string, busy, quiet time.Duration, raw string, 
 		}
 	}
 	fmt.Printf("work-compare: previous %s, candidate %s, %d runs each side by side, %s busy and %s quiet\n", previous, candLabel, workRuns, busy, quiet)
+	if wait := untilNewDay(time.Now(), workLead+busy+quiet); wait > 0 {
+		fmt.Printf("work-compare: waiting %s, so that the date in UTC does not change during the runs\n", wait.Round(time.Second))
+		time.Sleep(wait + time.Second)
+	}
 	var meters [2][workRuns]workMeters
 	var errs [2 * workRuns]error
 	var wg sync.WaitGroup

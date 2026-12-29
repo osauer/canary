@@ -1,11 +1,7 @@
 # What each stored type may save in the quiet stretch of make work-compare's
 # scripted day: four and a half minutes with the markets closed, the price
-# standing still and nobody asking. A type that is not listed may save nothing.
-#
-# A release stops when a run of the candidate saves more than the limit and more
-# than every run of the previous release, which runs beside it in the same
-# minutes. When the previous release saved as much, the breach is only reported:
-# the hour or the machine caused it, or a fix made since that release is undone.
+# standing still and nobody asking. A release stops when any run of the candidate
+# saves more. A type that is not listed may save nothing.
 #
 # The limits only go down. Raising one, or adding a type, needs the reason in
 # the same commit. The values are the most any run saved, with no headroom.
@@ -23,11 +19,13 @@
 1 rules_regime_stage                     # the stage the rulebook reads from it
 1 regime_decision (event)                # the decision read differently after the close
 1 stress_decision (event)                # the stress decision read differently on the new snapshot
+# Its first read after the close also brings:
+1 regime_official_series.current.v1      # Cboe's dated VIX3M close, asked for only when VIX3M is no longer published
+2 data_health.diagnostics.v1             # two sources change state: the VIX term at the close, gamma with the snapshot (the simulator lists no index options to compute it from)
 
 1 broker-acknowledged (event)            # the unchanged answer about the waiting order, once in five minutes
 1 status-updated (event)                 # the second half of the same answer
 1 trade_proposals_current                # figures and clocks of unchanged proposals, once in five minutes
 1 opportunities_current                  # the first refresh after the close: the account value and the order cap follow the last price
-1 risk_capital                           # an unchanged account reading, once in five minutes; varies, 0 or 1 a run
-report data_health.diagnostics.v1        # the VIX term source changed state after the close; varies with the machine's clock (1 before 09:31, 2 after), other hours not measured
+1 risk_capital                           # an unchanged account reading, once in five minutes, so 0 or 1 in this stretch; varies
 report alert_episode_registry            # unexplained: the rulebook's alert input turns unavailable and back, each turn is saved; varies from 1 to 5 a run

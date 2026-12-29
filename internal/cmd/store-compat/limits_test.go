@@ -41,7 +41,7 @@ func TestQuietLimitsHoldEveryRunOfTheCandidate(t *testing.T) {
 			hint: "prices: saved 90 times"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			breaches, _, hints, err := limits.judge(tc.runs, nil)
+			breaches, hints, err := limits.judge(tc.runs, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -66,63 +66,61 @@ func TestQuietLimitsHoldEveryRunOfTheCandidate(t *testing.T) {
 	}
 }
 
-// The previous release runs beside the candidate in the same minutes. A breach
-// it shows as well does not stop the release; one it does not show does.
-func TestQuietBreachThePreviousReleaseSharesOnlyReports(t *testing.T) {
-	limits, err := parseQuietLimits("2 registry # why\n1 sent (event) # why")
+// A fix undone since the previous release brings the candidate back to that
+// release's count, so the previous release saving as much excuses nothing.
+// The failure names both builds' counts.
+func TestQuietBreachThePreviousReleaseSharesStillFails(t *testing.T) {
+	limits, err := parseQuietLimits("2 registry # why")
 	if err != nil {
 		t.Fatal(err)
 	}
-	saved := func(name string, counts ...int64) []workMeters {
+	saved := func(counts ...int64) []workMeters {
 		runs := make([]workMeters, len(counts))
 		for i, n := range counts {
-			runs[i] = workMeters{quiet: map[string]int64{"registry": 2, "sent (event)": 1}, chartReads: 1}
-			runs[i].quiet[name] = n
+			runs[i] = workMeters{quiet: map[string]int64{"registry": n}, chartReads: 1}
 		}
 		return runs
 	}
-	noCounts := saved("registry", 5, 5, 5)
+	noCounts := saved(5, 5, 5)
 	noCounts[1].quiet = nil
 	for _, tc := range []struct {
-		name                string
-		previous, candidate []workMeters
-		breach, report      string // the start of the one line expected
+		name     string
+		previous []workMeters
+		want     string
 	}{
-		{name: "over the limit, previous at it", previous: saved("registry", 2, 2, 2), candidate: saved("registry", 2, 3, 2),
-			breach: "registry: limit 2, saved 2, 3, 2 times in the runs, by the previous release 2, 2, 2 times"},
-		{name: "both over by the same", previous: saved("registry", 3, 3, 3), candidate: saved("registry", 3, 3, 3),
-			report: "registry: limit 2, saved 3, 3, 3 times in the runs, by the previous release 3, 3, 3 times"},
-		{name: "the highest run decides", previous: saved("registry", 2, 3, 2), candidate: saved("registry", 3, 3, 3),
-			report: "registry: limit 2, saved 3, 3, 3 times in the runs, by the previous release 2, 3, 2 times"},
-		{name: "over a previous that is over too", previous: saved("registry", 3, 3, 3), candidate: saved("registry", 3, 4, 3),
-			breach: "registry: limit 2, saved 3, 4, 3 times in the runs, by the previous release 3, 3, 3 times"},
-		{name: "unlisted, saved by both", previous: saved("new", 1, 1, 1), candidate: saved("new", 1, 1, 1),
-			report: "new: limit 0, saved 1, 1, 1 times in the runs, by the previous release 1, 1, 1 times"},
-		{name: "unlisted, saved by the candidate only", previous: saved("new", 0, 0, 0), candidate: saved("new", 0, 0, 1),
-			breach: "new: limit 0, saved 0, 0, 1 times in the runs, by the previous release 0, 0, 0 times"},
-		{name: "a previous run without counts excuses nothing", previous: noCounts, candidate: saved("registry", 3, 3, 3),
-			breach: "registry: limit 2, saved 3, 3, 3 times in the runs"},
+		{"it saved as much", saved(3, 3, 3), "registry: limit 2, saved 3, 3, 2 times in the runs, by the previous release 3, 3, 3 times\n"},
+		{"it saved less", saved(2, 2, 2), "registry: limit 2, saved 3, 3, 2 times in the runs, by the previous release 2, 2, 2 times\n"},
+		{"it gave no counts", noCounts, "registry: limit 2, saved 3, 3, 2 times in the runs\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			breaches, shared, _, err := limits.judge(quietRuns(tc.candidate), quietRuns(tc.previous))
-			if err != nil {
-				t.Fatal(err)
+			if err := checkQuiet(limits, tc.previous, saved(3, 3, 2)); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("checkQuiet = %v, want a failure with %q", err, tc.want)
 			}
-			for _, want := range []struct {
-				what, start string
-				got         []string
-			}{{"breach", tc.breach, breaches}, {"report", tc.report, shared}} {
-				if want.start == "" && len(want.got) == 0 {
-					continue
-				}
-				if want.start == "" || len(want.got) != 1 || !strings.HasPrefix(want.got[0], want.start) {
-					t.Errorf("%s lines %q, want one that starts with %q", want.what, want.got, want.start)
-				}
-			}
-			if err := checkQuiet(limits, tc.previous, tc.candidate); (err != nil) != (tc.breach != "") {
-				t.Errorf("checkQuiet = %v, want an error only on a breach", err)
+			if err := checkQuiet(limits, tc.previous, saved(2, 2, 2)); err != nil {
+				t.Errorf("a candidate within its limit: %v", err)
 			}
 		})
+	}
+}
+
+// The script waits out a midnight UTC it would cross, and starts at once at
+// every other time of the day.
+func TestARunCrossesNoMidnight(t *testing.T) {
+	const run = 10 * time.Minute
+	for at, want := range map[string]time.Duration{
+		"2026-12-29T23:49:59Z": 0,
+		"2026-12-29T23:50:00Z": 10 * time.Minute,
+		"2026-12-29T23:59:00Z": time.Minute,
+		"2026-12-30T00:00:00Z": 0,
+		"2026-12-29T14:55:00Z": 0,
+	} {
+		now, err := time.Parse(time.RFC3339, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := untilNewDay(now, run); got != want {
+			t.Errorf("%s: wait %s, want %s", at, got, want)
+		}
 	}
 }
 
