@@ -131,8 +131,15 @@ func TestSimulatedTWSHandOrderOutcomeOutlivesTheRequest(t *testing.T) {
 		{"the daemon stops while the cancel is pending", rpc.TWSOrderControlOutcomePending, 1, func(t *testing.T, d *stopDesk, p rpc.OrderTWSControlParams) {
 			d.sim.ArmFault(twssim.Fault{Kind: twssim.FaultCancelPending})
 			sendOverSocket(t, d.srv, rpc.MethodOrderTWSCancel, p)
-			d.waitFor("the cancel at the broker", 15*time.Second, func() bool { return d.cancels() == 1 })
-			time.Sleep(300 * time.Millisecond) // the broker's answer reaches the control connection
+			d.waitFor("the pending cancel at the broker", 15*time.Second, func() bool {
+				for _, o := range d.sim.Book().Orders() {
+					if o.ConID == planSYNA && o.Status == "PendingCancel" {
+						return true
+					}
+				}
+				return false
+			})
+			time.Sleep(300 * time.Millisecond) // the answer reaches the control connection
 			d.stop()
 			d.start(t, d.sim)
 		}},
@@ -159,6 +166,7 @@ func TestSimulatedTWSHandOrderOutcomeOutlivesTheRequest(t *testing.T) {
 			if rerr != nil || res.Outcome != tc.outcome || strings.Contains(res.Message, "no outcome was recorded") || (res.BoundOrderID != 0) != (tc.cancels > 0) {
 				t.Errorf("the record says %q, want %q: %+v %+v", res.Outcome, tc.outcome, res, rerr)
 			}
+			t.Logf("%s: %s", res.Outcome, res.Message)
 			if n := d.cancels(); n != tc.cancels {
 				t.Errorf("%d cancels reached the broker, want %d", n, tc.cancels)
 			}

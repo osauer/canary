@@ -123,6 +123,26 @@ func TestTWSOrderControlCancelRunsOnceAndRecordsTheProof(t *testing.T) {
 	}
 }
 
+// The request ends as TWS confirms its cancel. The outcome and the paper proof
+// are recorded all the same, and a repeat answers from the record.
+func TestTWSOrderControlRecordsTheOutcomeOfAnEndedRequest(t *testing.T) {
+	rig := newTWSControlRig(t)
+	ctx, end := context.WithCancel(t.Context())
+	run := rig.srv.testSeams.twsOrderControlRun
+	rig.srv.testSeams.twsOrderControlRun = func(ctx context.Context, cfg ibkrlib.TWSOrderControlConfig, action string, target ibkrlib.TWSOrderControlTarget, change ibkrlib.TWSOrderControlReplacement) (ibkrlib.TWSOrderControlReceipt, error) {
+		defer end()
+		return run(ctx, cfg, action, target, change)
+	}
+	res, err := rig.srv.twsOrderControl(ctx, ibkrlib.TWSOrderControlCancel, twsControlTestParams("ended"))
+	if err != nil || !res.Accepted || res.PaperProvenAt.IsZero() {
+		t.Fatalf("cancel = %+v %v, want it accepted with the paper proof recorded", res, err)
+	}
+	again, err := rig.srv.twsOrderControl(t.Context(), ibkrlib.TWSOrderControlCancel, twsControlTestParams("ended"))
+	if err != nil || again.Outcome != rpc.TWSOrderControlOutcomeConfirmed || len(rig.runs) != 1 {
+		t.Fatalf("repeat = %+v %v after %d runs, want the recorded confirmation and one run", again, err, len(rig.runs))
+	}
+}
+
 // A change carries the replacement to the run and is journaled with it.
 func TestTWSOrderControlModifyCarriesTheReplacement(t *testing.T) {
 	rig := newTWSControlRig(t)
