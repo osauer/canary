@@ -310,13 +310,13 @@ func (s *Server) twsOrderControl(ctx context.Context, action string, p rpc.Order
 		result.Message = twsOrderControlAcceptedMessage(action, receipt)
 	case errors.Is(runErr, ibkrlib.ErrTWSOrderControlUncertain):
 		result.Outcome = rpc.TWSOrderControlOutcomeUncertain
-		result.Blockers = appendTradingBlockerOnce(result.Blockers, rpc.TradingBlocker{Code: rpc.TWSOrderControlBlockerUncertain, Message: runErr.Error(),
+		result.Message = twsOrderControlFailureMessage(ctx, runErr)
+		result.Blockers = appendTradingBlockerOnce(result.Blockers, rpc.TradingBlocker{Code: rpc.TWSOrderControlBlockerUncertain, Message: result.Message,
 			Action: "Read the broker's open orders again before deciding anything; do not repeat the request."})
-		result.Message = runErr.Error()
 	default:
 		result.Outcome = rpc.TWSOrderControlOutcomeRefused
-		result.Blockers = appendTradingBlockerOnce(result.Blockers, rpc.TradingBlocker{Code: twsOrderControlBlockerCode(runErr), Message: runErr.Error()})
-		result.Message = runErr.Error()
+		result.Message = twsOrderControlFailureMessage(ctx, runErr)
+		result.Blockers = appendTradingBlockerOnce(result.Blockers, rpc.TradingBlocker{Code: twsOrderControlBlockerCode(runErr), Message: result.Message})
 	}
 	return s.finishTWSOrderControl(ctx, scope, p, result)
 }
@@ -559,6 +559,25 @@ func twsOrderControlBlockerCode(err error) string {
 	default:
 		return rpc.TWSOrderControlBlockerGate
 	}
+}
+
+// twsOrderControlFailureMessage is what the reader is told of a run that did
+// not succeed: the error's own text, except where the end of the request ctx
+// is the cause. The connection's own deadline is not that. Once the bind has
+// been sent, "before anything was sent" is no longer true; a send that broke
+// off without proof that its frame left does not count as sent.
+func twsOrderControlFailureMessage(ctx context.Context, err error) string {
+	if ctx.Err() == nil || (!errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded)) {
+		return err.Error()
+	}
+	_, brokeOffSending := errors.AsType[*ibkrlib.SendDispositionError](err)
+	switch {
+	case errors.Is(err, ibkrlib.ErrTWSOrderControlGate), errors.Is(err, ibkrlib.ErrTWSOrderControlConnect):
+		return "The request ended before anything was sent to TWS."
+	case errors.Is(err, ibkrlib.ErrTWSOrderControlUncertain) && !brokeOffSending:
+		return "The request was sent, but Canary stopped waiting before TWS answered. Check your open orders."
+	}
+	return err.Error()
 }
 
 func twsOrderControlAcceptedMessage(action string, receipt ibkrlib.TWSOrderControlReceipt) string {

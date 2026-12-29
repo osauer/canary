@@ -106,10 +106,11 @@ func (d *stopDesk) handOrder(requestID string) rpc.OrderTWSControlParams {
 func TestSimulatedTWSHandOrderOutcomeOutlivesTheRequest(t *testing.T) {
 	for _, tc := range []struct {
 		name, outcome string
-		cancels       int // that reach the broker
+		message       string // the exact words, where the request's end is the cause
+		cancels       int    // that reach the broker
 		send          func(*testing.T, *stopDesk, rpc.OrderTWSControlParams)
 	}{
-		{"the deadline passes before the send", rpc.TWSOrderControlOutcomeRefused, 0, func(t *testing.T, d *stopDesk, p rpc.OrderTWSControlParams) {
+		{"the deadline passes before the send", rpc.TWSOrderControlOutcomeRefused, "The request ended before anything was sent to TWS.", 0, func(t *testing.T, d *stopDesk, p rpc.OrderTWSControlParams) {
 			ctx, end := context.WithCancel(t.Context())
 			d.srv.testSeams.twsOrderControlRun = func(ctx context.Context, cfg ibkrlib.TWSOrderControlConfig, action string, target ibkrlib.TWSOrderControlTarget, change ibkrlib.TWSOrderControlReplacement) (ibkrlib.TWSOrderControlReceipt, error) {
 				end()
@@ -117,7 +118,7 @@ func TestSimulatedTWSHandOrderOutcomeOutlivesTheRequest(t *testing.T) {
 			}
 			_, _ = askUntil[rpc.OrderTWSControlResult](ctx, t, d.srv, rpc.MethodOrderTWSCancel, p)
 		}},
-		{"the deadline passes at the confirmation", rpc.TWSOrderControlOutcomeConfirmed, 1, func(t *testing.T, d *stopDesk, p rpc.OrderTWSControlParams) {
+		{"the deadline passes at the confirmation", rpc.TWSOrderControlOutcomeConfirmed, "", 1, func(t *testing.T, d *stopDesk, p rpc.OrderTWSControlParams) {
 			ctx, end := context.WithCancel(t.Context())
 			d.srv.testSeams.twsOrderControlRun = func(ctx context.Context, cfg ibkrlib.TWSOrderControlConfig, action string, target ibkrlib.TWSOrderControlTarget, change ibkrlib.TWSOrderControlReplacement) (ibkrlib.TWSOrderControlReceipt, error) {
 				defer end()
@@ -128,7 +129,7 @@ func TestSimulatedTWSHandOrderOutcomeOutlivesTheRequest(t *testing.T) {
 				t.Errorf("the request answered %+v %+v", res, rerr)
 			}
 		}},
-		{"the daemon stops while the cancel is pending", rpc.TWSOrderControlOutcomePending, 1, func(t *testing.T, d *stopDesk, p rpc.OrderTWSControlParams) {
+		{"the daemon stops while the cancel is pending", rpc.TWSOrderControlOutcomePending, "", 1, func(t *testing.T, d *stopDesk, p rpc.OrderTWSControlParams) {
 			d.sim.ArmFault(twssim.Fault{Kind: twssim.FaultCancelPending})
 			sendOverSocket(t, d.srv, rpc.MethodOrderTWSCancel, p)
 			d.waitFor("the pending cancel at the broker", 15*time.Second, func() bool {
@@ -143,14 +144,14 @@ func TestSimulatedTWSHandOrderOutcomeOutlivesTheRequest(t *testing.T) {
 			d.stop()
 			d.start(t, d.sim)
 		}},
-		{"the daemon stops before the broker answers", rpc.TWSOrderControlOutcomeUncertain, 1, func(t *testing.T, d *stopDesk, p rpc.OrderTWSControlParams) {
+		{"the daemon stops before the broker answers", rpc.TWSOrderControlOutcomeUncertain, "The request was sent, but Canary stopped waiting before TWS answered. Check your open orders.", 1, func(t *testing.T, d *stopDesk, p rpc.OrderTWSControlParams) {
 			d.sim.ArmFault(twssim.Fault{Kind: twssim.FaultCancelSilent})
 			sendOverSocket(t, d.srv, rpc.MethodOrderTWSCancel, p)
 			d.waitFor("the cancel at the broker", 15*time.Second, func() bool { return d.cancels() == 1 })
 			d.stop()
 			d.start(t, d.sim)
 		}},
-		{"the client leaves while the cancel is pending", rpc.TWSOrderControlOutcomePending, 1, func(t *testing.T, d *stopDesk, p rpc.OrderTWSControlParams) {
+		{"the client leaves while the cancel is pending", rpc.TWSOrderControlOutcomePending, "", 1, func(t *testing.T, d *stopDesk, p rpc.OrderTWSControlParams) {
 			d.sim.ArmFault(twssim.Fault{Kind: twssim.FaultCancelPending})
 			conn := sendOverSocket(t, d.srv, rpc.MethodOrderTWSCancel, p)
 			d.waitFor("the cancel at the broker", 15*time.Second, func() bool { return d.cancels() == 1 })
@@ -165,6 +166,9 @@ func TestSimulatedTWSHandOrderOutcomeOutlivesTheRequest(t *testing.T) {
 			res, rerr := dispatchJSON[rpc.OrderTWSControlResult](t, d.srv, rpc.MethodOrderTWSCancel, p)
 			if rerr != nil || res.Outcome != tc.outcome || strings.Contains(res.Message, "no outcome was recorded") || (res.BoundOrderID != 0) != (tc.cancels > 0) {
 				t.Errorf("the record says %q, want %q: %+v %+v", res.Outcome, tc.outcome, res, rerr)
+			}
+			if tc.message != "" && res.Message != tc.message {
+				t.Errorf("the record reads %q, want %q", res.Message, tc.message)
 			}
 			t.Logf("%s: %s", res.Outcome, res.Message)
 			if n := d.cancels(); n != tc.cancels {

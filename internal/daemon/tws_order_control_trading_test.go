@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -140,6 +141,65 @@ func TestTWSOrderControlRecordsTheOutcomeOfAnEndedRequest(t *testing.T) {
 	again, err := rig.srv.twsOrderControl(t.Context(), ibkrlib.TWSOrderControlCancel, twsControlTestParams("ended"))
 	if err != nil || again.Outcome != rpc.TWSOrderControlOutcomeConfirmed || len(rig.runs) != 1 {
 		t.Fatalf("repeat = %+v %v after %d runs, want the recorded confirmation and one run", again, err, len(rig.runs))
+	}
+}
+
+// A request that ended before its order was dealt with says so in plain words,
+// in its answer and in the record a repeat reads. Every other cause keeps its
+// own text, also one that arrives as the request ends.
+func TestTWSOrderControlSaysInPlainWordsThatTheRequestEnded(t *testing.T) {
+	const (
+		unsent     = "The request ended before anything was sent to TWS."
+		unanswered = "The request was sent, but Canary stopped waiting before TWS answered. Check your open orders."
+	)
+	wrap := func(kind, cause error) error { return fmt.Errorf("%w: %w", kind, cause) }
+	for _, tc := range []struct {
+		name          string
+		requestGoesOn bool
+		outcome, code string
+		err           error
+		want          string // the error's own text when empty
+	}{
+		{"cancelled before the connection", false, rpc.TWSOrderControlOutcomeRefused, rpc.TWSOrderControlBlockerGate, wrap(ibkrlib.ErrTWSOrderControlGate, context.Canceled), unsent},
+		{"deadline before the connection", false, rpc.TWSOrderControlOutcomeRefused, rpc.TWSOrderControlBlockerGate, wrap(ibkrlib.ErrTWSOrderControlGate, context.DeadlineExceeded), unsent},
+		{"cancelled while connecting", false, rpc.TWSOrderControlOutcomeRefused, rpc.TWSOrderControlBlockerConnect, wrap(ibkrlib.ErrTWSOrderControlConnect, context.Canceled), unsent},
+		{"cancelled before the answer", false, rpc.TWSOrderControlOutcomeUncertain, rpc.TWSOrderControlBlockerUncertain, wrap(ibkrlib.ErrTWSOrderControlUncertain, context.Canceled), unanswered},
+		{"deadline before the answer", false, rpc.TWSOrderControlOutcomeUncertain, rpc.TWSOrderControlBlockerUncertain, wrap(ibkrlib.ErrTWSOrderControlUncertain, context.DeadlineExceeded), unanswered},
+
+		{"the connection's own deadline", true, rpc.TWSOrderControlOutcomeRefused, rpc.TWSOrderControlBlockerConnect, wrap(ibkrlib.ErrTWSOrderControlConnect, context.DeadlineExceeded), ""},
+		{"no answer in time", true, rpc.TWSOrderControlOutcomeUncertain, rpc.TWSOrderControlBlockerUncertain, wrap(ibkrlib.ErrTWSOrderControlUncertain, errors.New("no answer within 5s")), ""},
+		{"a gate's reason", false, rpc.TWSOrderControlOutcomeRefused, rpc.TWSOrderControlBlockerGate, wrap(ibkrlib.ErrTWSOrderControlGate, errors.New("the order belongs to another account")), ""},
+		{"a broker refusal", false, rpc.TWSOrderControlOutcomeRefused, rpc.TWSOrderControlBlockerBrokerRefused, wrap(ibkrlib.ErrTWSOrderControlRefused, errors.New("201 rejected")), ""},
+		// The bind has been sent by then, and may have bound the order.
+		{"cancelled during the bind", false, rpc.TWSOrderControlOutcomeRefused, rpc.TWSOrderControlBlockerBind, wrap(ibkrlib.ErrTWSOrderControlBind, context.Canceled), ""},
+		// Nothing proves that this frame left.
+		{"cancelled inside the send", false, rpc.TWSOrderControlOutcomeUncertain, rpc.TWSOrderControlBlockerUncertain, wrap(ibkrlib.ErrTWSOrderControlUncertain, ibkrlib.WithSendDisposition(context.Canceled, ibkrlib.SendDispositionUnknown)), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rig := newTWSControlRig(t)
+			ctx, end := context.WithCancel(t.Context())
+			defer end()
+			rig.srv.testSeams.twsOrderControlRun = func(context.Context, ibkrlib.TWSOrderControlConfig, string, ibkrlib.TWSOrderControlTarget, ibkrlib.TWSOrderControlReplacement) (ibkrlib.TWSOrderControlReceipt, error) {
+				if !tc.requestGoesOn {
+					end()
+				}
+				return ibkrlib.TWSOrderControlReceipt{Outcome: tc.outcome}, tc.err
+			}
+			want := tc.want
+			if want == "" {
+				want = tc.err.Error()
+			}
+			for _, from := range []string{"answer", "record"} {
+				res, err := rig.srv.twsOrderControl(ctx, ibkrlib.TWSOrderControlCancel, twsControlTestParams("ended"))
+				if err != nil || res.Outcome != tc.outcome || len(res.Blockers) != 1 || res.Blockers[0].Code != tc.code {
+					t.Fatalf("%s = %+v %v, want %s with %s", from, res, err, tc.outcome, tc.code)
+				}
+				if res.Message != want || res.Blockers[0].Message != want {
+					t.Errorf("%s says %q, blocker %q, want %q", from, res.Message, res.Blockers[0].Message, want)
+				}
+				ctx = t.Context() // the repeat is a request of its own
+			}
+		})
 	}
 }
 
