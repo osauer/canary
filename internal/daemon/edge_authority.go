@@ -41,7 +41,7 @@ var (
 	_ = corestore.StoredAs[edgePublication](edgePublicationStateKind)
 	_ = corestore.StoredAs[decisioncloses.EdgeCloses](edgeBarCacheStateKind)
 	_ = corestore.StoredAs[edgeFlexAcquisition](edgeFlexAcquisitionStateKind)
-	_ = corestore.StoredAs[levelBarsDoc](stateKindLevelBars)
+	_ = corestore.StoredAs[levelBarsDoc](stateKindLevelBars) // of edge_levels.go, which is at the length the root allows a file that needs no Server
 	_ = corestore.StoredAs[decisioncloses.ScorecardCloses](scorecardBarsStateKind)
 	_ = corestore.StoredAs[scorecardPublication](scorecardPublicationStateKind)
 )

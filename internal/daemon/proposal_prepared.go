@@ -120,7 +120,7 @@ func (e *proposalEngine) retainPreparation(ctx context.Context, prop rpc.TradePr
 	if err != nil {
 		return "", nil, err
 	}
-	if _, err := store.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: "proposal-preparation:" + id, Kind: preparedProposalKind, JSON: raw}); err != nil {
+	if _, err := store.SaveStateDocument(ctx, e.clock(), corestore.StateDocumentCAS{ScopeKey: "proposal-preparation:" + id, Kind: preparedProposalKind, JSON: raw}); err != nil {
 		return "", nil, err
 	}
 	return reference, &meta, nil

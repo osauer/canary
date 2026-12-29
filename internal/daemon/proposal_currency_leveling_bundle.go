@@ -305,7 +305,7 @@ func (e *proposalEngine) saveBundle(ctx context.Context, record preparedBundleRe
 	if err != nil {
 		return corestore.StateDocument{}, err
 	}
-	return store.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: "proposal-bundle:" + record.ID, Kind: preparedBundleKind, ExpectedRevision: expected, JSON: raw})
+	return store.SaveStateDocument(ctx, e.clock(), corestore.StateDocumentCAS{ScopeKey: "proposal-bundle:" + record.ID, Kind: preparedBundleKind, ExpectedRevision: expected, JSON: raw})
 }
 
 // loadBundle resolves a private reference to its record and the record's

@@ -83,8 +83,6 @@ rulefacts/names.go 1
 internal/daemon/alertshadow/episode_registry.go 4
 internal/daemon/charthistory/save.go 2
 internal/daemon/core_store_cutover.go 1
-internal/daemon/proposal_currency_leveling_bundle.go 1
-internal/daemon/proposal_prepared.go 1
 internal/daemon/proposallog/store.go 3
 internal/daemon/regime_projection_recovery.go 1
 internal/daemon/regimecore/decision_projection.go 2

@@ -193,7 +193,9 @@ var saveRules = map[string]saveRule{
 		"orders.*.seen_at":   "when the broker last said something new of the order",
 		"orders.*.staged_at": "when the order was staged, from which the limits count it",
 	}},
-	"earnings_dates.current.v1": {everyCall: "a proof in it names the revision it was saved as, and each save is one revision"},
+	"prepared_proposal_v1":        {everyCall: "it is written once for a reference, and deleted a fixed time after the store's own stamp"},
+	"prepared_leveling_bundle_v1": {everyCall: "each save is a step of its one submission: the revision it moves is what refuses a second one, and it is deleted a fixed time after the store's own stamp"},
+	"earnings_dates.current.v1":   {everyCall: "a proof in it names the revision it was saved as, and each save is one revision"},
 	"edge_publication": {counts: map[string]string{
 		"local_context_as_of":                                     "when the protection beside the trades was read, which the view shows",
 		"last_full_revalidation":                                  "when every close was last read again",
