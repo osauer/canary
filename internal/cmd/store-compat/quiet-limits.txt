@@ -23,7 +23,7 @@
 1 broker-acknowledged (event)            # the unchanged answer about the waiting order, once in five minutes
 1 status-updated (event)                 # the second half of the same answer
 1 trade_proposals_current                # figures and clocks of unchanged proposals, once in five minutes
+1 opportunities_current                  # the first refresh after the close: the account value and the order cap follow the last price
 1 risk_capital                           # an unchanged account reading, once in five minutes; varies, 0 or 1 a run
 report data_health.diagnostics.v1        # the VIX term source changed state after the close; varies with the machine's clock (1 before 09:31, 2 after), other hours not measured
-2 opportunities_current                  # unexplained: every two-minute refresh is saved though only its clocks moved
 report alert_episode_registry            # unexplained: the rulebook's alert input turns unavailable and back, each turn is saved; varies from 1 to 5 a run

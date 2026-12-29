@@ -14,11 +14,6 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-func OpportunitiesDigest(snap rpc.OpportunitySnapshot) ([sha256.Size]byte, bool) {
-	snap.AsOf = time.Time{}
-	return contentDigest(snap)
-}
-
 // OpportunitiesUsable reports whether snap carries generated
 // opportunities worth preserving; blocker shells and never-generated
 // snapshots regenerate instead.

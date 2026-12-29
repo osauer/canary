@@ -300,11 +300,10 @@ func (s *Proposals) SaveCurrentWithEvents(ctx context.Context, snap rpc.TradePro
 	return nil
 }
 
-func (s *Opportunities) SaveCurrent(snap rpc.OpportunitySnapshot) error {
-	return s.SaveCurrentWithEvents(context.Background(), snap, nil)
-}
-
-func (s *Opportunities) SaveCurrentWithEvents(ctx context.Context, snap rpc.OpportunitySnapshot, events []OpportunityEvent) error {
+// SaveCurrent saves the opportunities under their rule in
+// corestore/save_rules.go: one that differs from the stored list only in when
+// it was read waits, anything else is stored at once.
+func (s *Opportunities) SaveCurrent(ctx context.Context, snap rpc.OpportunitySnapshot) error {
 	snap.LoadedFromState = false
 	if !opportunitiesValid(snap) {
 		return errors.New("opportunity state is malformed")
@@ -318,32 +317,11 @@ func (s *Opportunities) SaveCurrentWithEvents(ctx context.Context, snap rpc.Oppo
 	if s.core == nil {
 		return errors.New("opportunity store is not attached")
 	}
-	events = append([]OpportunityEvent(nil), events...)
-	for i := range events {
-		if events[i].AccountID == "" {
-			events[i].AccountID = snap.AccountID
-		}
-		if events[i].AccountMode == "" {
-			events[i].AccountMode = snap.AccountMode
-			events[i].Broker = snap.Broker
-		}
-	}
-	inputs, normalized, err := s.eventInputs(ctx, events)
-	if err != nil {
-		return err
-	}
-	update := corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: opportunityStateKind, ExpectedRevision: s.revision, JSON: raw}
-	var saved corestore.StateDocument
-	if len(inputs) == 0 {
-		saved, err = s.core.CompareAndSwapStateDocument(ctx, update)
-	} else {
-		saved, _, err = s.core.CompareAndSwapStateDocumentWithEvents(ctx, update, inputs)
-	}
+	saved, err := s.core.SaveStateDocument(ctx, snap.AsOf, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: opportunityStateKind, ExpectedRevision: s.revision, JSON: raw})
 	if err != nil {
 		return err
 	}
 	s.revision = saved.Revision
-	s.events = append(s.events, normalized...)
 	return nil
 }
 

@@ -116,7 +116,7 @@ internal/daemon/proposal_automatic.go 1
 internal/daemon/proposal_currency_leveling_bundle.go 1
 internal/daemon/proposal_prepared.go 1
 internal/daemon/proposal_queue.go 1
-internal/daemon/proposallog/store.go 5
+internal/daemon/proposallog/store.go 3
 internal/daemon/push_delivery_proof.go 1
 internal/daemon/regime_projection_recovery.go 1
 internal/daemon/regimecore/decision_projection.go 2

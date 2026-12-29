@@ -25,6 +25,32 @@ var saveRules = map[string]saveRule{
 		"last_attempt.next_attempt",
 		"last_attempt.failure.failed_at",
 	}},
+	// The exercise opportunities, refreshed every two minutes with the market
+	// open or shut. The policy and the trading status stand in it twice. The
+	// policy file is read again twice a minute, which sets loaded_at too.
+	// last_order_event ends in the time of the order journal's newest entry,
+	// and the journal, which keeps it, records a waiting order's unchanged
+	// answer every five minutes; what an order event changes here (the open
+	// orders, a holding, a blocker) is a change of its own. So is the account
+	// value and the order cap beside nlv_as_of.
+	//
+	// After a crash these are up to the wait too old until the first refresh,
+	// which replaces them all. Nothing is decided on them before it: the app
+	// marks a list older than five minutes, and an exercise is reviewed and
+	// sent on a refresh of its own.
+	"opportunities_current": {every: time.Hour, times: []string{
+		"as_of",
+		"opportunities.*.created_at",
+		"policy_status.loaded_at",
+		"policy_status.last_checked_at",
+		"trading.last_order_event",
+		"trading.order_limits.nlv_as_of",
+		"status.as_of",
+		"status.policy.loaded_at",
+		"status.policy.last_checked_at",
+		"status.trading.last_order_event",
+		"status.trading.order_limits.nlv_as_of",
+	}},
 	// The writer (regimecore) still makes the raw call.
 	"regime_snapshot.current.v1": {everyCall: "the stored time says how fresh the regime is, and each revision is one publication that its projections are bound to"},
 }

@@ -49,12 +49,9 @@ type opportunityEngine struct {
 	cadence time.Duration
 	now     func() time.Time
 
-	mu                  sync.Mutex
-	snapshot            rpc.OpportunitySnapshot
-	lastPersisted       bool
-	lastPersistedDigest [sha256.Size]byte
-	lastPersistedStore  *proposallog.Opportunities
-	ignored             map[string]struct{}
+	mu       sync.Mutex
+	snapshot rpc.OpportunitySnapshot
+	ignored  map[string]struct{}
 
 	refreshFailStreak int
 	refreshFailSince  time.Time
@@ -678,19 +675,8 @@ func (e *opportunityEngine) installSnapshot(snap rpc.OpportunitySnapshot, show b
 		if e.store == nil {
 			return errors.New("opportunity store is not attached")
 		}
-		digest, digestOK := proposallog.OpportunitiesDigest(snap)
-		e.mu.Lock()
-		skipSave := digestOK && e.lastPersisted && e.lastPersistedStore == e.store && e.lastPersistedDigest == digest
-		e.mu.Unlock()
-		if !skipSave {
-			if err := e.store.SaveCurrent(snap); err != nil {
-				return fmt.Errorf("persist opportunity snapshot: %w", err)
-			}
-			if digestOK {
-				e.mu.Lock()
-				e.lastPersisted, e.lastPersistedDigest, e.lastPersistedStore = true, digest, e.store
-				e.mu.Unlock()
-			}
+		if err := e.store.SaveCurrent(context.Background(), snap); err != nil {
+			return fmt.Errorf("persist opportunity snapshot: %w", err)
 		}
 	}
 	e.replaceSnapshot(snap)
