@@ -106,6 +106,7 @@ func storedRepeatPruneMigration() migration {
 		name:       "stored_repeat_prune",
 		statements: statements,
 		destructive: &destructiveApproval{
+			removes: "IBKR's unchanged answers about a waiting order, of which one every five minutes stays, and unchanged instrument details stored again with a later statement",
 			reason: "The broker's answer about a waiting order was stored about once a minute even when only its time had changed, which made order events the largest class left in event_log, and each daily report stored every instrument's unchanged details again. " +
 				"This exception drops only the delete guards of order_events, event_log and statement_record_versions, deletes only whole version-1 answers (an acknowledgement and its status) about an unfilled waiting order that equal the answer just before in the same five minutes, and instrument versions whose content an earlier version holds, and recreates the identical guards in the same transaction. " +
 				"Every change, fill, error, send, cancel and preview stays, as does an answer every five minutes, which is what readers of an order's last-seen time need. " +

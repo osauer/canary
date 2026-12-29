@@ -25,6 +25,7 @@ holdings -> pkg/ibkr
 ibkrpoll -> pkg/ibkr
 internal/breadth/spx -> corestore
 internal/cli -> policyfiles
+internal/cmd/store-compat -> corestore
 lendingmarket -> pkg/ibkr
 leveling -> pkg/ibkr
 marketevents -> pkg/ibkr

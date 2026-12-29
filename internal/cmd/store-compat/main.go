@@ -23,10 +23,11 @@
 // back that is left instead: the previous build refuses cleanly, and it
 // starts and serves on the backup the upgrade took. An upgrade that removed
 // rows keeps no such backup; it must leave a checked copy of the new store and
-// a receipt, and the gate says that there is no way back. The fixture's store
-// holds nothing an upgrade removes, so that second case is proven by the
-// check's own test and never seen here: whether a migration removes rows is
-// read in the migration.
+// a receipt. The fixture's store holds nothing an upgrade removes, so that
+// second case is proven by the check's own test and never seen here. What an
+// upgrade removes from a fuller store is therefore read from the migrations:
+// one that removes rows does not run without saying what leaves
+// (corestore.RowRemovals), and the gate prints that for the changelog.
 //
 // A phase fails with the daemon's own error line. The candidate's run takes
 // the regime cache's five-minute freshness; a candidate that only started
@@ -51,7 +52,7 @@
 // use over one scripted day instead (work.go), and fails when the candidate
 // saves more than quiet-limits.txt allows while nothing happens (limits.go):
 //
-//	go run ./internal/cmd/store-compat -work [-previous REV] [-candidate REV] [-busy 3m] [-quiet 3m] [-raw FILE]
+//	go run ./internal/cmd/store-compat -work [-previous REV] [-candidate REV] [-busy 3m] [-quiet 4m30s] [-raw FILE]
 package main
 
 import (
@@ -67,11 +68,13 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/dial"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -233,10 +236,15 @@ func run(previous, candidate string, keep bool) error {
 			_, err := phase(prevBin, stack, book, name, false, false)
 			return err
 		}
-		proven, err := verifyOneWaySchemaUpgrade(start, filepath.Join(stack, filepath.FromSlash(storePath)), previous, candLabel, prevSchema, candSchema)
+		removals, err := corestore.RowRemovals(prevSchema, candSchema)
+		if err != nil {
+			return fmt.Errorf("run this check from the candidate's own tree: %w", err)
+		}
+		proven, err := verifyOneWaySchemaUpgrade(start, filepath.Join(stack, filepath.FromSlash(storePath)), previous, candLabel, prevSchema, candSchema, removals)
 		if err != nil {
 			return err
 		}
+		fmt.Print(removalNotice(previous, removals))
 		fmt.Printf("store-compat: OK, ONE-WAY: schema v%d -> v%d has %s\n", prevSchema, candSchema, proven)
 		return nil
 	}
@@ -268,14 +276,16 @@ func schemaVersion(stack string) (int, error) {
 // misreading it. Then the upgrade's own backup takes the store's place, with
 // everything else in the stack left as it is, and the previous build must
 // serve on it. When the upgrade removed rows it retired that backup, so there
-// is nothing to start and only what it must leave instead is checked.
+// is nothing to start and only what it must leave instead is checked; a
+// migration must have declared the removal. removals is what the migrations in
+// between declare, whether or not this store held such rows.
 //
 // Canary has no restore command. The daemon refuses a store older than the
 // head recorded beside it, so whoever goes back also sets that record to the
 // backup's head, as restoreBackup does, and gives up every write since the
 // upgrade. The proof is that the backup is enough for that, not that a user is
 // led through it.
-func verifyOneWaySchemaUpgrade(start func(name string) error, dbPath, previous, candLabel string, prevSchema, candSchema int) (string, error) {
+func verifyOneWaySchemaUpgrade(start func(name string) error, dbPath, previous, candLabel string, prevSchema, candSchema int, removals []corestore.RowRemoval) (string, error) {
 	if err := start("previous refuses the upgraded store"); err == nil {
 		return "", fmt.Errorf("%s opened the schema v%d store %s wrote: it must refuse a schema it does not know", previous, candSchema, candLabel)
 	} else if !strings.Contains(err.Error(), "future schema version") {
@@ -286,7 +296,10 @@ func verifyOneWaySchemaUpgrade(start func(name string) error, dbPath, previous, 
 		return "", fmt.Errorf("candidate (%s) upgraded schema v%d -> v%d: %w", candLabel, prevSchema, candSchema, err)
 	}
 	if evidence.backup == "" {
-		return fmt.Sprintf("no in-place rollback and no way back to %s: the upgrade removed rows, retired the old store's backup and left %s", previous, evidence.left), nil
+		if len(removals) == 0 {
+			return "", fmt.Errorf("the upgrade from schema v%d to v%d removed rows, and no migration in between declares a removal", prevSchema, candSchema)
+		}
+		return fmt.Sprintf("no in-place rollback and no way back to %s, because the upgrade deleted the old store's backup and left %s; removed: %s", previous, evidence.left, removed(removals)), nil
 	}
 	if err := restoreBackup(evidence.backup, dbPath); err != nil {
 		return "", fmt.Errorf("put the upgrade's backup in the store's place: %w", err)
@@ -294,7 +307,45 @@ func verifyOneWaySchemaUpgrade(start func(name string) error, dbPath, previous, 
 	if err := start("previous starts on the upgrade's backup"); err != nil {
 		return "", fmt.Errorf("%s does not run on the backup that the upgrade from schema v%d to v%d took, so users would have no way back: %w", previous, prevSchema, candSchema, err)
 	}
-	return fmt.Sprintf("no in-place rollback; the upgrade found no rows to remove in this check's store, and %s serves on the upgrade's own backup, without what was saved since", previous), nil
+	where := ""
+	if deletesBackup(removals) {
+		where = " of a store that held no such rows"
+	}
+	return fmt.Sprintf("no in-place rollback; %s serves on the upgrade's backup%s; removed: %s", previous, where, removed(removals)), nil
+}
+
+func removed(removals []corestore.RowRemoval) string {
+	if len(removals) == 0 {
+		return "nothing"
+	}
+	what := make([]string, len(removals))
+	for i, removal := range removals {
+		what[i] = removal.Removes
+	}
+	return strings.Join(what, "; ")
+}
+
+func deletesBackup(removals []corestore.RowRemoval) bool {
+	return slices.ContainsFunc(removals, func(r corestore.RowRemoval) bool { return r.DeletesBackup })
+}
+
+// removalNotice is what the author of a release must tell its users, or
+// nothing when the upgrade removes no rows.
+func removalNotice(previous string, removals []corestore.RowRemoval) string {
+	if len(removals) == 0 {
+		return ""
+	}
+	var notice strings.Builder
+	notice.WriteString("store-compat: this upgrade removes stored rows; the changelog must say so and quote what leaves:\n")
+	for _, removal := range removals {
+		fmt.Fprintf(&notice, "store-compat:   schema v%d: %s\n", removal.Version, removal.Removes)
+	}
+	if deletesBackup(removals) {
+		fmt.Fprintf(&notice, "store-compat: a store that holds such rows loses its old backup too, so its user has no way back to them or to %s\n", previous)
+	} else {
+		notice.WriteString("store-compat: the old rows stay in the backup the upgrade took and nowhere else\n")
+	}
+	return notice.String()
 }
 
 // snapshotRevision reads the stored regime snapshot's revision from the

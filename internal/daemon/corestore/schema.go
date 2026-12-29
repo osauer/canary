@@ -63,8 +63,14 @@ type migrationMaintenance struct {
 // approval that names a statement the migration does not run, or a statement
 // that is not destructive at all, is itself a plan error — so an approval
 // cannot quietly outlive the migration it was written for.
+//
+// removes declares what rows leave the store, in words a changelog can quote.
+// It is required when an approved statement removes rows and refused when none
+// does; the store-compatibility check prints it for every release that carries
+// the migration.
 type destructiveApproval struct {
 	reason     string
+	removes    string
 	statements []string
 }
 
@@ -469,6 +475,7 @@ func contractCacheObservationPrune() migration {
 			appendOnlyDeleteTrigger("observations"),
 		},
 		destructive: &destructiveApproval{
+			removes: "copies of IBKR's instrument details from every refresh; the current details stay",
 			reason: "A defect appended the full refetchable IBKR contract cache to the observation ledger on every refresh. " +
 				"No reader or decision uses this exact observation kind; the current cache remains in the market/contracts " +
 				"state document and can be refetched from IBKR. This exception drops only observations_no_delete, deletes " +
@@ -517,6 +524,7 @@ func alertEpisodeEventPrune() migration {
 			appendOnlyDeleteTrigger("event_log"),
 		},
 		destructive: &destructiveApproval{
+			removes: "alert checks in which nothing changed; every opened, reopened, escalated and recovered alert stays",
 			reason: "The alert registry appended its complete redacted decision snapshot on every 30-second evaluation even when no lifecycle transition occurred. " +
 				"Those snapshots have no reader and duplicate current registry state and durable commissioning counters in state_documents. This exception drops only event_log_no_delete, deletes only released version-3 or version-4 daemon alert_episode_decision payloads whose every decision is an object with a reviewed non-transition action, and recreates the identical delete guard in the same transaction. " +
 				"Opened, reopened, escalated, and recovered lifecycle events remain, as do unknown versions or actions, all other event types and scopes, current registry state, typed projections, and observations.",
@@ -559,6 +567,7 @@ func betaOperationalHistoryPrune() migration {
 		name:       "beta_operational_history_prune",
 		statements: statements,
 		destructive: &destructiveApproval{
+			removes: "old market refreshes and market analysis histories that nothing reads any more; orders, statements, capital and risk policy events stay",
 			reason: "The beta authority retained full market refresh payloads and analytical histories that no operational reader uses. " +
 				"This reviewed reset preserves every current state document, outage cache, broker route, order event, consumed-token tombstone, order-ID floor, capital and risk-policy event, statement and reconciliation row, exact earnings identity proof, terminal-evidence change, quarantined gamma recovery row, operational proposal/opportunity event, unknown row class, and the newest two regime events required by projection recovery. " +
 				"It removes only the frozen observation kinds and analytical event/action classes named by beta_operational_history.v1, deletes their typed child projections before parent events, restores every suspended append-only delete trigger in the same transaction, advances the authority head exactly once, and requires out-of-place compaction plus verified target-backup publication.",
@@ -726,6 +735,7 @@ func statementVersionDedupMigration() migration {
 		name:       "statement_version_dedup",
 		statements: statements,
 		destructive: &destructiveApproval{
+			removes: "statement rows stored again unchanged with a later daily statement; the first copy and every changed row stay",
 			reason: "The daily year-to-date Flex refresh appended a version copy of every statement row for each new file, even when the row's content was identical to a version already stored. " +
 				"This exception drops only the delete guard of each statement version table, deletes only versions whose content columns equal an earlier version's (keeping the lowest ID, the first stored), and recreates the identical guard in the same transaction. " +
 				"Every distinct restatement stays, as do statement file versions, current statement rows and every other table. What leaves is the database's record of which later files repeated an identical row; the retained Flex XML still holds it. " +
@@ -986,7 +996,11 @@ func validateMigrationStatements(m migration) error {
 		return err
 	}
 	for _, stmt := range m.statements {
-		if !isDestructiveStatement(stmt) {
+		effect, err := migrationStatementEffect(stmt)
+		if err != nil {
+			return fmt.Errorf("migration %d: %w", m.version, err)
+		}
+		if effect == effectAdds {
 			continue
 		}
 		if _, ok := approved[stmt]; !ok {
@@ -1342,13 +1356,6 @@ func betaOperationalPruneStatements() []string {
 	}
 }
 
-func isDestructiveStatement(stmt string) bool {
-	upper := strings.ToUpper(strings.TrimSpace(stmt))
-	return strings.HasPrefix(upper, "DROP ") || strings.HasPrefix(upper, "DELETE ") ||
-		strings.HasPrefix(upper, "REPLACE ") || strings.HasPrefix(upper, "VACUUM") ||
-		strings.Contains(upper, " DROP COLUMN ")
-}
-
 // approvedDestructiveStatements returns the exact statements this migration's
 // approval exempts from the destructive-statement guard. An approval must
 // carry a reason, must name at least one statement, and may only name
@@ -1370,14 +1377,27 @@ func approvedDestructiveStatements(m migration) (map[string]struct{}, error) {
 		present[stmt] = struct{}{}
 	}
 	approved := make(map[string]struct{}, len(m.destructive.statements))
+	removesRows := false
 	for _, stmt := range m.destructive.statements {
-		if !isDestructiveStatement(stmt) {
+		effect, err := migrationStatementEffect(stmt)
+		if err != nil {
+			return nil, fmt.Errorf("migration %d: %w", m.version, err)
+		}
+		removesRows = removesRows || effect == effectRemovesRows
+		if effect == effectAdds {
 			return nil, fmt.Errorf("migration %d approves a statement that is not destructive: %q", m.version, stmt)
 		}
 		if _, ok := present[stmt]; !ok {
 			return nil, fmt.Errorf("migration %d approves a statement it does not run: %q", m.version, stmt)
 		}
 		approved[stmt] = struct{}{}
+	}
+	declared := strings.TrimSpace(m.destructive.removes) != ""
+	if removesRows && !declared {
+		return nil, fmt.Errorf("migration %d removes rows and does not say what leaves the store", m.version)
+	}
+	if declared && !removesRows {
+		return nil, fmt.Errorf("migration %d declares a removal and removes no rows", m.version)
 	}
 	return approved, nil
 }

@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
 )
 
 // upgradedStack is a stopped stack whose store went from schema 11 to 14. Its
@@ -88,19 +90,28 @@ func previousBuild(dbPath string) func(string) error {
 }
 
 // A schema bump passes only on the way back that exists: the previous build
-// must run on the backup the upgrade took. An upgrade that removed rows has
-// none, and the check says so instead of claiming one.
+// must run on the backup the upgrade took. What the migrations in between
+// remove is said in the same line, and an upgrade that removed rows nobody
+// declared fails.
 func TestAOneWayUpgradeProvesItsWayBack(t *testing.T) {
+	declared := []corestore.RowRemoval{{Version: 12, Removes: "repeated results", DeletesBackup: true}, {Version: 14, Removes: "unchanged answers", DeletesBackup: true}}
 	for _, tc := range []struct {
-		name  string
-		left  func(upgradeLeft)
-		wants string
-		fails string
+		name     string
+		left     func(upgradeLeft)
+		removals []corestore.RowRemoval
+		wants    string
+		fails    string
 	}{
 		{
 			name:  "the previous build serves on the backup",
 			left:  func(u upgradeLeft) { fixtureStore(t, u.path(".db"), 11, 4) },
-			wants: "no in-place rollback; the upgrade found no rows to remove in this check's store, and v1 serves on the upgrade's own backup",
+			wants: "no in-place rollback; v1 serves on the upgrade's backup; removed: nothing",
+		},
+		{
+			name:     "a migration removes rows this store did not hold",
+			left:     func(u upgradeLeft) { fixtureStore(t, u.path(".db"), 11, 4) },
+			removals: declared,
+			wants:    "no in-place rollback; v1 serves on the upgrade's backup of a store that held no such rows; removed: repeated results; unchanged answers",
 		},
 		{
 			name: "the previous build cannot start on the backup",
@@ -128,15 +139,21 @@ func TestAOneWayUpgradeProvesItsWayBack(t *testing.T) {
 			fails: "users would have no way back",
 		},
 		{
-			name:  "the upgrade removed rows",
+			name:     "the upgrade removed rows",
+			left:     func(u upgradeLeft) { u.store(".target.db", 14); u.receipt(11, 14) },
+			removals: declared,
+			wants:    "removed: repeated results; unchanged answers",
+		},
+		{
+			name:  "the upgrade removed rows nobody declared",
 			left:  func(u upgradeLeft) { u.store(".target.db", 14); u.receipt(11, 14) },
-			wants: "no way back to v1",
+			fails: "no migration in between declares a removal",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			u := upgradedStack(t)
 			tc.left(u)
-			got, err := verifyOneWaySchemaUpgrade(previousBuild(u.db), u.db, "v1", "v2", 11, 14)
+			got, err := verifyOneWaySchemaUpgrade(previousBuild(u.db), u.db, "v1", "v2", 11, 14, tc.removals)
 			t.Logf("said %q, error %v", got, err)
 			if tc.fails != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.fails) {
@@ -160,9 +177,28 @@ func TestAOneWayUpgradeNeedsACleanRefusal(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			u := upgradedStack(t)
 			fixtureStore(t, u.path(".db"), 11, 4)
-			if got, err := verifyOneWaySchemaUpgrade(start, u.db, "v1", "v2", 11, 14); err == nil {
+			if got, err := verifyOneWaySchemaUpgrade(start, u.db, "v1", "v2", 11, 14, nil); err == nil {
 				t.Fatalf("passed with %q", got)
 			}
 		})
+	}
+}
+
+// The notice carries the real migrations' own words, and is silent for a bump
+// that removes nothing.
+func TestTheRemovalNoticeQuotesTheMigrations(t *testing.T) {
+	removals, err := corestore.RowRemovals(11, 14)
+	if err != nil {
+		t.Fatal(err)
+	}
+	notice := removalNotice("v5.0.0", removals)
+	t.Log("\n" + notice)
+	for _, want := range []string{"schema v12: portfolio stress results", "schema v14: IBKR's unchanged answers", "no way back to them or to v5.0.0"} {
+		if !strings.Contains(notice, want) {
+			t.Errorf("the notice lacks %q", want)
+		}
+	}
+	if removals, err = corestore.RowRemovals(12, 13); err != nil || removalNotice("v5.0.0", removals) != "" {
+		t.Errorf("a bump that removes nothing says %q, %v", removalNotice("v5.0.0", removals), err)
 	}
 }

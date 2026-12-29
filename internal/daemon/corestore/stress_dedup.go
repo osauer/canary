@@ -74,6 +74,7 @@ func stressDecisionDedupMigration() migration {
 		name:       "stress_decision_dedup",
 		statements: statements,
 		destructive: &destructiveApproval{
+			removes: "portfolio stress results with the same verdict as the one before in the same hour, their detailed figures included",
 			reason: "The stress journal is meant to hold one row per change of the decision and one an hour, but two evaluators with different inputs alternated in it and a closed market's feed label flipped, so almost every evaluation was stored. " +
 				"This exception drops only the delete guards of stress_transitions and event_log, deletes only version-1 daemon stress_decision rows whose account, action, severity, direction, market stage, input health and alert relevance equal the row just before in the same UTC hour, with their typed projection rows, and recreates the identical guards in the same transaction. " +
 				"Every change of verdict and the first row of every hour stay, as do unknown payload versions, every other event type, order events and observations. What leaves is the evidence text and figures of the repeats inside an hour. " +

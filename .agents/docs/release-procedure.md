@@ -196,10 +196,11 @@ equal the target:
     the previous release still runs on the backup the upgrade took: the check
     starts it there, and its OK line says so. It fails when there is no such
     backup or the previous release does not run on it.
-  - An upgrade that removes rows deletes that backup, so nobody can go back
-    after it. The check's store holds nothing to remove and cannot show this:
-    read the migrations since the previous release, and when one removes rows,
-    say in the changelog that the release cannot be undone.
+  - An upgrade that found rows to remove deletes that backup, so nobody can go
+    back after it. The check's own store holds none, so it reads the
+    migrations instead: it prints what each removes, and its OK line ends in
+    `removed: nothing` or names it. When it names something, the changelog
+    says that the release cannot be undone and quotes those words.
   - Going back from a backup is work by hand and loses everything saved since
     the upgrade; Canary has no restore command. The changelog promises no more.
 - `make work-compare` takes the previous release and the candidate through

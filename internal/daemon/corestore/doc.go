@@ -31,5 +31,5 @@
 //     [Open] validates the live schema against the migration manifest and
 //     refuses a hand-altered database.
 //   - Delete ledger rows only through a migration whose destructiveApproval
-//     names the exact statements and the reason.
+//     names the exact statements, the reason and, in removes, what leaves.
 package corestore
