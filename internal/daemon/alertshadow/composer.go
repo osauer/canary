@@ -116,8 +116,12 @@ const (
 	alertShadowProtectionSilenceHorizon = time.Minute
 	alertShadowOrderSilenceHorizon      = 2 * time.Minute
 	alertShadowDataHealthSilenceHorizon = time.Minute
-	HotPollRefreshInterval              = 30 * time.Second
-	alertShadowReasonProducerSilent     = "producer_silent"
+	// HotPollRefreshInterval is how long an unchanged reading counts as a
+	// repeat of the last one. It is shorter than the producers' 30-second
+	// heartbeat, so a beat a little early is still taken, and with one beat on
+	// top it stays inside the shortest silence horizon.
+	HotPollRefreshInterval          = 20 * time.Second
+	alertShadowReasonProducerSilent = "producer_silent"
 	// ProtectionOrderUniverseJournaledAPI limits Protection coverage to
 	// daemon-journaled API orders checked against the all-client broker
 	// inventory. It does not claim coverage over manual or unjournaled orders.
@@ -848,7 +852,7 @@ func (c *Composer) handleInputCursorLocked(ctx context.Context, state *alertShad
 // handleUnchangedInputThrottleLocked keeps five-second app polling from
 // turning semantically identical Protection or Data Health reads into a
 // SQLite write storm. It never suppresses the first observation after restart
-// and the refresh interval remains comfortably inside each producer's silence
+// and HotPollRefreshInterval keeps an on-time producer inside its silence
 // horizon.
 func (c *Composer) handleUnchangedInputThrottleLocked(state *alertShadowScopeState, cursor *alertShadowInputCursor, fingerprint string, sources []rpc.AlertSource, observedAt time.Time, interval time.Duration) (rpc.AlertCandidateSnapshot, bool, error) {
 	if state == nil || cursor == nil || cursor.AsOf.IsZero() || cursor.Fingerprint != fingerprint ||
