@@ -739,8 +739,8 @@ func (s *Server) startWorkReadings(ctx context.Context) {
 			if list == nil || !summarised.IsZero() && list.AsOf.Sub(summarised) < worklist.SummaryEvery {
 				return
 			}
-			if line := worklist.Summary(*list); line != "" {
-				s.logger.Infof("%s", line)
+			if figures := worklist.Summary(*list); len(figures) > 0 {
+				s.logger.Event(worklist.SummaryEvent, worklist.SummaryMessage, figures...)
 				summarised = list.AsOf
 			}
 		}

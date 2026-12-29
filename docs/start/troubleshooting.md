@@ -126,7 +126,13 @@ A `canary.mcpb` install carries its own binary, which `canary update` does not t
 
 On macOS, `canary status` shows an amber `Disk writes` row when the system reported Canary for writing more to disk in 24 hours than it allows a program. macOS files such a report without telling anyone; the row says when, how fast the allowance was used up, and which stored type Canary saved most. The allowance is the system's. The row goes once no report is younger than 24 hours.
 
-Once a day, and at each start, the daemon log carries one line at level INFO that begins `saved to disk, daily summary:` with the saves of the last 24 hours, the three stored types saved most and the orders and fills beside them, as `key=value` fields a program can read. `canary status --details` shows every type; add `--json` for a program.
+Once a day, and at each start, the daemon log carries one line about the last 24 hours, whatever the log level. Its message is `saved to disk, daily summary`, and each figure is a separate `key=value` field that a program can read:
+
+```text
+time=2026-01-15T08:00:00.000+01:00 level=INFO msg="saved to disk, daily summary" event=worklist.daily window_hours=24 saves=5604 saves_us_closed=4271 est_bytes=534773760 orders_sent=1 fills=2 cpu_pct=4.6 database_bytes=629145600 top=type_a:3312,type_b:1776,type_c:432
+```
+
+Select the line by `event=worklist.daily`. `top` holds up to three stored types saved most, as `name:count`. A figure Canary does not know, such as `cpu_pct`, has no field. `system_disk_write_report=yes` appears only when macOS filed a report like the one above. `canary status --details` shows every stored type; add `--json` for a program.
 
 For the processor and memory, `canary profile cpu` samples the running daemon for 30 seconds and `canary profile heap` records what holds its memory. Each writes one file and prints the `go tool pprof` command that reads it; that needs a Go toolchain. A profile holds function names and sizes and no account data. Include the list and the top of a profile when you report the problem.
 

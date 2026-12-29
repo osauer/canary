@@ -4,16 +4,19 @@
 package worklist
 
 import (
+	"log/slog"
+	"maps"
 	"testing"
 
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-// The summary names the day's saves, the three types saved most and the
-// command that shows the rest; without a window there is nothing to say.
-func TestSummaryNamesTheMostSavedTypesAndWhereToLook(t *testing.T) {
-	if got := Summary(rpc.WorkList{}); got != "" {
-		t.Fatalf("a list without a window gave %q", got)
+// The summary gives each of the day's figures a field of its own and the three
+// types saved most in one; a figure that is not known has no field, and
+// without a window there is nothing to say.
+func TestSummaryGivesEachFigureAField(t *testing.T) {
+	if got := Summary(rpc.WorkList{}); len(got) != 0 {
+		t.Fatalf("a list without a window gave %v", got)
 	}
 	amount := func(n int64) rpc.WorkAmount { return rpc.WorkAmount{Count: n} }
 	list := rpc.WorkList{
@@ -26,15 +29,35 @@ func TestSummaryNamesTheMostSavedTypesAndWhereToLook(t *testing.T) {
 			{Name: "only_in_the_week"},
 		},
 	}
-	want := "saved to disk, daily summary: window_hours=24.0 saves=5604 saves_us_closed=4271 est_bytes=534773760 orders_sent=1 fills=2 cpu_pct=4.6 database_bytes=629145600" +
-		" top1=synthetic_a.current.v1 top1_saves=3312 top2=synthetic_b top2_saves=1776 top3=synthetic_c.current.v1 top3_saves=432" +
-		" · all stored types: canary status --details --json"
-	if got := Summary(list); got != want {
-		t.Fatalf("summary\n got %s\nwant %s", got, want)
+	want := map[string]string{
+		"window_hours": "24", "saves": "5604", "saves_us_closed": "4271", "est_bytes": "534773760",
+		"orders_sent": "1", "fills": "2", "cpu_pct": "4.6", "database_bytes": "629145600",
+		"top": "synthetic_a.current.v1:3312,synthetic_b:1776,synthetic_c.current.v1:432",
 	}
+	if got := fields(t, Summary(list)); !maps.Equal(got, want) {
+		t.Fatalf("summary\n got %v\nwant %v", got, want)
+	}
+
+	// A system report, processor time not known and no type saved in the day.
 	list.DiskWrites = &rpc.DiskWriteReport{}
+	list.Day.CPUSeconds = nil
 	list.Types = list.Types[4:]
-	if got := Summary(list); got != "saved to disk, daily summary: window_hours=24.0 saves=5604 saves_us_closed=4271 est_bytes=534773760 orders_sent=1 fills=2 cpu_pct=4.6 database_bytes=629145600 system_disk_write_report=yes · all stored types: canary status --details --json" {
-		t.Fatalf("summary with a system report and no type saved in the day: %s", got)
+	want["system_disk_write_report"] = "yes"
+	delete(want, "cpu_pct")
+	delete(want, "top")
+	if got := fields(t, Summary(list)); !maps.Equal(got, want) {
+		t.Fatalf("summary with a system report\n got %v\nwant %v", got, want)
 	}
+}
+
+func fields(t *testing.T, attrs []slog.Attr) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	for _, a := range attrs {
+		if _, dup := out[a.Key]; dup {
+			t.Fatalf("field %s is given twice", a.Key)
+		}
+		out[a.Key] = a.Value.String()
+	}
+	return out
 }

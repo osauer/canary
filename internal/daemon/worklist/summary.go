@@ -5,6 +5,8 @@ package worklist
 
 import (
 	"fmt"
+	"log/slog"
+	"math"
 	"strings"
 	"time"
 
@@ -15,35 +17,53 @@ import (
 // log.
 const SummaryEvery = 24 * time.Hour
 
+// SummaryEvent and SummaryMessage name the summary's log line: the event for a
+// program, the message for a reader. internal/loglevel passes the line at any
+// level by its message.
+const (
+	SummaryEvent   = "worklist.daily"
+	SummaryMessage = "saved to disk, daily summary"
+)
+
 // summaryTypes is how many stored types the summary names.
 const summaryTypes = 3
 
-// Summary is the work list's day as one log line, for a reader or a program
-// that follows the log and never asks for the list: the saves in all, the
-// stored types saved most, what happened on the account beside them, and the
-// command that shows the rest. Its fields are key=value so that a program can
-// read them. It is empty until the list has a window to report.
-func Summary(list rpc.WorkList) string {
+// Summary is the work list's day as the fields of one log line, for a reader
+// or a program that follows the log and never asks for the list: the saves in
+// all, what happened on the account beside them, and the stored types saved
+// most as name:count pairs in one field. A figure that is not known has no
+// field. It is empty until the list has a window to report.
+func Summary(list rpc.WorkList) []slog.Attr {
 	day := list.Day
 	if day == nil || day.Seconds <= 0 {
-		return ""
+		return nil
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "saved to disk, daily summary: window_hours=%.1f saves=%d saves_us_closed=%d est_bytes=%d orders_sent=%d fills=%d",
-		float64(day.Seconds)/3600, day.Commits.Count, day.Commits.Closed, day.Bytes.Count, day.OrdersSent.Count, day.Fills.Count)
+	attrs := []slog.Attr{
+		slog.Float64("window_hours", oneDecimal(float64(day.Seconds)/3600)),
+		slog.Int64("saves", day.Commits.Count),
+		slog.Int64("saves_us_closed", day.Commits.Closed),
+		slog.Int64("est_bytes", day.Bytes.Count),
+		slog.Int64("orders_sent", day.OrdersSent.Count),
+		slog.Int64("fills", day.Fills.Count),
+	}
 	if day.CPUSeconds != nil {
-		fmt.Fprintf(&b, " cpu_pct=%.1f", 100**day.CPUSeconds/float64(day.Seconds))
+		attrs = append(attrs, slog.Float64("cpu_pct", oneDecimal(100**day.CPUSeconds/float64(day.Seconds))))
 	}
-	fmt.Fprintf(&b, " database_bytes=%d", list.DatabaseBytes)
-	for i, t := range list.Types {
-		if i == summaryTypes || t.Day.Count == 0 {
+	attrs = append(attrs, slog.Int64("database_bytes", list.DatabaseBytes))
+	var top []string
+	for _, t := range list.Types {
+		if len(top) == summaryTypes || t.Day.Count == 0 {
 			break
 		}
-		fmt.Fprintf(&b, " top%d=%s top%d_saves=%d", i+1, t.Name, i+1, t.Day.Count)
+		top = append(top, fmt.Sprintf("%s:%d", t.Name, t.Day.Count))
+	}
+	if len(top) > 0 {
+		attrs = append(attrs, slog.String("top", strings.Join(top, ",")))
 	}
 	if list.DiskWrites != nil {
-		b.WriteString(" system_disk_write_report=yes")
+		attrs = append(attrs, slog.String("system_disk_write_report", "yes"))
 	}
-	b.WriteString(" · all stored types: canary status --details --json")
-	return b.String()
+	return attrs
 }
+
+func oneDecimal(v float64) float64 { return math.Round(v*10) / 10 }

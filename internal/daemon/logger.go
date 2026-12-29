@@ -57,6 +57,12 @@ func (l *Logger) Debugf(f string, args ...any) {
 // Infof logs a formatted message at info level.
 func (l *Logger) Infof(f string, args ...any) { l.l.Info(fmt.Sprintf(f, args...)) }
 
+// Event logs, at info level, a line that a program reads: a fixed message, the
+// event's stable name as the event field, and each figure as its own field.
+func (l *Logger) Event(event, msg string, attrs ...slog.Attr) {
+	l.l.LogAttrs(context.Background(), slog.LevelInfo, msg, append([]slog.Attr{slog.String("event", event)}, attrs...)...)
+}
+
 // SetBlockedIncidentHook installs the membership check Warnf consults when an
 // argument wraps corestore.ErrBlocked. The hook may only join an incident its
 // owner already opened (logepisode.State.Join); a dependency can never open
