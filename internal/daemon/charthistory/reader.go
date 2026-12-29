@@ -17,7 +17,8 @@ import (
 
 // Cache is what the daemon remembers of chart history between reads:
 // the series somebody follows, the contracts the broker refused and the reads
-// running now. The series themselves are in the store. The zero value is ready.
+// running now, and what they learned that was not worth a save. The series
+// themselves are in the store. The zero value is ready.
 type Cache struct {
 	mu       sync.Mutex
 	storeMu  sync.Mutex
@@ -28,8 +29,10 @@ type Cache struct {
 	// by normalised history contract, so every remembered range of that
 	// contract pauses together; see rememberRefusal.
 	refusals map[rpc.ContractParams]Refusal
-	history  map[string]*reading
-	slots    chan struct{}
+	// unsaved holds what reads learned that was not stored; see keep.
+	unsaved map[string]unsaved
+	history map[string]*reading
+	slots   chan struct{}
 }
 
 // Route turns the contract a request names into the one the broker is

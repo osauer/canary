@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -74,22 +75,47 @@ func (h Reader) Identity(p rpc.MarketHistoryParams) (string, rpc.MarketHistoryPa
 // contract matched it, and the refresh worker retried it for a day.
 var shareClassSymbol = regexp.MustCompile(`^\S+ [A-Z]$`)
 
+// load is a series as it was last read, and when its stored copy was saved.
+// Every reader takes the series from here.
 func (h Reader) load(ctx context.Context, key string) (*record, time.Time, error) {
+	latest, _, doc, err := h.loadLatest(ctx, key)
+	return latest, doc.UpdatedAt, err
+}
+
+// loadLatest is a series as it was last read, laid over the stored record it
+// also returns with its document; both records are nil when there is none.
+func (h Reader) loadLatest(ctx context.Context, key string) (latest, stored *record, doc corestore.StateDocument, err error) {
+	// Taken before the document: a save in between leaves a later revision,
+	// which already holds what was unsaved.
+	last := h.Cache.unsavedOf(key)
+	stored, doc, err = h.loadStored(ctx, key)
+	if err != nil || stored == nil {
+		return nil, nil, corestore.StateDocument{}, err
+	}
+	latest = new(*stored)
+	if last.revision == doc.Revision && last.readAt.After(stored.Result.AsOf) {
+		latest.Result.AsOf = last.readAt
+	}
+	return latest, stored, doc, nil
+}
+
+// loadStored is a series as the store has it, nil when it has none.
+func (h Reader) loadStored(ctx context.Context, key string) (*record, corestore.StateDocument, error) {
 	if h.Store == nil {
-		return nil, time.Time{}, nil
+		return nil, corestore.StateDocument{}, nil
 	}
 	doc, ok, err := h.Store.LoadChartCache(ctx, key)
 	if err != nil || !ok {
-		return nil, time.Time{}, err
+		return nil, corestore.StateDocument{}, err
 	}
 	var saved record
 	if err := json.Unmarshal(doc.JSON, &saved); err != nil {
-		return nil, time.Time{}, err
+		return nil, corestore.StateDocument{}, err
 	}
 	if saved.Version != 1 || saved.Identity != key || h.validate(saved.Result) != nil {
-		return nil, time.Time{}, errors.New("invalid retained chart history")
+		return nil, corestore.StateDocument{}, errors.New("invalid retained chart history")
 	}
-	return &saved, doc.UpdatedAt, nil
+	return &saved, doc, nil
 }
 
 // validate holds a series to an exact identity: a contract id on IBKR.
@@ -472,10 +498,11 @@ func (h Reader) read(ctx context.Context, key string, p rpc.MarketHistoryParams,
 	// lock so a shorter response cannot erase a concurrently retained long one.
 	h.Cache.storeMu.Lock()
 	defer h.Cache.storeMu.Unlock()
-	latest, latestAt, err := h.load(ctx, key)
+	latest, stored, doc, err := h.loadLatest(ctx, key)
 	if err != nil {
 		return nil, err
 	}
+	latestAt := doc.UpdatedAt
 	if latest != nil && latest.Result.AsOf.After(fresh.AsOf) {
 		return selectRange(latest, latestAt, p, now, "cache", "", false), nil
 	}
@@ -510,14 +537,7 @@ func (h Reader) read(ctx context.Context, key string, p rpc.MarketHistoryParams,
 	storedAt = time.Time{}
 	detail := ""
 	if h.Store != nil {
-		payload, err := json.Marshal(next)
-		if err != nil {
-			return nil, err
-		}
-		doc, err := h.Store.SaveChartCache(ctx, key, payload)
-		if err == nil {
-			storedAt = doc.UpdatedAt
-		} else {
+		if storedAt, err = h.keep(ctx, key, stored, doc, next); err != nil {
 			detail = "Chart displayed; database save failed"
 		}
 	} else {
@@ -808,7 +828,7 @@ func (h Reader) Seed(ctx context.Context, p rpc.MarketHistoryParams) error {
 	}
 	h.Cache.storeMu.Lock()
 	defer h.Cache.storeMu.Unlock()
-	latest, _, err := h.load(ctx, key)
+	latest, stored, doc, err := h.loadLatest(ctx, key)
 	if err != nil {
 		return err
 	}
@@ -822,11 +842,7 @@ func (h Reader) Seed(ctx context.Context, p rpc.MarketHistoryParams) error {
 	if h.Store == nil {
 		return nil
 	}
-	payload, err := json.Marshal(next)
-	if err != nil {
-		return err
-	}
-	_, err = h.Store.SaveChartCache(ctx, key, payload)
+	_, err = h.keep(ctx, key, stored, doc, next)
 	return err
 }
 

@@ -16,7 +16,11 @@
 //     and 2 MiB per document, 750 documents, 512 MiB in total; only the
 //     oldest-updated chart documents are evicted, and a reader then re-reads
 //     through the bounded history request. A cache miss is never a missing
-//     measurement.
+//     measurement. A read that changed nothing but its own time is not
+//     stored: the time is kept in memory and laid over the stored document,
+//     so every reader sees the last read, and a restart reads such a series
+//     once more. A stored copy a day old is saved again all the same, which
+//     keeps a series that is read all the time from being evicted.
 //   - Refresh: tail reads overlap three calendar days; a full read runs every
 //     seven days or when an older daily overlap changed. A full read refuses a
 //     response that lacks a recorded session older than two days, so a thin
