@@ -85,12 +85,12 @@ func TestUpgradeEvidenceIsTheOneItsReceiptAsksFor(t *testing.T) {
 			got, err := verifyUpgradeEvidence(u.db, 11, 14)
 			if tc.fails != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.fails) {
-					t.Fatalf("passed with %q, err %v; want an error with %q", got, err, tc.fails)
+					t.Fatalf("passed with %+v, err %v; want an error with %q", got, err, tc.fails)
 				}
 				return
 			}
-			if err != nil || !strings.HasPrefix(got, tc.wants) {
-				t.Fatalf("got %q, %v; want %q", got, err, tc.wants)
+			if err != nil || !strings.HasPrefix(got.left, tc.wants) || (got.backup != "") != (tc.name == "nothing removed") {
+				t.Fatalf("got %+v, %v; want %q", got, err, tc.wants)
 			}
 		})
 	}

@@ -189,10 +189,19 @@ equal the target:
   warrants a deliberate local `make test`.
 - The pipeline runs `make store-compat-check` before the tag: the release commit must start on the store the previous release
   wrote, and the reverse. About five minutes, no broker session. On failure
-  fix the reader or the writer, never the check. A schema bump cannot be
-  rolled back: the check fails unless the owner has accepted the version as
-  one-way (`oneWaySchemaUpgrades`), and its OK line then says so. Run it by hand first when the
+  fix the reader or the writer, never the check. Run it by hand first when the
   release changes what the daemon stores.
+  - A schema bump cannot be rolled back in place, because the previous release
+    refuses the newer store. A release may change the store one way only when
+    the previous release still runs on the backup the upgrade took: the check
+    starts it there, and its OK line says so. It fails when there is no such
+    backup or the previous release does not run on it.
+  - An upgrade that removes rows deletes that backup, so nobody can go back
+    after it. The check's store holds nothing to remove and cannot show this:
+    read the migrations since the previous release, and when one removes rows,
+    say in the changelog that the release cannot be undone.
+  - Going back from a backup is work by hand and loses everything saved since
+    the upgrade; Canary has no restore command. The changelog promises no more.
 - `make work-compare` takes the previous release and the candidate through
   one scripted day on the simulator, three times each: a busy stretch, then a
   quiet one with the markets closed and nobody asking. The charts a client

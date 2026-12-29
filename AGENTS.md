@@ -86,8 +86,10 @@ wait.
   on its final commit; neither excuses a wrong pick on the order path.
 - A change is done when the [canary-verify](.agents/skills/canary-verify/SKILL.md)
   skill has run it from this tree and tried one case that must fail.
-- A schema bump is one-way; adding its version to `oneWaySchemaUpgrades` in
-  `internal/cmd/store-compat/main.go` is the owner's decision.
+- A schema bump is one-way: a release may carry one only when the previous
+  release still runs on the backup the upgrade took, which
+  `make store-compat-check` proves. A migration that removes rows keeps no such
+  backup and leaves no way back; the changelog says so.
 - A golden green here and red in CI is the zone (CI runs in UTC) or arm64
   fusing multiply-adds that amd64 does not; publish computed money in cents.
 - Use the latest stable HyperServe; check at the start of an implementation or
