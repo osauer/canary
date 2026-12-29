@@ -2,6 +2,37 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v5.1.2 — 2026-12-29 20:24 CET
+
+### What's new
+
+- This release could not wait: safety. It closes gaps in which a buy could be left in TWS without its stop, or the outcome of an order could be lost, because Canary stopped at the wrong moment.
+- A buy with an attached stop (`canary add preview` with `--stop-price`) is no longer left standing without its stop because you stop, restart or update Canary at the wrong moment. When IBKR refuses the stop, Canary cancels the buy. Before, a daemon that was stopped just then recorded the cancel but did not send it, and the buy stayed in TWS, untransmitted. The daemon now sends the cancel first and waits up to three seconds for that. A cancel that certainly never left is sent again while the same daemon runs. If none could be sent, the order's record says that the buy may still stand in TWS, untransmitted and without its stop; before, it could say that the buy was withdrawn.
+- An order that is being sent while the daemon stops keeps its recorded outcome. Before, the outcome could be lost, and an order that then filled while the daemon was down could stay `unknown_reconcile_required` and hold back Canary's own proposals on the same contract and side. The daemon now waits up to two seconds for requests that are still running and refuses new ones.
+- Canary also records what became of a request to TWS when the request itself ends too early, because its time ran out or the daemon stops. Before, a cancel or change of an order you entered by hand in TWS could read `uncertain` for good, although TWS had confirmed it or nothing had been sent. An order sent by Canary Desk, a private project, could read `unknown` for good, and Desk could hold back automatic orders behind it. For an order staged in TWS only the log was wrong: it said that the order's number had not been recorded.
+- These order fixes are proven against the simulated TWS and have not yet been seen on a live account. Three cases remain. If IBKR refuses the stop only after the daemon has begun to stop, the buy is not cancelled, and Canary cannot cancel it after the next start either: look in TWS and remove it there. If TWS had not answered a cancel or change of a hand-entered order when the request ended, it reads `uncertain`: check `canary orders open` before you repeat it. After a crash an outcome can still be missing; check the open orders then too. Nothing you relied on changed: what Canary sends for an order you confirm is the same.
+- Canary writes less to disk. Several records are no longer written again when nothing in them changed: a chart when a read brings no new bar, IBKR's file of borrow fees when the same file is read again, the list of opportunities when only its times moved or you previewed an order. An intraday chart that Canary keeps up to date is saved at most once in 30 minutes for its new bars; you still see each bar as soon as it is read. An orderly stop takes up to three seconds to save what was waiting, so a restart shows the same data. That now includes the last reading of trading halts, of data health and of public economic sources such as the Federal Reserve's calendar, which used to be lost. After a crash the newest bars are missing until the next read brings them again.
+- On a Mac, `canary status` shows an amber `Disk writes` row when macOS has reported Canary in the last 24 hours for writing more to disk than it allows a program in a day. macOS files such a report without telling you. The row says when, how fast the allowance was used up and which kind of record Canary saved most. In `--json` it is `disk_writes`.
+- Once a day and after each start, the daemon log carries one line about what was saved in the last 24 hours, at any log level. Select it by `event=worklist.daily`; each figure is a field of its own that a program can read. [Troubleshooting](https://osauer.dev/canary/docs/start/troubleshooting.html) shows the format.
+
+### Changed
+
+- When only the figures behind an open alert move, the alert is saved every five minutes and at an orderly stop; before, it was saved at each change. You see the new figures at once, and a new, reopened, escalated or recovered alert is still saved at once.
+- Stopping or restarting the daemon can take a few seconds longer while an order or another request is still running.
+- You can go back to v5.1.1: the format of the database has not changed.
+
+### Fixed
+
+- While an order was waiting, the Rulebook's alerts could read as uncovered for up to a minute after IBKR reported on the order. They now keep their last verdict. After a fill whose new position has not arrived yet, that verdict can be the one from before the fill until the next evaluation, at most 75 seconds.
+- The checks of data health and protection could be recorded as silent for a moment although they had reported on time.
+- When a cancel or change of an order entered by hand in TWS ended early, its message was the program's own error text. It now reads "The request ended before anything was sent to TWS." or "The request was sent, but Canary stopped waiting before TWS answered. Check your open orders." A request that ends while Canary is still finding the order in TWS keeps the older text.
+- While TWS waited at its login, each attempt to reconnect made Canary judge the rules again and save all alerts again, although nothing had changed.
+- When a combination traded by hand in TWS filled, the log showed a warning about a quote that IBKR refuses to give. Canary no longer asks for it; the legs are quoted as before.
+
+### Engineering notes
+
+- For people who build Canary: a release now warns when a minor or major version comes too soon after the last one, and a patch must say in its entry why it could not wait. The vet check fails a direct write of a stored record outside a short list of files; other code saves through one function with a rule for each kind of record. `make work-compare` fails when a build saves more in a closed market than its limits allow, and the release runs it. `make store-compat-check` starts the previous release on the backup that a database upgrade takes, and names the rows an upgrade removes. A case of the regression spine follows code that only moved. The TWS simulator answers requests for 5-minute and 30-minute bars with bars of that size.
+
 ## v5.1.1 — 2026-12-28 11:45 CET
 
 ### What's new
