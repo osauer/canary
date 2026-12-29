@@ -25,6 +25,8 @@ const (
 	opportunityEventType = "opportunity_event"
 )
 
+var _ = corestore.StoredAs[rpc.OpportunitySnapshot](opportunityStateKind)
+
 func validateCleanProposalDocument(doc corestore.StateDocument, exists bool) error {
 	if !exists {
 		return nil

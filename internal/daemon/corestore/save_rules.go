@@ -3,7 +3,11 @@
 
 package corestore
 
-import "time"
+import (
+	"fmt"
+	"reflect"
+	"time"
+)
 
 // saveRules says for each stored kind when a save reaches the disk.
 // [Store.SaveStateDocument] refuses a kind that is not here.
@@ -12,6 +16,10 @@ import "time"
 // That is right for most kinds. A document that says when it was last read
 // differs at every reading, so its rule names those fields and how long they
 // may wait. everyCall is for the rare kind whose every save means something.
+//
+// Every time in a document is either in times or in counts, unless every call
+// writes: TestEveryStoredTimeIsDecided (internal/daemon) reads them from the type the owner of
+// the kind names with [StoredAs].
 var saveRules = map[string]saveRule{
 	// IBKR's whole short-stock file and a week of its rates. A new file, a
 	// first failure and another failure are changes; the same file or failure
@@ -24,6 +32,9 @@ var saveRules = map[string]saveRule{
 		"last_attempt.completed_at",
 		"last_attempt.next_attempt",
 		"last_attempt.failure.failed_at",
+	}, counts: map[string]string{
+		"last_good.as_of": "IBKR's own time of the file: a later one is a new file",
+		"dates.*.as_of":   "IBKR's own time of the file that day's rates came from",
 	}},
 	// The exercise opportunities, refreshed every two minutes with the market
 	// open or shut. The policy and the trading status stand in it twice. The
@@ -54,6 +65,9 @@ var saveRules = map[string]saveRule{
 		"status.trading.last_order_event",
 		"status.trading.order_limits.nlv_as_of",
 		"status.trading.broker_permissions.*.checked_at",
+	}, counts: map[string]string{
+		"trading.order_limits.override_expires_at":        "when a raised order cap ends",
+		"status.trading.order_limits.override_expires_at": "when a raised order cap ends",
 	}},
 	// The writer (regimecore) still makes the raw call.
 	"regime_snapshot.current.v1": {everyCall: "the stored time says how fresh the regime is, and each revision is one publication that its projections are bound to"},
@@ -68,7 +82,44 @@ type saveRule struct {
 	// All a path does not name counts as a change, a field added later
 	// included.
 	times []string
+	// counts are the other times: the fields where a new time alone is saved,
+	// each with why. Under a rule without a pace a path stands for all below
+	// it too.
+	counts map[string]string
 	// every is how old the stored times may grow while nothing else changes.
 	// Only a crash can leave them older than what was served.
 	every time.Duration
+}
+
+// storedTypes has the Go type of each kind's document.
+var storedTypes = map[string]reflect.Type{}
+
+// StoredAs says that a document of kind is the JSON of a T. The package that
+// owns T says so once, in a package variable beside the kind.
+func StoredAs[T any](kind string) struct{} {
+	if known, ok := storedTypes[kind]; ok {
+		panic(fmt.Sprintf("corestore: state kind %q is stored as %v already", kind, known))
+	}
+	storedTypes[kind] = reflect.TypeFor[T]()
+	return struct{}{}
+}
+
+// StoredKind is a declared kind as the test of its times reads it.
+type StoredKind struct {
+	Type             reflect.Type
+	EveryCall, Paced bool
+	Times            []string
+	Counts           map[string]string
+}
+
+// StoredKinds has every kind that has a rule or a type.
+func StoredKinds() map[string]StoredKind {
+	out := map[string]StoredKind{}
+	for kind, doc := range storedTypes {
+		out[kind] = StoredKind{Type: doc}
+	}
+	for kind, rule := range saveRules {
+		out[kind] = StoredKind{storedTypes[kind], rule.everyCall != "", rule.every > 0, rule.times, rule.counts}
+	}
+	return out
 }
