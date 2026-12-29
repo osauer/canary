@@ -127,7 +127,7 @@ func TestCheckPayloadInventory(t *testing.T) {
 func TestCheckChangelogEntry(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "CHANGELOG.md")
-	valid := canonicalChangelogPreamble + "\n\n## v4.0.3 — 2026-12-20 20:00 CET\n\n### What's new\n\n- Cleaner release checks.\n\n### Changed\n\n- Consolidated scripts.\n"
+	valid := canonicalChangelogPreamble + "\n\n## v4.0.3 — 2026-12-20 20:00 CET\n\n### What's new\n\n- This release could not wait: safety.\n- Cleaner release checks.\n\n### Changed\n\n- Consolidated scripts.\n"
 	if err := os.WriteFile(path, []byte(valid), 0o644); err != nil {
 		t.Fatal(err)
 	}

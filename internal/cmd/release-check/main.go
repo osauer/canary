@@ -18,7 +18,7 @@ func main() {
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: release-check <line|latest|major|origin|source|tag|site-sync|payload-inventory|changelog-public|changelog-entry|github-state|prune-drafts|go-deps|go-imports|tag-file|render-notes|auth-preflight|with-tag|upload-assets|hydrate-assets|github-release|retry-transport|registry-server|registry-verify-first|registry-publish|homebrew-tap|public-self-update|plugin-version|registry-version|hook-version|npm-version|stamp|ci-gate-scope|docs-sync|trading-scope|pages-coverage|main-candidate|build-registry-server|publish-github-release|preflight-release|preflight-resume|repo-layout|commit-msg|commit-graph|worktrees> [args...]")
+		fmt.Fprintln(stderr, "usage: release-check <line|latest|major|origin|source|tag|site-sync|payload-inventory|changelog-public|changelog-entry|cadence|github-state|prune-drafts|go-deps|go-imports|tag-file|render-notes|auth-preflight|with-tag|upload-assets|hydrate-assets|github-release|retry-transport|registry-server|registry-verify-first|registry-publish|homebrew-tap|public-self-update|plugin-version|registry-version|hook-version|npm-version|stamp|ci-gate-scope|docs-sync|trading-scope|pages-coverage|main-candidate|build-registry-server|publish-github-release|preflight-release|preflight-resume|repo-layout|commit-msg|commit-graph|worktrees> [args...]")
 		return 2
 	}
 	sub, rest := args[0], args[1:]
@@ -45,6 +45,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		code, err = cmdChangelogPublic(rest, stdout)
 	case "changelog-entry":
 		code, err = cmdChangelogEntry(rest, stdout)
+	case "cadence":
+		code, err = cmdCadence(rest, stdout)
 	case "github-state":
 		code, err = cmdGitHubState(rest, stdout)
 	case "prune-drafts":

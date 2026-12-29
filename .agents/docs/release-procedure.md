@@ -69,7 +69,7 @@ last tag of that major, before its first fix:
 
 1. Bring over from `main`, adapted to the branch's layout:
    `internal/cmd/release-check` with its use in the Makefile
-   (`MAIN_BRANCH`, `source`, `latest`) and
+   (`MAIN_BRANCH`, `source`, `latest`, `cadence`) and
    `.github/workflows/registry-publish.yml`; the dist-tag rule in
    `scripts/publish-npm-mcp.sh`; and their tests. Without
    them the release takes GitHub's Latest mark and npm's `latest` from the
@@ -108,6 +108,21 @@ last tag of that major, before its first fix:
   `git diff --cached --name-only` equals the intended set `&&` commit.
 - Target version: the argument, else the changelog's next-version heading.
   Patch or non-patch decides the site gate.
+- Pace: releases come steadily, so that users can trust an update. A minor
+  release (x.Y.0) follows the previous minor or major release of its own
+  major line by at least 7 days; a major release (X.0.0) follows the
+  previous major release by at least 90 days. Days are whole local dates,
+  read from the changelog headings of the branch being released, so a v4
+  release never resets the v5 clock.
+  Run `make release-cadence-check RELEASE_VERSION=vX.Y.Z` once the version is
+  chosen. Its warning is a prompt, not a failure: wait until the date it
+  names, or say in the GO/NO-GO why not.
+- A patch (x.y.Z) goes out whenever it is needed and says why it could not
+  wait. The entry's `### What's new` has the bullet
+  `- This release could not wait: <reason>.`, where the reason is `safety`,
+  `security`, `data loss` or `broker compatibility`; more text may follow on
+  the same line. `changelog-lint` fails without it. A fix that fits none of
+  the four waits for the next minor release.
 - `refresh-spx-members` rewrites the list only when S&P 500 membership or
   sectors changed. If the in-worktree refresh produces a diff the run aborts:
   run `make refresh-spx-members` in the primary checkout, commit and push,
@@ -169,7 +184,7 @@ equal the target:
   release flow starts.
 - Changelog: rename the accumulated heading to `## vX.Y.Z — <ts>`; no
   `## Unreleased` may survive. The entry needs a non-empty `### What's new`
-  section. Run `make changelog-lint RELEASE_VERSION=vX.Y.Z`.
+  section, and a patch the reason bullet from Stage 0. Run `make changelog-lint RELEASE_VERSION=vX.Y.Z`.
 - Changelog voice: plain English, consumer-visible effects, no AI tells. A
   `### Fixed` bullet is one sentence naming the symptom in the user's words,
   plus a second only when they must act or behaviour visibly changed, about
@@ -270,7 +285,8 @@ them. When none looks addressed, say so in one line.
 ## Stage 5: GO/NO-GO (the single stop)
 
 Present a findings-first, redacted brief: target version and semver rationale,
-the rendered changelog entry, the stamp matrix, the auth preflight result and
+the output of `make release-cadence-check` (on a warning, the reason not to
+wait), the rendered changelog entry, the stamp matrix, the auth preflight result and
 expected interactivity, every gate's exit code and log path, the hygiene
 verdicts, the shared-tree state and the Stage 4b result. Then ask GO or NO-GO
 and wait. Code fixes land and re-gate first; policy questions go to the user.
@@ -297,7 +313,9 @@ push, `release-auth-preflight`, `changelog-lint`, `release-site-check`,
 `daemon-shape-check`,
 `futu-proto-check`, `ci-gate-scope-check`, `changelog-check`,
 `test-sim-scope-check`, and `docs-html-check` into a temporary directory),
-`test-sim`, `work-compare`. The candidate then pushes the commit and runs `release-ci-wait`.
+`test-sim`, `work-compare`. The candidate then runs `release-cadence-check`,
+which can print a warning and stops nothing, pushes the commit and runs
+`release-ci-wait`.
 The release, which began by requiring that push and that result, goes on with
 `store-compat-check`, build, `release-ci-wait`, a local tag, artifact assembly, `release-ci-wait`
 again, an atomic push of the branch and tag, the plugin tag, a staged draft

@@ -115,7 +115,7 @@ MCP_REGISTRY_AUTO_LOGIN ?= 1
 MCP_REGISTRY_LOGIN_METHOD ?= github
 STORE_COMPAT_PREVIOUS ?=
 
-.PHONY: help help-all test-sim test-sim-race test-sim-scoped test-sim-scope-check store-compat-check work-compare ci-gate-scope-check repo-layout-check commit-graph-check broker-reach-check daemon-shape-check opend-sim futu-proto-check futu-proto-regen regression-spine-check regression-spine-contract-check regression-spine-rebase build install _install-built restart-daemon uninstall test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live trading-package-scope-check clean install-plugin install-plugin-refresh install-skill uninstall-skill all check check-fast commit-check go-dependencies-check consumer-listing-check consumer-build-check listing-image-check gofmt-check vet-check staticcheck-check deadcode-check govulncheck-check fmt app-check app-syntax-check app-render-check remote-relay-check npm-mcp-check release-packaging-check app-refresh app-refresh-smoke app-smoke app-smoke-read-only release release-candidate _release-checks _release-candidate-run _release-run _release-publish release-resume _release-resume-run release-binaries release-mcpb release-checksums release-payload-inventory-check release-registry-server registry-login homebrew-tap-update release-auth-preflight release-origin-check release-ci-wait _release-ci-wait-historical release-main-candidate-check release-controller-source-check release-source-mode-check release-tag-candidate-check release-plugin-tag-candidate-check release-github-candidate-check release-github-assets registry-publish registry-publish-verify-first release-site-check stamp smoke smoke-build smoke-only smoke-fast version plugin-check plugin-listing-check parity-check modernize modernize-check docs-regen docs-check refresh-spx-members refresh-fund-sectors hook-version-check registry-version-check changelog-check changelog-lint changelog-lint-historical docs-html-check tracked-media-check pages-build pages-coverage earnings-list earnings-list-carry earnings-list-replace earnings-backtest account-data-check hook-behavior-check agent-config-check
+.PHONY: help help-all test-sim test-sim-race test-sim-scoped test-sim-scope-check store-compat-check work-compare ci-gate-scope-check repo-layout-check commit-graph-check broker-reach-check daemon-shape-check opend-sim futu-proto-check futu-proto-regen regression-spine-check regression-spine-contract-check regression-spine-rebase build install _install-built restart-daemon uninstall test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live trading-package-scope-check clean install-plugin install-plugin-refresh install-skill uninstall-skill all check check-fast commit-check go-dependencies-check consumer-listing-check consumer-build-check listing-image-check gofmt-check vet-check staticcheck-check deadcode-check govulncheck-check fmt app-check app-syntax-check app-render-check remote-relay-check npm-mcp-check release-packaging-check app-refresh app-refresh-smoke app-smoke app-smoke-read-only release release-candidate _release-checks _release-candidate-run _release-run _release-publish release-resume _release-resume-run release-binaries release-mcpb release-checksums release-payload-inventory-check release-registry-server registry-login homebrew-tap-update release-auth-preflight release-cadence-check release-origin-check release-ci-wait _release-ci-wait-historical release-main-candidate-check release-controller-source-check release-source-mode-check release-tag-candidate-check release-plugin-tag-candidate-check release-github-candidate-check release-github-assets registry-publish registry-publish-verify-first release-site-check stamp smoke smoke-build smoke-only smoke-fast version plugin-check plugin-listing-check parity-check modernize modernize-check docs-regen docs-check refresh-spx-members refresh-fund-sectors hook-version-check registry-version-check changelog-check changelog-lint changelog-lint-historical docs-html-check tracked-media-check pages-build pages-coverage earnings-list earnings-list-carry earnings-list-replace earnings-backtest account-data-check hook-behavior-check agent-config-check
 
 HELP_PRIMARY := build install restart-daemon uninstall clean fmt version \
 	check-fast check test test-sim store-compat-check smoke smoke-fast \
@@ -1146,6 +1146,10 @@ changelog-lint: ## Validate the topmost CHANGELOG.md entry matches RELEASE_VERSI
 	$(call require-release-version,$@)
 	@GOFLAGS= go run ./internal/cmd/release-check changelog-entry --path CHANGELOG.md "$(RELEASE_VERSION)"
 
+release-cadence-check: ## Warn when a minor or major release follows the previous one too soon; never fails for it
+	$(call require-release-version,$@)
+	@GOFLAGS= go run ./internal/cmd/release-check cadence "$(RELEASE_VERSION)"
+
 changelog-lint-historical:
 	@if [ -z "$(RELEASE_VERSION)" ] || [ -z "$(RELEASE_SOURCE_DIR)" ]; then \
 		echo "changelog-lint-historical: release version and immutable source are required" >&2; \
@@ -1350,6 +1354,9 @@ _release-candidate-run:
 	$(MAKE) release-origin-check
 	$(MAKE) account-data-check
 	$(MAKE) _release-checks
+	@# A warning, not a gate. It comes after the long gates so that their
+	@# output does not bury it.
+	$(MAKE) release-cadence-check
 	git push --no-follow-tags origin HEAD:$(MAIN_BRANCH)
 	$(MAKE) release-ci-wait
 

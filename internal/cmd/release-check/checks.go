@@ -765,7 +765,7 @@ func checkChangelogEntry(path, ver string, historical bool, today string) error 
 	entry := lines[topIdx:endIdx]
 
 	seenHeading := map[string]bool{}
-	inNew, hasNewContent := false, false
+	inNew, hasNewContent, hasPatchReason := false, false, false
 	hasKaC, inKaC := false, false
 	inEng, engLines := false, 0
 
@@ -788,6 +788,7 @@ func checkChangelogEntry(path, ver string, historical bool, today string) error 
 		}
 		if inNew && strings.TrimSpace(line) != "" {
 			hasNewContent = true
+			hasPatchReason = hasPatchReason || patchReasonRE.MatchString(line)
 		}
 		if inEng {
 			engLines++
@@ -798,6 +799,9 @@ func checkChangelogEntry(path, ver string, historical bool, today string) error 
 	}
 	if !hasNewContent {
 		return fmt.Errorf("%s has no non-empty '### What's new' section", ver)
+	}
+	if !historical && semver.Prerelease(ver) == "" && isPatchRelease(ver) && !hasPatchReason {
+		return fmt.Errorf("%s is a patch and does not say why it could not wait; add this bullet under '### What's new': \"%s<reason>.\" with <reason> one of: %s", ver, patchReasonLead, patchReasons)
 	}
 	if !hasKaC {
 		return fmt.Errorf("%s has no ### Added/Changed/Deprecated/Removed/Fixed/Security section", ver)

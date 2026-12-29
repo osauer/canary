@@ -50,7 +50,7 @@ func TestReleaseStartsFromAGreenPublishedCandidate(t *testing.T) {
 		}
 	}
 	inOrder("release", "release-main-candidate-check", "$(MAKE) release-ci-wait", "with-release-worktree")
-	inOrder("_release-candidate-run", "$(MAKE) account-data-check", "$(MAKE) _release-checks", "git push ", "$(MAKE) release-ci-wait")
+	inOrder("_release-candidate-run", "$(MAKE) account-data-check", "$(MAKE) _release-checks", "$(MAKE) release-cadence-check", "git push ", "$(MAKE) release-ci-wait")
 	inOrder("_release-run", "$(MAKE) account-data-check", "$(MAKE) _release-checks", "store-compat-check", "$(MAKE) release-ci-wait", "git tag -a", "git push --no-follow-tags --atomic")
 	// Both entries run _release-checks, so neither a candidate's push nor a
 	// tag gets past a stored type that saves while nothing happens. The
