@@ -217,6 +217,12 @@ owner's reviewed policies.
   (`twssim.Server.SimulateSession`). `d.sim.SetSession` alone moves only the
   exchange.
 - Assert the broker's book and `d.realPlaces()` (the transmitted frames).
+- Wait for the event, never for time: a fixed sleep before an assertion that
+  something has happened fails when the machine is busy. The simulator's book
+  is ahead of the daemon, so wait for what the daemon holds (`d.waitHeld`,
+  `d.waitStatus`), and for a frame to arrive before counting frames
+  (`d.settleOnTheWire`). Wait only for a state the daemon must pass through,
+  not for one that shows only if two timers fall a certain way.
 - Once its daemon has stopped, every scenario also fails in two cases: the
   daemon sent a field the broker's parser drops (`IgnoredByBroker`), or it
   sent a request the simulator answers "not simulated"
@@ -467,10 +473,11 @@ and can fill.
 - `scripts/test-sim-orders.sh <old tree> <new tree>` compares every order and
   cancel the scenarios send in two source trees. Run it for a change that
   must not alter the order path.
-- `scripts/test-sim.sh` runs `TEST_SIM_JOBS` copies of one test binary (32 by
-  default) side by side. Each scenario, or each subtest that starts its own
-  daemon, runs in the first copy that claims it (`requireSimTier`). A
-  scenario must keep its state to itself: its own daemon, simulator and
+- `scripts/test-sim.sh` runs `TEST_SIM_JOBS` copies of one test binary side by
+  side: by default five for every two cores, at most 32. They start one after
+  another, since a daemon's start computes and the rest mostly waits. Each
+  scenario, or each subtest that starts its own daemon, runs in the first copy
+  that claims it (`requireSimTier`). A scenario must keep its state to itself: its own daemon, simulator and
   temporary directories. The simulated calendar and clock are per process.
   The tier can finish no faster than its slowest scenario.
 - Full gates wait for each other. `make check`, `make test` and

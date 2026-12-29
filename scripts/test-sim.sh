@@ -14,7 +14,12 @@
 # and each scenario runs in the first copy that reaches it (the claim in
 # requireSimTier, CANARY_TEST_SIM_CLAIMS). A scenario mostly waits on its
 # daemon, so copies overlap waits rather than compete for cores; they run
-# under nice, beside the live daemon. A failing copy's log is printed whole;
+# under nice, beside the live daemon. A daemon's start is the exception, it
+# computes: copies started all at once took most of the machine for the first
+# quarter of a minute, and the product's own time limits (two seconds for a
+# contract lookup) run out in a daemon that gets no core. So the copies start
+# one after another, and the machine's cores decide how many run and how fast
+# they follow. A failing copy's log is printed whole;
 # on success the slowest scenarios are listed. Every copy's verbose log is
 # kept in the work directory the last line names. The run fails when a copy
 # fails or when a listed scenario ran in no copy.
@@ -25,8 +30,13 @@ run=${1:-^TestSimulatedTWS}
 race=${TEST_SIM_RACE:-}
 # A race-built daemon needs several times the memory and the time, so fewer
 # copies run side by side.
-jobs=${TEST_SIM_JOBS:-$([ -n "$race" ] && echo 12 || echo 32)}
+cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
+most=$([ -n "$race" ] && echo 12 || echo 32)
+jobs=${TEST_SIM_JOBS:-$((cores * 5 / 2 < most ? cores * 5 / 2 : most))}
 cpus=${TEST_SIM_CPUS:-2}
+# Seconds between two copies' starts. A start costs about four core-seconds,
+# so the starts take about half the machine.
+apart=$(awk -v cores="$cores" 'BEGIN { printf "%.2f", 8 / cores }')
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/canary-test-sim.XXXXXX")
 pids=
@@ -39,6 +49,7 @@ go test -c ${race:+-race} -tags trading -o "$work/daemon.test" ./internal/daemon
 listed=$(cd internal/daemon && "$work/daemon.test" -test.list "$run" | grep '^Test' || true)
 
 for i in $(seq 1 "$jobs"); do
+	[ "$i" = 1 ] || sleep "$apart"
 	(
 		rc=0
 		cd internal/daemon
