@@ -44,6 +44,10 @@ var lifecyclePrefixes = []string{
 	// daemon: the reconcile clock's FX evidence changed state, once per change.
 	// Not a process event, but nothing else says why that clock stopped.
 	"reconciliation fx quote",
+	// daemon: what was saved in the last day, once a day and at a start
+	// (worklist.Summary). It exists for a reader who never asks for the list,
+	// so it must not depend on the level.
+	"saved to disk, daily summary",
 }
 
 func lifecycleMessage(msg string) bool {
