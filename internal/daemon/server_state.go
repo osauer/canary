@@ -456,6 +456,9 @@ type orderRuntime struct {
 	// has said it manages an order through another socket than the one it
 	// was placed through (logOrderEndpointDifference).
 	orderEndpointLogged sync.Map
+	// withdrawalRefused is, per entry whose stop the broker refused, why its
+	// withdrawal last failed (withdrawUnprotectedEntries).
+	withdrawalRefused sync.Map
 	// orderLifecyclePersistenceFailures advances whenever a broker lifecycle
 	// callback could not be committed to daemon authority. While uncertain is
 	// set, journal-derived Protection and Order Integrity negatives fail

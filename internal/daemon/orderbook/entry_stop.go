@@ -5,10 +5,13 @@ package orderbook
 
 import (
 	"fmt"
+	"iter"
 	"slices"
 	"strings"
 
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 func StockEntryLinksEqual(a, b *rpc.StockEntryLink) bool {
@@ -165,34 +168,62 @@ func stockEntryRefusedStop(views []rpc.OrderView, parent rpc.OrderView) (rpc.Ord
 // broker refused while the broker has never acknowledged the entry itself:
 // sent with transmit=false, it can sit untransmitted at the broker, where a
 // human could transmit it by hand without its stop. The daemon withdraws
-// it, once: an entry the journal already holds a cancel for (cancelSent),
-// whatever the broker answered, is never cancelled again. An entry the
-// broker acknowledged (working or filled) is not touched.
-func StockEntryAwaitingWithdrawal(views []rpc.OrderView, parent rpc.OrderView, cancelSent bool) bool {
-	if cancelSent || !parent.Open || parent.PermID != 0 || parent.SendState == OrderSendStateBrokerAcknowledged || parent.Filled > 0 ||
+// it, once: an entry whose cancel left or may have left, by the journal's
+// events, is never cancelled again, whatever the broker answered. A cancel that
+// provably never left counts for nothing. An entry the broker acknowledged
+// (working or filled) is not touched.
+func StockEntryAwaitingWithdrawal(views []rpc.OrderView, parent rpc.OrderView, events iter.Seq[OrderJournalEvent]) bool {
+	if !parent.Open || parent.PermID != 0 || parent.SendState == OrderSendStateBrokerAcknowledged || parent.Filled > 0 ||
 		parent.ReservedOrderID <= 0 || parent.LifecycleStatus == rpc.OrderLifecyclePendingCancel {
 		return false
 	}
 	_, refused := stockEntryRefusedStop(views, parent)
-	return refused
+	return refused && orderCancelFrame(events, parent) == cancelNotSent
 }
 
-// orderCancelRequested reports whether the journal holds a cancel request
-// for the order.
-func orderCancelRequested(events []OrderJournalEvent, view rpc.OrderView) bool {
+// cancelFrame is what the journal proves about the cancels of one order.
+type cancelFrame int
+
+const (
+	cancelNotSent cancelFrame = iota // none was asked for, or each provably never left
+	cancelUnclear                    // one was asked for and may have left
+	cancelSent                       // one was written to the broker
+)
+
+// orderCancelFrame reads the order's cancels from the journal. Each attempt is
+// a request and, by the same attempt ID, the outcome of its send.
+func orderCancelFrame(events iter.Seq[OrderJournalEvent], view rpc.OrderView) cancelFrame {
 	key := OrderViewKey(view)
-	return slices.ContainsFunc(events, func(e OrderJournalEvent) bool {
-		return e.Type == OrderJournalEventCancelRequested && orderJournalKey(e) == key
-	})
+	attempts := map[string]cancelFrame{}
+	for e := range events {
+		if orderJournalKey(e) != key {
+			continue
+		}
+		switch {
+		case e.Type == OrderJournalEventCancelRequested:
+			attempts[e.AttemptID] = cancelUnclear
+		case e.ActionKind != corestore.ActionCancel && e.ActionKind != corestore.ActionSmokeCleanup:
+		case e.Type == OrderJournalEventSendCompleted:
+			attempts[e.AttemptID] = cancelSent
+		case e.Type == OrderJournalEventSendError && e.SendDisposition == ibkrlib.SendDispositionDefinitelyUnsent:
+			delete(attempts, e.AttemptID)
+		}
+	}
+	frame := cancelNotSent
+	for _, attempt := range attempts {
+		frame = max(frame, attempt)
+	}
+	return frame
 }
 
 // deriveRefusedStopPairs says on both records of a pair whose stop the
 // broker refused what that means for the entry, with the broker's reason:
-// withdrawn (only when the journal holds Canary's cancel for it), its
-// withdrawal sent, about to be withdrawn, working without the stop, or
-// filled without it. An entry with its own broker verdict (rejected,
-// inactive) keeps it. A later broker event's text never hides the sentence,
-// since it is derived from the pair each time.
+// withdrawn (only when Canary's cancel for it left), its withdrawal sent or
+// unclear, not withdrawn, working without the stop, or filled without it. "Not
+// withdrawn" holds for the moment before the cancel leaves and for good when no
+// cancel can be sent any more, so it says what may stand in TWS. An entry with
+// its own broker verdict (rejected, inactive) keeps it. A later broker event's
+// text never hides the sentence, since it is derived from the pair each time.
 func deriveRefusedStopPairs(views []rpc.OrderView, events []OrderJournalEvent) {
 	for i := range views {
 		parent := &views[i]
@@ -204,20 +235,22 @@ func deriveRefusedStopPairs(views []rpc.OrderView, events []OrderJournalEvent) {
 		if reason == "" {
 			reason = "no reason given"
 		}
-		cancelSent := orderCancelRequested(events, *parent)
+		cancel := orderCancelFrame(slices.Values(events), *parent)
 		var msg string
 		switch {
 		case parent.Filled > 0:
 			msg = fmt.Sprintf("The broker refused the attached stop (%s); the entry filled %g shares that this stop does not protect.", reason, parent.Filled)
-		case !parent.Open && cancelSent:
+		case !parent.Open && (cancel == cancelSent || cancel == cancelUnclear && parent.LifecycleStatus == rpc.OrderLifecycleCancelled):
 			msg = fmt.Sprintf("The broker refused the attached stop (%s); the entry was withdrawn.", reason)
 		case !parent.Open:
 			continue
-		case cancelSent:
+		case cancel == cancelSent:
 			msg = fmt.Sprintf("The broker refused the attached stop (%s); the entry's withdrawal was sent to the broker.", reason)
-		case StockEntryAwaitingWithdrawal(views, *parent, false):
+		case cancel == cancelUnclear:
+			msg = fmt.Sprintf("The broker refused the attached stop (%s); the entry's withdrawal may not have reached the broker, so the entry may still stand in TWS, untransmitted and without its stop.", reason)
+		case StockEntryAwaitingWithdrawal(views, *parent, slices.Values(events)):
 			parent.CancelEligible = true
-			msg = fmt.Sprintf("The broker refused the attached stop (%s); the entry is being withdrawn.", reason)
+			msg = fmt.Sprintf("The broker refused the attached stop (%s); the entry has not been withdrawn and may still stand in TWS, untransmitted and without its stop.", reason)
 		default:
 			msg = fmt.Sprintf("The broker refused the attached stop (%s); the entry is working without it.", reason)
 		}

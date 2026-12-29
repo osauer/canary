@@ -1,0 +1,132 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
+//go:build trading
+
+package daemon
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
+	"github.com/osauer/canary/v5/pkg/ibkr/twssim"
+)
+
+// stopDesk is a daemon a scenario stops and starts again on one state
+// database, with a clock it can move ahead of the wall clock.
+type stopDesk struct {
+	*simDesk
+	stop func()
+	db   string
+	skew *atomic.Int64
+}
+
+func startStopDesk(t *testing.T) *stopDesk {
+	t.Helper()
+	requireSimTier(t)
+	sim := startSim(t, twssim.Options{})
+	dir := shortTempDir(t)
+	for key, sub := range map[string]string{"XDG_STATE_HOME": "state", "XDG_CONFIG_HOME": "config", "XDG_CACHE_HOME": "cache", "XDG_DATA_HOME": "data", "HOME": "home"} {
+		t.Setenv(key, filepath.Join(dir, sub))
+	}
+	if err := WriteSimulatorPolicies(config.PolicyDir(), sim.Book().Base()); err != nil {
+		t.Fatal(err)
+	}
+	d := &stopDesk{db: filepath.Join(dir, "daemon.db"), skew: &atomic.Int64{}}
+	d.start(t, sim)
+	return d
+}
+
+func (d *stopDesk) start(t *testing.T, sim *twssim.Server) {
+	d.simDesk, d.stop = startExitPlanDaemon(t, sim, d.db, func(s *Server) {
+		s.now = func() time.Time { return time.Now().Add(time.Duration(d.skew.Load())) }
+	})
+}
+
+// refuseTheStop makes the broker refuse the next attached stop and hold its
+// entry untransmitted.
+func (d *stopDesk) refuseTheStop() {
+	d.sim.ArmFault(twssim.Fault{Kind: twssim.FaultRejectChild, Code: 201, Message: "child order not supported"})
+}
+
+// cancelUnsent makes the withdrawal's first cancel fail before any byte
+// leaves, and places the pair. It returns once the record holds the failure.
+func (d *stopDesk) cancelUnsent() rpc.OrderPlaceResult {
+	d.t.Helper()
+	d.refuseTheStop()
+	sends := 0
+	d.srv.testSeams.orderWriteBeforeBrokerSend = func() {
+		sends++
+		d.srv.testSeams.orderCancelBroker = nil
+		if sends == 2 {
+			d.srv.testSeams.orderCancelBroker = func(context.Context, int) error {
+				return ibkrlib.WithSendDisposition(errors.New("synthetic: the socket is closed"), ibkrlib.SendDispositionDefinitelyUnsent)
+			}
+		}
+	}
+	placed := d.placeProtected(protectedAdd)
+	d.waitFor("the failed cancel in the record", 15*time.Second, func() bool { return d.journaled(placed.OrderRef, orderbook.OrderJournalEventSendError) == 1 })
+	return placed
+}
+
+func (d *stopDesk) journaled(ref, event string) int {
+	n := 0
+	for _, ev := range d.status(ref).Events {
+		if ev.Type == event {
+			n++
+		}
+	}
+	return n
+}
+
+// A cancel that failed before any byte left does not count as sent: the
+// daemon that placed the entry sends it again, once.
+func TestSimulatedTWSUnsentWithdrawalIsSentAgain(t *testing.T) {
+	d := startStopDesk(t)
+	placed := d.cancelUnsent()
+	v := d.status(placed.OrderRef).Order
+	if d.cancels() != 0 || !v.Open || !strings.Contains(v.LastMessage, "has not been withdrawn") {
+		t.Fatalf("after the failed cancel: %d sent, %s", d.cancels(), orderLine(v))
+	}
+	d.srv.withdrawUnprotectedEntries(t.Context())
+	d.srv.withdrawUnprotectedEntries(t.Context())
+	d.waitFor("the broker's cancel", 15*time.Second, func() bool { return brokerOrder(t, d.sim, placed.ReservedOrderID).Status == "Cancelled" })
+	if n := d.cancels(); n != 1 {
+		t.Fatalf("%d cancels, want one", n)
+	}
+}
+
+// After a restart nothing can withdraw the entry: the broker reports no
+// untransmitted order, so the new process cannot prove the order ID is the
+// entry's. The record then says so and stays open; the sweep, which sees the
+// same silence, does not close it as withdrawn or as never accepted.
+func TestSimulatedTWSUnsentWithdrawalIsNeverCalledWithdrawn(t *testing.T) {
+	d := startStopDesk(t)
+	placed := d.cancelUnsent()
+	d.stop()
+	d.start(t, d.sim)
+	d.sweepPastGrace(d.skew)
+	for range 2 {
+		d.srv.withdrawUnprotectedEntries(t.Context())
+	}
+	parent, stop := d.status(placed.OrderRef).Order, d.status(placed.AttachedStopOrderRef).Order
+	want := "the entry has not been withdrawn and may still stand in TWS, untransmitted and without its stop"
+	if !parent.Open || !strings.Contains(parent.LastMessage, want) || !strings.Contains(stop.LastMessage, want) {
+		t.Fatalf("after the restart and the sweep:\nparent %s\nstop %s", orderLine(parent), orderLine(stop))
+	}
+	if b := brokerOrder(t, d.sim, placed.ReservedOrderID); b.Status != "Untransmitted" || d.cancels() != 0 {
+		t.Fatalf("%d cancels, the broker holds the entry %q", d.cancels(), b.Status)
+	}
+	if n := strings.Count(d.log.String(), "protected add: withdraw entry"); n != 1 {
+		t.Fatalf("the refused withdrawal is logged %d times, want once", n)
+	}
+}

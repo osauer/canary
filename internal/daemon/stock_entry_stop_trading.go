@@ -119,22 +119,26 @@ func (s *Server) submitBoundStockEntryStop(ctx context.Context, binding brokerWr
 // withdrawUnprotectedEntries cancels, through the ordinary gated cancel path,
 // each entry whose attached stop the broker refused while the entry itself
 // was never acknowledged (orderbook.StockEntryAwaitingWithdrawal). A cancel is allowed
-// while trading is frozen; it is sent at most once per entry, since the
-// cancel request leaves the record pending_cancel.
+// while trading is frozen; it is sent at most once per entry, and only a
+// cancel that provably never left is tried again.
 func (s *Server) withdrawUnprotectedEntries(ctx context.Context) {
 	if s == nil || ctx == nil || ctx.Err() != nil || s.orders.orderJournal == nil || !s.orderBrokerWritesEnabled() {
 		return
 	}
-	views, events, err := s.loadOrderViews()
+	projection, err := s.loadOrderReadProjection()
 	if err != nil {
 		return
 	}
+	views := projection.ViewsAt(s.orderNow())
 	for _, parent := range views {
-		if orderbook.StockEntryAwaitingWithdrawal(views, parent, orderEventsCancelRequested(events, parent)) {
+		if orderbook.StockEntryAwaitingWithdrawal(views, parent, projection.Rows.All()) {
 			if err := s.withdrawUnprotectedEntry(ctx, parent); err != nil {
+				if last, tried := s.orders.withdrawalRefused.Swap(parent.OrderRef, err.Error()); tried && last == err.Error() {
+					continue // each pass of the engine tries again; a reason is said once
+				}
 				s.warnf("protected add: withdraw entry %s after its stop was refused: %v", parent.OrderRef, err)
 			} else {
-				s.infof("protected add: entry %s withdrawn after the broker refused its stop", parent.OrderRef)
+				s.infof("protected add: the broker refused the stop of entry %s; the entry's cancel was sent", parent.OrderRef)
 			}
 		}
 	}
@@ -143,14 +147,15 @@ func (s *Server) withdrawUnprotectedEntries(ctx context.Context) {
 func (s *Server) withdrawUnprotectedEntry(ctx context.Context, parent rpc.OrderView) error {
 	s.brokerWrites.brokerWriteMu.Lock()
 	defer s.brokerWrites.brokerWriteMu.Unlock()
-	views, events, err := s.loadOrderViews()
+	projection, err := s.loadOrderReadProjection()
 	if err != nil {
 		return err
 	}
+	views := projection.ViewsAt(s.orderNow())
 	still := false
 	for _, v := range views {
 		if orderbook.OrderViewKey(v) == orderbook.OrderViewKey(parent) {
-			parent, still = v, orderbook.StockEntryAwaitingWithdrawal(views, v, orderEventsCancelRequested(events, v))
+			parent, still = v, orderbook.StockEntryAwaitingWithdrawal(views, v, projection.Rows.All())
 			break
 		}
 	}
@@ -161,15 +166,4 @@ func (s *Server) withdrawUnprotectedEntry(ctx context.Context, parent rpc.OrderV
 	defer s.brokerWrites.protectiveStopGuardGrant.Store(nil)
 	_, err = s.cancelOrderForAction(ctx, rpc.OrderCancelParams{ID: parent.OrderRef, Origin: rpc.OrderOriginDaemonProtectiveGuard}, corestore.ActionCancel)
 	return err
-}
-
-// orderEventsCancelRequested reports whether the read model's events for the
-// order hold a cancel request.
-func orderEventsCancelRequested(events orderbook.OrderEventRows, view rpc.OrderView) bool {
-	for _, row := range events[orderbook.OrderViewKey(view)] {
-		if row.Body.Type == orderbook.OrderJournalEventCancelRequested {
-			return true
-		}
-	}
-	return false
 }

@@ -45,7 +45,10 @@ const (
 // acknowledged it, or its acknowledgement was lost) is swept too: the
 // snapshot's own openOrder callbacks, journaled before openOrderEnd, bind it
 // by reference when the broker holds it; one the complete snapshot still
-// does not contain is closed, so no record stays open forever.
+// does not contain is closed, so no record stays open forever. Only an entry
+// that waits for its withdrawal (orderbook.StockEntryAwaitingWithdrawal) is
+// left to the end of its day: the broker lists no untransmitted order, so
+// absence proves nothing.
 func (s *Server) reconcileOrderJournalWithBroker(ctx context.Context) {
 	if s == nil || s.orders.orderJournal == nil {
 		return
@@ -56,7 +59,7 @@ func (s *Server) reconcileOrderJournalWithBroker(ctx context.Context) {
 		// single connection's snapshot would close other accounts' rows.
 		return
 	}
-	views, err := s.loadOrderViewList()
+	views, _, err := s.loadReconcilableOrderViews()
 	if err != nil {
 		s.warnf("order reconcile: load order views: %v", err)
 		return
@@ -90,7 +93,7 @@ func (s *Server) reconcileOrderJournalWithBroker(ctx context.Context) {
 	// the heads after completion, and bind a compare-and-append to the exact
 	// event frontier so a later local intent/modify cannot be closed from the
 	// pre-snapshot view.
-	currentViews, head, err := s.loadOrderViewListAtHead()
+	currentViews, head, err := s.loadReconcilableOrderViews()
 	if err != nil {
 		s.warnf("order reconcile: reload current order heads: %v", err)
 		return
@@ -274,6 +277,23 @@ func (s *Server) loadOrderViewListAtHead() ([]rpc.OrderView, int64, error) {
 		return nil, 0, err
 	}
 	return projection.ViewsAt(s.orderNow()), projection.Head, nil
+}
+
+// loadReconcilableOrderViews is loadOrderViewListAtHead without the entries that
+// wait for their withdrawal.
+func (s *Server) loadReconcilableOrderViews() ([]rpc.OrderView, int64, error) {
+	projection, err := s.loadOrderReadProjection()
+	if err != nil {
+		return nil, 0, err
+	}
+	views := projection.ViewsAt(s.orderNow())
+	out := make([]rpc.OrderView, 0, len(views))
+	for _, v := range views {
+		if !orderbook.StockEntryAwaitingWithdrawal(views, v, projection.Rows.All()) {
+			out = append(out, v)
+		}
+	}
+	return out, projection.Head, nil
 }
 
 func (s *Server) snapshotOpenOrdersFrom(ctx context.Context, c *ibkrlib.Connector) (ibkrlib.OpenOrderSnapshot, error) {
