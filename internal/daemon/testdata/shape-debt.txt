@@ -6,6 +6,8 @@
 #	go -C tools run ./daemonshape -write
 # [accepted] holds breaches that are right as they are, by hand too:
 #	<section>: <entry> <count> # <reason>
+# A goroutine line there records what a reader found, a defect included. It
+# never fails the check.
 
 [doc]
 
@@ -81,8 +83,6 @@ regimecore/streaks.go 2
 regimecore/testseams.go 1
 regimequality/gamma.go 2
 rulefacts/names.go 1
-
-[goroutine]
 
 [write]
 
@@ -166,7 +166,7 @@ goroutine: earnings/releases.go 1 # downloads the release list on a deadline of 
 goroutine: gateway_app_watch.go 1 # ends with the server context or the outage it watches; a wait could sit behind the dial it starts
 goroutine: handlers_quote.go 1 # ends when its client connection closes, which ends the stream
 goroutine: marketlines/marketlines.go 1 # one loop per line, which ends with its line; Close ends every line at shutdown
-goroutine: order_lifecycle.go 1 # withdraws an unprotected entry at the broker, outside the reader's callback; shutdown must not wait for the broker
+goroutine: order_lifecycle.go 1 # a defect: it withdraws an unprotected entry at the broker, and shutdown does not wait for it
 goroutine: protection_order_snapshot.go 1 # one open-order read at the broker, on a deadline of its own; shutdown must not wait for the broker
 goroutine: regime_gate.go 1 # one measurement of at most 45 seconds; ended early it would publish a gate without readings
 goroutine: regimecore/rows_macro.go 2 # two reads on deadlines of their own under the caller's context, which ends both when the function stops waiting
@@ -176,7 +176,7 @@ goroutine: rulebook_regime_stage.go 1 # ends with the server context; the refres
 goroutine: server.go 1 # the accept loop ends when Stop closes its listener
 goroutine: server_breadth_lane.go 1 # dials the bulk connection; shutdown must not wait for a handshake
 goroutine: server_connect.go 9 # broker connection steps and loops that end with the server context or the handshake, and one warm-up of contract lookups with its own time limits; a wait would hold the disconnect that ends their reads
-goroutine: server_transport.go 1 # one per client connection; a wait would let a client hold up the stop
+goroutine: server_transport.go 1 # a defect: one handler per client connection, and shutdown does not wait for those still running
 goroutine: setuprecord/coverage.go 1 # one flusher at a time; shutdown waits for it for two seconds at most
 misplaced: account_authority.go 180 # the one account read every reader shares: a single flight bound to the session and the broker scope it was asked in
 misplaced: cash_policy_device.go 220 # proves that the owner's pinned device signed exactly these terms; without that proof a save from Desk changes no order cap

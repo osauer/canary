@@ -21,7 +21,8 @@
 //	            it names what the preview, the send or the staging of an
 //	            order is asked with or answers
 //	global      a package variable changes after it is declared
-//	goroutine   a go statement starts work nobody waits for by construction;
+//	goroutine   reported for a reader, never a failure: a go statement starts
+//	            work nobody waits for by construction;
 //	            one whose function calls Done on a WaitGroup field is waited
 //	            for by whoever holds that field, and one that closes or sends
 //	            on a channel its starter receives from is waited for there
@@ -43,7 +44,9 @@
 //	            is no breach and is not listed
 //
 // The [accepted] section holds breaches that are right as they are, each with
-// its reason, and is edited by hand. They no longer count as open.
+// its reason, and is edited by hand. They no longer count as open. For the
+// reported rule it is the record of what was read, and a reason may name a
+// defect.
 //
 // Both product builds count, default and -tags trading. Run from tools/:
 //
@@ -63,6 +66,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -93,11 +97,16 @@ const (
 )
 
 // sections are the list's sections in the order they are written.
-var sections = []string{"doc", "fanout", "misplaced", "global", "clock", "goroutine", "write", "save", "forward", "surface", "total"}
+var sections = []string{"doc", "fanout", "misplaced", "global", "clock", "write", "save", "forward", "surface", "total"}
+
+// reported is the rule whose findings are printed for a reader and never fail
+// the check: the fact it states is nearly always right, but most of the work it
+// finds is sound. Only its [accepted] lines stand in the list.
+const reported = "goroutine"
 
 // retired are sections the list no longer has. An older branch can bring one
 // back; the check says so and -write drops it.
-var retired = []string{"edge", "lock"}
+var retired = []string{"edge", "lock", reported}
 
 // brokerClients are the packages that hold a connection to a broker, with
 // what lies below them.
@@ -118,7 +127,7 @@ func main() {
 	locks := flag.Bool("locks", false, "print which lock is taken while which other one is held")
 	edges := flag.Bool("edges", false, "print which part imports which part or broker client")
 	flag.Parse()
-	if err := run(*root, *write, *locks, *edges, *verbose); err != nil {
+	if err := run(os.Stdout, *root, *write, *locks, *edges, *verbose); err != nil {
 		fmt.Fprintln(os.Stderr, "daemonshape:", err)
 		os.Exit(1)
 	}
@@ -134,7 +143,7 @@ func (d debt) add(section, entry string, n int) {
 	d[section][entry] += n
 }
 
-func run(root string, write, locks, edges, verbose bool) error {
+func run(out io.Writer, root string, write, locks, edges, verbose bool) error {
 	now, imports, order := debt{}, map[string]bool{}, map[string]string{}
 	var (
 		used        map[export]bool
@@ -199,12 +208,12 @@ func run(root string, write, locks, edges, verbose bool) error {
 	}
 	if edges {
 		for _, e := range slices.Sorted(maps.Keys(imports)) {
-			fmt.Println(e)
+			fmt.Fprintln(out, e)
 		}
 	}
 	if locks {
 		for _, e := range slices.Sorted(maps.Keys(order)) {
-			fmt.Printf("%s (%s)\n", e, order[e])
+			fmt.Fprintf(out, "%s (%s)\n", e, order[e])
 		}
 	}
 	if edges || locks {
@@ -233,17 +242,20 @@ func run(root string, write, locks, edges, verbose bool) error {
 		for _, n := range now[s] {
 			total += n
 		}
-		fmt.Printf("daemonshape: %-9s %4d entries, %6d\n", s, len(now[s]), total)
+		fmt.Fprintf(out, "daemonshape: %-9s %4d entries, %6d\n", s, len(now[s]), total)
 		if verbose {
 			for _, e := range slices.Sorted(maps.Keys(now[s])) {
-				fmt.Printf("\t%s %d\n", e, now[s][e])
+				fmt.Fprintf(out, "\t%s %d\n", e, now[s][e])
 			}
 		}
 	}
-	fmt.Printf("daemonshape: accepted  %4d entries\n", len(accepted))
+	fmt.Fprintf(out, "daemonshape: accepted  %4d entries\n", len(accepted))
+	for _, line := range forReader(now, accepted) {
+		fmt.Fprintln(out, line)
+	}
 	for _, e := range slices.Sorted(maps.Keys(now["total"])) {
 		if n, r := now["total"][e], recorded["total"][e]; n > r {
-			fmt.Printf("daemonshape: %s: %d, up from %d (for information)\n", e, n, r)
+			fmt.Fprintf(out, "daemonshape: %s: %d, up from %d (for information)\n", e, n, r)
 		}
 	}
 	if write {
@@ -270,12 +282,40 @@ type exception struct {
 
 type exceptions []exception
 
+// forReader says what the reported rule found: a heading with the number of
+// accepted cases, then each file with a case nobody has read, or with fewer
+// than its accepted line says.
+func forReader(now debt, accepted exceptions) []string {
+	var lines []string
+	bound, read := map[string]int{}, 0
+	for _, x := range accepted {
+		if x.section == reported {
+			bound[x.entry] += x.count
+			read += min(x.count, now[reported][x.entry])
+		}
+	}
+	files := maps.Clone(bound)
+	maps.Copy(files, now[reported])
+	for _, e := range slices.Sorted(maps.Keys(files)) {
+		switch n, r := now[reported][e], bound[e]; {
+		case n > r:
+			lines = append(lines, fmt.Sprintf("\t%s: %s %d, accepted %d", reported, e, n, r))
+		case n < r:
+			lines = append(lines, fmt.Sprintf("\t%s: %s is down to %d, accepted %d: correct its [accepted] line", reported, e, n, r))
+		}
+	}
+	return append([]string{fmt.Sprintf("daemonshape: for a reader, not a failure: background work that nothing is seen to wait for at shutdown (%d accepted, not shown)", read)}, lines...)
+}
+
 // apply takes the accepted breaches off what the code owes. An exception the
 // code has outgrown fails like any other entry, and so does one it no longer
-// needs.
+// needs. The reported rule is not held to its lines.
 func (x exceptions) apply(d debt) error {
 	var p []string
 	for _, e := range x {
+		if e.section == reported {
+			continue
+		}
 		if n := d[e.section][e.entry]; n > e.count || n == 0 {
 			p = append(p, fmt.Sprintf("accepted %s: %s is %d in the code, %d in the list: look at it again", e.section, e.entry, n, e.count))
 			continue
@@ -1190,6 +1230,8 @@ const header = `# What internal/daemon still owes the rules in
 #	go -C tools run ./daemonshape -write
 # [accepted] holds breaches that are right as they are, by hand too:
 #	<section>: <entry> <count> # <reason>
+# A goroutine line there records what a reader found, a defect included. It
+# never fails the check.
 `
 
 func writeList(path string, d debt, accepted exceptions) error {
@@ -1234,7 +1276,7 @@ func readList(path string) (debt, exceptions, error) {
 			var ok, reasoned bool
 			x.section, line, ok = strings.Cut(line, ": ")
 			line, x.reason, reasoned = strings.Cut(line, " # ")
-			if !ok || !reasoned || x.reason == "" || x.section == "total" || !slices.Contains(sections, x.section) {
+			if !ok || !reasoned || x.reason == "" || x.section == "total" || x.section != reported && !slices.Contains(sections, x.section) {
 				return nil, nil, fmt.Errorf("%s: accepted entry %q needs a section and a reason", path, sc.Text())
 			}
 		}

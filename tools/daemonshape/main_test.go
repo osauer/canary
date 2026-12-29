@@ -42,7 +42,7 @@ func TestAnalyseFindsEachBreach(t *testing.T) {
 		"forward":   {"limit in server.go": 1, "twice in server.go": 1},
 		"surface":   {"NewBox in good/good.go": 1, "Reveal in mute/mute.go": 1, "Reveal has a hidden type in mute/mute.go": 1, "Send in mute/mute.go": 1, "Count in mute/mute.go": 1, "UnusedExportedType in mute/mute.go": 1},
 	}
-	for _, s := range sections {
+	for _, s := range append(slices.Clone(sections), reported) {
 		if !maps.Equal(got[s], want[s]) {
 			t.Errorf("%s = %v, want %v", s, got[s], want[s])
 		}
@@ -53,8 +53,9 @@ func TestAnalyseFindsEachBreach(t *testing.T) {
 }
 
 // gated copies the fixture, records what it owes and returns its root with a
-// check that runs the whole gate on it.
-func gated(t *testing.T) (put func(file, text string), check func() error) {
+// check that runs the whole gate on it, with what the last run printed. The
+// accepted lines stand in its list.
+func gated(t *testing.T, accepted ...string) (put func(file, text string), check func() error, printed *strings.Builder) {
 	t.Helper()
 	root := t.TempDir()
 	if err := os.CopyFS(root, os.DirFS(filepath.Join("testdata", "fixture"))); err != nil {
@@ -74,15 +75,19 @@ func gated(t *testing.T) (put func(file, text string), check func() error) {
 		}
 	}
 	put(gatePath, "mute -> pkg/ibkr\n")
-	put(listPath, "")
-	if err := run(root, true, false, false, false); err != nil {
+	put(listPath, "[accepted]\n"+strings.Join(accepted, "\n")+"\n")
+	printed = &strings.Builder{}
+	if err := run(printed, root, true, false, false, false); err != nil {
 		t.Fatal(err)
 	}
-	check = func() error { return run(root, false, false, false, false) }
+	check = func() error {
+		printed.Reset()
+		return run(printed, root, false, false, false, false)
+	}
 	if err := check(); err != nil {
 		t.Fatalf("the unchanged fixture is refused: %v", err)
 	}
-	return put, check
+	return put, check, printed
 }
 
 func TestImportsAreJudgedByRule(t *testing.T) {
@@ -97,7 +102,7 @@ func TestImportsAreJudgedByRule(t *testing.T) {
 		{"a boundary line the code no longer needs", gatePath, "good -> pkg/ibkr\nmute -> pkg/ibkr\n", "good -> pkg/ibkr: the code no longer has this import"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			put, check := gated(t)
+			put, check, _ := gated(t)
 			put("docs/internals/architecture.md", "The parts are `good`, `mute` and `third`.\n")
 			put(c.file, c.text)
 			if c.file == "pkg/ibkr/sim/sim.go" {
@@ -187,7 +192,7 @@ func TestAcceptedCasesHoldTheirBound(t *testing.T) {
 // order are asked with or answer, through the types those are made of. The
 // contract alone does not make it one, nor does a file beside it.
 func TestAnOrdersFileMayBeLong(t *testing.T) {
-	put, check := gated(t)
+	put, check, _ := gated(t)
 	const file = "internal/daemon/terms.go"
 	body := "\nfunc terms() []int {\n\treturn []int{\n" + strings.Repeat("\t\t1,\n", maxFree) + "\t}\n}\n"
 	head := "package daemon\n\nimport \"" + module + "/internal/rpc\"\n"
@@ -205,7 +210,7 @@ func TestAnOrdersFileMayBeLong(t *testing.T) {
 // taken the other way round fail, through a call as well.
 func TestALockCircleFails(t *testing.T) {
 	const file = "internal/daemon/more.go"
-	put, check := gated(t)
+	put, check, _ := gated(t)
 	put(file, "package daemon\n\nfunc (p *pair) more() {\n\tp.b.Lock()\n\tdefer p.b.Unlock()\n\tp.c.Lock()\n\tdefer p.c.Unlock()\n}\n")
 	if err := check(); err != nil {
 		t.Errorf("a new pair in a straight order is refused: %v", err)
@@ -214,6 +219,28 @@ func TestALockCircleFails(t *testing.T) {
 	err := check()
 	if err == nil || !strings.Contains(err.Error(), "locks are taken in a circle") || !strings.Contains(err.Error(), "pair.b -> pair.a (more.go)") {
 		t.Errorf("a circle passed: %v", err)
+	}
+}
+
+// Background work nobody waits for is printed for a reader and passes: in a new
+// file, beside an accepted case, and where an accepted case is gone.
+func TestUnownedWorkIsReportedAndPasses(t *testing.T) {
+	put, check, printed := gated(t, "goroutine: reach.go 1 # ends by itself", "goroutine: twice.go 1 # ends by itself", "goroutine: gone.go 1 # ends by itself")
+	put("internal/daemon/twice.go", "package daemon\n\nfunc (s *Server) twoStarts() {\n\tgo func() {}()\n\tgo func() {}()\n}\n")
+	put("internal/daemon/fresh.go", "package daemon\n\nfunc (s *Server) start() { go func() {}() }\n")
+	if err := check(); err != nil {
+		t.Fatalf("a new background start is refused: %v", err)
+	}
+	for _, want := range []string{
+		"for a reader, not a failure", "(2 accepted, not shown)",
+		"goroutine: fresh.go 1, accepted 0\n", "goroutine: twice.go 2, accepted 1\n", "goroutine: gone.go is down to 0, accepted 1",
+	} {
+		if !strings.Contains(printed.String(), want) {
+			t.Errorf("no %q in:\n%s", want, printed)
+		}
+	}
+	if strings.Contains(printed.String(), "goroutine: reach.go") {
+		t.Errorf("an accepted case is shown:\n%s", printed)
 	}
 }
 
