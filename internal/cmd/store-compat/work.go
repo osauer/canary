@@ -44,8 +44,8 @@ import (
 // stopped store no longer says when a save happened.
 //
 // What moved between the two builds is a report. The candidate's quiet
-// stretch is also held to a limit per stored type (limits.go), and that
-// fails the run: waste both builds share shows in no comparison.
+// stretch is also held to a limit per stored type (limits.go), and saving
+// more than both the limit and the previous release fails the run.
 //
 // What it does not show: work on an interval longer than the run (a daily
 // chart is read again after an hour), anything the simulator switches off (the public calendar and macro sources), and a
@@ -172,7 +172,7 @@ func runWork(previous, candidate string, busy, quiet time.Duration, raw string, 
 		fmt.Printf("work-compare: the limits of quiet-limits.txt count for %s busy and %s quiet; this run is not judged\n", workBusy, workQuiet)
 		return nil
 	}
-	return checkQuiet(limits, meters[1][:])
+	return checkQuiet(limits, meters[0][:], meters[1][:])
 }
 
 // writeRawWork keeps every run's counts in a file, for a reader who wants to

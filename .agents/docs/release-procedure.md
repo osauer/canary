@@ -211,8 +211,9 @@ equal the target:
   when the release changes what the daemon stores.
   - It blocks when any run of the candidate saves a stored type more often in
     the quiet stretch than `internal/cmd/store-compat/quiet-limits.txt`
-    allows; a type not listed there may save nothing. The failure names the
-    type, its limit and the count of each run. Clear it by fixing the save,
+    allows and more often than every run of the previous release beside it; a
+    type not listed there may save nothing. The failure names the type, its
+    limit and the count of each run of both. Clear it by fixing the save,
     or by changing the file with the reason in the same commit. The limits
     only go down otherwise: when it says that one can be lowered, lower it
     unless its comment says that the count varies.
@@ -227,9 +228,11 @@ equal the target:
     and macro sources (the simulator switches them off) or a store that has
     grown for months.
   - Sessions are simulated but the hour is the machine's, and a count can
-    follow it. On a breach in a type the release did not touch, first
-    run `go run ./internal/cmd/store-compat -work -candidate <earlier commit>`
-    at the same hour: a breach there too is not the release's.
+    follow it. A type above its limit that the previous release saved as often
+    in the same minutes is therefore reported and stops nothing. Read that
+    line: when this release was to save the type less often, its fix is undone
+    and the save needs fixing before the release. When the line comes back at
+    other hours, fix the save too; do not raise the limit.
 - Read what the running daemon saved: `canary status --details`. Explain or
   fix what does not fit the activity beside it, such as a type saved
   thousands of times with no order sent and the market closed.

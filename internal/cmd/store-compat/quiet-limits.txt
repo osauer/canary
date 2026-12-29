@@ -1,7 +1,11 @@
 # What each stored type may save in the quiet stretch of make work-compare's
 # scripted day: four and a half minutes with the markets closed, the price
-# standing still and nobody asking. A release stops when any run of the candidate
-# saves more. A type that is not listed may save nothing.
+# standing still and nobody asking. A type that is not listed may save nothing.
+#
+# A release stops when a run of the candidate saves more than the limit and more
+# than every run of the previous release, which runs beside it in the same
+# minutes. When the previous release saved as much, the breach is only reported:
+# the hour or the machine caused it, or a fix made since that release is undone.
 #
 # The limits only go down. Raising one, or adding a type, needs the reason in
 # the same commit. The values are the most any run saved, with no headroom.
