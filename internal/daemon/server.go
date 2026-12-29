@@ -585,6 +585,10 @@ func (s *Server) saveUnsavedState() {
 	if err := s.policies.riskCapital.SaveUnsaved(); err != nil {
 		s.warnf("the last risk capital reading was not saved at the stop: %v", err)
 	}
+	// The broker can supply these again, the states above it cannot.
+	if err := s.charts().SaveUnsaved(ctx); err != nil {
+		s.warnf("the newest intraday chart bars were not saved at the stop; the next read brings them again: %v", err)
+	}
 	// Last, so that what the parts above still save is written too.
 	if err := s.coreStore.SaveHeldDocuments(ctx); err != nil {
 		s.warnf("documents that waited for their save pace were not saved at the stop; a restart reads their last stored reading times: %v", err)

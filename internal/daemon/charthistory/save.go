@@ -7,6 +7,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
@@ -17,6 +20,11 @@ import (
 // one that is read all the time must be saved now and then to stay in it.
 const repeatSaveEvery = 24 * time.Hour
 
+// intradaySaveEvery paces the saves of a followed intraday series, which gains
+// a bar every few minutes and is always saved whole. What waits is lost in a
+// crash, and the next read, which overlaps three days, brings it again.
+const intradaySaveEvery = 30 * time.Minute
+
 // unsavedLimit bounds the series whose last read is remembered without being
 // stored: as many as the store keeps.
 const unsavedLimit = 750
@@ -26,21 +34,36 @@ const unsavedLimit = 750
 type unsaved struct {
 	revision int64
 	readAt   time.Time
+	// bars is the encoded record when the read brought bars that wait for
+	// their save; nil when it changed nothing but its time. At most
+	// interestLimit series hold any, each no longer than its reads go on
+	// (saveQuiet).
+	bars []byte
 }
 
 // keep brings the store up to date with next, the series as a read left it,
 // and returns when the stored copy was saved. A read that changed nothing but
-// its own time is only remembered; load lays it over the stored document.
-// stored and doc are the document as it stands, nil when there is none. The
-// caller holds storeMu.
-func (h Reader) keep(ctx context.Context, key string, stored *record, doc corestore.StateDocument, next record) (time.Time, error) {
+// its own time is only remembered, and so are the bars of a routine tail read
+// inside intradaySaveEvery; load lays both over the stored document. Ages are
+// measured between read times, the clock the record itself carries. stored
+// and doc are the document as it stands, nil when there is none. The caller
+// holds storeMu.
+func (h Reader) keep(ctx context.Context, key string, stored *record, doc corestore.StateDocument, next record, routine bool) (time.Time, error) {
 	payload, err := json.Marshal(next)
 	if err != nil {
 		return time.Time{}, err
 	}
-	if stored != nil && next.Result.AsOf.Sub(stored.Result.AsOf) < repeatSaveEvery && repeats(*stored, next, payload) {
-		h.Cache.remember(key, unsaved{revision: doc.Revision, readAt: next.Result.AsOf})
-		return doc.UpdatedAt, nil
+	if stored != nil {
+		age := next.Result.AsOf.Sub(stored.Result.AsOf)
+		last := unsaved{revision: doc.Revision, readAt: next.Result.AsOf}
+		if age < repeatSaveEvery && repeats(*stored, next, payload) {
+			h.Cache.remember(key, last)
+			return doc.UpdatedAt, nil
+		}
+		last.bars = payload
+		if routine && next.Result.Interval != "1 day" && age < intradaySaveEvery && h.Cache.hold(key, last, h.Clock()) {
+			return doc.UpdatedAt, nil
+		}
 	}
 	saved, err := h.Store.SaveChartCache(ctx, key, payload)
 	if err != nil {
@@ -66,8 +89,89 @@ func (c *Cache) unsavedOf(key string) unsaved {
 	return c.unsaved[key]
 }
 
+// hold remembers bars that wait for their save, or reports that they cannot
+// wait: nobody follows the series, so no later read would save them, or as
+// many series hold bars as can be followed.
+func (c *Cache) hold(key string, u unsaved, now time.Time) bool {
+	c.mu.Lock()
+	holding := 0
+	for other, last := range c.unsaved {
+		if other != key && last.bars != nil {
+			holding++
+		}
+	}
+	followed := c.follows(key, now)
+	c.mu.Unlock()
+	if !followed || holding >= interestLimit {
+		return false
+	}
+	c.remember(key, u)
+	return true
+}
+
+// follows reports whether the worker keeps a series current; the caller
+// holds mu.
+func (c *Cache) follows(key string, now time.Time) bool {
+	item, ok := c.interest[key]
+	return ok && !now.After(item.Until)
+}
+
+// saveQuiet stores the bars of series whose reads have ended: none for
+// intradaySaveEvery, or nobody follows the series any more.
+func (h Reader) saveQuiet(ctx context.Context) {
+	now := h.Clock()
+	h.Cache.mu.Lock()
+	var quiet []string
+	for key, last := range h.Cache.unsaved {
+		if last.bars != nil && (now.Sub(last.readAt) >= intradaySaveEvery || !h.Cache.follows(key, now)) {
+			quiet = append(quiet, key)
+		}
+	}
+	h.Cache.mu.Unlock()
+	if len(quiet) == 0 {
+		return
+	}
+	if err := h.saveBars(ctx, quiet); err != nil && ctx.Err() == nil && h.Debugf != nil {
+		h.Debugf("market history: bars held back were not saved, the next tick tries again: %v", err)
+	}
+}
+
+// SaveUnsaved stores all bars the save pace has held back, so an orderly
+// restart serves the series as they were last read.
+func (h Reader) SaveUnsaved(ctx context.Context) error {
+	h.Cache.mu.Lock()
+	keys := slices.Collect(maps.Keys(h.Cache.unsaved))
+	h.Cache.mu.Unlock()
+	return h.saveBars(ctx, keys)
+}
+
+// saveBars stores the bars held for each key, unless the stored document has
+// moved on since: a later one holds them, and an evicted one is not revived.
+func (h Reader) saveBars(ctx context.Context, keys []string) error {
+	h.Cache.storeMu.Lock()
+	defer h.Cache.storeMu.Unlock()
+	var failed error
+	for _, key := range keys {
+		last := h.Cache.unsavedOf(key)
+		if last.bars == nil || h.Store == nil {
+			continue
+		}
+		doc, ok, err := h.Store.LoadChartCache(ctx, key)
+		if err == nil && ok && doc.Revision == last.revision {
+			_, err = h.Store.SaveChartCache(ctx, key, last.bars)
+		}
+		if err != nil {
+			failed = errors.Join(failed, err)
+			continue
+		}
+		h.Cache.forget(key)
+	}
+	return failed
+}
+
 // remember notes a read that was not stored. At the limit the one read
-// longest ago goes, which costs that series one more read.
+// longest ago goes, unless its bars wait for their save; that costs the
+// series one more read.
 func (c *Cache) remember(key string, u unsaved) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -77,6 +181,9 @@ func (c *Cache) remember(key string, u unsaved) {
 	if _, known := c.unsaved[key]; !known && len(c.unsaved) >= unsavedLimit {
 		var oldest string
 		for other, candidate := range c.unsaved {
+			if candidate.bars != nil {
+				continue
+			}
 			if oldest == "" || candidate.readAt.Before(c.unsaved[oldest].readAt) {
 				oldest = other
 			}

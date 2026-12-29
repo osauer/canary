@@ -94,6 +94,11 @@ func (h Reader) loadLatest(ctx context.Context, key string) (latest, stored *rec
 	}
 	latest = new(*stored)
 	if last.revision == doc.Revision && last.readAt.After(stored.Result.AsOf) {
+		if last.bars != nil {
+			if latest, err = h.decode(key, last.bars); err != nil {
+				return nil, nil, corestore.StateDocument{}, err
+			}
+		}
 		latest.Result.AsOf = last.readAt
 	}
 	return latest, stored, doc, nil
@@ -108,14 +113,23 @@ func (h Reader) loadStored(ctx context.Context, key string) (*record, corestore.
 	if err != nil || !ok {
 		return nil, corestore.StateDocument{}, err
 	}
-	var saved record
-	if err := json.Unmarshal(doc.JSON, &saved); err != nil {
+	saved, err := h.decode(key, doc.JSON)
+	if err != nil {
 		return nil, corestore.StateDocument{}, err
 	}
-	if saved.Version != 1 || saved.Identity != key || h.validate(saved.Result) != nil {
-		return nil, corestore.StateDocument{}, errors.New("invalid retained chart history")
+	return saved, doc, nil
+}
+
+// decode reads an encoded record and refuses one that is not key's.
+func (h Reader) decode(key string, encoded []byte) (*record, error) {
+	var saved record
+	if err := json.Unmarshal(encoded, &saved); err != nil {
+		return nil, err
 	}
-	return &saved, doc, nil
+	if saved.Version != 1 || saved.Identity != key || h.validate(saved.Result) != nil {
+		return nil, errors.New("invalid retained chart history")
+	}
+	return &saved, nil
 }
 
 // validate holds a series to an exact identity: a contract id on IBKR.
@@ -537,7 +551,7 @@ func (h Reader) read(ctx context.Context, key string, p rpc.MarketHistoryParams,
 	storedAt = time.Time{}
 	detail := ""
 	if h.Store != nil {
-		if storedAt, err = h.keep(ctx, key, stored, doc, next); err != nil {
+		if storedAt, err = h.keep(ctx, key, stored, doc, next, tail > 0 && latest != nil); err != nil {
 			detail = "Chart displayed; database save failed"
 		}
 	} else {
@@ -842,7 +856,7 @@ func (h Reader) Seed(ctx context.Context, p rpc.MarketHistoryParams) error {
 	if h.Store == nil {
 		return nil
 	}
-	_, err = h.keep(ctx, key, stored, doc, next)
+	_, err = h.keep(ctx, key, stored, doc, next, false)
 	return err
 }
 

@@ -21,6 +21,11 @@
 //     so every reader sees the last read, and a restart reads such a series
 //     once more. A stored copy a day old is saved again all the same, which
 //     keeps a series that is read all the time from being evicted.
+//     A followed intraday series is stored at most once in thirty minutes
+//     for its new bars. They are served from memory meanwhile and stored
+//     when the reads end or the daemon stops in order; a crash loses them
+//     until the next read. A series' first document, a full read and a
+//     changed identity are stored at once.
 //   - Refresh: tail reads overlap three calendar days; a full read runs every
 //     seven days or when an older daily overlap changed. A full read refuses a
 //     response that lacks a recorded session older than two days, so a thin
@@ -31,7 +36,7 @@
 //     satisfied by a tail. At most 64 series are followed; a new one replaces
 //     the least recently asked and the log names it. Connector pacing and the
 //     two-request limit stay binding; the worker is joined before the store
-//     closes.
+//     closes, and the bars it held back are stored in between.
 //   - Selection: a 1D read whose newest bar precedes the selected day is
 //     labelled the previous window until the day's first bar arrives (closed
 //     venues, delayed feed). refresh_due means the record is behind and the

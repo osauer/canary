@@ -7,10 +7,13 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -74,5 +77,48 @@ func TestMarketHistoryWorkerJoinsShutdown(t *testing.T) {
 	case <-done:
 	case <-time.After(time.Second):
 		t.Fatal("history worker survived shutdown")
+	}
+}
+
+// Intraday bars wait up to half an hour for their save. A daemon that stops
+// in order stores them first, so the next start serves the newest bar read.
+func TestAnOrderlyStopSavesTheNewestChartBars(t *testing.T) {
+	path := filepath.Join(privateTestDir(t), "daemon.db")
+	clock := time.Date(2026, 9, 15, 14, 0, 0, 0, time.UTC)
+	p := rpc.MarketHistoryParams{Contract: rpc.ContractParams{ConID: 654321, Symbol: "SYNF", SecType: "FUT", Exchange: "CME", Currency: "USD", Expiry: "20261218"}, Range: "1D"}
+	var bars []rpc.MarketHistoryPoint
+	start := func() *Server {
+		t.Helper()
+		store, err := corestore.Open(t.Context(), corestore.Options{Path: path})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = store.Close() })
+		s := &Server{coreStore: store, now: func() time.Time { return clock }}
+		s.testSeams.marketHistoryFetchForTest = func(_ context.Context, p rpc.MarketHistoryParams, _ int, now time.Time) (*rpc.MarketHistoryResult, error) {
+			bars = append(bars, rpc.MarketHistoryPoint{At: now.Add(-5 * time.Minute), Value: 100})
+			return &rpc.MarketHistoryResult{Contract: p.Contract, Range: p.Range, Interval: "5 mins", TimestampKind: "instant", PriceBasis: "TRADES", AsOf: now,
+				RequestedStart: now.AddDate(0, 0, -1), Start: bars[0].At, End: bars[len(bars)-1].At, Points: slices.Clone(bars)}, nil
+		}
+		return s
+	}
+	s := start()
+	if _, err := s.charts().Serve(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+	clock = clock.Add(5 * time.Minute)
+	s.charts().RefreshDue(t.Context())
+	key, _, err := s.charts().Identity(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc, ok, err := s.coreStore.LoadChartCache(t.Context(), key); err != nil || !ok || doc.Revision != 1 || len(bars) != 2 {
+		t.Fatalf("the test needs a bar that waits for its save: %d bars read, revision %d, %v", len(bars), doc.Revision, err)
+	}
+	s.Stop()
+
+	got, err := start().charts().Retained(t.Context(), p)
+	if err != nil || got == nil || len(got.Points) != 2 || !got.AsOf.Equal(clock) {
+		t.Fatalf("after an orderly stop the series is %+v, want both bars as of %s: %v", got, clock, err)
 	}
 }

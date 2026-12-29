@@ -105,8 +105,10 @@ func (h Reader) KeepCurrent(ctx context.Context) {
 	}
 }
 
-// RefreshDue brings every followed series that is due up to date.
+// RefreshDue brings every followed series that is due up to date and stores
+// the bars of those that are no longer read.
 func (h Reader) RefreshDue(ctx context.Context) {
+	h.saveQuiet(ctx)
 	h.refreshDue(ctx, h.Request)
 }
 

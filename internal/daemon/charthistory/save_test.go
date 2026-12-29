@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // venue is a synthetic exchange serving one series: a read answers the bars
@@ -223,6 +224,139 @@ func TestAQuietSeriesOutlivesTheStoresEviction(t *testing.T) {
 	}
 	if _, ok, err := v.h.Store.LoadChartCache(t.Context(), others[0]); err != nil || ok {
 		t.Fatalf("the store must have evicted the series saved longest ago: kept=%t %v", ok, err)
+	}
+}
+
+// busyFuture prints a five-minute bar in every interval of the morning.
+var (
+	busyFuture = rpc.ContractParams{ConID: 654321, Symbol: "SYNF", SecType: "FUT", Exchange: "CME", Currency: "USD", Expiry: "20261218"}
+	morning    = time.Date(2026, 9, 15, 14, 0, 0, 0, time.UTC)
+)
+
+// nextBar lets five minutes pass, prints the bar they made and has the worker
+// read it.
+func (v *venue) nextBar(t *testing.T) {
+	t.Helper()
+	v.print(v.clock)
+	v.clock = v.clock.Add(5 * time.Minute)
+	before := v.reads
+	v.refresh(t)
+	if v.reads != before+1 {
+		t.Fatalf("%s: %d broker reads, want one", v.clock, v.reads-before)
+	}
+}
+
+// A followed intraday series gains a bar every five minutes. It is stored
+// about twice an hour, and every reader still gets the newest bar at once.
+func TestIntradayBarsAreStoredTwiceAnHour(t *testing.T) {
+	v := openVenue(t, busyFuture, "1D", morning, morning.Add(-5*time.Minute))
+	storedAt := v.served(t).Cache.StoredAt
+	for i := 1; i <= 12; i++ {
+		v.nextBar(t)
+		newest := v.bars[len(v.bars)-1].At
+		got := v.served(t)
+		if !got.End.Equal(newest) || !got.AsOf.Equal(v.clock) || len(got.Points) != len(v.bars) || got.Cache.RefreshDue {
+			t.Fatalf("read %d: served %d bars to %s as of %s, want %d to %s", i, len(got.Points), got.End, got.AsOf, len(v.bars), newest)
+		}
+		if retained, err := v.h.Retained(t.Context(), v.p); err != nil || !retained.End.Equal(newest) {
+			t.Fatalf("read %d: the retained series lacks the newest bar: %v", i, err)
+		}
+		if v.revision(t) == 1 && !got.Cache.StoredAt.Equal(storedAt) {
+			t.Fatalf("read %d: served as stored at %s, stored at %s", i, got.Cache.StoredAt, storedAt)
+		}
+	}
+	if saves := v.revision(t) - 1; saves != 2 {
+		t.Fatalf("twelve five-minute reads were stored %d times, want 2", saves)
+	}
+}
+
+// A crash loses the bars since the last save and nothing else: the stored
+// ones are served and the next read brings the rest.
+func TestAfterACrashTheNextReadBringsTheBarsBack(t *testing.T) {
+	v := openVenue(t, busyFuture, "1D", morning, morning.Add(-5*time.Minute))
+	for range 3 {
+		v.nextBar(t)
+	}
+	v.restart()
+	if got := v.served(t); len(got.Points) != 1 || !got.AsOf.Equal(morning) {
+		t.Fatalf("after a crash: %d bars as of %s, want the stored one", len(got.Points), got.AsOf)
+	}
+	v.nextBar(t)
+	if got := v.served(t); len(got.Points) != 5 || !got.End.Equal(v.bars[4].At) {
+		t.Fatalf("the read after a crash left %d of 5 bars, to %s", len(got.Points), got.End)
+	}
+}
+
+// Bars wait for the store only while reads of the series go on: when they
+// end, or nobody follows it any more, the worker stores what it has.
+func TestBarsAreStoredWhenTheReadsEnd(t *testing.T) {
+	v := openVenue(t, busyFuture, "1D", morning, morning.Add(-5*time.Minute))
+	v.nextBar(t)
+	v.h.Fetch = func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
+		return nil, ibkrlib.ErrIBKRUnavailable
+	}
+	v.clock = v.clock.Add(20 * time.Minute)
+	v.refresh(t)
+	if got := v.revision(t); got != 1 {
+		t.Fatalf("revision %d inside the save pace, want 1", got)
+	}
+	v.clock = v.clock.Add(10 * time.Minute)
+	v.refresh(t)
+	v.restart()
+	if got := v.served(t); v.revision(t) != 2 || len(got.Points) != 2 {
+		t.Fatalf("half an hour after the last read: revision %d, %d stored bars, want 2 and 2", v.revision(t), len(got.Points))
+	}
+
+	v.nextBar(t)
+	v.h.Cache.mu.Lock()
+	clear(v.h.Cache.interest)
+	v.h.Cache.mu.Unlock()
+	v.refresh(t)
+	v.restart()
+	if got := v.served(t); len(got.Points) != 3 {
+		t.Fatalf("a series nobody follows: %d stored bars, want 3", len(got.Points))
+	}
+}
+
+// Bars that waited never replace a document stored after them.
+func TestWaitingBarsNeverReplaceALaterDocument(t *testing.T) {
+	v := openVenue(t, busyFuture, "1D", morning, morning.Add(-5*time.Minute))
+	first, _, err := v.h.Store.LoadChartCache(t.Context(), v.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.nextBar(t)
+	later, err := v.h.Store.SaveChartCache(t.Context(), v.key, first.JSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.h.Fetch = func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
+		return nil, ibkrlib.ErrIBKRUnavailable
+	}
+	v.clock = v.clock.Add(time.Hour)
+	v.refresh(t)
+	if got := v.revision(t); got != later.Revision {
+		t.Fatalf("revision %d after %d: waiting bars replaced a later document", got, later.Revision)
+	}
+	if got := v.served(t); len(got.Points) != 1 {
+		t.Fatalf("served %d bars, want the later document's one", len(got.Points))
+	}
+}
+
+// A series read on request alone is stored at once: no worker would come
+// back to it.
+func TestAnUnfollowedSeriesIsStoredAtOnce(t *testing.T) {
+	v := openVenue(t, busyFuture, "1D", morning, morning.Add(-5*time.Minute))
+	v.h.Cache.mu.Lock()
+	clear(v.h.Cache.interest)
+	v.h.Cache.mu.Unlock()
+	v.print(v.clock)
+	v.clock = v.clock.Add(5 * time.Minute)
+	if _, err := v.h.Request(t.Context(), v.p); err != nil {
+		t.Fatal(err)
+	}
+	if got := v.revision(t); got != 2 {
+		t.Fatalf("revision %d, want 2", got)
 	}
 }
 
