@@ -14,6 +14,10 @@
 // SQL handle and must use the combined operations when state and evidence need
 // to become visible atomically.
 //
+// A state document is written through [Store.SaveStateDocument]. When a save
+// reaches the disk is declared once for each stored kind, in save_rules.go, and
+// is never a caller's own decision.
+//
 // The observation ledger is the audit record: how far back the desk can prove
 // its decisions is the owner's policy, not a disk-space fix. Derived data that
 // IBKR re-serves on request, such as the contract cache, is saved as current

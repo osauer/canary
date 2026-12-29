@@ -74,6 +74,15 @@ type Store struct {
 	health              Health
 	closeOnce           sync.Once
 	closeErr            error
+
+	// savesMu guards the paced saves and is held over the write that ends a
+	// hold, so a document cannot be held behind one just written.
+	savesMu sync.Mutex
+	// +checklocks:savesMu
+	paced map[documentKey]*pacedDocument
+	// stopping ends all holding: nothing would write the document any more.
+	// +checklocks:savesMu
+	stopping bool
 }
 
 // Open validates or creates the authority at opts.Path and returns a

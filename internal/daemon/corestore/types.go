@@ -44,8 +44,8 @@ type Options struct {
 	// committed head was read, that latch stays eligible for the in-process
 	// head-watermark proof.
 	CommitObserver func(AuthorityHead) error
-	// HealthObserver, when non-nil, runs outside every store lock on each
-	// mutation-health transition: once when the store latches fail-closed,
+	// HealthObserver, when non-nil, runs outside the locks of reads, writes and
+	// health on each mutation-health transition: once when the store latches fail-closed,
 	// with the blocking Health and the error the failing operation returned,
 	// and once when an in-process proof reopens writes, with a Ready Health
 	// and a nil error. It is diagnostics only and must not mutate the store.

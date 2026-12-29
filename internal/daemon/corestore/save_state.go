@@ -1,0 +1,235 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
+package corestore
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+)
+
+// documentKey names one stored document.
+type documentKey struct{ scope, kind string }
+
+// pacedDocument is what the store remembers of a document whose reading times
+// may wait.
+type pacedDocument struct {
+	// revision and says are the stored document: its revision and the digest
+	// of all it says besides its reading times.
+	revision int64
+	says     [sha256.Size]byte
+	// at is when it was stored, by the caller's clock.
+	at time.Time
+	// held is the newest document that waits, nil when none does.
+	held []byte
+}
+
+// SaveStateDocument saves update under the rule its kind declares in
+// save_rules.go, and is how a state document is written. A caller saves
+// whenever it has something to save; the rule decides whether that reaches the
+// disk:
+//
+//   - bytes equal to the stored ones write nothing;
+//   - a document that differs only in the times of its readings, for a kind
+//     that names them, is held until its pace is due or the daemon stops;
+//   - anything else is written at once.
+//
+// It returns the stored document. Its Revision is the one to expect at the next
+// save, whether or not this one wrote. While update is held, JSON is nil: the
+// store still has the older reading, and so does every reader of it.
+//
+// ExpectedRevision is checked on every call, as by CompareAndSwapStateDocument.
+// at is the caller's present, which paces the saves; a zero at writes a held
+// reading at once, for a caller that needs this one on the disk. An event or observation
+// that must land with a document goes through the CompareAndSwap variant that
+// carries it, which always writes.
+func (s *Store) SaveStateDocument(ctx context.Context, at time.Time, update StateDocumentCAS) (StateDocument, error) {
+	rule, ok := saveRules[update.Kind]
+	if !ok {
+		return StateDocument{}, fmt.Errorf("corestore: state kind %q has no save rule; declare one in internal/daemon/corestore/save_rules.go", update.Kind)
+	}
+	return s.saveUnder(ctx, rule, at, update)
+}
+
+func (s *Store) saveUnder(ctx context.Context, rule saveRule, at time.Time, update StateDocumentCAS) (StateDocument, error) {
+	if rule.everyCall != "" {
+		return s.CompareAndSwapStateDocument(ctx, update)
+	}
+	if update.ExpectedHead != nil || !update.UpdatedAtNotBefore.IsZero() {
+		return StateDocument{}, errorsf("a condition on the commit needs a kind that every call writes")
+	}
+	s.savesMu.Lock()
+	defer s.savesMu.Unlock()
+	stored, digest, ok, err := s.stateDocumentHeader(ctx, update.ScopeKey, update.Kind)
+	if err != nil {
+		return StateDocument{}, err
+	}
+	key := documentKey{update.ScopeKey, update.Kind}
+	current := ok && stored.Revision == update.ExpectedRevision
+	if current && digest == sha256.Sum256(update.JSON) {
+		if p := s.paced[key]; p != nil {
+			p.held = nil
+		}
+		stored.JSON = bytes.Clone(update.JSON)
+		return stored, nil
+	}
+	if rule.every == 0 {
+		return s.CompareAndSwapStateDocument(ctx, update)
+	}
+	says, err := digestWithout(update.JSON, rule.times)
+	if err != nil {
+		return StateDocument{}, fmt.Errorf("corestore: read %s/%s: %w", update.ScopeKey, update.Kind, err)
+	}
+	if current {
+		p, err := s.pacedLocked(ctx, key, stored, rule)
+		if err != nil {
+			return StateDocument{}, err
+		}
+		// A clock set back counts as due, or nothing would be written until it
+		// has caught up.
+		if since := at.Sub(p.at); says == p.says && since >= 0 && since < rule.every && !s.stopping {
+			p.held = bytes.Clone(update.JSON)
+			return stored, nil
+		}
+	}
+	// The first document, a change, a due reading or a conflict. The write
+	// tells the last apart, and blocks the store when it proves a lost write.
+	saved, err := s.CompareAndSwapStateDocument(ctx, update)
+	if err != nil {
+		return saved, err
+	}
+	if at.IsZero() {
+		at = saved.UpdatedAt
+	}
+	s.rememberLocked(key, &pacedDocument{revision: saved.Revision, says: says, at: at})
+	return saved, nil
+}
+
+// pacedLocked is what the store remembers of the stored document, read from it
+// when this process has not saved that revision under a pace. The caller holds
+// savesMu.
+func (s *Store) pacedLocked(ctx context.Context, key documentKey, stored StateDocument, rule saveRule) (*pacedDocument, error) {
+	if p := s.paced[key]; p != nil && p.revision == stored.Revision {
+		return p, nil
+	}
+	doc, ok, err := s.GetStateDocument(ctx, key.scope, key.kind)
+	if err != nil {
+		return nil, err
+	}
+	if !ok || doc.Revision != stored.Revision {
+		return nil, &RevisionConflictError{Expected: stored.Revision, Actual: doc.Revision, Exists: ok, Document: key.scope + "/" + key.kind}
+	}
+	says, err := digestWithout(doc.JSON, rule.times)
+	if err != nil {
+		return nil, fmt.Errorf("corestore: read stored %s/%s: %w", key.scope, key.kind, err)
+	}
+	p := &pacedDocument{revision: doc.Revision, says: says, at: doc.UpdatedAt}
+	s.rememberLocked(key, p)
+	return p, nil
+}
+
+func (s *Store) rememberLocked(key documentKey, p *pacedDocument) {
+	if s.paced == nil {
+		s.paced = map[documentKey]*pacedDocument{}
+	}
+	s.paced[key] = p
+}
+
+// SaveHeldDocuments writes every document a pace has held back, and ends all
+// holding. The daemon calls it once at an orderly stop, after the work that
+// saves documents has ended, so a restart reads each document as it last stood.
+func (s *Store) SaveHeldDocuments(ctx context.Context) error {
+	s.savesMu.Lock()
+	defer s.savesMu.Unlock()
+	s.stopping = true
+	var failed []error
+	for key, p := range s.paced {
+		if p.held == nil {
+			continue
+		}
+		_, err := s.CompareAndSwapStateDocument(ctx, StateDocumentCAS{ScopeKey: key.scope, Kind: key.kind, ExpectedRevision: p.revision, JSON: p.held})
+		if conflict, ok := errors.AsType[*RevisionConflictError](err); ok && !conflict.LostWrite() {
+			err = nil // a newer document was written past the pace
+		}
+		if err != nil {
+			failed = append(failed, fmt.Errorf("save held %s/%s: %w", key.scope, key.kind, err))
+			continue
+		}
+		p.held = nil
+	}
+	return errors.Join(failed...)
+}
+
+// digestWithout is a digest of all that raw says outside paths.
+func digestWithout(raw []byte, paths []string) (digest [sha256.Size]byte, err error) {
+	h := sha256.New()
+	left := make([][]string, 0, len(paths))
+	for _, path := range paths {
+		left = append(left, strings.Split(path, "."))
+	}
+	if err := writeWithout(h, raw, left); err != nil {
+		return digest, err
+	}
+	h.Sum(digest[:0])
+	return digest, nil
+}
+
+// writeWithout writes raw to h without the values at paths. A value no path
+// leads into is written as it stands: one encoder wrote both documents, so
+// equal values have equal bytes, and unequal bytes only ever mean one save more.
+func writeWithout(h io.Writer, raw json.RawMessage, paths [][]string) error {
+	raw = bytes.TrimSpace(raw)
+	entry := func(name string, value json.RawMessage) error {
+		var below [][]string
+		for _, path := range paths {
+			if path[0] != name && path[0] != "*" {
+				continue
+			}
+			if len(path) == 1 {
+				return nil
+			}
+			below = append(below, path[1:])
+		}
+		fmt.Fprintf(h, "%q:", name)
+		return writeWithout(h, value, below)
+	}
+	switch {
+	case len(paths) > 0 && bytes.HasPrefix(raw, []byte("{")):
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			return err
+		}
+		io.WriteString(h, "{")
+		for _, name := range slices.Sorted(maps.Keys(fields)) {
+			if err := entry(name, fields[name]); err != nil {
+				return err
+			}
+		}
+		io.WriteString(h, "}")
+	case len(paths) > 0 && bytes.HasPrefix(raw, []byte("[")):
+		var elements []json.RawMessage
+		if err := json.Unmarshal(raw, &elements); err != nil {
+			return err
+		}
+		io.WriteString(h, "[")
+		for _, element := range elements {
+			if err := entry("*", element); err != nil {
+				return err
+			}
+		}
+		io.WriteString(h, "]")
+	default:
+		h.Write(raw)
+		io.WriteString(h, ",")
+	}
+	return nil
+}
