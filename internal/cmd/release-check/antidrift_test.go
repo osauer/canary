@@ -4,6 +4,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -91,6 +92,69 @@ func TestValidateREADME(t *testing.T) {
 	}
 	if err := validateREADME(p); err == nil || !strings.Contains(err.Error(), "pipes an HTTP URL") {
 		t.Errorf("expected pipe-to-sh to fail, got: %v", err)
+	}
+}
+
+// A repository above every usual size passes and is told so; one file too many
+// in the daemon root fails.
+func TestRepoLayoutSizesInformAndTheRootCeilingFails(t *testing.T) {
+	root := t.TempDir()
+	write := func(name, text string) {
+		t.Helper()
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git := func(args ...string) {
+		t.Helper()
+		if out, err := execCmd(root, "git", args...); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	sizes := func() string {
+		t.Helper()
+		got, err := checkRepoLayout(root)
+		if err != nil {
+			t.Fatalf("sizes failed the check: %v", err)
+		}
+		var b strings.Builder
+		for _, s := range got {
+			b.WriteString(s.String() + "\n")
+		}
+		return b.String()
+	}
+	git("init", "-q")
+	write("README.md", "# Canary\n\n## Safety\n")
+	write("Makefile", "all:\n")
+	write("scripts/a.sh", "")
+	write("internal/daemon/server.go", "package daemon\n")
+	git("add", "-A")
+	if got := sizes(); strings.Contains(got, "ABOVE") || strings.Count(got, "\n") != 4 {
+		t.Errorf("a small repository prints:\n%s", got)
+	}
+
+	write("README.md", "# Canary\n\n## Safety\n"+strings.Repeat("x\n", usualREADMELines))
+	write("Makefile", strings.Repeat("#\n", usualMakefileLines+1))
+	for i := range usualScripts {
+		write(fmt.Sprintf("scripts/b%d.sh", i), "")
+	}
+	write("internal/daemon/server.go", "package daemon\n"+strings.Repeat("//\n", usualGoFileLines))
+	for i := range maxDaemonRootProdFiles - 1 {
+		write(fmt.Sprintf("internal/daemon/f%d.go", i), "package daemon\n")
+	}
+	git("add", "-A")
+	if got := sizes(); strings.Count(got, "ABOVE") != 4 || !strings.Contains(got, "internal/daemon/server.go: 2051 (usual size: up to 2050) ABOVE") {
+		t.Errorf("a large repository prints:\n%s", got)
+	}
+
+	write("internal/daemon/one_more.go", "package daemon\n")
+	git("add", "-A")
+	if _, err := checkRepoLayout(root); err == nil || !strings.Contains(err.Error(), "306 non-test .go files") {
+		t.Errorf("one file too many in the daemon root: err = %v", err)
 	}
 }
 

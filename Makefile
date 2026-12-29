@@ -391,7 +391,7 @@ futu-proto-regen: ## Regenerate pkg/futu/internal/pb with the protoc the manifes
 ci-gate-scope-check: ## Every make target the ci workflow runs is a check leg or a named CI-only target
 	@GOFLAGS= go run ./internal/cmd/release-check ci-gate-scope .github/workflows/ci.yml "$(CHECK_TEST_LEGS)" "$(CI_ONLY_TARGETS)"
 
-repo-layout-check: ## Enforce root inventory, site/docs/packaging boundaries, README safety, and shrinking file/LOC budgets
+repo-layout-check: ## Enforce root inventory, site/docs/packaging boundaries, README safety and the daemon root file ceiling; print sizes
 	@GOFLAGS= go run ./internal/cmd/release-check repo-layout
 
 commit-graph-check: ## Enforce linear commit topology, area-prefixed commit subjects, and unique subjects from baseline onward

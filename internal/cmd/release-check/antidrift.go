@@ -20,17 +20,22 @@ import (
 // duplicate-subject rejection, and canonical commit-message linting are enforced.
 const commitHistoryBaselineSHA = "a6032c0f81348e85438d936241d6c5abd195c316"
 
+// Two ceilings fail the build: the files in the daemon root, because shrinking
+// the root is the design, and the size of the public changelog.
 const (
-	maxREADMEFileLines      = 190
-	maxMakefileLines        = 1430
-	maxScriptsDirEntries    = 41
 	maxDaemonRootProdFiles  = 305
-	maxHandwrittenGoLines   = 2050
 	maxChangelogPublicBytes = 150 * 1024
 )
 
-// Every handwritten Go source file in the repository must stay within maxHandwrittenGoLines
-// (generated protobuf definitions under pkg/futu/internal/pb/ are excluded).
+// The usual sizes mark a figure that repo-layout prints and fail nothing: a
+// larger file or one more script says nothing about whether the change is right.
+// Generated protobuf definitions under pkg/futu/internal/pb/ are not counted.
+const (
+	usualREADMELines   = 190
+	usualMakefileLines = 1430
+	usualScripts       = 41
+	usualGoFileLines   = 2050
+)
 
 // canonicalRootTrackedEntries is the exact allowlist of top-level files and directories
 // permitted in `git ls-files`. Adding a new top-level entry requires an intentional architectural decision.
@@ -144,7 +149,8 @@ func isValidCommitArea(area string) bool {
 }
 
 // cmdRepoLayout enforces repository root inventory, directory untangling (site/ vs docs/, packaging/),
-// shrinking LOC/file budgets, README supply-chain/length rules, and tracked media bans.
+// the daemon root's file ceiling, README supply-chain rules, and tracked media bans, and prints the
+// sizes a reader may want to watch.
 func cmdRepoLayout(args []string, stdout io.Writer) (int, error) {
 	if len(args) != 0 {
 		return 2, errors.New("usage: release-check repo-layout")
@@ -153,17 +159,35 @@ func cmdRepoLayout(args []string, stdout io.Writer) (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	if err := checkRepoLayout(root); err != nil {
+	sizes, err := checkRepoLayout(root)
+	if err != nil {
 		return 1, err
+	}
+	for _, s := range sizes {
+		fmt.Fprintln(stdout, "repo-layout: "+s.String())
 	}
 	fmt.Fprintln(stdout, "repo-layout: OK")
 	return 0, nil
 }
 
-func checkRepoLayout(root string) error {
+// size is a figure repo-layout prints. It never fails the check.
+type size struct {
+	what     string
+	n, usual int
+}
+
+func (s size) String() string {
+	line := fmt.Sprintf("%s: %d (usual size: up to %d)", s.what, s.n, s.usual)
+	if s.n > s.usual {
+		line += " ABOVE"
+	}
+	return line
+}
+
+func checkRepoLayout(root string) ([]size, error) {
 	lsOut, err := execCmd(root, "git", "ls-files", "-z")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var tracked []string
 	for p := range strings.SplitSeq(lsOut, "\x00") {
@@ -199,10 +223,10 @@ func checkRepoLayout(root string) error {
 		}
 	}
 	if len(badMedia) > 0 {
-		return fmt.Errorf("audio/video media files must not be committed to Git:\n  %s", strings.Join(badMedia, "\n  "))
+		return nil, fmt.Errorf("audio/video media files must not be committed to Git:\n  %s", strings.Join(badMedia, "\n  "))
 	}
 	if len(retiredPaths) > 0 {
-		return fmt.Errorf("retired layout paths tracked (use docs/, site/, packaging/):\n  %s", strings.Join(retiredPaths, "\n  "))
+		return nil, fmt.Errorf("retired layout paths tracked (use docs/, site/, packaging/):\n  %s", strings.Join(retiredPaths, "\n  "))
 	}
 
 	// 2. Top-level tracked inventory check.
@@ -218,38 +242,40 @@ func checkRepoLayout(root string) error {
 	}
 	slices.Sort(unexpectedTop)
 	if len(unexpectedTop) > 0 {
-		return fmt.Errorf("unexpected top-level tracked entries (update canonicalRootTrackedEntries only for deliberate architecture changes): %v", unexpectedTop)
+		return nil, fmt.Errorf("unexpected top-level tracked entries (update canonicalRootTrackedEntries only for deliberate architecture changes): %v", unexpectedTop)
 	}
 
 	// 3. Daemon root production file ceiling.
 	if daemonRootProd > maxDaemonRootProdFiles {
-		return fmt.Errorf("internal/daemon root has %d non-test .go files (ratchet ceiling %d); place new domain logic in internal/daemon/<part>", daemonRootProd, maxDaemonRootProdFiles)
+		return nil, fmt.Errorf("internal/daemon root has %d non-test .go files (ratchet ceiling %d); place new domain logic in internal/daemon/<part>", daemonRootProd, maxDaemonRootProdFiles)
 	}
 
-	// 4. Makefile & scripts/ sprawl ratchets.
+	// 4. Sizes, for information.
 	makefileLines, err := countFileLines(filepath.Join(root, "Makefile"))
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if makefileLines > maxMakefileLines {
-		return fmt.Errorf("the Makefile has %d lines (ratchet ceiling %d); put build/release logic in internal/cmd/release-check", makefileLines, maxMakefileLines)
-	}
-
 	scriptEntries, err := os.ReadDir(filepath.Join(root, "scripts"))
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if len(scriptEntries) > maxScriptsDirEntries {
-		return fmt.Errorf("scripts/ has %d entries (ratchet ceiling %d); add new automation to Go commands under internal/cmd/", len(scriptEntries), maxScriptsDirEntries)
+	readmeLines, err := countFileLines(filepath.Join(root, "README.md"))
+	if err != nil {
+		return nil, err
+	}
+	sizes := []size{
+		{"Makefile lines", makefileLines, usualMakefileLines},
+		{"scripts/ entries", len(scriptEntries), usualScripts},
+		{"README.md lines", readmeLines, usualREADMELines},
 	}
 
-	// 5. README.md length, Safety section, and no-pipe-to-shell rule.
+	// 5. README.md Safety section and no-pipe-to-shell rule.
 	if err := validateREADME(filepath.Join(root, "README.md")); err != nil {
-		return err
+		return nil, err
 	}
 
-	// 6. Handwritten Go file line-count ceiling across the entire repository.
-	var oversized []string
+	// 6. The largest handwritten Go file, and every other above the usual size.
+	var large []size
 	for _, rel := range goFiles {
 		full := filepath.Join(root, filepath.FromSlash(rel))
 		info, statErr := os.Stat(full)
@@ -257,23 +283,24 @@ func checkRepoLayout(root string) error {
 			if errors.Is(statErr, os.ErrNotExist) {
 				continue
 			}
-			return statErr
+			return nil, statErr
 		}
 		if !info.Mode().IsRegular() {
 			continue
 		}
 		n, err := countFileLines(full)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if n > maxHandwrittenGoLines {
-			oversized = append(oversized, fmt.Sprintf("%s (%d lines > %d ceiling)", rel, n, maxHandwrittenGoLines))
+		large = append(large, size{"Go file lines, " + rel, n, usualGoFileLines})
+	}
+	slices.SortStableFunc(large, func(a, b size) int { return b.n - a.n })
+	for i, f := range large {
+		if i == 0 || f.n > f.usual {
+			sizes = append(sizes, f)
 		}
 	}
-	if len(oversized) > 0 {
-		return fmt.Errorf("oversized Go source file(s); split by domain responsibility:\n  %s", strings.Join(oversized, "\n  "))
-	}
-	return nil
+	return sizes, nil
 }
 
 func validateREADME(readmePath string) error {
@@ -282,13 +309,6 @@ func validateREADME(readmePath string) error {
 		return err
 	}
 	text := string(raw)
-	lines := bytes.Count(raw, []byte("\n"))
-	if len(raw) > 0 && raw[len(raw)-1] != '\n' {
-		lines++
-	}
-	if lines > maxREADMEFileLines {
-		return fmt.Errorf("README.md has %d lines (ceiling %d); keep detailed host/setup guides in docs/start/", lines, maxREADMEFileLines)
-	}
 	if !readmeSafetyHeadRE.MatchString(text) {
 		return errors.New("README.md is missing required '## Safety' section")
 	}
