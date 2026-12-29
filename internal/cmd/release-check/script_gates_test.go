@@ -4,6 +4,7 @@
 package main
 
 import (
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,70 @@ import (
 	"strings"
 	"testing"
 )
+
+// Each function below is one the call graph of the commands misses. What a
+// decoder, a client program or another package's test needs is in use; what
+// only its own package's tests call, or nobody, is dead.
+func TestDeadFunctionsInUseOtherwise(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		"internal/a/a.go": `package a
+
+type Row struct{}
+
+func (*Row) UnmarshalJSON([]byte) error { return nil }
+func (*Row) Unused()                    {}
+
+type File struct{}
+
+func Open() (*File, error) { return nil, nil }
+func (*File) Read() string { return "" }
+func (*File) Reset()       {}
+
+func Seam() bool         { return helper() }
+func helper() bool       { return true }
+func OwnTestOnly() bool  { return ownHelper() }
+func ownHelper() bool    { return true }
+func Nobody()            {}
+`,
+		"internal/a/a_test.go":      "package a\n\nvar _ = OwnTestOnly()\n",
+		"internal/a/a_ext_test.go":  "package a_test\n\nimport \"m/internal/a\"\n\nvar _ = a.OwnTestOnly()\n",
+		"internal/b/b_test.go":      "package b\n\nimport other \"m/internal/a\"\n\nvar _ = other.Seam()\n",
+		"internal/b/b.go":           "package b\n\nfunc Nobody() {}\n",
+		"pkg/client/client.go":      "package client\n\nimport \"m/internal/a\"\n\nfunc Do() string { f, _ := a.Open(); return f.Read() }\n",
+		"internal/helper/helper.go": "package helper\n\nimport \"m/internal/a\"\n\nfunc Do() { a.Nobody() }\n",
+	}
+	var names []string
+	for f, text := range files {
+		path := filepath.Join(root, filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, f)
+	}
+	dead := map[string]bool{}
+	for _, f := range []string{"Row.UnmarshalJSON", "Row.Unused", "Open", "File.Read", "File.Reset", "Seam", "helper", "OwnTestOnly", "ownHelper", "Nobody"} {
+		dead["internal/a/a.go "+f] = true
+	}
+	dead["internal/b/b.go Nobody"] = true
+	used, err := reachedOtherwise(root, "m", names, dead)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"internal/a/a.go Row.UnmarshalJSON": "encoding calls it by reflection",
+		"internal/a/a.go Open":              "a public package serves it to client programs",
+		"internal/a/a.go File.Read":         "a public package serves it to client programs",
+		"internal/a/a.go Seam":              "a test of another package calls it",
+		"internal/a/a.go helper":            "called by Seam, which is in use",
+	}
+	if !maps.Equal(used, want) {
+		t.Errorf("in use = %v, want %v", used, want)
+	}
+}
 
 func TestParseDeadcodeAllowlist(t *testing.T) {
 	raw := "# comment\ninternal/foo.go Bar # inline reason\n\n  internal/baz.go Qux  \n"

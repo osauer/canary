@@ -28,7 +28,8 @@ var (
 )
 
 // cmdDeadcode verifies that no unreachable function sits outside _test.go across
-// the four shipped OS/tag combinations except exact entries in scripts/deadcode-allow.txt.
+// the four shipped OS/tag combinations, except what reachedOtherwise finds in use and exact
+// entries in scripts/deadcode-allow.txt.
 func cmdDeadcode(args []string, stdout io.Writer) (int, error) {
 	if len(args) != 0 {
 		return 2, errors.New("usage: release-check deadcode")
@@ -102,6 +103,22 @@ func cmdDeadcode(args []string, stdout io.Writer) (int, error) {
 		}
 	}
 
+	lsOut, err := execCmd(root, "git", "ls-files", "--cached", "--others", "--exclude-standard", "*.go")
+	if err != nil {
+		return 1, err
+	}
+	module, err := execCmd(root, "go", "list", "-m")
+	if err != nil {
+		return 1, err
+	}
+	used, err := reachedOtherwise(root, strings.TrimSpace(module), nonEmptyLines(lsOut), dead)
+	if err != nil {
+		return 1, err
+	}
+	for k := range used {
+		delete(dead, k)
+	}
+
 	allowRaw, err := os.ReadFile(filepath.Join(root, "scripts/deadcode-allow.txt"))
 	if err != nil {
 		return 1, err
@@ -132,7 +149,7 @@ func cmdDeadcode(args []string, stdout io.Writer) (int, error) {
 	if len(msg) > 0 {
 		return 1, errors.New(strings.Join(msg, "\n"))
 	}
-	fmt.Fprintf(stdout, "deadcode-check: OK (%d listed exceptions)\n", len(allowed))
+	fmt.Fprintf(stdout, "deadcode-check: OK (%d in use by reflection, client programs or other packages' tests; %d listed exceptions)\n", len(used), len(allowed))
 	return 0, nil
 }
 
