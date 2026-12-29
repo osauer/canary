@@ -176,7 +176,6 @@ var legacyRawSaveFiles = map[string]bool{
 	"internal/daemon/proposallog/store.go":              true,
 	"internal/daemon/regime_projection_recovery.go":     true,
 	"internal/daemon/regimecore/decision_projection.go": true,
-	"internal/daemon/regimecore/snapshot_cache.go":      true,
 	"internal/daemon/riskcapital/risk_capital_state.go": true,
 	"internal/daemon/setuprecord/coverage.go":           true,
 	"internal/daemon/setuprecord/markouts.go":           true,

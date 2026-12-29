@@ -80,13 +80,10 @@ rulefacts/names.go 1
 [write]
 
 [save]
-internal/daemon/charthistory/save.go 2
 internal/daemon/core_store_cutover.go 1
 internal/daemon/proposallog/store.go 3
 internal/daemon/regime_projection_recovery.go 1
 internal/daemon/regimecore/decision_projection.go 2
-internal/daemon/regimecore/snapshot_cache.go 1
-internal/daemon/setuprecord/coverage.go 1
 
 [forward]
 
@@ -99,7 +96,7 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 23979
+lines that need nothing of Server 23954
 methods of Server and functions that take it 1736
 
 [accepted]
@@ -136,6 +133,7 @@ misplaced: proposal_cash_sweep.go 230 # turns the cash plan into a proposal and 
 misplaced: rulebook_regime_stage.go 215 # the stage the rules are judged under: its stored form, the outage floor and the publication that waits for a running evaluation, read as one
 save: internal/daemon/cash_sweep_preferences.go 2 # a changed cash sweep setting and the event that records it land together
 save: internal/daemon/cash_sweep_trace.go 1 # the newest cash sweep decision and its event land together
+save: internal/daemon/charthistory/save.go 2 # the write drops the series saved longest ago with it, and what waits depends on who follows a series and is served to readers
 save: internal/daemon/desk_authority.go 1 # what Desk may send unattended and the event that granted or ended it land together
 save: internal/daemon/earnings/store.go 1 # new earnings dates and the observations that prove them land together
 save: internal/daemon/earnings/terminal.go 1 # a change to the reviewed evidence and the observation that proves it land together
@@ -147,5 +145,6 @@ save: internal/daemon/platform_settings.go 1 # a changed setting, the freeze inc
 save: internal/daemon/proposal_automatic.go 1 # the unattended orders and the event that announced or ended one land together
 save: internal/daemon/proposal_queue.go 1 # the queued orders and the event that queued or ended one land together
 save: internal/daemon/riskcapital/risk_capital_state.go 2 # the capital state and the declared flow or policy event behind its change land together
+save: internal/daemon/setuprecord/coverage.go 1 # the write deletes the sessions beyond the newest 30 with it, and only a session that changed is saved
 save: internal/daemon/setuprecord/markouts.go 1 # a fill leaves the schedule together with the record of its measurement
 save: internal/daemon/watchlist.go 2 # a change to the watchlist and the event that records it land together

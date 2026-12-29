@@ -38,7 +38,7 @@ var (
 // faulting adapter without introducing a second persistence authority.
 type SnapshotStateStore interface {
 	GetStateDocument(context.Context, string, string) (corestore.StateDocument, bool, error)
-	CompareAndSwapStateDocument(context.Context, corestore.StateDocumentCAS) (corestore.StateDocument, error)
+	SaveStateDocument(context.Context, time.Time, corestore.StateDocumentCAS) (corestore.StateDocument, error)
 }
 
 // SnapshotAfterPublishFunc commits volatile daemon-side state that was
@@ -489,7 +489,7 @@ func (cache *SnapshotCache) runRefresh(job *regimeSnapshotRefresh, refresh Snaps
 		expectedRevision := cache.revision
 		updatedAtFloor := cache.lastSuccessAt
 		cache.mu.Unlock()
-		prepared, casErr := cache.store.CompareAndSwapStateDocument(refreshContext, corestore.StateDocumentCAS{
+		prepared, casErr := cache.store.SaveStateDocument(refreshContext, cache.now(), corestore.StateDocumentCAS{
 			ScopeKey:           stateio.DaemonStateScope,
 			Kind:               SnapshotStateKind,
 			ExpectedRevision:   expectedRevision,

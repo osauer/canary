@@ -148,6 +148,9 @@ var saveRules = map[string]saveRule{
 	// stands as it stood. A new, reopened, escalated or recovered alert changes
 	// another field and is stored with its evidence. The observation
 	// fingerprint hashes these clocks; what else it covers stands beside it.
+	//
+	// The cursors and the counters are named as whole parts: all in them is
+	// bookkeeping of evaluations, so a field added there waits as well.
 	"alert_episode_registry": {every: 5 * time.Minute, times: []string{
 		"updated_at",
 		"scopes.*.as_of",
@@ -430,8 +433,7 @@ var saveRules = map[string]saveRule{
 	"cash_sweep_us_bill_universe_v1": {counts: map[string]string{
 		"fetched_at": "a bill list older than two days is not used",
 	}},
-	"bond_yield_records_v1": {},
-	// The writer (regimecore) still makes the raw call.
+	"bond_yield_records_v1":      {},
 	"regime_snapshot.current.v1": {everyCall: "the stored time says how fresh the regime is, and each revision is one publication that its projections are bound to"},
 }
 
