@@ -26,7 +26,7 @@ The root is `internal/daemon` itself. A part is a package below it.
 | **The root connects things.** Code that needs nothing of the running daemon lives in a part. A file of the root may keep up to 150 lines of small helpers beside their caller. A file that names what an order's preview, send or staging is asked with or answers (`rpc.OrderPreviewParams`, `rpc.OrderPlaceResult` and the order types they are made of) is an order's file and is not measured: its checks stay beside the send. Whether it holds something else as well is for review. | `misplaced` |
 | **Parts take a clock, never the wall clock.** Direct `time.Now`, `time.Since` and `time.Until` reads are forbidden in clean parts (`canaryvet`) and ratcheted down by file in `[clock]`. | `clock` + `canaryvet` (`wallclock`) |
 | **Locks are taken in one order.** No lock is taken while another is held if anywhere the two are taken the other way round, directly or through further locks. A new pair of locks needs no permission; [what the rule cannot see](#what-the-lock-rule-cannot-see) is left to the race run and to review. | not listed: a circle always fails |
-| **Background work has an owner** that can stop it and that waits for it at shutdown. Start it with the owner's `sync.WaitGroup.Go`, never with a bare `go` statement. | `goroutine` |
+| **Background work has an owner** that can stop it and that waits for it at shutdown. Start it with the owner's `sync.WaitGroup.Go`, not with a bare `go` statement. | not a failure: printed for a reader, and what was read stands under `goroutine` in `[accepted]` |
 | **Only the root sends orders.** A part calls no method that places, cancels, stages or previews one. | `write` |
 | **A stored document is written by `Store.SaveStateDocument`.** Whether a save reaches the disk is declared once for each stored kind in `internal/daemon/corestore/save_rules.go`, never decided by the caller. The raw calls (`CompareAndSwapStateDocument` and its variants, `AppendEventsAtStateRevision`, `SaveChartCache`, `SaveSetupCoverage`) write every time; `canaryvet` refuses them in a file that is not listed, anywhere in the repository, and `[save]` counts those that are left. | `save` + `canaryvet` (`archlayer`) |
 | **No pass-through code.** A move leaves no alias, constant or function behind that only repeats what a part exports. | `forward` |
@@ -57,6 +57,16 @@ A move is a commit of its own, its tests move with it and keep their
 assertions, and a defect found on the way is fixed in a separate commit. A move
 on the order path also passes `make test-sim`.
 
+Background work without an owner is printed for a reader and never fails the
+check. That nothing is seen to wait for the work is nearly always true, but
+only about three in ten such cases are faults: the rest ends with its context,
+its connection or a deadline of its own. Read a new one before it lands, and
+add it to `[accepted]` with what you found, a defect included.
+
+Whether a package variable may change after it is declared, and how many
+sibling parts a part may import, are left to review: no rule told the faults
+from the sound cases.
+
 Two totals show the direction: the lines in the root that need nothing of
 `Server`, in files of any size, and the functions that hold or take `Server`
 (including types that carry `Server` transitively inside nested structs,
@@ -64,15 +74,15 @@ containers or callbacks). The check prints them and says when one grew; it does
 not fail on them.
 
 A breach that is right as it is moves to the list's `[accepted]` section with
-its reason: a validator beside the broker write it guards, a test seam, a path
-set once at start, a bounded fan-out its own function waits for. The check is a
-first reader, not a judge. A rule may fail a build only when more than nine of
-ten of its findings are right, judged by readers who do not know what it says;
-a rule that misses that bar is narrowed, or taken out and left to review. A
-list that only ever grows is not a check: when every finding is answered by
-adding a line, the exact rule underneath it takes the list's place. An empty
-list is worth nothing if the code got worse on the way. So do not add a
-`Server` parameter, split a file or hide a lock to satisfy the check.
+its reason, such as a validator beside the broker write it guards. The check is
+a first reader, not a judge. A rule may fail a build only when more than nine
+of ten of its findings are right, judged by readers who do not know what it
+says; a rule that misses that bar is narrowed, only reports to a reader, or is
+taken out and left to review. A list that only ever grows is not a check: when
+every finding is answered by adding a line, the exact rule underneath it takes
+the list's place. An empty list is worth nothing if the code got worse on the
+way. So do not add a `Server` parameter, split a file or hide a lock to satisfy
+the check.
 
 A new file that must land an event or observation together with its document is
 such a case for `[save]`: list it in `[accepted]` with that reason, and in
