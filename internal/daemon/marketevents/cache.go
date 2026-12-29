@@ -110,7 +110,6 @@ type Cache struct {
 	borrowFeeFallbackMu       sync.Mutex
 	regSHO                    RegSHOEntry
 	halts                     HaltsEntry
-	haltsPersistedAt          time.Time
 	shortableSavedAt          time.Time
 	borrowFees                BorrowFeeEntry
 	borrowFeesLastAttempt     *borrowFeeAttempt

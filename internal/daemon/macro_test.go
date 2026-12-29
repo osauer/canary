@@ -920,9 +920,32 @@ func TestMacroSaveIsNotDueForTheSameTimesReadAgain(t *testing.T) {
 		rec.Batch.Publications = []rpc.MacroPublication{{ID: "synthetic", Title: "Synthetic headline", PublishedAt: when, RetrievedAt: at}}
 		return rec
 	}
+	store := openMarketTestCoreStore(t)
+	const scope = "public-macro:synthetic"
+	// due saves rec, read at its last success, and says whether that wrote.
+	due := func(rec macroRecord) bool {
+		t.Helper()
+		before, _, _, err := store.StateDocumentDigest(t.Context(), scope, macroStateKind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(rec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := stateio.SaveMarketDocumentAt(t.Context(), store, rec.Source.LastSuccess, scope, macroStateKind, raw); err != nil {
+			t.Fatal(err)
+		}
+		after, _, _, err := store.StateDocumentDigest(t.Context(), scope, macroStateKind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return after != before
+	}
 	start := time.Date(2026, 9, 12, 12, 0, 0, 0, time.UTC)
 	saved, next := read(start), read(start.Add(5*time.Minute))
-	if macroSaveDue(saved, next) {
+	due(saved)
+	if due(next) {
 		t.Error("the same content read again is due for a save")
 	}
 	raw, err := json.Marshal(saved)
@@ -933,11 +956,12 @@ func TestMacroSaveIsNotDueForTheSameTimesReadAgain(t *testing.T) {
 	if err := json.Unmarshal(raw, &restored); err != nil {
 		t.Fatal(err)
 	}
-	if macroSaveDue(restored, next) {
+	restored.Source.LastSuccess = next.Source.LastSuccess
+	if due(restored) {
 		t.Error("the same content is due for a save after a restart")
 	}
 	next.Batch.Events[0].ScheduledAt = next.Batch.Events[0].ScheduledAt.Add(time.Hour)
-	if !macroSaveDue(saved, next) {
+	if !due(next) {
 		t.Error("a moved release time is not due for a save")
 	}
 }

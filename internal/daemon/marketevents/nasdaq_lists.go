@@ -156,28 +156,17 @@ func (c *Cache) loadHalts(ctx context.Context, now time.Time) (HaltsEntry, rpc.S
 		return haltsFallback(cached, now, c.haltsFreshFor, err)
 	}
 	entry.FetchedAt = now
-	c.mu.Lock()
-	// The feed restamps its own date on every read, so only the records say
-	// whether anything changed.
-	unchangedHalts := !c.haltsPersistedAt.IsZero() &&
-		slices.Equal(entry.Records, c.halts.Records) &&
-		now.Sub(c.haltsPersistedAt) >= 0 &&
-		now.Sub(c.haltsPersistedAt) < unchangedSaveEvery
-	c.mu.Unlock()
-	if !unchangedHalts {
-		if err := c.persistHalts(ctx, entry); err != nil {
-			c.mu.Lock()
-			c.haltsFailedAt = now
-			cached := cloneHaltsEntry(c.halts)
-			c.mu.Unlock()
-			return haltsFallback(cached, now, c.haltsFreshFor, fmt.Errorf("persist normalized trading-halts snapshot: %w", err))
-		}
+	// The feed restamps its own date on every read, so the save rule holds back
+	// a list whose records say nothing new.
+	if err := c.persistHalts(ctx, entry); err != nil {
+		c.mu.Lock()
+		c.haltsFailedAt = now
+		cached := cloneHaltsEntry(c.halts)
+		c.mu.Unlock()
+		return haltsFallback(cached, now, c.haltsFreshFor, fmt.Errorf("persist normalized trading-halts snapshot: %w", err))
 	}
 	c.mu.Lock()
 	c.halts = cloneHaltsEntry(entry)
-	if !unchangedHalts {
-		c.haltsPersistedAt = now
-	}
 	c.haltsFailedAt = time.Time{}
 	c.mu.Unlock()
 	return entry, haltsOKHealth(entry, now, c.haltsFreshFor), nil

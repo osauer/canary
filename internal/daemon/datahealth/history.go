@@ -4,10 +4,12 @@
 package datahealth
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
@@ -101,7 +103,9 @@ func legacyDiagnosticLastSuccess(id string, lastSuccess, borrowFeeReceipt time.T
 	return lastSuccess
 }
 
-// PersistHistory writes the diagnostic chronology when it changed.
+// PersistHistory saves the diagnostic chronology when it changed. The save rule
+// holds back one in which only receipt clocks moved: they are display and
+// restart context, not a transition.
 func (state *Ledger) PersistHistory(ctx context.Context, core *corestore.Store, clock func() time.Time) {
 	if core == nil {
 		return
@@ -110,17 +114,9 @@ func (state *Ledger) PersistHistory(ctx context.Context, core *corestore.Store, 
 	revision := state.diagnosticRevision
 	successRevision := state.successRevision
 	now := clock()
-	if revision == state.persistedDiagnosticRevision {
-		// Only receipt clocks moved: they are display and restart context,
-		// not a transition, so they wait for the slower clock. Until 2026-12
-		// they bumped the diagnostic revision and the whole document was
-		// rewritten on every 30 s check.
-		// A wall-clock step backwards reads as elapsed.
-		since := now.Sub(state.successPersistedAt)
-		if successRevision == state.persistedSuccessRevision || (!state.successPersistedAt.IsZero() && since >= 0 && since < successPersistEvery) {
-			state.mu.Unlock()
-			return
-		}
+	if revision == state.persistedDiagnosticRevision && successRevision == state.persistedSuccessRevision {
+		state.mu.Unlock()
+		return
 	}
 	records := make([]diagnostic, 0, len(state.observations))
 	for id, o := range state.observations {
@@ -131,13 +127,16 @@ func (state *Ledger) PersistHistory(ctx context.Context, core *corestore.Store, 
 		records = append(records, diagnostic{Version: diagnosticVersion, ID: id, FirstObserved: o.row.FirstObserved, LastSuccess: o.row.LastSuccess, Transitions: history, Truncated: o.row.HistoryTruncated || truncated})
 	}
 	state.mu.Unlock()
-	slices.SortFunc(records, func(a, b diagnostic) int { return a.FirstObserved.Compare(b.FirstObserved) })
+	// One order for one set of records: another order would count as a change.
+	slices.SortFunc(records, func(a, b diagnostic) int {
+		return cmp.Or(a.FirstObserved.Compare(b.FirstObserved), strings.Compare(a.ID, b.ID))
+	})
 	raw, err := json.Marshal(records)
 	if err == nil && len(raw) > 2<<20 {
 		err = errors.New("data health history limit")
 	}
 	if err == nil {
-		err = stateio.SaveMarketDocument(ctx, core, "data-health-diagnostics", historyKind, raw)
+		err = stateio.SaveMarketDocumentAt(ctx, core, now, "data-health-diagnostics", historyKind, raw)
 	}
 	state.mu.Lock()
 	defer state.mu.Unlock()
@@ -145,11 +144,5 @@ func (state *Ledger) PersistHistory(ctx context.Context, core *corestore.Store, 
 	if err == nil {
 		state.persistedDiagnosticRevision = revision
 		state.persistedSuccessRevision = successRevision
-		state.successPersistedAt = now
 	}
 }
-
-// successPersistEvery bounds how often receipt clocks alone are
-// written. A restart can show a last success up to this much older than the
-// real one; every state transition is still written on the next check.
-const successPersistEvery = 10 * time.Minute

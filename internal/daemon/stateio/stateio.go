@@ -353,17 +353,23 @@ func SaveMarketState(store *corestore.Store, scopeKey, stateKind string, input c
 }
 
 // SaveMarketStateContext publishes an observation's JSON payload with ctx via optimistic CAS.
+// The time of the observation paces a kind that has a pace.
 func SaveMarketStateContext(ctx context.Context, store *corestore.Store, scopeKey, stateKind string, input corestore.ObservationInput) error {
 	if store == nil {
 		return errors.New("market observation authority is not attached")
 	}
-	return SaveMarketDocument(ctx, store, scopeKey, stateKind, input.Payload)
+	return SaveMarketDocumentAt(ctx, store, input.ObservedAt, scopeKey, stateKind, input.Payload)
 }
 
 // SaveMarketDocument saves payload over whatever revision is stored, under the
-// save rule of stateKind. It knows no time, so a kind with a pace saves through
-// the store itself.
+// save rule of a stateKind without a pace.
 func SaveMarketDocument(ctx context.Context, store *corestore.Store, scopeKey, stateKind string, payload []byte) error {
+	return SaveMarketDocumentAt(ctx, store, time.Time{}, scopeKey, stateKind, payload)
+}
+
+// SaveMarketDocumentAt is SaveMarketDocument at the caller's present, which
+// paces the saves of a kind that has a pace.
+func SaveMarketDocumentAt(ctx context.Context, store *corestore.Store, at time.Time, scopeKey, stateKind string, payload []byte) error {
 	if store == nil {
 		return errors.New("market observation authority is not attached")
 	}
@@ -372,7 +378,7 @@ func SaveMarketDocument(ctx context.Context, store *corestore.Store, scopeKey, s
 		if err != nil {
 			return err
 		}
-		_, err = store.SaveStateDocument(ctx, time.Time{}, corestore.StateDocumentCAS{
+		_, err = store.SaveStateDocument(ctx, at, corestore.StateDocumentCAS{
 			ScopeKey:         scopeKey,
 			Kind:             stateKind,
 			ExpectedRevision: revision,

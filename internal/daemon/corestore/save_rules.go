@@ -348,21 +348,32 @@ var saveRules = map[string]saveRule{
 	"lending_contract_verdicts": {counts: map[string]string{
 		"verdicts.*": "when IBKR last did not know the contract; it is not asked again for a time from it",
 	}},
-	"macro_public_sources_v1": {counts: map[string]string{
+	// What one public source published. The Federal Reserve calendar is about 3 MB
+	// and is read every five minutes. The times matter only to the next start,
+	// which reads every source again. A content network may give the same content
+	// another tag at every read; an older one costs the next start one full read at
+	// most. A failed read counts itself, so it is a change.
+	"macro_public_sources_v1": {every: time.Hour, times: []string{
+		"source.last_attempt",
+		"source.last_success",
+		"source.valid_until",
+		"source.next_attempt",
+		"batch.events.*.retrieved_at",
+		"batch.publications.*.retrieved_at",
+		"batch.etag",
+		"batch.last_modified",
+	}, counts: map[string]string{
 		"failure.failed_at":                 "when the source failed",
-		"batch.events.*.retrieved_at":       "when it was read; macroSaveDue holds back a reading that brought nothing",
 		"batch.events.*.scheduled_at":       "when the figure is due",
 		"batch.publications.*.published_at": "when the figure was published",
-		"batch.publications.*.retrieved_at": "when it was read; macroSaveDue holds back a reading that brought nothing",
 		"source.first_failure":              "since when the source fails",
-		"source.last_attempt":               "when the source was asked; macroSaveDue holds back a save for this alone",
-		"source.last_success":               "when the source last answered; macroSaveDue holds back a save for this alone",
-		"source.next_attempt":               "the source is not asked before it",
-		"source.valid_until":                "until when the figures are current",
 	}},
-	"data_health.diagnostics.v1": {counts: map[string]string{
+	// What each source did, looked at every 30 seconds. After a crash a last
+	// success reads up to the wait older than it was.
+	"data_health.diagnostics.v1": {every: 10 * time.Minute, times: []string{
+		"*.last_success",
+	}, counts: map[string]string{
 		"*.first_observed":   "since when a source is watched",
-		"*.last_success":     "when it last worked; datahealth holds back a save for this alone",
 		"*.transitions.*.at": "when the source failed or recovered",
 	}},
 	"fx_rates.current.v1": {counts: map[string]string{
@@ -372,9 +383,12 @@ var saveRules = map[string]saveRule{
 		"entry.as_of":      "the list's own date",
 		"entry.fetched_at": "when the list was read, by which it is read again",
 	}},
-	"trading_halts.current.v1": {counts: map[string]string{
-		"entry.as_of":                         "the list's own time; marketevents holds back a list that says nothing new",
-		"entry.fetched_at":                    "when the list was read; marketevents holds back a save for this alone",
+	// Nasdaq's list of halted names, read every minute. It stamps itself anew at
+	// every read.
+	"trading_halts.current.v1": {every: 15 * time.Minute, times: []string{
+		"entry.as_of",
+		"entry.fetched_at",
+	}, counts: map[string]string{
 		"entry.records.*.halted_at":           "when the halt began",
 		"entry.records.*.resumption_quote_at": "when quotes come back",
 		"entry.records.*.resumption_trade_at": "when trading comes back",

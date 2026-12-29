@@ -62,8 +62,9 @@ var (
 	_ = corestore.StoredAs[borrowInventoryState](borrowInventoryStateKind)
 )
 
-// unchangedSaveEvery is how often an observation that says nothing new is
-// still saved, so the saved copy shows it was being read.
+// unchangedSaveEvery is how often the borrow inventory is saved, whatever it
+// says. The halts wait as long in their save rule when they say nothing new, so
+// the saved copy shows they were being read.
 const unchangedSaveEvery = 15 * time.Minute
 
 type regSHOState struct {

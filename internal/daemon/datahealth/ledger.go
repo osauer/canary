@@ -53,8 +53,6 @@ type Ledger struct {
 	// +checklocks:mu
 	persistedSuccessRevision uint64
 	// +checklocks:mu
-	successPersistedAt time.Time
-	// +checklocks:mu
 	historyUnavailable bool
 	// +checklocks:mu
 	historyProbedAt time.Time
@@ -92,7 +90,7 @@ func (state *Ledger) record(row rpc.DataSourceHealth, session broker.Session, bi
 	}
 	if row.LastSuccess != previous.row.LastSuccess {
 		// A receipt clock moves on nearly every check; on its own it is
-		// persisted on successPersistEvery, not every 30 s.
+		// persisted at the pace of its save rule, not every 30 s.
 		state.successRevision++
 	}
 	if !found || condition(row) != condition(previous.row) {
