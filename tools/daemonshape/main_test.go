@@ -31,10 +31,8 @@ func TestAnalyseFindsEachBreach(t *testing.T) {
 	}
 	want := debt{
 		"doc":       {"mute has no package comment": 1},
-		"fanout":    nil,
 		"misplaced": {"long.go": 164},
 		"total":     {"lines that need nothing of Server": 214, "methods of Server and functions that take it": 5},
-		"global":    {"last in mute/mute.go": 1, "calls in mute/mute.go": 1},
 		"clock":     {"mute/mute.go": 1},
 		"goroutine": {"reach.go": 1, "mute/mute.go": 1},
 		"write":     {"mute calls SubmitOrder in mute/mute.go": 1},
@@ -157,11 +155,11 @@ func TestARetiredSectionIsDropped(t *testing.T) {
 }
 
 func TestTheListOnlyShrinks(t *testing.T) {
-	now := debt{"global": {"a": 2, "b": 1}}
+	now := debt{"surface": {"a": 2, "b": 1}}
 	if p := append(grown(now, now), stale(now, now)...); len(p) != 0 {
 		t.Errorf("unchanged list refused: %v", p)
 	}
-	recorded := debt{"global": {"a": 1, "b": 2, "gone": 1}}
+	recorded := debt{"surface": {"a": 1, "b": 2, "gone": 1}}
 	if p := grown(now, recorded); len(p) != 1 || !strings.Contains(p[0], "a 2, allowed 1") {
 		t.Errorf("grown = %v", p)
 	}
@@ -176,13 +174,13 @@ func TestTheListOnlyShrinks(t *testing.T) {
 // An accepted breach leaves the count and nothing else does. One that grew or
 // is gone has to be looked at again.
 func TestAcceptedCasesHoldTheirBound(t *testing.T) {
-	x := exceptions{{"global", "a", 2, "set once"}}
-	now := debt{"global": {"a": 2, "b": 1}}
-	if err := x.apply(now); err != nil || len(now["global"]) != 1 {
+	x := exceptions{{"surface", "a", 2, "set once"}}
+	now := debt{"surface": {"a": 2, "b": 1}}
+	if err := x.apply(now); err != nil || len(now["surface"]) != 1 {
 		t.Errorf("err %v, left %v", err, now)
 	}
 	for _, n := range []int{0, 3} {
-		if err := x.apply(debt{"global": {"a": n}}); err == nil {
+		if err := x.apply(debt{"surface": {"a": n}}); err == nil {
 			t.Errorf("accepted 2 and passed %d", n)
 		}
 	}
@@ -246,7 +244,7 @@ func TestUnownedWorkIsReportedAndPasses(t *testing.T) {
 
 func TestListRoundTrips(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "list.txt")
-	want := debt{"fanout": {"a": 6}, "misplaced": {"x.go": 200}}
+	want := debt{"doc": {"a": 6}, "misplaced": {"x.go": 200}}
 	accepted := exceptions{{"goroutine", "y.go", 2, "waited for in the same function"}}
 	if err := writeList(path, want, accepted); err != nil {
 		t.Fatal(err)
@@ -255,7 +253,7 @@ func TestListRoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(slices.Sorted(maps.Keys(got)), []string{"fanout", "misplaced"}) || !maps.Equal(got["misplaced"], want["misplaced"]) || !maps.Equal(got["fanout"], want["fanout"]) {
+	if !slices.Equal(slices.Sorted(maps.Keys(got)), []string{"doc", "misplaced"}) || !maps.Equal(got["misplaced"], want["misplaced"]) || !maps.Equal(got["doc"], want["doc"]) {
 		t.Errorf("got %v", got)
 	}
 	if !slices.Equal(exempt, accepted) {

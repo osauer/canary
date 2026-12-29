@@ -20,7 +20,6 @@
 //	            declarations that never reach Server, and no declaration of
 //	            it names what the preview, the send or the staging of an
 //	            order is asked with or answers
-//	global      a package variable changes after it is declared
 //	goroutine   reported for a reader, never a failure: a go statement starts
 //	            work nobody waits for by construction;
 //	            one whose function calls Done on a WaitGroup field is waited
@@ -90,14 +89,10 @@ const (
 	// maxFree is how many lines that need nothing of the daemon a root file
 	// may keep beside their caller.
 	maxFree = 150
-
-	// maxPartFanout is how many sibling daemon parts a part may import before
-	// it is tracked in [fanout] and barred from growing further coupling.
-	maxPartFanout = 5
 )
 
 // sections are the list's sections in the order they are written.
-var sections = []string{"doc", "fanout", "misplaced", "global", "clock", "write", "save", "forward", "surface", "total"}
+var sections = []string{"doc", "misplaced", "clock", "write", "save", "forward", "surface", "total"}
 
 // reported is the rule whose findings are printed for a reader and never fail
 // the check: the fact it states is nearly always right, but most of the work it
@@ -106,7 +101,7 @@ const reported = "goroutine"
 
 // retired are sections the list no longer has. An older branch can bring one
 // back; the check says so and -write drops it.
-var retired = []string{"edge", "lock", reported}
+var retired = []string{"edge", "lock", "fanout", "global", reported}
 
 // brokerClients are the packages that hold a connection to a broker, with
 // what lies below them.
@@ -411,15 +406,6 @@ func analyse(root string, pkgs []*packages.Package, used map[export]bool) (debt,
 	for _, p := range pkgs {
 		rawSaves(p, d)
 		name, part := strings.CutPrefix(p.PkgPath, rootPath+"/")
-		siblingParts := 0
-		for path := range p.Imports {
-			if part && strings.HasPrefix(path, rootPath+"/") {
-				siblingParts++
-			}
-		}
-		if part && siblingParts > maxPartFanout {
-			d.add("fanout", name, siblingParts)
-		}
 		if !inDaemon(p) {
 			continue
 		}
@@ -436,7 +422,6 @@ func analyse(root string, pkgs []*packages.Package, used map[export]bool) (debt,
 			misplaced(p, d)
 			forwards(p, d)
 		}
-		globals(p, d)
 		goroutines(p, d)
 	}
 	return d, graph.edges, nil
@@ -680,83 +665,6 @@ func typeCarriesServer(t types.Type, server types.Object, seen map[types.Type]bo
 		}
 	}
 	return false
-}
-
-// guarded reports whether a struct holds a lock or an atomic of its own.
-func guarded(s *types.Struct) bool {
-	for f := range s.Fields() {
-		n := named(f.Type())
-		if n == nil || n.Pkg() == nil {
-			continue
-		}
-		if n.Pkg().Path() == "sync/atomic" || n.Pkg().Path() == "sync" && (n.Name() == "Mutex" || n.Name() == "RWMutex") {
-			return true
-		}
-	}
-	return false
-}
-
-// globals finds package variables that change after their declaration: an
-// assignment, or a variable whose type holds a lock.
-func globals(p *packages.Package, d debt) {
-	scope := p.Types.Scope()
-	base := func(e ast.Expr) types.Object {
-		for {
-			switch x := ast.Unparen(e).(type) {
-			case *ast.IndexExpr:
-				e = x.X
-			case *ast.SelectorExpr:
-				e = x.X
-			case *ast.StarExpr:
-				e = x.X
-			case *ast.Ident:
-				if v, ok := p.TypesInfo.Uses[x].(*types.Var); ok && v.Parent() == scope {
-					return v
-				}
-				return nil
-			default:
-				return nil
-			}
-		}
-	}
-	changed := map[types.Object]bool{}
-	for _, dd := range decls(p) {
-		if fd, ok := dd.node.(*ast.FuncDecl); ok && fd.Recv == nil && fd.Name.Name == "init" {
-			continue
-		}
-		ast.Inspect(dd.node, func(n ast.Node) bool {
-			switch n := n.(type) {
-			case *ast.AssignStmt:
-				for _, l := range n.Lhs {
-					changed[base(l)] = true
-				}
-			case *ast.IncDecStmt:
-				changed[base(n.X)] = true
-			case *ast.CallExpr: // atomic.AddInt64(&v, 1)
-				if sel, ok := n.Fun.(*ast.SelectorExpr); ok && len(n.Args) > 0 {
-					fn, _ := p.TypesInfo.Uses[sel.Sel].(*types.Func)
-					if u, ok := n.Args[0].(*ast.UnaryExpr); ok && u.Op == token.AND && fn != nil && fn.Pkg() != nil && fn.Pkg().Path() == "sync/atomic" {
-						changed[base(u.X)] = true
-					}
-				}
-			}
-			return true
-		})
-		for _, o := range dd.objs {
-			if v, ok := o.(*types.Var); ok {
-				if t := named(v.Type()); t != nil && t.Pkg() != nil && strings.HasPrefix(t.Pkg().Path(), "sync") {
-					changed[v] = true
-				} else if s, ok := v.Type().Underlying().(*types.Struct); ok && guarded(s) {
-					changed[v] = true
-				}
-			}
-		}
-	}
-	for o := range changed {
-		if o != nil {
-			d.add("global", o.Name()+" in "+where(p, o.Pos()), 1)
-		}
-	}
 }
 
 // surface finds what a part exports for nobody: functions, constants,
