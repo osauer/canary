@@ -80,7 +80,10 @@ While it runs, control it with `canary-sim ctl -dir D COMMAND`.
 - `session MARKET open|closed|opens-in S|closes-in S` sets the simulated
   exchange and the daemon's calendar together. The markets are `us_equity`,
   `us_options`, `de_xetra`, `uk_lse` and `hk_hkex`. Sessions start as the
-  official calendar has them now.
+  official calendar has them now. `canary-sim -session "us_equity open,
+  us_options closed"` sets them before the daemon starts. A run whose result
+  must not depend on the hour names every market there: the daemon reads the
+  regime as it starts, before the first `ctl` command arrives.
 - `fault KIND` scripts the next order or WhatIf. With `cancel-pending`,
   `cancel-fill` or `cancel-silent` it scripts the next cancel instead.
   `cancel-confirm ID` ends a cancel held pending.

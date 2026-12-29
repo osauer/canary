@@ -156,13 +156,8 @@ func startManagedStack(opts stackOptions) (*managedStack, error) {
 			return failCleanup(m, err)
 		}
 	}
-	if spec := strings.Fields(opts.session); len(spec) > 0 {
-		if len(spec) < 2 {
-			return failCleanup(m, errors.New(`-session needs a market and its hours, as in "us_equity open"`))
-		}
-		if err := sim.SimulateSession(spec[0], now, spec[1:]...); err != nil {
-			return failCleanup(m, fmt.Errorf("-session: %w", err))
-		}
+	if err := startSessions(sim, now, opts.session); err != nil {
+		return failCleanup(m, err)
 	}
 
 	ctl, err := net.Listen("unix", filepath.Join(dir, "ctl.sock"))

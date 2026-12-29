@@ -116,6 +116,14 @@ const (
 	workQuiet = 4*time.Minute + 30*time.Second
 )
 
+// workSessions are the sessions the script starts with, set before the daemon
+// is. A market left out would follow the official calendar, and what the
+// daemon reads at its start, before the script's first command, would follow
+// the hour of the run: with the options market really open, the daemon left
+// Cboe's VIX3M close to be read, and saved, in the quiet stretch. Hong Kong
+// is shut, as it is in New York's day, so its chart gets no new bar.
+const workSessions = "us_equity open, us_options open, hk_hkex closed, de_xetra closed, uk_lse closed"
+
 // workProcesses are the comparison's daemons; a gate cut short kills them.
 var workProcesses [2 * workRuns]atomic.Pointer[os.Process]
 
@@ -208,7 +216,7 @@ func writeRawWork(path string, meters [2][workRuns]workMeters) error {
 // workRun drives one build through the script and reads its meters.
 func workRun(bin, stack string, busy, quiet time.Duration, slot *atomic.Pointer[os.Process], out *workMeters) error {
 	var stderr bytes.Buffer
-	cmd := exec.Command(bin, "-dir", stack, "-session", "us_equity open")
+	cmd := exec.Command(bin, "-dir", stack, "-session", workSessions)
 	var stdout bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	// The stack runs in a home of its own, like the CLI it is driven with.
@@ -250,10 +258,9 @@ func workRun(bin, stack string, busy, quiet time.Duration, slot *atomic.Pointer[
 	// Busy: the market is open. One order fills at once and one waits below
 	// the market; a hand order from TWS waits beside it. The price moves
 	// every 5 seconds, the broker repeats the waiting orders' status every
-	// 15 and a client reads the account. Hong Kong is shut, as it is in New
-	// York's day, so its chart gets no new bar at any hour the script runs.
+	// 15 and a client reads the account.
 	cli := workCLI{bin: filepath.Join(filepath.Dir(bin), "canary"), env: stackEnv(stdout.String())}
-	if err := errors.Join(ctl("session", "us_options", "open"), ctl("session", "hk_hkex", "closed"), cli.buy("51"), cli.buy("45"), ctl("outside-order", synaConID, "BUY", "10", "44")); err != nil {
+	if err := errors.Join(cli.buy("51"), cli.buy("45"), ctl("outside-order", synaConID, "BUY", "10", "44")); err != nil {
 		return fail(err)
 	}
 	// Once, as the stretch begins, so that the next read falls into the quiet

@@ -111,3 +111,25 @@ func TestClockControl(t *testing.T) {
 		}
 	}
 }
+
+// A stack can start with every market's session set, so that nothing the
+// daemon reads at its start follows the official calendar of the hour.
+func TestStartSessionsSetsEveryMarketNamed(t *testing.T) {
+	t.Cleanup(marketcal.ClearSimulatedSessions)
+	sim := twssim.Start(t, twssim.Options{Book: twssim.OptionsBook(time.Now())})
+	now := time.Now()
+	if err := startSessions(sim, now, "us_equity open, us_options closes-in 90,hk_hkex closed"); err != nil {
+		t.Fatal(err)
+	}
+	cal := marketcal.New()
+	for market, open := range map[marketcal.Market]bool{marketcal.MarketUSEquity: true, marketcal.MarketUSOptions: true, marketcal.MarketHKHKEX: false} {
+		if s, err := cal.SessionAt(market, now); err != nil || s.IsOpen != open || s.Source != "twssim" {
+			t.Errorf("%s: open %v from %q, %v; want %v from the simulator", market, s.IsOpen, s.Source, err, open)
+		}
+	}
+	for _, bad := range []string{"us_equity", "us_equity open,", "us_equity open us_options open", "mars open"} {
+		if err := startSessions(sim, now, bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}

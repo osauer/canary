@@ -130,7 +130,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("canary-sim", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Usage = func() {
-		fmt.Fprintln(stderr, "canary-sim [-dir DIR] [-listen 127.0.0.1:0] [-book FILE] [-preset default|showcase] [-session \"MARKET HOURS\"]: run the real daemon (live mode, placeholder account U1234567) against the TWS simulator in DIR")
+		fmt.Fprintln(stderr, "canary-sim [-dir DIR] [-listen 127.0.0.1:0] [-book FILE] [-preset default|showcase] [-session \"MARKET HOURS, ...\"]: run the real daemon (live mode, placeholder account U1234567) against the TWS simulator in DIR")
 		flags.PrintDefaults()
 		fmt.Fprintln(stderr, "\n"+subcommandUsage)
 		fmt.Fprintln(stderr, "\nThe exchange sessions start as the official calendar has them now, but for -session; the control channel changes them.")
@@ -140,7 +140,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	listen := flags.String("listen", "127.0.0.1:0", "the simulator's loopback address; port 0 picks a free one")
 	bookPath := flags.String("book", "", "a book file (JSON, see internal-docs/guides/tws-simulator.md); empty is the preset's synthetic book")
 	preset := flags.String("preset", "default", "synthetic book and regime preset: default or showcase")
-	session := flags.String("session", "", "a session the stack starts with, as the control channel's session command takes it (\"us_equity open\"); set before the daemon starts, so a daemon restarted on its own store reads the calendar it wrote under")
+	session := flags.String("session", "", "the sessions the stack starts with, separated by commas, each as the control channel's session command takes it (\"us_equity open, us_options open\"); set before the daemon starts, so a daemon restarted on its own store reads the calendar it wrote under")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0

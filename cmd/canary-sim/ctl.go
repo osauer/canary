@@ -244,6 +244,25 @@ func control(sim *twssim.Server, args []string, now time.Time) (any, error) {
 	return nil, fmt.Errorf("unknown command %q\n%s", args[0], ctlUsage)
 }
 
+// startSessions sets the sessions of the -session flag, separated by commas,
+// each as the session command takes it. An empty flag leaves every market on
+// the official calendar.
+func startSessions(sim *twssim.Server, now time.Time, flag string) error {
+	if strings.TrimSpace(flag) == "" {
+		return nil
+	}
+	for entry := range strings.SplitSeq(flag, ",") {
+		spec := strings.Fields(entry)
+		if len(spec) < 2 || len(spec) > 3 { // three with SECS
+			return fmt.Errorf(`-session needs a market and its hours, as in "us_equity open", not %q`, entry)
+		}
+		if err := sim.SimulateSession(spec[0], now, spec[1:]...); err != nil {
+			return fmt.Errorf("-session: %w", err)
+		}
+	}
+	return nil
+}
+
 // listedConID reads a contract argument: a contract ID as it is, or the
 // symbol of a listed stock.
 func listedConID(sim *twssim.Server, arg string) (int, error) {
