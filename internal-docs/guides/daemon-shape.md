@@ -20,7 +20,8 @@ The root is `internal/daemon` itself. A part is a package below it.
 | Rule | In the list |
 |---|---|
 | **One job per package.** A part says its job in its package comment and stands in the [architecture page](../../docs/internals/architecture.md)'s table. | `doc` |
-| **Dependencies point one way.** A part never imports the root, even from its tests. It imports another part, or a broker client, only where the list's `[edge]` section says so. That section is the design and changes by hand. | `edge` |
+| **Dependencies point one way.** A part never imports the root, even from its tests, and the parts import one another without a circle. A new import of a sibling part needs no permission. | not listed: a breach always fails |
+| **The broker boundary is named.** A part imports a broker client (`pkg/ibkr`, `pkg/futu` or a package below them), and a package outside the daemon imports a part, only where [`broker-boundary.txt`](../../internal/daemon/testdata/broker-boundary.txt) says so. That file changes by hand only: a new line gives a package a way to the broker, or a way past the RPC contract. | `broker-boundary.txt` |
 | **Parts stay narrow.** A part imports at most 5 sibling parts; wider coupling is held in `[fanout]` and may only shrink. | `fanout` |
 | **A part exports only what someone uses.** A function, constant, variable or type that no other package names—tests and transitive exported signatures included—is not exported, and an exported signature names no hidden type. | `surface` |
 | **The root connects things.** Code that needs nothing of the running daemon lives in a part. A file of the root may keep up to 150 lines of small helpers beside their caller. | `misplaced` |
@@ -121,5 +122,6 @@ order path is rewritten when it is hard to follow, not to meet a number.
 4. Fix what names files by path: `scripts/regression-spine/`,
    `scripts/deadcode-allow.txt`,
    `internal/daemon/testdata/direct-ibkr-reads.txt`, the architecture page.
-5. Add the part's imports to `[edge]`, then shrink the list:
-   `go -C tools run ./daemonshape -write`.
+5. If the part imports a broker client, name it in
+   `internal/daemon/testdata/broker-boundary.txt`. Then shrink the list:
+   `go -C tools run ./daemonshape -write`. `-edges` prints who imports whom.

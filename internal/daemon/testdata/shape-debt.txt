@@ -1,210 +1,13 @@
 # What internal/daemon still owes the rules in
 # internal-docs/guides/daemon-shape.md, found from the code by
 # tools/daemonshape. Each line is an entry and its count. Everything but
-# [edge] only shrinks: make daemon-shape-check fails on a new or larger entry
+# [lock] only shrinks: make daemon-shape-check fails on a new or larger entry
 # and on one the code no longer needs. Shrink it with:
 #	go -C tools run ./daemonshape -write
-# [edge] is the design: which part may import which other part or a broker
-# client, and who outside the daemon may import a part. Edit it by hand.
 # [lock] is which lock is taken while another is held. A new pair fails until
 # you have read it and run: go -C tools run ./daemonshape -locks
 # [accepted] holds breaches that are right as they are, by hand too:
 #	<section>: <entry> <count> # <reason>
-
-[edge]
-accountday -> corestore 1
-accountday -> pkg/ibkr 1
-accountday -> stateio 1
-alertshadow -> corestore 1
-alertshadow -> earnings 1
-alertshadow -> stateio 1
-bondfacts -> bondline 1
-bondfacts -> bondsource 1
-bondfacts -> corestore 1
-bondfacts -> orderbook 1
-bondfacts -> pkg/ibkr 1
-bondfacts -> policyfiles 1
-bondfacts -> stateio 1
-bondline -> pkg/ibkr 1
-bondline -> policyfiles 1
-bondsource -> corestore 1
-bondsource -> pkg/ibkr 1
-bondsource -> stateio 1
-bookdelta -> pkg/ibkr 1
-bookdelta -> stateio 1
-briefrows -> bookdelta 1
-briefrows -> briefview 1
-briefrows -> earnings 1
-briefrows -> gammazero 1
-briefrows -> regimecore 1
-cashinterest -> policyfiles 1
-cashinterest -> reconcile 1
-cashplan -> bondline 1
-cashplan -> bondsource 1
-cashplan -> cashinterest 1
-cashplan -> corestore 1
-cashplan -> orderbook 1
-cashplan -> pkg/ibkr 1
-cashplan -> policyfiles 1
-cashplan -> stateio 1
-charthistory -> corestore 1
-charthistory -> pkg/ibkr 1
-charthistory -> quotes 1
-closeseries -> charthistory 1
-closeseries -> corestore 1
-closeseries -> pkg/ibkr 1
-closeseries -> stateio 1
-coreupgrade -> corestore 1
-coreupgrade -> stateio 1
-dailybars -> pkg/ibkr 1
-datahealth -> corestore 1
-datahealth -> flexstatements 1
-datahealth -> pkg/ibkr 1
-datahealth -> regimecore 1
-datahealth -> stateio 1
-decisioncloses -> flexstatements 1
-decisioncloses -> pkg/ibkr 1
-decisioncloses -> regimecore 1
-earnings -> corestore 1
-earnings -> pkg/ibkr 1
-earnings -> stateio 1
-fillquotes -> corestore 1
-fillquotes -> orderbook 1
-fillquotes -> pkg/ibkr 1
-fillquotes -> stateio 1
-flexfetch -> stateio 1
-flexstatements -> corestore 1
-flexstatements -> flexfetch 1
-flexstatements -> stateio 1
-fxcontrib -> corestore 1
-fxcontrib -> flexfetch 1
-fxcontrib -> flexstatements 1
-fxrates -> corestore 1
-fxrates -> pkg/ibkr 1
-fxrates -> quotes 1
-fxrates -> stateio 1
-gammastore -> corestore 1
-gammastore -> pkg/ibkr 1
-gammastore -> stateio 1
-gammazero -> corestore 1
-gammazero -> gammastore 1
-gammazero -> ibkrpoll 1
-gammazero -> pkg/ibkr 1
-gammazero -> stateio 1
-holdings -> bookdelta 1
-holdings -> orderbook 1
-holdings -> pkg/ibkr 1
-ibkrpoll -> pkg/ibkr 1
-internal/breadth/spx -> corestore 1
-internal/cli -> policyfiles 1
-lendingmarket -> charthistory 1
-lendingmarket -> markettape 1
-lendingmarket -> pkg/ibkr 1
-leveling -> cashinterest 1
-leveling -> cashplan 1
-leveling -> fxrates 1
-leveling -> orderbook 1
-leveling -> pkg/ibkr 1
-leveling -> policyfiles 1
-leveling -> stateio 1
-mandatebook -> bookdelta 1
-mandatebook -> holdings 1
-mandatebook -> orderbook 1
-mandatebook -> riskcapital 1
-mandatebook -> rulefacts 1
-mandatecut -> mandatebook 1
-mandatecut -> riskcapital 1
-marketevents -> alertshadow 1
-marketevents -> corestore 1
-marketevents -> ibkrpoll 1
-marketevents -> pkg/ibkr 1
-marketevents -> regimecore 1
-marketevents -> stateio 1
-marketlines -> ibkrpoll 1
-marketlines -> pkg/ibkr 1
-marketread -> charthistory 1
-marketread -> markettape 1
-markettape -> charthistory 1
-markettape -> corestore 1
-optionchain -> gammastore 1
-optionchain -> ibkrpoll 1
-optionchain -> pkg/ibkr 1
-optionchain -> policyfiles 1
-optionchain -> quotes 1
-optionexit -> holdings 1
-optionexit -> orderbook 1
-optionexit -> orderprice 1
-optionexit -> pkg/ibkr 1
-optionexit -> policyfiles 1
-optionexit -> proposalrow 1
-orderbook -> corestore 1
-orderbook -> pkg/ibkr 1
-orderbook -> stateio 1
-orderprice -> policyfiles 1
-policyedit -> cashinterest 1
-policyedit -> cashplan 1
-policyedit -> fxrates 1
-policyedit -> policyfiles 1
-policyedit -> riskcapital 1
-policyedit -> stateio 1
-policyfiles -> bookdelta 1
-policyfiles -> pkg/ibkr 1
-policyfiles -> riskcapital 1
-policyfiles -> stateio 1
-premiumbudget -> bookdelta 1
-premiumbudget -> holdings 1
-premiumbudget -> optionexit 1
-premiumbudget -> orderbook 1
-premiumbudget -> policyfiles 1
-premiumbudget -> proposalrow 1
-premiumbudget -> rulefacts 1
-proposallog -> corestore 1
-proposallog -> orderbook 1
-proposallog -> policyfiles 1
-proposallog -> stateio 1
-proposalrow -> marketevents 1
-proposalrow -> orderbook 1
-proposalrow -> orderprice 1
-proposalrow -> policyfiles 1
-proposalrow -> stateio 1
-quotes -> dailybars 1
-quotes -> ibkrpoll 1
-quotes -> pkg/ibkr 1
-reconcile -> pkg/ibkr 1
-reconcile -> riskcapital 1
-reconcile -> stateio 1
-reduction -> bookdelta 1
-reduction -> holdings 1
-reduction -> optionexit 1
-reduction -> orderbook 1
-reduction -> stateio 1
-regimecore -> corestore 1
-regimecore -> dailybars 1
-regimecore -> earnings 1
-regimecore -> pkg/ibkr 1
-regimecore -> quotes 1
-regimecore -> stateio 1
-regimequality -> gammazero 1
-regimequality -> regimecore 1
-riskcapital -> corestore 1
-riskcapital -> pkg/ibkr 1
-riskcapital -> stateio 1
-rulefacts -> bookdelta 1
-rulefacts -> cashplan 1
-rulefacts -> orderbook 1
-ruleresult -> bookdelta 1
-ruleresult -> pkg/ibkr 1
-setuprecord -> corestore 1
-setuprecord -> orderbook 1
-setuprecord -> pkg/ibkr 1
-setuprecord -> quotes 1
-stateio -> corestore 1
-strategymonth -> closeseries 1
-strategymonth -> mandatebook 1
-strategymonth -> pkg/ibkr 1
-strategymonth -> stateio 1
-worklist -> corestore 1
-worklist -> stateio 1
 
 [doc]
 
@@ -347,8 +150,8 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 23462
-methods of Server and functions that take it 1702
+lines that need nothing of Server 23877
+methods of Server and functions that take it 1734
 
 [lock]
 Server.mu -> gatewayAppWatch.mu 1

@@ -1,0 +1,42 @@
+# The daemon's broker boundary: the parts of internal/daemon that import a
+# broker client (pkg/ibkr or pkg/futu), and the packages outside the daemon
+# that import a part. make daemon-shape-check fails on an import that is not
+# here and on a line the code no longer needs. The file is changed by hand and
+# no tool adds to it: a new line gives a package a way to the broker, or gives
+# a caller outside the daemon a way past its RPC contract.
+
+accountday -> pkg/ibkr
+bondfacts -> pkg/ibkr
+bondline -> pkg/ibkr
+bondsource -> pkg/ibkr
+bookdelta -> pkg/ibkr
+cashplan -> pkg/ibkr
+charthistory -> pkg/ibkr
+closeseries -> pkg/ibkr
+dailybars -> pkg/ibkr
+datahealth -> pkg/ibkr
+decisioncloses -> pkg/ibkr
+earnings -> pkg/ibkr
+fillquotes -> pkg/ibkr
+fxrates -> pkg/ibkr
+gammastore -> pkg/ibkr
+gammazero -> pkg/ibkr
+holdings -> pkg/ibkr
+ibkrpoll -> pkg/ibkr
+internal/breadth/spx -> corestore
+internal/cli -> policyfiles
+lendingmarket -> pkg/ibkr
+leveling -> pkg/ibkr
+marketevents -> pkg/ibkr
+marketlines -> pkg/ibkr
+optionchain -> pkg/ibkr
+optionexit -> pkg/ibkr
+orderbook -> pkg/ibkr
+policyfiles -> pkg/ibkr
+quotes -> pkg/ibkr
+reconcile -> pkg/ibkr
+regimecore -> pkg/ibkr
+riskcapital -> pkg/ibkr
+ruleresult -> pkg/ibkr
+setuprecord -> pkg/ibkr
+strategymonth -> pkg/ibkr

@@ -10,9 +10,12 @@
 //
 //	doc         a part says what it does in its package comment and stands in
 //	            the architecture page's table
-//	edge        a part imports another part, or a broker client, only where
-//	            the [edge] section says so; this section is the design, not
-//	            debt, and changes by hand
+//	import      no part imports the root, tests included, and the parts do
+//	            not import one another in a circle; neither is ever listed. A
+//	            part imports a broker client, and a package outside the daemon
+//	            imports a part, only where
+//	            internal/daemon/testdata/broker-boundary.txt names it; that
+//	            file is changed by hand
 //	misplaced   a file of the root holds more than maxFree lines of
 //	            declarations that never reach Server
 //	global      a package variable changes after it is declared
@@ -44,6 +47,7 @@
 //	go run ./daemonshape          check the code against the list
 //	go run ./daemonshape -write   shrink the list to what the code still owes
 //	go run ./daemonshape -locks   write the [lock] section anew; read its diff
+//	go run ./daemonshape -edges   print which part imports which, for a reader
 //	go run ./daemonshape -v       print every breach
 package main
 
@@ -73,6 +77,7 @@ const (
 	module   = "github.com/osauer/canary/v5"
 	rootPath = module + "/internal/daemon"
 	listPath = "internal/daemon/testdata/shape-debt.txt"
+	gatePath = "internal/daemon/testdata/broker-boundary.txt"
 	archPath = "docs/internals/architecture.md"
 
 	// maxFree is how many lines that need nothing of the daemon a root file
@@ -85,7 +90,15 @@ const (
 )
 
 // sections are the list's sections in the order they are written.
-var sections = []string{"edge", "doc", "fanout", "misplaced", "global", "clock", "goroutine", "write", "save", "forward", "surface", "total", "lock"}
+var sections = []string{"doc", "fanout", "misplaced", "global", "clock", "goroutine", "write", "save", "forward", "surface", "total", "lock"}
+
+// retired are sections the list no longer has. An older branch can bring one
+// back; the check says so and -write drops it.
+var retired = []string{"edge"}
+
+// brokerClients are the packages that hold a connection to a broker, with
+// what lies below them.
+var brokerClients = []string{module + "/pkg/ibkr", module + "/pkg/futu"}
 
 // brokerWrite matches the connector methods that place, cancel, stage or
 // preview an order; scripts/test-sim-scope.sh uses the same names.
@@ -100,8 +113,9 @@ func main() {
 	write := flag.Bool("write", false, "shrink the list to what the code still owes")
 	verbose := flag.Bool("v", false, "print every breach")
 	locks := flag.Bool("locks", false, "write the list's lock order anew from the code")
+	edges := flag.Bool("edges", false, "print which part imports which part or broker client")
 	flag.Parse()
-	if err := run(*root, *write || *locks, *locks, *verbose); err != nil {
+	if err := run(*root, *write || *locks, *locks, *edges, *verbose); err != nil {
 		fmt.Fprintln(os.Stderr, "daemonshape:", err)
 		os.Exit(1)
 	}
@@ -117,8 +131,8 @@ func (d debt) add(section, entry string, n int) {
 	d[section][entry] += n
 }
 
-func run(root string, write, locks, verbose bool) error {
-	now := debt{}
+func run(root string, write, locks, edges, verbose bool) error {
+	now, imports := debt{}, map[string]bool{}
 	var (
 		used        map[export]bool
 		rootImports map[string]bool
@@ -153,12 +167,13 @@ func run(root string, write, locks, verbose bool) error {
 	results := map[string]debt{}
 	for _, tags := range []string{"", "trading"} {
 		aeg.Go(func() error {
-			b, err := analyse(root, builds[tags], used, rootImports)
+			b, err := analyse(root, builds[tags], used)
 			if err != nil {
 				return fmt.Errorf("build %q: %w", tags, err)
 			}
 			mu.Lock()
 			results[tags] = b
+			maps.Copy(imports, daemonImports(builds[tags]))
 			mu.Unlock()
 			return nil
 		})
@@ -175,6 +190,22 @@ func run(root string, write, locks, verbose bool) error {
 			}
 		}
 	}
+	for part := range rootImports {
+		imports[part+" (tests) -> "+rootName] = true
+	}
+	if edges {
+		for _, e := range slices.Sorted(maps.Keys(imports)) {
+			fmt.Println(e)
+		}
+		return nil
+	}
+	boundary, err := readBoundary(filepath.Join(root, gatePath))
+	if err != nil {
+		return err
+	}
+	if p := importProblems(imports, boundary); len(p) > 0 {
+		return errors.New("\n" + strings.Join(p, "\n") + "\nthe rules: internal-docs/guides/daemon-shape.md")
+	}
 	if c := cyclesIn(now["lock"]); len(c) > 0 {
 		return errors.New("locks are taken in a circle:\n" + strings.Join(c, "\n"))
 	}
@@ -186,7 +217,7 @@ func run(root string, write, locks, verbose bool) error {
 	if err := accepted.apply(now); err != nil {
 		return err
 	}
-	for _, s := range sections[1:] {
+	for _, s := range sections {
 		total := 0
 		for _, n := range now[s] {
 			total += n
@@ -212,11 +243,10 @@ func run(root string, write, locks, verbose bool) error {
 			if p := grown(now, recorded); len(p) > 0 {
 				return errors.New("the list only shrinks:\n" + strings.Join(p, "\n"))
 			}
-			now["edge"] = recorded["edge"]
 		}
 		return writeList(path, now, accepted)
 	}
-	problems := append(grown(now, recorded), stale(now, recorded)...)
+	problems := slices.Concat(leftover(recorded), grown(now, recorded), stale(now, recorded))
 	if len(problems) > 0 {
 		return errors.New("\n" + strings.Join(problems, "\n") + "\nthe rules: internal-docs/guides/daemon-shape.md")
 	}
@@ -273,8 +303,19 @@ func stale(now, recorded debt) []string {
 		}
 		for _, e := range slices.Sorted(maps.Keys(recorded[s])) {
 			if n, r := now[s][e], recorded[s][e]; n < r {
-				p = append(p, fmt.Sprintf("%s: %s is down to %d from %d: shrink the list (edge by hand, lock with -locks, the rest with go -C tools run ./daemonshape -write)", s, e, n, r))
+				p = append(p, fmt.Sprintf("%s: %s is down to %d from %d: shrink the list (lock with -locks, the rest with go -C tools run ./daemonshape -write)", s, e, n, r))
 			}
+		}
+	}
+	return p
+}
+
+// leftover names the retired sections a list still has.
+func leftover(recorded debt) []string {
+	var p []string
+	for _, s := range retired {
+		if len(recorded[s]) > 0 {
+			p = append(p, fmt.Sprintf("the list has no section [%s] any more; drop it with go -C tools run ./daemonshape -write", s))
 		}
 	}
 	return p
@@ -295,16 +336,13 @@ func load(root, tags string) ([]*packages.Package, error) {
 	return pkgs, nil
 }
 
-func analyse(root string, pkgs []*packages.Package, used map[export]bool, rootImports map[string]bool) (debt, error) {
+func analyse(root string, pkgs []*packages.Package, used map[export]bool) (debt, error) {
 	arch, err := os.ReadFile(filepath.Join(root, archPath))
 	if err != nil {
 		return nil, err
 	}
 	d := debt{}
 	surface(pkgs, used, d)
-	for part := range rootImports {
-		d.add("edge", part+" (tests) -> internal/daemon", 1)
-	}
 	graph := newLockGraph()
 	inDaemon := func(p *packages.Package) bool {
 		return p.PkgPath == rootPath || strings.HasPrefix(p.PkgPath, rootPath+"/")
@@ -326,24 +364,10 @@ func analyse(root string, pkgs []*packages.Package, used map[export]bool, rootIm
 	for _, p := range pkgs {
 		rawSaves(p, d)
 		name, part := strings.CutPrefix(p.PkgPath, rootPath+"/")
-		importer := name
-		if !part {
-			importer = strings.TrimPrefix(p.PkgPath, module+"/")
-		}
 		siblingParts := 0
 		for path := range p.Imports {
-			to, isPart := strings.CutPrefix(path, rootPath+"/")
-			client := part && (path == module+"/pkg/ibkr" || path == module+"/pkg/futu")
-			switch {
-			case client:
-				d.add("edge", importer+" -> "+strings.TrimPrefix(path, module+"/"), 1)
-			case path == rootPath && part:
-				d.add("edge", importer+" -> internal/daemon", 1)
-			case isPart && p.PkgPath != rootPath:
-				d.add("edge", importer+" -> "+to, 1)
-				if part {
-					siblingParts++
-				}
+			if part && strings.HasPrefix(path, rootPath+"/") {
+				siblingParts++
 			}
 		}
 		if part && siblingParts > maxPartFanout {
@@ -1103,11 +1127,9 @@ func forwards(p *packages.Package, d debt) {
 const header = `# What internal/daemon still owes the rules in
 # internal-docs/guides/daemon-shape.md, found from the code by
 # tools/daemonshape. Each line is an entry and its count. Everything but
-# [edge] only shrinks: make daemon-shape-check fails on a new or larger entry
+# [lock] only shrinks: make daemon-shape-check fails on a new or larger entry
 # and on one the code no longer needs. Shrink it with:
 #	go -C tools run ./daemonshape -write
-# [edge] is the design: which part may import which other part or a broker
-# client, and who outside the daemon may import a part. Edit it by hand.
 # [lock] is which lock is taken while another is held. A new pair fails until
 # you have read it and run: go -C tools run ./daemonshape -locks
 # [accepted] holds breaches that are right as they are, by hand too:
@@ -1146,7 +1168,7 @@ func readList(path string) (debt, exceptions, error) {
 		}
 		if s, ok := strings.CutPrefix(line, "["); ok {
 			section = strings.TrimSuffix(s, "]")
-			if section != "accepted" && !slices.Contains(sections, section) {
+			if section != "accepted" && !slices.Contains(sections, section) && !slices.Contains(retired, section) {
 				return nil, nil, fmt.Errorf("%s: unknown section %q", path, section)
 			}
 			continue
@@ -1156,7 +1178,7 @@ func readList(path string) (debt, exceptions, error) {
 			var ok, reasoned bool
 			x.section, line, ok = strings.Cut(line, ": ")
 			line, x.reason, reasoned = strings.Cut(line, " # ")
-			if !ok || !reasoned || x.reason == "" || x.section == "edge" || x.section == "lock" || x.section == "total" || !slices.Contains(sections, x.section) {
+			if !ok || !reasoned || x.reason == "" || x.section == "lock" || x.section == "total" || !slices.Contains(sections, x.section) {
 				return nil, nil, fmt.Errorf("%s: accepted entry %q needs a section and a reason", path, sc.Text())
 			}
 		}

@@ -345,11 +345,11 @@ func (g *lockGraph) close() {
 	}
 }
 
-// cycles returns each lock from which its own acquisition can be reached
-// while it is held, with one way round.
-func (g *lockGraph) cycles() []string {
+// circles returns each name that "a -> b" edges lead back to, with one way
+// round and what each step was found by.
+func circles(edges map[string]string) []string {
 	next := map[string][]string{}
-	for _, e := range slices.Sorted(maps.Keys(g.edges)) {
+	for _, e := range slices.Sorted(maps.Keys(edges)) {
 		a, b, _ := strings.Cut(e, " -> ")
 		next[a] = append(next[a], b)
 	}
@@ -384,7 +384,7 @@ func (g *lockGraph) cycles() []string {
 		slices.Reverse(way)
 		var steps []string
 		for i := range len(way) - 1 {
-			steps = append(steps, way[i]+" -> "+way[i+1]+" ("+g.edges[way[i]+" -> "+way[i+1]]+")")
+			steps = append(steps, way[i]+" -> "+way[i+1]+" ("+edges[way[i]+" -> "+way[i+1]]+")")
 		}
 		out = append(out, strings.Join(steps, ", "))
 	}
@@ -393,9 +393,9 @@ func (g *lockGraph) cycles() []string {
 
 // cyclesIn reads the graph of both builds together.
 func cyclesIn(edges map[string]int) []string {
-	g := newLockGraph()
+	found := map[string]string{}
 	for e := range edges {
-		g.edges[e] = "see -v"
+		found[e] = "see -v"
 	}
-	return g.cycles()
+	return circles(found)
 }
