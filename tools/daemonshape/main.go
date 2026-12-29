@@ -17,7 +17,9 @@
 //	            internal/daemon/testdata/broker-boundary.txt names it; that
 //	            file is changed by hand
 //	misplaced   a file of the root holds more than maxFree lines of
-//	            declarations that never reach Server
+//	            declarations that never reach Server, and no declaration of
+//	            it names what the preview, the send or the staging of an
+//	            order is asked with or answers
 //	global      a package variable changes after it is declared
 //	goroutine   a go statement starts work nobody waits for by construction;
 //	            one whose function calls Done on a WaitGroup field is waited
@@ -460,10 +462,57 @@ func decls(p *packages.Package) []decl {
 	return out
 }
 
+// orderSteps are the requests and replies of the steps that put a new order on
+// its way: its preview, its send and its staging. A change and a cancel answer
+// with the order's record, which belongs in a part, so they are not here.
+var orderSteps = []string{
+	"OrderPreviewParams", "OrderPreviewResult",
+	"OrderPlaceParams", "OrderPlaceResult",
+	"OrderStageParams", "OrderStageResult",
+}
+
+// orderTypes are the orderSteps and the types they are made of. A type whose
+// name does not speak of an order, such as the contract, is left out: a quote
+// and a chart name it too.
+func orderTypes(p *packages.Package) map[*types.TypeName]bool {
+	out := map[*types.TypeName]bool{}
+	rpc := p.Imports[module+"/internal/rpc"]
+	if rpc == nil {
+		return out
+	}
+	var collect func(t types.Type)
+	collect = func(t types.Type) {
+		t = types.Unalias(t)
+		if e, ok := t.(interface{ Elem() types.Type }); ok { // pointer, slice, array, map
+			collect(e.Elem())
+			return
+		}
+		n := named(t)
+		if n == nil || out[n] || !strings.Contains(n.Name(), "Order") {
+			return
+		}
+		out[n] = true
+		if s, ok := n.Type().Underlying().(*types.Struct); ok {
+			for f := range s.Fields() {
+				collect(f.Type())
+			}
+		}
+	}
+	for _, name := range orderSteps {
+		if o := rpc.Types.Scope().Lookup(name); o != nil {
+			collect(o.Type())
+		}
+	}
+	return out
+}
+
 // misplaced finds the root's code that never reaches Server, through any
-// chain of declarations, and counts its lines by file.
+// chain of declarations, and counts its lines by file. A file with a
+// declaration that names one of the orderTypes holds a check or a term of an
+// order, which stays in the root beside the send, and is not counted.
 func misplaced(p *packages.Package, d debt) {
 	server := p.Types.Scope().Lookup("Server")
+	order, orderFile := orderTypes(p), map[string]bool{}
 	users := map[types.Object][]int{}
 	all := decls(p)
 	needs := make([]bool, len(all))
@@ -485,7 +534,11 @@ func misplaced(p *packages.Package, d debt) {
 		}
 		ast.Inspect(dd.node, func(n ast.Node) bool {
 			if id, ok := n.(*ast.Ident); ok {
-				if o := p.TypesInfo.Uses[id]; o != nil && o.Pkg() == p.Types {
+				o := p.TypesInfo.Uses[id]
+				if t, ok := o.(*types.TypeName); ok && order[named(t.Type())] {
+					orderFile[where(p, id.Pos())] = true
+				}
+				if o != nil && o.Pkg() == p.Types {
 					if fn, ok := o.(*types.Func); ok {
 						o = fn.Origin()
 					}
@@ -515,7 +568,7 @@ func misplaced(p *packages.Package, d debt) {
 	}
 	for f, n := range free {
 		d.add("total", "lines that need nothing of Server", n)
-		if n > maxFree {
+		if n > maxFree && !orderFile[f] {
 			d.add("misplaced", f, n)
 		}
 	}

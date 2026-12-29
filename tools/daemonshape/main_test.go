@@ -183,6 +183,24 @@ func TestAcceptedCasesHoldTheirBound(t *testing.T) {
 	}
 }
 
+// A long file of the root is an order's file when it names what the steps of an
+// order are asked with or answer, through the types those are made of. The
+// contract alone does not make it one, nor does a file beside it.
+func TestAnOrdersFileMayBeLong(t *testing.T) {
+	put, check := gated(t)
+	const file = "internal/daemon/terms.go"
+	body := "\nfunc terms() []int {\n\treturn []int{\n" + strings.Repeat("\t\t1,\n", maxFree) + "\t}\n}\n"
+	head := "package daemon\n\nimport \"" + module + "/internal/rpc\"\n"
+	put(file, head+"\nfunc refuses(d rpc.OrderDraft) bool { return d.Quantity <= 0 }\n"+body)
+	if err := check(); err != nil {
+		t.Errorf("a file that refuses an order's draft is misplaced: %v", err)
+	}
+	put(file, head+"\nfunc named(c rpc.ContractParams) string { return c.Symbol }\n"+body)
+	if err := check(); err == nil || !strings.Contains(err.Error(), "misplaced: terms.go") {
+		t.Errorf("a file that names only a contract passed: %v", err)
+	}
+}
+
 // A new pair of locks passes as long as the order stays straight; the same two
 // taken the other way round fail, through a call as well.
 func TestALockCircleFails(t *testing.T) {
