@@ -22,6 +22,8 @@ const (
 	NudgeStateKind = "governance_nudges"
 )
 
+var _ = corestore.StoredAs[NudgeStateV1](NudgeStateKind)
+
 const (
 	NudgeStateFile    = "governance-nudges-state.json"
 	NudgeStateVersion = 1
@@ -133,7 +135,7 @@ func (st *NudgeStore) persistLocked() error {
 		st.state = cloneNudgeState(st.committed)
 		return err
 	}
-	saved, err := st.core.CompareAndSwapStateDocument(context.Background(), corestore.StateDocumentCAS{
+	saved, err := st.core.SaveStateDocument(context.Background(), st.now(), corestore.StateDocumentCAS{
 		ScopeKey: stateio.DaemonStateScope, Kind: NudgeStateKind,
 		ExpectedRevision: st.revision, JSON: raw,
 	})

@@ -51,6 +51,8 @@ const (
 	coreTargetDocVer        = 1
 )
 
+var _ = corestore.StoredAs[coreFrozenTarget](stateKindCoreTarget)
+
 // coreSeriesKey keys the core's series by its contract id.
 func coreSeriesKey(conID int) string { return fmt.Sprintf("%s%d", coreSeriesKeyPrefix, conID) }
 
@@ -163,7 +165,7 @@ func (s *Server) freezeCore(ctx context.Context, f *coreFrozenTarget) error {
 	if err != nil {
 		return err
 	}
-	saved, err := s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: coreTargetScope(f.Scope), Kind: stateKindCoreTarget, ExpectedRevision: st.revisions[f.Scope], JSON: raw})
+	saved, err := s.coreStore.SaveStateDocument(ctx, s.nowUTC(), corestore.StateDocumentCAS{ScopeKey: coreTargetScope(f.Scope), Kind: stateKindCoreTarget, ExpectedRevision: st.revisions[f.Scope], JSON: raw})
 	if err != nil {
 		var conflict *corestore.RevisionConflictError
 		if errors.As(err, &conflict) && conflict.Exists {

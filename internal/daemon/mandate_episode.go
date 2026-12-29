@@ -29,6 +29,8 @@ const (
 	mandateEpisodeDocVer    = 1
 )
 
+var _ = corestore.StoredAs[mandateEpisodeDocV1](stateKindMandateEpisode)
+
 type mandateEpisodeDocV1 struct {
 	Version int       `json:"version"`
 	Episode string    `json:"episode"`
@@ -97,7 +99,7 @@ func (s *Server) lastMandateEpisodeLocked(ctx context.Context, open string, now 
 	if err != nil {
 		return clock.doc.Episode, err
 	}
-	saved, err := s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
+	saved, err := s.coreStore.SaveStateDocument(ctx, now, corestore.StateDocumentCAS{
 		ScopeKey: stateio.DaemonStateScope, Kind: stateKindMandateEpisode, ExpectedRevision: clock.revision, JSON: raw,
 	})
 	if err != nil {

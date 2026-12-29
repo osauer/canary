@@ -86,11 +86,9 @@ internal/daemon/accountday/close.go 2
 internal/daemon/accountday/feed.go 2
 internal/daemon/accountday/samples.go 2
 internal/daemon/alertshadow/episode_registry.go 4
-internal/daemon/broker_permissions.go 1
 internal/daemon/cashplan/fees.go 1
 internal/daemon/charthistory/save.go 2
 internal/daemon/closeseries/store.go 2
-internal/daemon/core_resolve.go 1
 internal/daemon/core_store_cutover.go 1
 internal/daemon/earnings/store.go 4
 internal/daemon/edge_authority.go 1
@@ -98,26 +96,20 @@ internal/daemon/edge_forward_tests.go 1
 internal/daemon/edge_levels.go 1
 internal/daemon/edge_session_stamps.go 1
 internal/daemon/flexstatements/check.go 2
-internal/daemon/mandate_episode.go 1
-internal/daemon/mandate_status.go 2
 internal/daemon/marketevents/fee_rate_store.go 1
 internal/daemon/markettape/archive.go 2
 internal/daemon/order_staging_store.go 1
-internal/daemon/policy_files_start.go 3
 internal/daemon/proposal_currency_leveling_bundle.go 1
 internal/daemon/proposal_prepared.go 1
 internal/daemon/proposallog/store.go 3
-internal/daemon/push_delivery_proof.go 1
 internal/daemon/regime_projection_recovery.go 1
 internal/daemon/regimecore/decision_projection.go 2
 internal/daemon/regimecore/snapshot_cache.go 1
 internal/daemon/replay_history.go 1
-internal/daemon/riskcapital/nudge_store.go 1
 internal/daemon/riskcapital/risk_capital_state.go 4
 internal/daemon/setuprecord/coverage.go 1
 internal/daemon/setuprecord/markouts.go 3
 internal/daemon/stateio/stateio.go 1
-internal/daemon/strategy_target.go 1
 
 [forward]
 
@@ -130,8 +122,8 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 23877
-methods of Server and functions that take it 1734
+lines that need nothing of Server 23965
+methods of Server and functions that take it 1736
 
 [accepted]
 goroutine: account_authority.go 1 # one account read at the broker, on a deadline of its own; shutdown must not wait for the broker

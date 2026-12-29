@@ -69,6 +69,41 @@ var saveRules = map[string]saveRule{
 		"trading.order_limits.override_expires_at":        "when a raised order cap ends",
 		"status.trading.order_limits.override_expires_at": "when a raised order cap ends",
 	}},
+	// What IBKR permits the account, by class of instrument. The daemon checks
+	// at each start by a clock it does not store, and the order of two answers
+	// about one class rests on this one.
+	"broker_permissions": {counts: map[string]string{
+		"*.checked_at": "which of two answers about a class is the newer",
+	}},
+	"mandate_breach_episode": {counts: map[string]string{
+		"at": "when the breach began that may hold unattended sending",
+	}},
+	"mandate_status": {counts: map[string]string{
+		"since": "how long the verdict has read as it does",
+	}},
+	// The app reports at each send and receipt, and between them so that the
+	// newest report shows the app is still there.
+	"push_delivery_proof": {counts: map[string]string{
+		"status": "one report as the app made it: which is newer, when the app last spoke and when a phone was last reached",
+	}},
+	"policy_dir_adoption": {counts: map[string]string{
+		"*.at": "when an old policy file was settled, once for each file",
+	}},
+	"mandate_defaults": {counts: map[string]string{
+		"*": "when a file had a batch of defaults; one without a time is written again",
+	}},
+	"core_contract": {counts: map[string]string{
+		"at": "when IBKR first named this line; it is saved with a new line only",
+	}},
+	"core_target": {counts: map[string]string{
+		"frozen_at":      "when the month was decided; sent orders are looked for from then on",
+		"row.decided_at": "when the month's row was recorded",
+	}},
+	"governance_nudges": {counts: map[string]string{
+		"shadow.occurred_at":               "when the episode began that a notice names",
+		"confirmed_coverage.coverage_from": "from when on new account flows are told",
+		"confirmed_events.*.occurred_at":   "when a flow was confirmed",
+	}},
 	// The writer (regimecore) still makes the raw call.
 	"regime_snapshot.current.v1": {everyCall: "the stored time says how fresh the regime is, and each revision is one publication that its projections are bound to"},
 }

@@ -32,6 +32,11 @@ const (
 	stateKindMandateDefaults   = "mandate_defaults"
 )
 
+var (
+	_ = corestore.StoredAs[map[string]policyfiles.DirSettlement](stateKindPolicyDirAdoption)
+	_ = corestore.StoredAs[map[string]time.Time](stateKindMandateDefaults)
+)
+
 // ensurePolicyFilesOnStart runs the ensure step once per daemon start, logs
 // every action, and makes the file managers reread what it wrote. It writes
 // missing files and applies each existing file's migration after a backup, so
@@ -190,7 +195,7 @@ func (s *Server) carryMandateDefaults(ctx context.Context, oldPath, newPath stri
 	}
 	raw, err := json.Marshal(records)
 	if err == nil {
-		_, err = s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateKindMandateDefaults, ExpectedRevision: revision, JSON: raw})
+		_, err = s.coreStore.SaveStateDocument(ctx, s.nowUTC(), corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateKindMandateDefaults, ExpectedRevision: revision, JSON: raw})
 	}
 	if err != nil {
 		s.warnf("carry mandate defaults record: %v", err)
@@ -227,7 +232,7 @@ func (s *Server) adoptLegacyPolicyFilesOnStart(set policyfiles.FileSet) {
 	maps.Copy(settled, outcomes)
 	raw, err := json.Marshal(settled)
 	if err == nil {
-		_, err = s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateKindPolicyDirAdoption, ExpectedRevision: revision, JSON: raw})
+		_, err = s.coreStore.SaveStateDocument(ctx, s.nowUTC(), corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateKindPolicyDirAdoption, ExpectedRevision: revision, JSON: raw})
 	}
 	if err != nil {
 		s.warnf("policy directory record not written; the old policy files will be looked at again at the next start: %v", err)
@@ -331,7 +336,7 @@ func (s *Server) recordMandateDefaults(path string, actions []policyfiles.FileAc
 	}
 	raw, err := json.Marshal(records)
 	if err == nil {
-		_, err = s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateKindMandateDefaults, ExpectedRevision: revision, JSON: raw})
+		_, err = s.coreStore.SaveStateDocument(ctx, s.nowUTC(), corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateKindMandateDefaults, ExpectedRevision: revision, JSON: raw})
 	}
 	if err != nil {
 		s.warnf("record mandate defaults: %v", err)

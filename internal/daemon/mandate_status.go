@@ -27,6 +27,8 @@ const (
 	mandateStatusDocVer    = 1
 )
 
+var _ = corestore.StoredAs[mandateStatusDocV1](stateKindMandateStatus)
+
 type mandateStatusDocV1 struct {
 	Version int       `json:"version"`
 	Status  string    `json:"status"`
@@ -84,14 +86,14 @@ func (s *Server) mandateStatusSince(ctx context.Context, status string, at time.
 		raw, err := json.Marshal(clock.doc)
 		if err == nil {
 			var saved corestore.StateDocument
-			saved, err = s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
+			saved, err = s.coreStore.SaveStateDocument(ctx, at, corestore.StateDocumentCAS{
 				ScopeKey: stateio.DaemonStateScope, Kind: stateKindMandateStatus, ExpectedRevision: clock.revision, JSON: raw,
 			})
 			if conflict, ok := errors.AsType[*corestore.RevisionConflictError](err); ok {
 				// Another writer moved the document; take its revision and
 				// write again once, keeping what this evaluation read.
 				clock.revision = conflict.Actual
-				saved, err = s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
+				saved, err = s.coreStore.SaveStateDocument(ctx, at, corestore.StateDocumentCAS{
 					ScopeKey: stateio.DaemonStateScope, Kind: stateKindMandateStatus, ExpectedRevision: clock.revision, JSON: raw,
 				})
 			}

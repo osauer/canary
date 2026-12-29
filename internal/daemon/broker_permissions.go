@@ -45,6 +45,8 @@ const (
 	brokerPermissionCheckOrderRef = "canary-permission-check"
 )
 
+var _ = corestore.StoredAs[map[string]brokerPermissionRecord](brokerPermissionsKind)
+
 type brokerPermissionRecord struct {
 	State     string    `json:"state"`
 	CheckedAt time.Time `json:"checked_at"`
@@ -183,7 +185,7 @@ func (p *brokerPermissionStore) observe(ctx context.Context, scope stateio.Broke
 		if err != nil {
 			return err
 		}
-		doc, err := p.core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: brokerPermissionsKind, ExpectedRevision: p.revision, JSON: raw})
+		doc, err := p.core.SaveStateDocument(ctx, at, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: brokerPermissionsKind, ExpectedRevision: p.revision, JSON: raw})
 		if err == nil {
 			p.revision = doc.Revision
 			return nil

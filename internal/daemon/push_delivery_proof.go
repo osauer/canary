@@ -19,6 +19,8 @@ import (
 
 const pushDeliveryProofStateKind = "push_delivery_proof"
 
+var _ = corestore.StoredAs[pushDeliveryProofDocument](pushDeliveryProofStateKind)
+
 type pushDeliveryProofDocument struct {
 	Version int                     `json:"version"`
 	Status  *rpc.PushDeliveryStatus `json:"status,omitempty"`
@@ -106,7 +108,7 @@ func (a *pushDeliveryProofAuthority) record(ctx context.Context, proof rpc.PushD
 		if err != nil {
 			return rpc.AlertDeliveryProofResult{}, fmt.Errorf("encode push delivery proof: %w", err)
 		}
-		saved, err := a.core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
+		saved, err := a.core.SaveStateDocument(ctx, now, corestore.StateDocumentCAS{
 			ScopeKey: stateio.DaemonStateScope, Kind: pushDeliveryProofStateKind, ExpectedRevision: a.revision, JSON: raw,
 		})
 		if err != nil {

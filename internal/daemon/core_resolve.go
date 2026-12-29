@@ -53,6 +53,8 @@ const (
 	coreContractDocVer    = 1
 )
 
+var _ = corestore.StoredAs[strategymonth.Line](stateKindCoreContract)
+
 // coreResolveVenues are the venues `canary core resolve` asks the rule's
 // own symbol on, beside the ISIN: Xetra (IBIS), Xetra's second segment
 // (IBIS2) and SMART with Xetra as the primary exchange, where the owner
@@ -396,7 +398,7 @@ func (s *Server) rememberCore(ctx context.Context, k *strategymonth.Line) error 
 	if err != nil {
 		return err
 	}
-	doc, err := s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: coreUsedScope(k.ISIN, k.Currency), Kind: stateKindCoreContract, ExpectedRevision: st.usedRevisions[key], JSON: raw})
+	doc, err := s.coreStore.SaveStateDocument(ctx, s.nowUTC(), corestore.StateDocumentCAS{ScopeKey: coreUsedScope(k.ISIN, k.Currency), Kind: stateKindCoreContract, ExpectedRevision: st.usedRevisions[key], JSON: raw})
 	if err != nil {
 		var conflict *corestore.RevisionConflictError
 		if errors.As(err, &conflict) && conflict.Exists {
