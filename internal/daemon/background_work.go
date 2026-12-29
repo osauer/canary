@@ -5,6 +5,8 @@ package daemon
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 )
@@ -77,4 +79,65 @@ func (w *backgroundWork) stopAndWait() {
 	}
 	w.mu.Unlock()
 	w.wg.Wait()
+}
+
+// runningRequests counts the requests being answered, so a stop can wait for
+// what they still have to record before daemon.db closes under them: the
+// outcome of an order whose frame has left, above all. It counts every
+// request but the streams, not a list of those that write orders, which a new
+// method could be missing from. The zero value is ready.
+type runningRequests struct {
+	mu      sync.Mutex
+	stopped bool
+	until   time.Time // when the stop gives up waiting
+	methods map[string]int
+	done    chan struct{} // closed once stopped and none is left
+}
+
+// begin admits a request, or reports false once the daemon is stopping: a
+// client whose connection is still open gets no answer from a closed store.
+func (r *runningRequests) begin(method string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.stopped {
+		return false
+	}
+	if r.methods == nil {
+		r.methods = map[string]int{}
+	}
+	r.methods[method]++
+	return true
+}
+
+func (r *runningRequests) end(method string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.methods[method]--; r.methods[method] == 0 {
+		delete(r.methods, method)
+	}
+	if r.stopped && len(r.methods) == 0 {
+		close(r.done)
+	}
+}
+
+// stopAndWait admits no further request and returns when none is left, or the
+// methods still running when limit has passed since the first call.
+func (r *runningRequests) stopAndWait(limit time.Duration) (left []string) {
+	r.mu.Lock()
+	if !r.stopped {
+		r.stopped, r.until, r.done = true, time.Now().Add(limit), make(chan struct{})
+		if len(r.methods) == 0 {
+			close(r.done)
+		}
+	}
+	done, wait := r.done, time.Until(r.until)
+	r.mu.Unlock()
+	select {
+	case <-done:
+		return nil
+	case <-time.After(wait):
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Sorted(maps.Keys(r.methods))
 }

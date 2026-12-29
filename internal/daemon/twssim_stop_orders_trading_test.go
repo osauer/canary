@@ -231,3 +231,46 @@ func TestSimulatedTWSUnsentWithdrawalIsNeverCalledWithdrawn(t *testing.T) {
 		t.Fatalf("the refused withdrawal is logged %d times, want once", n)
 	}
 }
+
+// An order is on its way to the broker as the daemon is stopped. The stop
+// waits until its outcome is recorded: the order fills while the daemon is
+// down, and the next daemon knows it was sent.
+func TestSimulatedTWSStopWaitsForAnOrderRequest(t *testing.T) {
+	d := startStopDesk(t)
+	preview, rerr := d.preview(synaAdd)
+	if rerr != nil {
+		t.Fatalf("add.preview: %+v", rerr)
+	}
+	d.sim.ArmFault(twssim.Fault{Kind: twssim.FaultSilent})
+	srv := d.srv
+	stopped := make(chan (<-chan struct{}), 1)
+	srv.testSeams.orderWriteBeforeBrokerSend = func() {
+		c := srv.gatewayConnectorForTest()
+		session, _ := c.CaptureSession()
+		// Set once the write is bound to the real session.
+		srv.testSeams.orderPlaceBroker = func(ctx context.Context, contract *ibkrlib.Contract, order *ibkrlib.RawOrder) error {
+			err := c.SubmitOrderForSessionGuarded(ctx, session, contract, order, nil)
+			stopped <- d.beginStop()
+			time.Sleep(time.Second)
+			return err
+		}
+	}
+	res, rerr := dispatchJSON[rpc.OrderPlaceResult](t, srv, rpc.MethodOrderPlace, rpc.OrderPlaceParams{PreviewToken: preview.PreviewToken, AcceptAddWarnings: true, Origin: rpc.OrderOriginAgent})
+	select {
+	case done := <-stopped:
+		<-done
+	default:
+		t.Fatalf("the order was not sent: %+v", rerr)
+	}
+	orders := d.realPlaces()
+	if len(orders) != 1 {
+		t.Fatalf("%d orders sent, want one", len(orders))
+	}
+	if err := d.sim.Fill(orders[0].OrderID, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	d.start(t, d.sim)
+	if n := d.journaled(orders[0].OrderRef, orderbook.OrderJournalEventSendCompleted); n != 1 || rerr != nil || !res.Accepted {
+		t.Fatalf("the send's outcome is recorded %d times, the request answered %+v: %s", n, rerr, orderLine(d.status(orders[0].OrderRef).Order))
+	}
+}

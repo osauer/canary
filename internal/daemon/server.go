@@ -90,7 +90,9 @@ type Server struct {
 	// closeCoreStore closes SQLite.
 	bgWG sync.WaitGroup
 	// background owns the jobs that requests and loops start and leave behind.
-	background  backgroundWork
+	background backgroundWork
+	// requests are the requests being answered, which a stop waits for.
+	requests    runningRequests
 	idleTimer   *time.Timer
 	idleStop    chan struct{}
 	activeConns int
@@ -519,6 +521,11 @@ func (s *Server) closeListener() {
 	}
 }
 
+// requestStopGrace is how long a stop waits for the requests being answered.
+// With entryWithdrawalStopGrace and the 3 s of saveUnsavedState the waits of
+// Stop add up to 8 s of the 10 s the process gives its teardown.
+const requestStopGrace = 2 * time.Second
+
 // Stop closes the listener and IBKR connection. Safe to call multiple times.
 // A Server that never reached openSocket (e.g. lock contention exit) must
 // not touch the socket file — that would unlink the active peer's socket
@@ -560,6 +567,11 @@ func (s *Server) Stop() {
 
 	s.stopConnector()
 	s.stopBreadthConnector()
+	// The listener is closed and the broker sockets are gone, so a request
+	// still running can send nothing more: it has its outcome to record.
+	if left := s.requests.stopAndWait(requestStopGrace); len(left) > 0 {
+		s.warnf("requests still running after %s: %s; the store closes now, and an order one of them sent is reconciled as of unknown outcome", requestStopGrace, strings.Join(left, ", "))
+	}
 	s.setups.setupCoverage.Drain(s.setupCoverageStore(), s.setupCoverageLog())
 	if err := s.closeCoreStore(); err != nil {
 		s.warnf("close daemon authority: %v", err)

@@ -229,6 +229,11 @@ func (s *Server) dispatch(ctx context.Context, req *rpc.Request, enc *json.Encod
 		writeError(enc, req.ID, rpc.CodeUnknownMethod, "unknown method: "+req.Method)
 		return false
 	}
+	if !s.requests.begin(req.Method) {
+		writeError(enc, req.ID, rpc.CodeInternal, "the daemon is stopping; nothing was done")
+		return true
+	}
+	defer s.requests.end(req.Method)
 	s.unary(req, enc, func() (any, error) { return route.call(ctx, req) })
 	return false
 }
