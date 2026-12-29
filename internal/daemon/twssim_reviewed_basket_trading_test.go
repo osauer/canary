@@ -39,6 +39,11 @@ func (d *simDesk) submitReviewed(ref string, legs ...rpc.TradeProposalReduceLeg)
 	if rerr != nil {
 		d.t.Fatalf("basket submit: %+v", rerr)
 	}
+	for _, leg := range res.Legs {
+		if leg.Placed {
+			d.settleOnTheWire(leg.OrderRef)
+		}
+	}
 	return res
 }
 
