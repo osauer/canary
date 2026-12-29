@@ -22,7 +22,24 @@
 //
 // The call graph is VTA over CHA (golang.org/x/tools/go/callgraph/vta), built
 // for both product builds, default and -tags trading; a route counts when it
-// reaches a direct read in either. Run from tools/:
+// reaches a direct read in either.
+//
+// A function value counts for the function that makes it, whether or not it is
+// ever called. So a job handed to a shared runner counts for the route that
+// hands it over, through any number of helpers that pass it on, and not for
+// the runner's other callers. A job that may have been made elsewhere (loaded
+// from a field or a global, returned by a call, kept by another route) counts
+// for the route that runs it.
+//
+// The search errs towards a finding where it cannot tell values apart: a
+// runner that is handed one job from elsewhere, or is itself called through a
+// value or an interface, is taken to run every job that anyone hands it; an
+// interface call reaches every type the call graph allows; and a branch that
+// never runs counts. It misses a function that was made outside the route and
+// that only the standard library or another module calls, such as a field
+// passed to sync.WaitGroup.Go, and anything called through reflection.
+//
+// Run from tools/:
 //
 //	go run ./brokerreach          check the code against the recorded list
 //	go run ./brokerreach -write   rewrite the list from the code
@@ -46,7 +63,6 @@ import (
 	"sync"
 
 	"golang.org/x/sync/errgroup"
-	"golang.org/x/tools/go/callgraph"
 	"golang.org/x/tools/go/callgraph/cha"
 	"golang.org/x/tools/go/callgraph/vta"
 	"golang.org/x/tools/go/packages"
@@ -265,11 +281,12 @@ func analyse(root, tags string) (*found, error) {
 	if err != nil {
 		return nil, err
 	}
+	origins := newOrigins()
 	for method, r := range routes {
 		if slices.Contains(writeCapabilities, r.capability) {
 			continue
 		}
-		for _, fn := range reachable(graph, r.roots, stops) {
+		for _, fn := range reachable(graph, origins, r.roots, stops) {
 			if reads[fn] {
 				res.routes[method] = append(res.routes[method], fn.RelString(daemon.Pkg))
 			}
@@ -305,101 +322,7 @@ func directRead(instr ssa.Instruction, gateway *ssa.Function, server types.Type)
 	return false, false
 }
 
-// reachable lists the functions the roots can reach, not following calls out
-// of a stop: the seam and the table builders.
-func reachable(graph *callgraph.Graph, roots []*ssa.Function, stops map[*ssa.Function]bool) []*ssa.Function {
-	seen := map[*ssa.Function]bool{}
-	queue := slices.Clone(roots)
-	var out []*ssa.Function
-	for len(queue) > 0 {
-		fn := queue[0]
-		queue = queue[1:]
-		if seen[fn] {
-			continue
-		}
-		seen[fn] = true
-		out = append(out, fn)
-		if stops[fn] {
-			continue
-		}
-		// A closure made here may run wherever it is passed.
-		queue = append(queue, fn.AnonFuncs...)
-		queue = append(queue, funcValues(fn)...)
-		if node := graph.Nodes[fn]; node != nil {
-			for _, e := range node.Out {
-				if wireGuardCall(e.Site) {
-					continue
-				}
-				if !inModule(e.Callee.Func) {
-					continue
-				}
-				queue = append(queue, e.Callee.Func)
-			}
-		}
-	}
-	return out
-}
-
 const modulePath = "github.com/osauer/canary/v5"
-
-// wireGuardSend and wireGuardParam name the connector's send and its guard
-// parameter: the order-write path installs a wire guard there
-// ((*Server).brokerWireGuard), and every other send passes nil. The call
-// graph does not tell the sends apart, so calling the guard would join every
-// route that sends a frame to the write path's reads. The guard is the write
-// path's callback, which writeCapabilities already leave out, so the walk does
-// not follow that one call.
-const (
-	wireGuardSend  = "(*Connection).writeBoundSendLocked"
-	wireGuardParam = "guard"
-)
-
-// wireGuardCall reports a call of the send's guard parameter, directly or
-// from a closure inside the send.
-func wireGuardCall(site ssa.CallInstruction) bool {
-	if site == nil || site.Common().IsInvoke() {
-		return false
-	}
-	var owner *ssa.Function
-	value := site.Common().Value
-	// A parameter a closure captures is loaded through its cell.
-	if load, ok := value.(*ssa.UnOp); ok && load.Op == token.MUL {
-		value = load.X
-	}
-	switch v := value.(type) {
-	case *ssa.Parameter:
-		if v.Name() != wireGuardParam {
-			return false
-		}
-		owner = v.Parent()
-	case *ssa.FreeVar:
-		if v.Name() != wireGuardParam {
-			return false
-		}
-		owner = v.Parent()
-	case *ssa.Alloc:
-		if v.Comment != wireGuardParam {
-			return false
-		}
-		owner = v.Parent()
-	default:
-		return false
-	}
-	for owner != nil && owner.Parent() != nil {
-		owner = owner.Parent()
-	}
-	if owner == nil || owner.Pkg == nil || owner.Pkg.Pkg.Path() != modulePath+"/pkg/ibkr" || owner.RelString(owner.Pkg.Pkg) != wireGuardSend {
-		return false
-	}
-	// The parameter must be the send's own guard, not a same-named value of
-	// another function.
-	for _, p := range owner.Params {
-		if p.Name() == wireGuardParam {
-			return true
-		}
-	}
-	return false
-}
 
 // inModule reports whether fn is Canary's own code, or a wrapper the compiler
 // made for it. The walk does not enter the standard library or other modules:

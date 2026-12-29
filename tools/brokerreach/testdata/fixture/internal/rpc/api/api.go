@@ -16,4 +16,13 @@ var (
 	Order    = Define[struct{}, int]("order")
 	Lookup   = Define[struct{}, int]("lookup")
 	Send     = Define[struct{}, int]("send")
+
+	RunRead    = Define[struct{}, int]("run.read")
+	RunClean   = Define[struct{}, int]("run.clean")
+	RelayRead  = Define[struct{}, int]("relay.read")
+	RelayClean = Define[struct{}, int]("relay.clean")
+	Hook       = Define[struct{}, int]("hook")
+	Later      = Define[struct{}, int]("later")
+	Flush      = Define[struct{}, int]("flush")
+	Nested     = Define[struct{}, int]("nested")
 )

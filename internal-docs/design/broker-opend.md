@@ -73,6 +73,7 @@ check like this:
 - A listed route is not served on OpenD unless
   `TestDirectIBKRReadsAreNotServedOnOpenD` names it a dual path.
 - `make broker-reach-check` fails both ways.
+  The comment of `tools/brokerreach` says what it can and cannot see.
 - No new process-wide broker switch (`s.opend != nil`) is added.
 
 Scoped state is keyed by `brokerStateScope{Kind, Account, Mode}`. The key

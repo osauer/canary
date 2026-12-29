@@ -4,6 +4,7 @@ package daemon
 
 import (
 	"slices"
+	"sync"
 
 	"github.com/osauer/canary/v5/internal/rpc/api"
 	"github.com/osauer/canary/v5/pkg/ibkr"
@@ -18,7 +19,40 @@ type conn struct {
 type Server struct {
 	connector *conn
 	opend     *int
+	work      work
+	hook      func() // set by New
+	nested    func() // set by New
+	pending   func() // set by later
 }
+
+// New sets the function fields: no handler makes these values.
+func New() *Server {
+	s := &Server{}
+	s.hook = func() { _ = s.connector }
+	read := func() { _ = s.connector }
+	s.nested = func() { func() { read() }() }
+	return s
+}
+
+// work is a shared runner, as the daemon's background work is: it calls the
+// job it is handed inside a closure of its own.
+type work struct{ wg sync.WaitGroup }
+
+func (w *work) start(job func()) {
+	w.wg.Go(func() {
+		defer w.wg.Wait()
+		job()
+	})
+}
+
+// relay hands its own parameter on to the runner.
+func (w *work) relay(job func()) { w.start(job) }
+
+// runHook is a second runner, which only handleHook uses.
+func runHook(job func()) { job() }
+
+// later keeps a closure over its parameter for another route to run.
+func (s *Server) later(job func()) { s.pending = func() { job() } }
 
 type route struct {
 	call       func() (any, error)
@@ -38,7 +72,67 @@ func (s *Server) routeTable() map[string]route {
 		api.Order.Name:    serve(api.Order, "orders", s.handleOrder),
 		api.Lookup.Name:   serve(api.Lookup, "status", s.handleLookup),
 		api.Send.Name:     serve(api.Send, "positions", s.handleSend),
+
+		api.RunRead.Name:    serve(api.RunRead, "positions", s.handleRunRead),
+		api.RunClean.Name:   serve(api.RunClean, "positions", s.handleRunClean),
+		api.RelayRead.Name:  serve(api.RelayRead, "positions", s.handleRelayRead),
+		api.RelayClean.Name: serve(api.RelayClean, "positions", s.handleRelayClean),
+		api.Hook.Name:       serve(api.Hook, "positions", s.handleHook),
+		api.Later.Name:      serve(api.Later, "positions", s.handleLater),
+		api.Flush.Name:      serve(api.Flush, "positions", s.handleFlush),
+		api.Nested.Name:     serve(api.Nested, "positions", s.handleNested),
 	}
+}
+
+// Four routes share one runner. Two hand it a job that reads the connector,
+// two a job that does not.
+func (s *Server) handleRunRead() (int, error) {
+	s.work.start(func() { _ = s.connector })
+	return 1, nil
+}
+
+func (s *Server) handleRunClean() (int, error) {
+	s.work.start(func() {})
+	return 1, nil
+}
+
+func (s *Server) handleRelayRead() (int, error) {
+	s.work.relay(s.readJob)
+	return 1, nil
+}
+
+func (s *Server) handleRelayClean() (int, error) {
+	s.work.relay(s.cleanJob)
+	return 1, nil
+}
+
+func (s *Server) readJob() { _ = s.connector }
+
+func (s *Server) cleanJob() {}
+
+// handleHook hands a runner a job it did not make.
+func (s *Server) handleHook() (int, error) {
+	runHook(s.hook)
+	return 1, nil
+}
+
+// handleLater leaves a job behind that handleFlush runs.
+func (s *Server) handleLater() (int, error) {
+	s.later(s.readJob)
+	return 1, nil
+}
+
+func (s *Server) handleFlush() (int, error) {
+	if s.pending != nil {
+		s.pending()
+	}
+	return 1, nil
+}
+
+// handleNested runs a closure whose own callback was made by New.
+func (s *Server) handleNested() (int, error) {
+	s.nested()
+	return 1, nil
 }
 
 // handleLookup builds the route table, as the coverage lookup does, and runs

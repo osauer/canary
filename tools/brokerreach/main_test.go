@@ -16,7 +16,10 @@ import (
 // connector. Only a read outside the seam counts, a callback's included; the
 // order-write route is not counted, and building the route table reaches no
 // handler. A route that sends a frame through the seam does not reach the
-// order-write path's wire guard, which the connector's send calls.
+// order-write path's wire guard, which the connector's send calls. A job
+// handed to a shared runner counts for the route that hands it over and not
+// for the runner's other callers, and a job that comes from elsewhere (a field
+// set by the constructor or by another route) counts for the route that runs it.
 func TestAnalyseFindsReadsOutsideTheSeam(t *testing.T) {
 	got, err := analyse(filepath.Join("testdata", "fixture"), "")
 	if err != nil {
@@ -25,13 +28,21 @@ func TestAnalyseFindsReadsOutsideTheSeam(t *testing.T) {
 	want := map[string][]string{
 		"direct":   {"(*Server).handleDirect"},
 		"callback": {"(*Server).handleCallback$1"},
+
+		"run.read":   {"(*Server).handleRunRead$1"},
+		"relay.read": {"(*Server).readJob"},
+		"hook":       {"New$1"},
+		"later":      {"(*Server).readJob"},
+		"flush":      {"(*Server).readJob"},
+		"nested":     {"New$2"},
 	}
 	if !maps.EqualFunc(got.routes, want, slices.Equal) {
 		t.Errorf("routes = %v, want %v", got.routes, want)
 	}
 	// handleDirect, handleCallback$1, handleOrder and its guard read outside
-	// the seam; the seam's own gatewayConnector call counts in calls only.
-	if len(got.sites) != 4 || got.calls != 4 {
+	// the seam, as do handleRunRead$1, readJob and New's two closures; the
+	// seam's own gatewayConnector call counts in calls only.
+	if len(got.sites) != 8 || got.calls != 4 {
 		t.Errorf("sites = %v, calls = %d", got.sites, got.calls)
 	}
 }
