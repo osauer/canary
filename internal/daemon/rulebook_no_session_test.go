@@ -54,3 +54,44 @@ func TestARulebookResultWithoutASessionOutlastsReconnects(t *testing.T) {
 		})
 	}
 }
+
+// An order frame leaves the Rulebook's alerts on the result they have, because
+// no rule reads an order. A changed or withdrawn book, a new session, a result
+// past its age and another account do not. A preview is stricter: it is judged
+// anew after an order frame.
+func TestTheRulebooksAlertsOutlastAnOrderFrame(t *testing.T) {
+	scope := stateio.BrokerScope{Account: "U_SYNTHETIC", Mode: rpc.AccountModeLive}
+	now := time.Date(2026, 8, 12, 15, 0, 0, 0, time.UTC)
+	judged := rulebookCacheBinding{scope: scope, connector: &ibkrlib.Connector{}, connectorEpoch: 9, brokerCaptured: true,
+		broker: ibkrlib.BrokerEvidenceBinding{OrderLifecycleGeneration: 4, PortfolioProjectionGeneration: 2}}
+	for name, tc := range map[string]struct {
+		change          func(*rulebookCacheBinding)
+		age             time.Duration
+		alerts, preview bool
+	}{
+		"nothing happened": {func(*rulebookCacheBinding) {}, 30 * time.Second, true, true},
+		"an order frame":   {func(b *rulebookCacheBinding) { b.broker.OrderLifecycleGeneration++ }, 30 * time.Second, true, false},
+		"an order frame, and the result is too old": {func(b *rulebookCacheBinding) { b.broker.OrderLifecycleGeneration++ }, rulesPreviewTTL + time.Second, false, false},
+		"the book changed": {func(b *rulebookCacheBinding) {
+			b.broker.OrderLifecycleGeneration++
+			b.broker.PortfolioProjectionGeneration++
+		}, 30 * time.Second, false, false},
+		"the session was replaced": {func(b *rulebookCacheBinding) { b.connector, b.connectorEpoch = &ibkrlib.Connector{}, 10 }, 30 * time.Second, false, false},
+		"the session ended":        {func(b *rulebookCacheBinding) { *b = rulebookCacheBinding{scope: scope, connectorEpoch: 10} }, 30 * time.Second, false, false},
+		"another account":          {func(b *rulebookCacheBinding) { b.scope.Account = "U_OTHER" }, 30 * time.Second, false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := &Server{}
+			fingerprint := rpc.Fingerprint{Version: rpc.RulebookPolicyFingerprintVersion, Key: s.rulebookPolicy().FingerprintKey()}
+			s.cacheRulebookResultStable(&rpc.RulesResult{Status: "ok", PolicyFingerprint: &fingerprint}, judged, now)
+			current := judged
+			tc.change(&current)
+			if _, ok := s.cachedRulebookResultWhere(sameRulebookBook, current, rulesPreviewTTL, now.Add(tc.age)); ok != tc.alerts {
+				t.Errorf("served to the alerts %v, want %v", ok, tc.alerts)
+			}
+			if _, ok := s.cachedRulebookResult(current, rulesPreviewTTL, now.Add(tc.age)); ok != tc.preview {
+				t.Errorf("served to a preview %v, want %v", ok, tc.preview)
+			}
+		})
+	}
+}

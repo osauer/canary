@@ -82,7 +82,22 @@ func sameRulebookBinding(a, b rulebookCacheBinding) bool {
 	return !a.brokerCaptured || a.connector == b.connector && a.connectorEpoch == b.connectorEpoch && a.broker == b.broker
 }
 
+// sameRulebookBook is sameRulebookBinding without the order frames. No rule
+// reads an order, so a frame about one takes nothing from a verdict: it says
+// only that a newer judgement could be had.
+func sameRulebookBook(a, b rulebookCacheBinding) bool {
+	a.broker.OrderLifecycleGeneration = b.broker.OrderLifecycleGeneration
+	return sameRulebookBinding(a, b)
+}
+
 func (s *Server) cachedRulebookResult(binding rulebookCacheBinding, maxAge time.Duration, now time.Time) (*rpc.RulesResult, bool) {
+	return s.cachedRulebookResultWhere(sameRulebookBinding, binding, maxAge, now)
+}
+
+// cachedRulebookResultWhere serves the last result while it is young enough,
+// judged under the policy in force, and on evidence that same holds equal to
+// binding's.
+func (s *Server) cachedRulebookResultWhere(same func(a, b rulebookCacheBinding) bool, binding rulebookCacheBinding, maxAge time.Duration, now time.Time) (*rpc.RulesResult, bool) {
 	if s == nil || maxAge <= 0 || !brokerScopeConcrete(binding.scope) {
 		return nil, false
 	}
@@ -94,7 +109,7 @@ func (s *Server) cachedRulebookResult(binding rulebookCacheBinding, maxAge time.
 	}
 	s.rules.rulesMu.Unlock()
 	now = now.UTC()
-	if cached == nil || at.IsZero() || at.After(now) || now.Sub(at.UTC()) > maxAge || !sameRulebookBinding(binding, cachedBinding) {
+	if cached == nil || at.IsZero() || at.After(now) || now.Sub(at.UTC()) > maxAge || !same(binding, cachedBinding) {
 		return nil, false
 	}
 	// A verdict computed under a superseded policy is not served: the owner's

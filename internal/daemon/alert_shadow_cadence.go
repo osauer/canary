@@ -165,7 +165,11 @@ func (s *Server) observeNudgesAlertShadowHeartbeatWith(ctx context.Context, comp
 
 // The 30-second heartbeat is projection-only. It never issues account,
 // positions, quote, Greeks, earnings, or regime reads; it projects the latest
-// scope/generation-bound canonical result or an explicit uncovered result.
+// canonical result judged on the current session and book, or an explicit
+// uncovered result. A lost session, a changed or withdrawn book, a changed
+// policy and a result past its age uncover at once. An order frame does not:
+// the broker repeats them, and the daemon's own read of the open orders brings
+// them, while no verdict rests on one.
 func (s *Server) runAlertShadowRulebookLoop(ctx context.Context) {
 	ticker := time.NewTicker(alertShadowObservationEvery)
 	defer ticker.Stop()
@@ -182,7 +186,7 @@ func (s *Server) runAlertShadowRulebookLoop(ctx context.Context) {
 func (s *Server) observeRulebookAlertShadowHeartbeat(ctx context.Context) {
 	s.observeRulebookAlertShadowHeartbeatWith(ctx, func(context.Context, bool, bool) (*rpc.RulesResult, bool) {
 		binding := s.currentRulebookBinding()
-		if cached, ok := s.cachedRulebookResult(binding, rulesPreviewTTL, s.orderNow().UTC()); ok {
+		if cached, ok := s.cachedRulebookResultWhere(sameRulebookBook, binding, rulesPreviewTTL, s.orderNow().UTC()); ok {
 			return cached, true
 		}
 		return s.rulebookUnavailableResult("canonical_cache_missing_or_stale"), true

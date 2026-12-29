@@ -253,6 +253,11 @@ pass.
 - Only a current, complete result bound to the account and positions can
   clear an episode. It must carry exactly the 20 rule ids and the five health
   sources.
+- Between two evaluations the alerts keep the last result for at most 75
+  seconds. A lost session, a changed or withdrawn book or a changed policy
+  uncovers them at the next 30-second heartbeat. An order frame does not: no
+  rule reads an order, and the daemon's own read of the open orders brings
+  some every minute. An order preview is still judged anew after one.
 - On rules 6-8, `not_evaluated` clears an episode only when every exempt
   symbol has matching current typed authority in the same result. The other
   accepted reasons are off-session tape (rules 9, 10), no long book (12) and
