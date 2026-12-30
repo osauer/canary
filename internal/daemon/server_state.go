@@ -428,9 +428,13 @@ type brokerWriteRuntime struct {
 	// daemon-owner-queued origin.
 	queuedGrant atomic.Pointer[queuedWriteGrant]
 	// protectiveStopGuardGrant names the one order the protective stop guard
-	// is cancelling or shrinking right now, under brokerWriteMu; it lets the
-	// write gate accept the daemon-protective-guard origin for that order.
+	// is cancelling or shrinking right now, or the one stop that is being put
+	// back, under brokerWriteMu; it lets the write gate accept the
+	// daemon-protective-guard origin for that order.
 	protectiveStopGuardGrant atomic.Pointer[protectiveStopGuardWriteGrant]
+	// stopRestoresHeld keeps a stop changed for a basket leg away while the leg
+	// may still have another turn; used under brokerWriteMu.
+	stopRestoresHeld bool
 	// protectiveStopGuardMu guards protectiveStopGuard, the guard's settle
 	// clock and once-per-reason log memory.
 	protectiveStopGuardMu sync.Mutex

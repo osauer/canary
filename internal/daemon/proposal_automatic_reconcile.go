@@ -515,13 +515,7 @@ func (e *proposalEngine) retryEvidence(ctx context.Context, rec automaticSubmiss
 	if !brokerScopeConcrete(scope) || !sameBrokerScope(stateio.RecordScope(rec.Broker, rec.AccountID, rec.AccountMode), scope) {
 		return automaticHoldRetryEvidence, ""
 	}
-	readCtx, cancel := context.WithTimeout(ctx, automaticSettlingReadTimeout)
-	defer cancel()
-	open, openScope, err := e.server.brokerOpenOrderInventory(readCtx, true)
-	if err != nil || !sameBrokerScope(openScope, scope) {
-		return automaticHoldRetryEvidence, ""
-	}
-	executions, err := e.brokerDayExecutions(readCtx, scope.Account)
+	open, executions, err := e.brokerOrdersToday(ctx, scope)
 	if err != nil {
 		return automaticHoldRetryEvidence, ""
 	}
@@ -535,6 +529,23 @@ func (e *proposalEngine) retryEvidence(ctx context.Context, rec automaticSubmiss
 		return "", automaticRetryNoProof
 	}
 	return "", orderbook.BrokerDoubtsUnsent(rows, try, slices.Concat(open.Orders, executions))
+}
+
+// brokerOrdersToday asks the broker afresh for every open order and every
+// execution of the current day: what it takes to say that an order neither
+// works nor filled.
+func (e *proposalEngine) brokerOrdersToday(ctx context.Context, scope stateio.BrokerScope) (ibkrlib.OpenOrderSnapshot, []ibkrlib.OrderLifecycleEvent, error) {
+	readCtx, cancel := context.WithTimeout(ctx, automaticSettlingReadTimeout)
+	defer cancel()
+	open, openScope, err := e.server.brokerOpenOrderInventory(readCtx, true)
+	if err == nil && !sameBrokerScope(openScope, scope) {
+		err = errBrokerOpenOrderInventoryChanged
+	}
+	if err != nil {
+		return ibkrlib.OpenOrderSnapshot{}, nil, err
+	}
+	executions, err := e.brokerDayExecutions(readCtx, scope.Account)
+	return open, executions, err
 }
 
 // brokerDayExecutions is the broker's complete list of the account's

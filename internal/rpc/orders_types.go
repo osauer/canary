@@ -79,9 +79,10 @@ const (
 	OrderOriginDaemonOwnerQueued = "daemon-owner-queued"
 	// OrderOriginDaemonProtectiveGuard marks a modify or cancel the daemon's
 	// protective stop guard issues to keep one of Canary's own working sell
-	// stops no larger than the long stock position. The write gate accepts it
-	// only while the guard holds a grant for that exact order and change;
-	// every other gate applies unchanged.
+	// stops no larger than the long stock position, and the change or the new
+	// stop that puts one back after the sale it made room for failed. The
+	// write gate accepts it only under a grant for that exact order and
+	// change; every other gate applies unchanged.
 	OrderOriginDaemonProtectiveGuard = "daemon-protective-guard"
 	// OrderOriginDeskAutomatic marks a broker write the daemon's Desk
 	// execution handler issues for one served proposal row under the owner's

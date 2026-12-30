@@ -1,6 +1,6 @@
 # Protection and risk reduction
 
-Updated: 2026-12-30 09:34 CET
+Updated: 2026-12-30 10:52 CET
 
 After this page you can read Canary's proposals to close or reduce a position,
 place one, cut a holding or the whole book by a percentage, and decide whether
@@ -17,10 +17,12 @@ the daemon may place a bounded set of protective orders itself.
   ([Pre-authorised buckets](#pre-authorised-buckets)). The wider authority,
   Fully armed, also covers the buys of a strategy you set live. Installing or
   updating Canary enables none of this.
-- Three more things leave without a fresh instruction: an order you signed in
+- Four more things leave without a fresh instruction: an order you signed in
   advance ([Queued authorisations](#queued-authorisations)), Canary
   shrinking or cancelling a stop it placed itself
   ([Protective stop exemption and guard](#protective-stop-exemption-and-guard)),
+  Canary putting such a stop back when the sale it made room for failed
+  ([When a sale fails after its stop was changed](#when-a-sale-fails-after-its-stop-was-changed)),
   and Canary cancelling a buy when IBKR refused the stop attached to it and
   never confirmed the buy.
 
@@ -295,14 +297,55 @@ applies to it.
 
 Two orders Canary placed never sell the same shares twice: a sale through
 Canary beside its own stop is linked to it in a broker one-cancels-all group,
-or the stop is shrunk first; if neither can be confirmed, the sale is refused.
-If the stop was shrunk or cancelled for a sale and that sale then fails, Canary
-does not put the stop back. The holding has less protection than before, and
-the error and the log say so: check it and place the stop again.
+or the stop is shrunk or cancelled first; if neither can be confirmed, the sale
+is refused.
 
 What remains uncovered: while the daemon is not running, nothing follows a
 sale made by hand, and a hand sale beside a Canary stop can sell the line
 twice until the guard has run.
+
+### When a sale fails after its stop was changed
+
+When Canary shrank or cancelled its own trailing stop to make room for a sale,
+and the sale then fails, Canary puts the stop back. A sale has failed when it
+provably never left Canary, or when the broker rejected it, also after part of
+it was sold.
+
+- **Same protection.** A shrunk stop grows back as the same order. A cancelled
+  one is placed again with its trail, time in force and trigger, in a new
+  one-cancels-all group of its own, never lower than the price it had reached.
+- **Only what is uncovered.** The stop covers at most what you still hold and
+  no other working sell order already covers.
+- **Only when it is proven.** Canary first reads the order journal, the
+  broker's open orders, the day's executions and your position again. While the
+  sale may still work or its outcome is unknown, no stop is placed.
+- **Once.** Canary sends one order for each stop, and sends no second one
+  whatever becomes of it. What the stop was is saved before it is changed, so
+  after a restart the daemon finishes the job or says why it cannot.
+- **Never through the market.** If the price has already fallen to or below the
+  level where a cancelled stop stood, a new stop would sell at once. Canary
+  sends nothing and tells you so. Without a current price it waits.
+- **Under the same gates.** Account, client ID, mode, a lock on the name
+  against automatic orders and `trading.freeze` all apply. Under the freeze the
+  stop waits, and comes back if you lift the freeze the same day.
+
+Until the stop is back you are told how many shares are without it, the price
+it stood at and the reason: in the sale's own error when the request is still
+open, in the daemon log, in the decision log as `protective_oca.restore`, and
+on the holding's protection row in the app and in `canary positions --json`, as
+`stop_not_restored`. The plain `canary positions` output counts the holding as
+unprotected or partly protected without the reason. Canary keeps looking until
+the day of the sale ends. After that, or when the stop cannot be placed, the
+report says so and asks you to place a stop yourself.
+
+In two cases Canary does not put the stop back and only tells you:
+
+- You cancelled the sale, or its day ended. That sale did not fail.
+- The stop was the fixed one attached to a purchase. Canary can neither enlarge
+  it nor place one on its own.
+
+A stop the price has already reached, or one the broker refuses, does not come
+back either.
 
 ## Pre-authorised buckets
 

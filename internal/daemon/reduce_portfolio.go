@@ -376,6 +376,10 @@ func (s *Server) reducePortfolioSubmitTokens(ctx context.Context, p rpc.TradePro
 		return res, nil
 	}
 	rules := s.basketRules(ctx, p.TimeoutMs)
+	// A leg that was overtaken gets another turn, for which its stop already
+	// fits: a stop changed for a leg comes back once no leg has a turn left.
+	s.brokerWrites.stopRestoresHeld = true
+	defer func() { s.brokerWrites.stopRestoresHeld = false }()
 	seen := make(map[string]struct{}, len(p.PreviewTokens))
 	legs := make([]reduceTokenOutcome, len(p.PreviewTokens))
 	var waiting []int
@@ -400,7 +404,13 @@ func (s *Server) reducePortfolioSubmitTokens(ctx context.Context, p rpc.TradePro
 	s.reduceOvertakenRounds(waiting, legs, func(leg reduceTokenOutcome) reduceTokenOutcome {
 		return s.reduceRecheckLeg(ctx, leg, p.TimeoutMs, p.Origin, rules)
 	})
+	s.brokerWrites.stopRestoresHeld = false
+	reports := s.settleStopRestores(ctx)
 	for _, leg := range legs {
+		if report := reports[leg.payload.Draft.Contract.ConID]; report != "" && len(leg.blockers) > 0 {
+			leg.blockers = slices.Clone(leg.blockers)
+			leg.blockers[0].Message += "; " + report
+		}
 		res.Legs = append(res.Legs, reduceLegFromTokenOutcome(leg))
 	}
 	reduction.Aggregate(res, true)

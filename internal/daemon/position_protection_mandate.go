@@ -39,20 +39,35 @@ func (s *Server) fullPositionResizeGranted(view rpc.OrderView, quantity int) boo
 		g.Quantity == quantity && g.Filled == view.Filled && s.fullPositionStopMandates(s.currentBrokerStateScope(), []rpc.OrderView{view})[view.OrderRef]
 }
 
-// The existing modify validator remains shrink-only. Its sole growth
-// exception is this request-scoped, mandate-backed, quantity-only resize.
+// stopRestoreGranted reports whether a stop shrunk for a failed sale is being
+// brought back to exactly quantity right now.
+func (s *Server) stopRestoreGranted(view rpc.OrderView, quantity int) bool {
+	g := s.brokerWrites.protectiveStopGuardGrant.Load()
+	return g != nil && g.Kind == protectiveStopGuardRestore && g.PlaceTokenID == "" && g.OrderRef == view.OrderRef && g.ReservedOrderID == view.ReservedOrderID &&
+		g.Quantity == quantity && g.Filled == view.Filled
+}
+
+// stopGrowthGranted reports whether either grant that may enlarge a working
+// stop covers this change.
+func (s *Server) stopGrowthGranted(view rpc.OrderView, quantity int) bool {
+	return s.fullPositionResizeGranted(view, quantity) || s.stopRestoreGranted(view, quantity)
+}
+
+// The existing modify validator remains shrink-only. Its only growth
+// exceptions are the request-scoped, quantity-only ones: a mandate-backed
+// resize, and the return of a stop shrunk for a sale that failed.
 func (s *Server) validateModifyDraft(view rpc.OrderView, draft rpc.OrderDraft) error {
-	if !s.fullPositionResizeGranted(view, draft.Quantity) {
+	if !s.stopGrowthGranted(view, draft.Quantity) {
 		return validateModifyDraft(view, draft)
 	}
 	g := s.brokerWrites.protectiveStopGuardGrant.Load()
 	if !orderbook.TrailSpecsEquivalent(g.Trail, draft.Trail) || view.Trail == nil || draft.Trail.InitialStopPrice < view.Trail.InitialStopPrice {
-		return errBadRequest("full-position resize must preserve the current trail")
+		return errBadRequest("a stop that grows must keep its current trail")
 	}
 	unchanged := *draft.Trail
 	unchanged.InitialStopPrice = view.Trail.InitialStopPrice
 	if !orderbook.TrailSpecsEquivalent(view.Trail, &unchanged) {
-		return errBadRequest("full-position resize cannot change trail settings")
+		return errBadRequest("a stop that grows cannot change its trail settings")
 	}
 	view.Remaining = math.Max(view.Remaining, float64(draft.Quantity))
 	return validateModifyDraft(view, draft)
@@ -71,6 +86,12 @@ func (s *Server) validateProtectiveModifyQuantity(view rpc.OrderView, draft rpc.
 	if s.fullPositionResizeGranted(view, draft.Quantity) {
 		if current <= 0 || float64(draft.Quantity) != current {
 			return errBadRequest("full-position coverage must equal the current position")
+		}
+		return nil
+	}
+	if s.stopRestoreGranted(view, draft.Quantity) {
+		if float64(draft.Quantity) > current+1e-9 {
+			return errBadRequest("a restored stop cannot sell more than is held")
 		}
 		return nil
 	}

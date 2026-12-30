@@ -156,14 +156,8 @@ func (s *Server) withdrawUnprotectedEntries(ctx context.Context) {
 }
 
 func (s *Server) withdrawUnprotectedEntry(ctx context.Context, parent rpc.OrderView) error {
-	// Another order write can hold the lock past the stop, and no context ends
-	// a wait on a mutex: try for it until ctx ends.
-	for !s.brokerWrites.brokerWriteMu.TryLock() {
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("another order write did not finish: %w", ctx.Err())
-		case <-time.After(10 * time.Millisecond):
-		}
+	if err := s.lockBrokerWrites(ctx); err != nil {
+		return err
 	}
 	defer s.brokerWrites.brokerWriteMu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -189,4 +183,18 @@ func (s *Server) withdrawUnprotectedEntry(ctx context.Context, parent rpc.OrderV
 	defer s.brokerWrites.protectiveStopGuardGrant.Store(nil)
 	_, err = s.cancelOrderForAction(ctx, rpc.OrderCancelParams{ID: parent.OrderRef, Origin: rpc.OrderOriginDaemonProtectiveGuard}, corestore.ActionCancel)
 	return err
+}
+
+// lockBrokerWrites takes brokerWriteMu unless ctx ends first. Another order
+// write can hold the lock past the daemon's stop, and no context ends a wait
+// on a mutex, so it tries until ctx ends.
+func (s *Server) lockBrokerWrites(ctx context.Context) error {
+	for !s.brokerWrites.brokerWriteMu.TryLock() {
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("another order write did not finish: %w", ctx.Err())
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	return nil
 }

@@ -241,6 +241,10 @@ func (e *proposalEngine) Run(ctx context.Context) {
 		// The protective stop guard keeps Canary's own working sell stops no
 		// larger than the long position they protect.
 		e.server.runProtectiveStopGuard(ctx)
+		// A stop Canary took away for a sale that then failed comes back.
+		if ctx.Err() == nil {
+			e.server.runStopRestores(ctx)
+		}
 		// An entry whose attached stop the broker refused before the entry
 		// was acknowledged is withdrawn (orderbook.StockEntryAwaitingWithdrawal).
 		// None is begun here once the daemon stops, or the stop waits twice.

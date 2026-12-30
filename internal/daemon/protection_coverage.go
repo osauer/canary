@@ -40,4 +40,5 @@ func (s *Server) attachProtectionCoverage(ctx context.Context, res *rpc.Position
 	}
 	reconcileFlatPositionProtectiveOrders(orders, res, now)
 	res.ProtectionCoverage = holdings.Protection(res, orders, true, "", now)
+	s.attachStopRestoreReports(ctx, res.ProtectionCoverage, scope)
 }

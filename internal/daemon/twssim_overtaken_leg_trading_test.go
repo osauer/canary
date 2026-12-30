@@ -387,16 +387,24 @@ func TestSimulatedTWSAReductionGoesOutAfterItsStopWasShrunk(t *testing.T) {
 			})
 			before := len(d.realPlaces())
 			leg := d.srv.reduceLegSubmit(t.Context(), d.heldCandidate(planSYNA, 50), 0, rpc.OrderOriginAgent, "", nil)
-			if n := protected(); n != 50 {
-				t.Errorf("the stops sell %v, want the 50 the sale leaves", n)
+			// The stop comes back for a refused sale, unless the broker reports
+			// an order of this connection that the journal does not hold: then
+			// the sale is not proven unsent.
+			want, frames, told := 50.0, 1, "which was not sent"
+			switch during {
+			case "a fill elsewhere":
+				want, frames, told = 60, 2, "Canary put its stop"
+			case "a report on another order":
+				told = "that the order journal does not hold"
 			}
+			d.waitFor("the stops that belong there", 30*time.Second, func() bool { return protected() == want })
 			if during == "nothing else" {
 				if sent := len(d.realPlaces()) - before; !leg.Placed || sent != 2 {
 					t.Errorf("placed %v, blockers %+v, %d frames; want the stop's change and the sale", leg.Placed, leg.Blockers, sent)
 				}
 				return
 			}
-			if sent := len(d.realPlaces()) - before; leg.Placed || sent != 1 || len(leg.Blockers) == 0 || !strings.Contains(leg.Blockers[0].Message, "was shrunk from 30 to 20") {
+			if sent := len(d.realPlaces()) - before; leg.Placed || sent != frames || len(leg.Blockers) == 0 || !strings.Contains(leg.Blockers[0].Message, "was shrunk from 30 to 20") || !strings.Contains(leg.Blockers[0].Message, told) {
 				t.Errorf("placed %v, blockers %+v, %d frames; want the sale refused and the stop told", leg.Placed, leg.Blockers, sent)
 			}
 		})
@@ -419,12 +427,14 @@ func TestSimulatedTWSABasketLegGoesOutAfterItsStopWasShrunk(t *testing.T) {
 	d.waitFor("stops that match the rest of the line", 10*time.Second, func() bool { return protected() == 50 })
 }
 
-// OL10. A leg whose stops were shrunk for a try that was overtaken, and that is
-// then refused for good, says that the holding has less protection.
+// OL10. A leg whose stop was shrunk for a try that was overtaken, and that is
+// then refused for good, gets the stop back and says so.
 func TestSimulatedTWSALegThatFinallyStaysSaysItsStopChanged(t *testing.T) {
 	d, review, protected := stoppedBasket(t, 30, 30)
+	moved := false
 	d.beforeSend(func(int) {
-		if protected() == 50 {
+		if protected() == 50 && !moved {
+			moved = true
 			d.overtake(byPortfolio, rpc.TradeProposalReduceLeg{})
 			d.sim.Book().SetPosition(planSYNA, 90, 48) // its own line changes
 			d.sim.PushAccount()
@@ -434,7 +444,7 @@ func TestSimulatedTWSALegThatFinallyStaysSaysItsStopChanged(t *testing.T) {
 		}
 	})
 	leg := d.submitReviewed("basket", review.Legs[0]).Legs[0]
-	if leg.Placed || len(leg.Blockers) == 0 || !strings.Contains(leg.Blockers[0].Message, "the holding now has less protection than before") || protected() != 50 {
+	if leg.Placed || len(leg.Blockers) == 0 || !strings.Contains(leg.Blockers[0].Message, "Canary put its stop") || protected() != 60 {
 		t.Errorf("placed %v, blockers %+v, the stops sell %v", leg.Placed, leg.Blockers, protected())
 	}
 }

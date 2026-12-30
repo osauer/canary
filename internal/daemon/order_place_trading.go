@@ -55,12 +55,14 @@ func (s *Server) handleOrderCancel(ctx context.Context, req *rpc.Request) (*rpc.
 // binding through ID reservation, protective OCA linking, pre-transmit journal
 // staging, and guarded wire send.
 type orderPlaceRun struct {
-	p          rpc.OrderPlaceParams
-	auth       brokerWriteAuthorization
-	binding    brokerWriteTransactionBinding
-	bindingErr error
-	status     rpc.TradingStatus
-	payload    orderPreviewTokenPayload
+	p rpc.OrderPlaceParams
+	// beforeStage is the caller's own durable intent (placeOrderStaged).
+	beforeStage func() error
+	auth        brokerWriteAuthorization
+	binding     brokerWriteTransactionBinding
+	bindingErr  error
+	status      rpc.TradingStatus
+	payload     orderPreviewTokenPayload
 
 	reservedOrderID int
 	attemptID       string
@@ -69,10 +71,20 @@ type orderPlaceRun struct {
 }
 
 func (s *Server) placeOrder(ctx context.Context, p rpc.OrderPlaceParams) (*rpc.OrderPlaceResult, error) {
-	pl := &orderPlaceRun{p: p}
+	return s.placeOrderStaged(ctx, p, nil)
+}
+
+// placeOrderStaged is placeOrder with a caller's own durable intent, as
+// modifyOrderStaged is modifyOrder's: beforeStage runs once nothing but the
+// staging is left before the send, and its error refuses the order. A sale
+// that fails after one of Canary's own stops was changed for it has the stop
+// put back before the error returns (restoreStopsAfter).
+func (s *Server) placeOrderStaged(ctx context.Context, p rpc.OrderPlaceParams, beforeStage func() error) (*rpc.OrderPlaceResult, error) {
+	pl := &orderPlaceRun{p: p, beforeStage: beforeStage}
 	if err := s.placeVerifyAndAuthorize(ctx, pl); err != nil {
 		return nil, err
 	}
+	s.readOwnStopsAfresh(ctx, pl.status, pl.payload.Draft)
 	if err := s.placeBindRiskAndSourceContracts(ctx, pl); err != nil {
 		return nil, err
 	}
@@ -80,9 +92,13 @@ func (s *Server) placeOrder(ctx context.Context, p rpc.OrderPlaceParams) (*rpc.O
 		return s.placeProtectedStockAdd(ctx, p, pl.payload, pl.binding, pl.status)
 	}
 	if err := s.placeReserveLinkAndStage(ctx, pl); err != nil {
-		return nil, err
+		return nil, s.restoreStopsAfter(ctx, pl.payload.TokenID, err)
 	}
-	return s.placeTransmitAndRecord(ctx, pl)
+	res, err := s.placeTransmitAndRecord(ctx, pl)
+	if err != nil {
+		return nil, s.restoreStopsAfter(ctx, pl.payload.TokenID, err)
+	}
+	return res, nil
 }
 
 // A reduce preview uses the normal place scope. Enforce its extra contract at

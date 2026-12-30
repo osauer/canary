@@ -196,7 +196,8 @@ func (s *Server) appendOrderLifecycleEvent(ev ibkrlib.OrderLifecycleEvent) bool 
 	if (journalEvent.Type == orderbook.OrderJournalEventBrokerError || strings.EqualFold(journalEvent.Status, "Rejected") || strings.EqualFold(journalEvent.Status, "Inactive")) && s.serverCtx != nil {
 		// A refused attached stop may leave its entry untransmitted at the
 		// broker. A broker error often carries no order reference, so any
-		// refusal triggers the check. The withdrawal runs outside this
+		// refusal triggers the check; so does a refused sale whose stop has
+		// to come back (runStopRestores). The withdrawal runs outside this
 		// callback's barrier, under brokerWriteMu, and rechecks the journal;
 		// a stop waits for it.
 		// Admitted first, so bgWG is never added to once the stop waits on it.
@@ -204,6 +205,7 @@ func (s *Server) appendOrderLifecycleEvent(ev ibkrlib.OrderLifecycleEvent) bool 
 			s.bgWG.Go(func() {
 				defer end()
 				s.withdrawUnprotectedEntries(ctx)
+				s.runStopRestores(ctx)
 			})
 		}
 	}

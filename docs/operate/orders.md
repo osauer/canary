@@ -1,6 +1,6 @@
 # Gated orders and the trading build
 
-Updated: 2026-12-30 09:34 CET
+Updated: 2026-12-30 10:55 CET
 
 After this page you know what Canary can send to IBKR, what it refuses, and
 what each order needs from you before it leaves.
@@ -26,10 +26,11 @@ Four rules hold in every build:
   order) you pre-authorised in a policy file, or a strategy you set live,
   while a standing authority you signed on a paired device stands; and a queued
   authorisation you signed
-  ([Protection](protection.md#pre-authorised-buckets)). Two changes to orders
-  already placed need no instruction: Canary shrinks or cancels a stop it
-  placed itself, and it cancels a buy when IBKR refused the stop attached to
-  it and never confirmed the buy. An alert, plan, proposal, preview, earlier
+  ([Protection](protection.md#pre-authorised-buckets)). Three things need no
+  instruction: Canary shrinks or cancels a stop it placed itself, it
+  [puts such a stop back](protection.md#when-a-sale-fails-after-its-stop-was-changed)
+  when the sale it made room for fails, and it cancels a buy when IBKR refused
+  the stop attached to it and never confirmed the buy. An alert, plan, proposal, preview, earlier
   instruction or "ready" status is never authority for a new order.
 - An agent with shell access can run the same order commands. Canary checks
   its orders against your limits but
@@ -328,7 +329,7 @@ ID` show an `origin` for each order placed through Canary:
 | `daemon-preauthorised` | Canary, for a row you pre-authorised, after its veto window |
 | `daemon-owner-queued` | Canary, for a queued authorisation you signed |
 | `desk-automatic` | Canary, for a proposal row Canary Desk picked under a standing automatic authority you gave |
-| `daemon-protective-guard` | Canary, shrinking or cancelling one of its own stops, or cancelling a buy whose attached stop IBKR refused |
+| `daemon-protective-guard` | Canary, shrinking or cancelling one of its own stops, putting it back after the sale it made room for failed, or cancelling a buy whose attached stop IBKR refused |
 
 An order with no origin was not placed through Canary. `canary orders open`
 lists such orders, for example ones entered by hand in TWS, under `untracked`.

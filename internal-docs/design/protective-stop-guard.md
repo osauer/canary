@@ -90,6 +90,47 @@ order's group cannot be changed, and Canary sends no request it cannot verify.
 - An unlinked sale is never sent beside Canary's own stop.
 - A stop Canary did not place is never linked or changed.
 
+## Putting a stop back
+
+A stop shrunk or cancelled for a sale comes back when that sale fails. The code
+is in `protective_oca_trading.go` and `orderbook/stop_restore.go`.
+
+- Before the first stop is changed, what each stop was is stored in the
+  `stop_restores` state document. A sale whose stops cannot be recorded is
+  refused.
+- Failed means provably unsent, by the journal's proof and with no
+  contradiction from the broker's open orders and executions of the day, or
+  refused by the broker, also after a partial fill. A cancelled or expired sale
+  is not a failed one: the gap is reported only.
+- Absence from the broker's lists proves nothing about a sale that may have
+  left. Such a record is held and reported until the day of the sale ends,
+  since the broker's executions cover the current day alone.
+- A record is settled under the broker write lock: when the sale's request
+  fails, after a broker refusal, on the proposal cadence and after a restart. A
+  basket settles once no leg has another turn.
+- The quantity is at most the stop's, and at most the position less every other
+  working sell. A trail starts at the highest price on record for it, rounded
+  up to the price grid.
+- A new stop is refused, and the record ends, when its level is at or above the
+  bid or the last trade: it would sell on arrival. The price is read before the
+  review and again right before the send. Without a live or frozen bid that is
+  not stale the record waits. A shrunk stop that grows still works at the
+  broker and needs no such check.
+- The write carries the guard's origin under a grant for one preview token, or
+  for one order at one quantity. It never joins or changes another stop.
+- The attempt is stored as used before its first byte. A refusal before that
+  leaves it unused: a passing one (the freeze, evidence that moved) waits,
+  another ends the record.
+- A lock against automatic orders on the name holds the stop back. The keep
+  list does not.
+- The guard and the restore do not fight: the guard shrinks for the position
+  and for Canary's working sales, and the restore counts the same position and
+  the same sales.
+- The fixed stop attached to a protected Add is reported only. The wire
+  accepts it only as a child of its entry, and a change may only shrink it.
+- An older binary ignores the document. It puts nothing back, and a newer one
+  that starts later reports the record as past its day.
+
 ## Guard
 
 The guard keeps each of Canary's stops no larger than what is left to protect.
@@ -110,9 +151,9 @@ passes at least 20 s apart and is still planned under the broker write lock.
 
 - The guard's writes carry the origin `daemon-protective-guard`. They are
   accepted only under a grant that names the exact order and change: a cancel,
-  or a shrink to exactly the planned quantity.
+  a shrink to exactly the planned quantity, or the return of a stop above.
 - Every other write gate still decides.
-- A freeze blocks a shrink and allows a cancel.
+- A freeze blocks a shrink and a stop's return, and allows a cancel.
 - A stop Canary did not place is reported, never touched. The owner hears of it
   through the existing Protection reconciliation episode.
 - A change to an order this process did not place needs the broker's report,
@@ -131,7 +172,9 @@ passes at least 20 s apart and is still planned under the broker write lock.
 - A hand sale in TWS beside a Canary stop or sale can sell the line twice.
 - A stop placed before groups existed is shrunk before its first Canary sale is
   sent. That lowers protection while the sale works. If the stop change is
-  unconfirmed, the sale is refused and the stop stays smaller.
+  unconfirmed, the sale is refused, and the stop is reported until the broker
+  says what became of it.
+- A stop that is away while the price passes its level is not put back.
 - After a linked partial fill, the broker's "proportionate" reduction may leave
   the stop smaller than the position. That means less protection, never more
   sold.

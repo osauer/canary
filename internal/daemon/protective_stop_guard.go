@@ -54,6 +54,9 @@ const (
 	protectiveStopGuardResize = "resize"
 	protectiveStopGuardCancel = "cancel"
 	protectiveStopGuardReport = "report"
+	// protectiveStopGuardRestore is no step of the guard: it is the grant that
+	// puts back a stop changed for a sale that failed (protective_oca_trading.go).
+	protectiveStopGuardRestore = "restore"
 
 	// Decision-log outcomes of the guard.
 	protectiveStopGuardOutcomeSent     = "sent"
@@ -99,6 +102,8 @@ type protectiveStopGuardWriteGrant struct {
 	Quantity        int
 	Trail           *rpc.OrderTrailSpec
 	Filled          float64
+	// PlaceTokenID is the preview token of the one stop a restore may place.
+	PlaceTokenID string
 }
 
 // protectiveStopGuardState is the guard's in-memory pass state.
@@ -493,15 +498,27 @@ func (s *Server) protectiveStopGuardGrantCovers(origin, kind string, view rpc.Or
 		return fmt.Errorf("%w: attached entry stop activation is unconfirmed; automatic changes wait for the pair to resolve", ErrTradingDisabled)
 	}
 	grant := s.brokerWrites.protectiveStopGuardGrant.Load()
-	if kind == protectiveStopGuardShrink && grant != nil && grant.Kind == protectiveStopGuardResize {
-		if s.fullPositionResizeGranted(view, quantity) {
+	if kind == protectiveStopGuardShrink && grant != nil && (grant.Kind == protectiveStopGuardResize || grant.Kind == protectiveStopGuardRestore) {
+		if s.stopGrowthGranted(view, quantity) {
 			return nil
 		}
-		return fmt.Errorf("%w: full-position resize mandate is no longer current", ErrTradingDisabled)
+		return fmt.Errorf("%w: the grant to enlarge this stop is no longer current", ErrTradingDisabled)
 	}
 	if grant == nil || grant.Kind != kind || grant.OrderRef != view.OrderRef || grant.ReservedOrderID != view.ReservedOrderID ||
 		(kind == protectiveStopGuardShrink && (grant.Quantity != quantity || float64(quantity) >= orderbook.Remaining(view))) {
 		return fmt.Errorf("%w: the protective stop guard holds no grant for this order change", ErrTradingDisabled)
+	}
+	return nil
+}
+
+// protectiveStopGuardGrantCoversPlace is protectiveStopGuardGrantCovers for a
+// new order: the guard's origin may place only the one stop a restore reviewed.
+func (s *Server) protectiveStopGuardGrantCoversPlace(origin, tokenID string) error {
+	if origin != rpc.OrderOriginDaemonProtectiveGuard {
+		return nil
+	}
+	if grant := s.brokerWrites.protectiveStopGuardGrant.Load(); grant == nil || grant.Kind != protectiveStopGuardRestore || grant.PlaceTokenID == "" || grant.PlaceTokenID != tokenID {
+		return fmt.Errorf("%w: the protective stop guard holds no grant to place this order", ErrTradingDisabled)
 	}
 	return nil
 }

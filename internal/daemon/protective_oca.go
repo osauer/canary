@@ -4,12 +4,15 @@
 package daemon
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -37,7 +40,9 @@ import (
 // answer is awaited, and only then is the sale sent, plain. When the change
 // fails or stays unconfirmed, the sale is refused with the reason and the
 // stop is left as it is; an unlinked sale is never sent beside its own
-// stop. A hand order in TWS is the owner's: never linked, never changed.
+// stop. When the sale fails after the change, the stop is put back
+// (recordStopRestores). A hand order in TWS is the owner's: never linked,
+// never changed.
 // The protective stop guard stays as the second line of defence and counts
 // an unlinked Canary sale against its stops (planProtectiveStopGuard).
 
@@ -254,4 +259,52 @@ func journalUnseenWorkingSales(snapshot ibkrlib.OpenOrderSnapshot, views []rpc.O
 		}})
 	}
 	return unseen
+}
+
+// stopRestoreKind is a document of its own: a build that does not know it
+// leaves it alone and puts no stop back.
+const stopRestoreKind = "stop_restores"
+
+var _ = corestore.StoredAs[stopRestoreDocument](stopRestoreKind)
+
+// stopRestoreDocument holds the stops changed for a sale, by restore ID.
+type stopRestoreDocument struct {
+	Version  int                              `json:"version"`
+	Restores map[string]orderbook.StopRestore `json:"restores"`
+}
+
+// stopRestores reads the stored restores and the document's revision.
+func (s *Server) stopRestores(ctx context.Context) (stopRestoreDocument, int64, error) {
+	out := stopRestoreDocument{Version: 1, Restores: map[string]orderbook.StopRestore{}}
+	if s == nil || s.coreStore == nil {
+		return out, 0, fmt.Errorf("the state store is unavailable")
+	}
+	doc, found, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, stopRestoreKind)
+	if err != nil || !found {
+		return out, 0, err
+	}
+	if err := stateio.DecodeStrictJSON(doc.JSON, &out); err != nil || out.Version != 1 || out.Restores == nil {
+		return out, 0, fmt.Errorf("the record of stops changed for a sale is invalid")
+	}
+	return out, doc.Revision, nil
+}
+
+// attachStopRestoreReports tells on a holding's protection row that a stop
+// Canary took away for a sale is not back.
+func (s *Server) attachStopRestoreReports(ctx context.Context, summary *rpc.ProtectionCoverageSummary, scope stateio.BrokerScope) {
+	doc, _, err := s.stopRestores(ctx)
+	if err != nil {
+		s.warnf("stop restore: %v", err)
+		return
+	}
+	var missing []orderbook.StopRestore
+	for _, r := range doc.Restores {
+		if r.Report != "" && (r.Open() || r.State == orderbook.StopRestoreFailed) && sameBrokerScope(r.Scope(), scope) {
+			missing = append(missing, r)
+		}
+	}
+	orderbook.SortStopRestores(missing)
+	for _, r := range missing {
+		holdings.MarkStopNotRestored(summary, r.Stop.Contract.Symbol, r.Report)
+	}
 }

@@ -22,7 +22,8 @@ Activity Flex statements (including FX attribution, cash rates and post-trade
 Canary Edge review). The standard download cannot send an order. The separate
 trading binary sends an order you place, or an agent places on your
 instruction, or one covered by an authority you set up yourself. On its own it
-only shrinks or cancels orders it placed earlier ([Safety](#safety)).
+only shrinks or cancels orders it placed earlier, and puts back a stop it took
+away for a sale that failed ([Safety](#safety)).
 
 **[Handbook](https://osauer.dev/canary/docs/)** · [Install](docs/start/install.md) · [MCP hosts](docs/start/hosts.md) · [MCP tools](docs/reference/mcp-tools.md) · [Canary vs IBKR MCP](docs/start/comparison.md) · [First session](docs/start/first-session.md) · [Broker reporting](docs/start/reporting.md) · [CLI reference](docs/reference/cli.md) · [Go TWS API library](docs/internals/go-client.md) · [`llms.txt`](https://osauer.dev/canary/llms.txt) · [Troubleshooting](docs/start/troubleshooting.md)
 
@@ -138,11 +139,12 @@ policy file, a strategy you set live, or an order you signed in advance.
 Only Canary Desk, a private project, can take that confirmation; without it,
 none of these is sent. The policy lists ship empty and nothing ships armed.
 
-On its own the trading binary makes two kinds of change to orders already
-placed, and neither can buy or sell more. It shrinks or cancels a stop it
-placed when the position falls below the stop, or when another Canary sale
-needs those shares. It cancels a buy when IBKR refused the stop attached to it
-and never confirmed the buy.
+On its own the trading binary does three things, and none can buy, or sell more
+than you hold. It shrinks or cancels a stop it placed when the position falls
+below the stop, or when another Canary sale needs those shares. If that sale
+then fails, it tries once to put the stop back, on the same terms, for no more
+than is still held and uncovered. It cancels a buy when IBKR refused the stop attached
+to it and never confirmed the buy.
 
 Every order is pinned to one account, client ID and mode. It uses up a preview
 token for that exact draft, is journaled with its origin before it is sent, and

@@ -38,6 +38,9 @@ func (s *Server) placeVerifyAndAuthorize(ctx context.Context, pl *orderPlaceRun)
 	if err != nil {
 		return err
 	}
+	if err := s.protectiveStopGuardGrantCoversPlace(pl.p.Origin, pl.payload.TokenID); err != nil {
+		return err
+	}
 	if err := s.outsideHoursRefusal(pl.payload.Draft.Contract, pl.payload.Draft.OrderType, pl.payload.Draft.OutsideRTH, s.orderNow()); err != nil {
 		return err
 	}
@@ -145,7 +148,7 @@ func (s *Server) placeReserveLinkAndStage(ctx context.Context, pl *orderPlaceRun
 		// The sale is refused at the wire already: no stop is changed for it.
 		return s.fillFrontierError(*pl.binding.reduceFillEvidence, fmt.Errorf("%w: broker fills or session changed before the reduction was sent; preview again", ErrTradingDisabled))
 	}
-	pl.link, err = s.protectiveOCABeforePlace(ctx, pl.status, pl.binding.riskPosition.Before, pl.payload.Draft)
+	pl.link, err = s.protectiveOCABeforePlace(ctx, pl.status, pl.binding.riskPosition.Before, pl.payload.Draft, pl.payload.TokenID)
 	if err != nil {
 		return err
 	}
@@ -169,6 +172,11 @@ func (s *Server) placeReserveLinkAndStage(ctx context.Context, pl *orderPlaceRun
 	attempt.Message = fmt.Sprintf("%s broker placeOrder transmit attempted", pl.auth.Route)
 	if err := s.requireBrokerWriteTransactionCurrent(pl.binding); err != nil {
 		return s.protectiveOCAStranded(pl.status, pl.link, pl.draft, err)
+	}
+	if pl.beforeStage != nil {
+		if err := pl.beforeStage(); err != nil {
+			return s.protectiveOCAStranded(pl.status, pl.link, pl.draft, fmt.Errorf("%w: %w", ErrTradingDisabled, err))
+		}
 	}
 	if err := s.orders.orderJournal.StagePreTransmit(pl.payload.TokenID, pl.payload.AuthorityEpoch, pl.payload.SignerGeneration, pl.reservedOrderID, corestore.ActionPlace, orderbook.CoreOrderOrigin(pl.p.Origin), []orderbook.OrderJournalEvent{confirm, attempt}); err != nil {
 		return s.protectiveOCAStranded(pl.status, pl.link, pl.draft, fmt.Errorf("%w: %w", ErrTradingDisabled, err))

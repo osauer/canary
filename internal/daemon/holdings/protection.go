@@ -72,6 +72,27 @@ func MarkJournalIncomplete(summary *rpc.ProtectionCoverageSummary) {
 	sortProtectionRows(summary.ByUnderlying)
 }
 
+// MarkStopNotRestored says on an unprotected or partly protected holding that
+// a stop Canary took away for a sale is not back.
+func MarkStopNotRestored(summary *rpc.ProtectionCoverageSummary, symbol, report string) {
+	if summary == nil {
+		return
+	}
+	i := protectionRowByUnderlying(summary.ByUnderlying, symbol)
+	if i < 0 {
+		return
+	}
+	row := &summary.ByUnderlying[i]
+	if row.State != rpc.ProtectionCoverageStateUnprotected && row.State != rpc.ProtectionCoverageStatePartial {
+		return
+	}
+	row.WarningCodes = AppendProtectionCode(row.WarningCodes, "stop_not_restored")
+	if row.Message != "" {
+		row.Message += "; "
+	}
+	row.Message += report
+}
+
 // ProtectionIdentityAmbiguous rejects every relevant match that would
 // fall back to a symbol because either side lacks a contract ID. Distinct
 // positive ConIDs remain safe because the coverage matcher uses exact contract

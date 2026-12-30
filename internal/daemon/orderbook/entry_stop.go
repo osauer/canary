@@ -190,9 +190,15 @@ const (
 	cancelSent                       // one was written to the broker
 )
 
-// orderCancelFrame reads the order's cancels from the journal. Each attempt is
-// a request and, by the same attempt ID, the outcome of its send.
+// orderCancelFrame reads the order's cancels from the journal.
 func orderCancelFrame(events iter.Seq[OrderJournalEvent], view rpc.OrderView) cancelFrame {
+	return orderChangeFrame(events, view, OrderJournalEventCancelRequested, corestore.ActionCancel, corestore.ActionSmokeCleanup)
+}
+
+// orderChangeFrame reads the order's changes of one kind from the journal.
+// Each attempt is a request and, by the same attempt ID, the outcome of its
+// send.
+func orderChangeFrame(events iter.Seq[OrderJournalEvent], view rpc.OrderView, request string, kinds ...corestore.ActionKind) cancelFrame {
 	key := OrderViewKey(view)
 	attempts := map[string]cancelFrame{}
 	for e := range events {
@@ -200,9 +206,9 @@ func orderCancelFrame(events iter.Seq[OrderJournalEvent], view rpc.OrderView) ca
 			continue
 		}
 		switch {
-		case e.Type == OrderJournalEventCancelRequested:
+		case e.Type == request:
 			attempts[e.AttemptID] = cancelUnclear
-		case e.ActionKind != corestore.ActionCancel && e.ActionKind != corestore.ActionSmokeCleanup:
+		case !slices.Contains(kinds, e.ActionKind):
 		case e.Type == OrderJournalEventSendCompleted:
 			attempts[e.AttemptID] = cancelSent
 		case e.Type == OrderJournalEventSendError && e.SendDisposition == ibkrlib.SendDispositionDefinitelyUnsent:

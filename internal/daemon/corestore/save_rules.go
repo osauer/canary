@@ -83,6 +83,15 @@ var saveRules = map[string]saveRule{
 	// itself: what must not wait is a short list among a great many measured
 	// figures (proposallog.ProposalsDigest).
 	"trade_proposals_current": {everyCall: "the proposal engine saves only a refresh that is due"},
+	// The stops Canary took away for a sale, each stored before its stop is
+	// changed and again before a stop is sent in its place. Nothing here may
+	// wait: a crash would lose a stop, or send it twice.
+	"stop_restores": {counts: map[string]string{
+		"restores.*.at":                       "when the stop was changed; its day bounds the attempt",
+		"restores.*.attempted_at":             "when the one attempt was used",
+		"restores.*.ended_at":                 "how long an ended record still explains a gap",
+		"restores.*.stop.trail.stop_price_at": "when the stop's level was read, before the change",
+	}},
 	// What IBKR permits the account, by class of instrument. The daemon checks
 	// at each start by a clock it does not store, and the order of two answers
 	// about one class rests on this one.

@@ -1,6 +1,6 @@
 # Trading policy
 
-Updated: 2026-12-15 12:46 CET
+Updated: 2026-12-30 10:55 CET
 
 Who decides each limit, which limits can refuse an order, and what never
 becomes permission to send one.
@@ -11,8 +11,11 @@ that are enforceable. Every order remains your decision: you confirm each
 one, or you set up the authority it leaves under, a bucket you list as
 pre-authorised and arm or an order you sign in advance
 ([Protection](../operate/protection.md), [Cash management](../operate/cash.md)).
-The one thing Canary sends with neither is a shrink or a cancel of a stop it
-placed itself, when the position falls below the stop.
+Canary sends three things with neither. It shrinks or cancels a stop it placed
+itself, when the position falls below the stop or another Canary sale needs
+those shares. It puts such a stop back when that sale fails, for no more than is
+still held and uncovered. It cancels a buy when IBKR refused the stop attached
+to it and never confirmed the buy.
 
 > A policy result, proposal or preview is never permission to submit an order.
 
