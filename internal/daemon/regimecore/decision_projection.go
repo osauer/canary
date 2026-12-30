@@ -32,6 +32,11 @@ const (
 	decisionEventDisabled           = "disabled_by_setting"
 )
 
+var (
+	_ = corestore.StoredAs[ProjectionReceipt](projectionReceiptKind)
+	_ = corestore.StoredAs[decisionProjectionState](decisionProjectionStateKind)
+)
+
 // ProjectionReceipt is written only after streaks, the rule-stage
 // latch, and the decision journal have all accepted one authoritative Regime
 // publication. Its snapshot revision and SQLite commit timestamp form a stable
@@ -194,7 +199,7 @@ func RecordProjectionReceipt(ctx context.Context, core *corestore.Store, publica
 	if ok {
 		expected = doc.Revision
 	}
-	if _, err := core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
+	if _, err := core.SaveStateDocument(ctx, time.Time{}, corestore.StateDocumentCAS{
 		ScopeKey: stateio.DaemonStateScope, Kind: projectionReceiptKind, ExpectedRevision: expected, JSON: raw,
 	}); err != nil {
 		return fmt.Errorf("persist regime projection receipt: %w", err)
@@ -591,7 +596,7 @@ func persistDecisionProjectionState(ctx context.Context, core *corestore.Store, 
 	if exists {
 		expectedRevision = doc.Revision
 	}
-	if _, err := core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
+	if _, err := core.SaveStateDocument(ctx, time.Time{}, corestore.StateDocumentCAS{
 		ScopeKey: stateio.DaemonStateScope, Kind: decisionProjectionStateKind,
 		ExpectedRevision: expectedRevision, JSON: raw,
 	}); err != nil {

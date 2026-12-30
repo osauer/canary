@@ -478,7 +478,22 @@ var saveRules = map[string]saveRule{
 	"cash_sweep_us_bill_universe_v1": {counts: map[string]string{
 		"fetched_at": "a bill list older than two days is not used",
 	}},
-	"bond_yield_records_v1":      {},
+	"bond_yield_records_v1": {},
+	// Three of the documents derived from a regime snapshot. Each names the
+	// publication it was derived from, by its revision and time, and a start
+	// refuses one that names another; so a new publication is a change of each.
+	"regime_snapshot.projections.v1": {counts: map[string]string{
+		"snapshot_published_at": "the one publication every projection has accepted",
+	}},
+	"regime_snapshot.decision_projection.v1": {counts: map[string]string{
+		"snapshot_published_at": "the one publication the decision is of",
+	}},
+	"rules_regime_stage": {counts: map[string]string{
+		"as_of":                          "when the stage was last read, by which the rules take it as current or carried",
+		"snapshot_published_at":          "the one publication the stage is of",
+		"previous_as_of":                 "when the stage before was last read; it holds until every projection is stored",
+		"previous_snapshot_published_at": "the publication before, which must be the one that was accepted",
+	}},
 	"regime_snapshot.current.v1": {everyCall: "the stored time says how fresh the regime is, and each revision is one publication that its projections are bound to"},
 }
 

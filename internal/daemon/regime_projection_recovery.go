@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
@@ -162,7 +163,7 @@ func (s *Server) writeRulesRegimeStageProjection(ctx context.Context, state rule
 	if err != nil {
 		return fmt.Errorf("encode rules regime stage projection: %w", err)
 	}
-	if _, err := s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
+	if _, err := s.coreStore.SaveStateDocument(ctx, time.Time{}, corestore.StateDocumentCAS{
 		ScopeKey: stateio.DaemonStateScope, Kind: stateKindRulesRegimeStage,
 		ExpectedRevision: expectedRevision, JSON: raw,
 	}); err != nil {

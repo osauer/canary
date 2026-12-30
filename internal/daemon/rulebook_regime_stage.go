@@ -54,6 +54,9 @@ type rulesRegimeStageState struct {
 	previous        regimecore.SnapshotPublication
 }
 
+// The stored shape is named here, not the state: that one hides its times.
+var _ = corestore.StoredAs[rulesRegimeStageStateJSON](stateKindRulesRegimeStage)
+
 type rulesRegimeStageStateJSON struct {
 	Version                     int             `json:"version"`
 	Bucket                      string          `json:"bucket"`

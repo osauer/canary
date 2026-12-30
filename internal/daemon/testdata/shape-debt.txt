@@ -80,10 +80,7 @@ rulefacts/names.go 1
 [write]
 
 [save]
-internal/daemon/core_store_cutover.go 1
 internal/daemon/proposallog/store.go 3
-internal/daemon/regime_projection_recovery.go 1
-internal/daemon/regimecore/decision_projection.go 2
 
 [forward]
 
@@ -134,6 +131,7 @@ misplaced: rulebook_regime_stage.go 215 # the stage the rules are judged under: 
 save: internal/daemon/cash_sweep_preferences.go 2 # a changed cash sweep setting and the event that records it land together
 save: internal/daemon/cash_sweep_trace.go 1 # the newest cash sweep decision and its event land together
 save: internal/daemon/charthistory/save.go 2 # the write drops the series saved longest ago with it, and what waits depends on who follows a series and is served to readers
+save: internal/daemon/core_store_cutover.go 1 # the first documents of a new store, written once before anything reads it; the start marker and the settings have no save rule
 save: internal/daemon/desk_authority.go 1 # what Desk may send unattended and the event that granted or ended it land together
 save: internal/daemon/earnings/store.go 1 # new earnings dates and the observations that prove them land together
 save: internal/daemon/earnings/terminal.go 1 # a change to the reviewed evidence and the observation that proves it land together
