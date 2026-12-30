@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -18,7 +19,11 @@ const (
 	minServerVerWSHEventFilters     = 171
 	minServerVerWSHEventFilterDates = 173
 	wshRequestLimit                 = 10
-	wshMetadataReadyTTL             = 24 * time.Hour
+	// wshUnsetConID is the conId of an event request that carries a filter.
+	// IBKR's own clients set their unset integer there (WshEventData.h) and
+	// send it as digits, not as an empty field.
+	wshUnsetConID       = math.MaxInt32
+	wshMetadataReadyTTL = 24 * time.Hour
 )
 
 // WSHErrorKind is a stable, sanitized classification for a failed Wall Street
@@ -612,7 +617,7 @@ func (c *Connection) sendWSHEventDataRequest(ctx context.Context, reqID int, req
 	fields := []any{
 		reqWSHEventData,
 		reqID,
-		0, // conId and filter are mutually exclusive; watchlist carries it.
+		wshUnsetConID, // the filter's watchlist carries the contract
 		string(filterJSON),
 		false,
 		false,

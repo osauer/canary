@@ -230,7 +230,9 @@ func TestValidWSHExactStockIdentityRequiresConIDTypeAndSymbol(t *testing.T) {
 // The request encoders follow the TWS API field order: reqWshMetaData is
 // [100, reqId]; reqWshEventData is [102, reqId, conId, filter, fillWatchlist,
 // fillPortfolio, fillCompetitors] and from server version 173 adds startDate,
-// endDate and totalLimit. Below the version that introduced each request the
+// endDate and totalLimit. A request that carries a filter names no contract:
+// IBKR's own clients then send conId as their unset integer, 2147483647, in
+// digits. Below the version that introduced each request the
 // encoder refuses before a byte reaches the socket; a Gateway sent the frame
 // would have answered with an unknown-message error and dropped the session.
 func TestWSHRequestEncodersFollowServerVersionGates(t *testing.T) {
@@ -281,7 +283,7 @@ func TestWSHRequestEncodersFollowServerVersionGates(t *testing.T) {
 	}
 	assertFields(t, frames[1], []fieldAssertion{{0, "101", "cancelWshMetaData id"}, {1, "7", "cancelWshMetaData reqId"}})
 	short := frames[2]
-	assertFields(t, short, []fieldAssertion{{0, "102", "reqWshEventData id"}, {1, "8", "reqId"}, {2, "0", "conId"}, {4, "0", "fillWatchlist"}, {5, "0", "fillPortfolio"}, {6, "0", "fillCompetitors"}})
+	assertFields(t, short, []fieldAssertion{{0, "102", "reqWshEventData id"}, {1, "8", "reqId"}, {2, "2147483647", "unset conId in filter mode"}, {4, "0", "fillWatchlist"}, {5, "0", "fillPortfolio"}, {6, "0", "fillCompetitors"}})
 	if n := wireFieldCount(short); n != 7 {
 		t.Fatalf("server %d frame has %d fields, want 7 (no date filters): %q", minServerVerWSHEventFilterDates-1, n, short)
 	}
@@ -296,7 +298,7 @@ func TestWSHRequestEncodersFollowServerVersionGates(t *testing.T) {
 	if n := wireFieldCount(dated); n != 10 {
 		t.Fatalf("server %d frame has %d fields, want 10: %q", minServerVerWSHEventFilterDates, n, dated)
 	}
-	assertFields(t, dated, []fieldAssertion{{1, "9", "reqId"}, {7, "", "startDate"}, {8, "", "endDate"}, {9, "10", "totalLimit"}})
+	assertFields(t, dated, []fieldAssertion{{1, "9", "reqId"}, {2, "2147483647", "unset conId in filter mode"}, {7, "", "startDate"}, {8, "", "endDate"}, {9, "10", "totalLimit"}})
 	if !strings.Contains(dated[3], `"wshe_ed":"true"`) {
 		t.Fatalf("event tag missing from filter: %q", dated[3])
 	}
