@@ -11,6 +11,23 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
+// In the one-line-per-row table a row warning's action follows its own row,
+// once; a row without a warning gets no extra line.
+func TestStocksTablePrintsAWarningActionBeneathItsRow(t *testing.T) {
+	t.Setenv("COLUMNS", "200")
+	rows := []rpc.PositionView{
+		{Symbol: "SYNZ", SecType: rpc.SecTypeStock, Currency: "USD", Quantity: 200, WarningDetails: []rpc.DataWarning{{Code: "test_warning", Action: "Hand it in."}}},
+		{Symbol: "SYNA", SecType: rpc.SecTypeStock, Currency: "USD", Quantity: 100, Mark: 50, MarketValue: 5000},
+	}
+	var out bytes.Buffer
+	renderStocksTable(&Env{}, &out, rows, rpc.MarketDataLive, false, false)
+	lines := strings.Split(strings.TrimRight(out.String(), "\n"), "\n")
+	// Title, header, rule, the flagged row, its advice, the plain row.
+	if len(lines) != 6 || !strings.Contains(lines[3], "SYNZ") || strings.TrimSpace(lines[4]) != "Hand it in." || !strings.Contains(lines[5], "SYNA") {
+		t.Fatalf("advice is not beneath its own row alone:\n%s", out.String())
+	}
+}
+
 // A narrow terminal folds only columns that repeat what the screen already
 // says, in order, and only until the table fits: a uniform currency moves
 // into the title, and a quote that differs from the mark or a data cell that

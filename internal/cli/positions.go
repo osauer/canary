@@ -204,7 +204,9 @@ func renderStocksTable(env *Env, out io.Writer, rows []rpc.PositionView, dataTyp
 		positionTableColumn{header: "AS OF", align: positionAlignLeft},
 	)
 	tableRows := make([][]string, 0, len(rows))
+	details := make([]string, 0, len(rows))
 	for _, p := range rows {
+		details = append(details, stockWarningActions(p))
 		row := []string{
 			p.Symbol,
 			formatPositionQuantity(p.Quantity, "sh"),
@@ -243,8 +245,28 @@ func renderStocksTable(env *Env, out io.Writer, rows []rpc.PositionView, dataTyp
 		title += " · " + ccy
 	}
 	fmt.Fprintf(out, "%s%s\n", env.bold(title), env.suffixBadge(dataType))
-	renderPositionTable(env, out, cols, tableRows)
+	renderPositionTableDetails(env, out, cols, tableRows, details)
 	fmt.Fprintln(out)
+}
+
+// stockWarningActions is the line beneath a stock row: what the daemon's
+// warnings on that row tell the holder to do, in the daemon's words. Empty for
+// a row without one.
+func stockWarningActions(p rpc.PositionView) string {
+	var actions []string
+	for _, w := range p.WarningDetails {
+		if action := sanitizeRunText(w.Action); action != "" {
+			actions = append(actions, action)
+		}
+	}
+	return strings.Join(actions, " ")
+}
+
+// renderPositionDetail prints a row's supplementary text beneath it.
+func renderPositionDetail(env *Env, out io.Writer, detail string) {
+	if detail != "" {
+		labeledRow(env, out, "    ", 1, "", detail)
+	}
 }
 
 // positionColumnFold names a column a narrow terminal may fold away. A column
@@ -386,8 +408,8 @@ func renderPositionTable(env *Env, out io.Writer, cols []positionTableColumn, ro
 // renderPositionTableDetails keeps supplementary identity attached to each row.
 func renderPositionTableDetails(env *Env, out io.Writer, cols []positionTableColumn, rows [][]string, details []string) {
 	printDetail := func(index int) {
-		if index < len(details) && details[index] != "" {
-			labeledRow(env, out, "    ", 1, "", details[index])
+		if index < len(details) {
+			renderPositionDetail(env, out, details[index])
 		}
 	}
 	if positionTableWidth(cols, rows) > terminalTextWidth(out) {
@@ -795,6 +817,7 @@ func renderPositionsByUnderlyingTo(env *Env, out io.Writer, r *rpc.PositionsResu
 				env.formatDayChange(s.DayChangeMoney, s.DayChangePct, s.Currency, 0),
 				formatMoneyCcy(s.MarketValue, s.Currency),
 				env.formatPnLCcyRight(s.UnrealizedPnL, s.Currency, wUnreal))
+			renderPositionDetail(env, out, stockWarningActions(*s))
 		}
 		for _, o := range g.Options {
 			if groupCurrency == "" {

@@ -20,6 +20,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/core"
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -464,6 +465,8 @@ func renderGoldenCases() []renderGoldenCase {
 		{name: "brief", argv: []string{"brief"}, conn: goldenConn{rpc.MethodBriefSnapshot: goldenBrief(true)}},
 		{name: "brief_tokyo_yen", argv: []string{"brief"}, conn: goldenConn{rpc.MethodBriefSnapshot: goldenBriefTokyoYen()}},
 		{name: "positions_asia_book", argv: []string{"positions"}, render: func(env *Env) { renderPositionsByUnderlyingTo(env, env.Stdout, goldenAsiaBook()) }},
+		{name: "positions_zero_value_stocks", argv: []string{"positions"}, conn: goldenConn{rpc.MethodPositionsList: goldenZeroValueBook()}},
+		{name: "positions_zero_value_stocks_by_underlying", argv: []string{"positions", "--by", "underlying"}, conn: goldenConn{rpc.MethodPositionsList: goldenZeroValueBook()}},
 		{name: "positions_not_served", argv: []string{"positions"}, render: func(env *Env) { renderPositionsByUnderlyingTo(env, env.Stdout, goldenNotServedBook()) }},
 		{name: "positions_only_not_served", argv: []string{"positions"}, render: func(env *Env) {
 			book := goldenNotServedBook()
@@ -1634,6 +1637,24 @@ func goldenAsiaBook() *rpc.PositionsResult {
 			{Underlying: "D05", Stock: &sg, GroupMarketValue: 43750, GroupUnrealizedPnL: 2650},
 			{Underlying: "7203", Stock: &jp, Options: []rpc.PositionView{jpPut}, GroupMarketValue: 891300, GroupUnrealizedPnL: 42100},
 		}}
+}
+
+// goldenZeroValueBook holds a priced share, a worthless one the broker offers
+// to take over and a worthless one it does not, flagged by the daemon's own
+// rule so the printed advice is the served one.
+func goldenZeroValueBook() *rpc.PositionsResult {
+	stocks := []rpc.PositionView{
+		{Symbol: "SYNA", SecType: rpc.SecTypeStock, PrimaryExch: "NYSE", Currency: "USD", Quantity: 100, Multiplier: 1, AvgCost: 42, Mark: 50, MarketValue: 5000, UnrealizedPnL: 800},
+		{Symbol: "SYNY", SecType: rpc.SecTypeStock, PrimaryExch: "NYSE", Currency: "USD", Quantity: 40, Multiplier: 1, AvgCost: 3, UnrealizedPnL: -120},
+		{Symbol: "SYNZ", SecType: rpc.SecTypeStock, PrimaryExch: "DOLLR4LOT", Currency: "USD", Quantity: 200, Multiplier: 1, AvgCost: 2, UnrealizedPnL: -400},
+	}
+	holdings.FlagZeroValueStocks(stocks)
+	book := &rpc.PositionsResult{AsOf: goldenAt, DataType: "live", Stocks: stocks}
+	for i := range stocks {
+		s := &stocks[i]
+		book.ByUnderlying = append(book.ByUnderlying, rpc.PositionGroup{Underlying: s.Symbol, Stock: s, GroupMarketValue: s.MarketValue, GroupUnrealizedPnL: s.UnrealizedPnL})
+	}
+	return book
 }
 
 // goldenNotServedBook is an OpenD book holding a stock, an option and a future.
