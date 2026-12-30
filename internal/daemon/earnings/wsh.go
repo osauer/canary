@@ -214,14 +214,30 @@ func wshFailureStage(operation string) string {
 	}
 }
 
+// wshRequestError is a failed WSH request reduced to what a log line may
+// carry: the client's failure kind and the broker's numeric code, 0 when no
+// broker code arrived. Broker prose never enters it.
+type wshRequestError struct {
+	kind       ibkrlib.WSHErrorKind
+	brokerCode int
+}
+
+func (e *wshRequestError) Error() string { return errWSHEarningsRequestFailed.Error() }
+
+func (e *wshRequestError) Is(target error) bool { return target == errWSHEarningsRequestFailed }
+
 func sanitizedWSHEarningsError(err error) error {
+	sanitized := errWSHEarningsRequestFailed
+	if wshErr, ok := errors.AsType[*ibkrlib.WSHError](err); ok && wshErr != nil {
+		sanitized = &wshRequestError{kind: wshErr.Kind, brokerCode: wshErr.Code}
+	}
 	if errors.Is(err, context.DeadlineExceeded) {
-		return errors.Join(errWSHEarningsRequestFailed, context.DeadlineExceeded)
+		return errors.Join(sanitized, context.DeadlineExceeded)
 	}
 	if errors.Is(err, context.Canceled) {
-		return errors.Join(errWSHEarningsRequestFailed, context.Canceled)
+		return errors.Join(sanitized, context.Canceled)
 	}
-	return errWSHEarningsRequestFailed
+	return sanitized
 }
 
 type wshEarningsEvent struct {

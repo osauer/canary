@@ -85,7 +85,7 @@ func TestEarningsProviderOutcomeLogGate(t *testing.T) {
 	mu.Lock()
 	failed := append([]string(nil), lines...)
 	mu.Unlock()
-	want := "earnings provider nasdaq outcome symbol=FAIL status=transport_failure code=protocol_rejected stage=nasdaq_request retryable=true"
+	want := "earnings provider nasdaq outcome symbol=FAIL status=transport_failure code=protocol_rejected stage=nasdaq_request retryable=true cause=other"
 	if len(failed) != 1 || failed[0] != want {
 		t.Fatalf("failed attempt log = %q, want exactly [%q]", failed, want)
 	}
@@ -125,7 +125,7 @@ func TestEarningsUnentitledProviderWarnsOncePerVerdict(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	const unentitledLine = "earnings provider ibkr_wsh outcome symbol=SYNTH status=transport_failure code=not_entitled stage=wsh_event retryable=false"
+	const unentitledLine = "earnings provider ibkr_wsh outcome symbol=SYNTH status=transport_failure code=not_entitled stage=wsh_event retryable=false cause=other"
 
 	for _, step := range []struct {
 		name   string

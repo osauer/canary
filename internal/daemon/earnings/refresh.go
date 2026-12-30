@@ -269,7 +269,7 @@ func (c *Cache) RefreshTarget(ctx context.Context, target RefreshTarget) {
 		if providerUnentitled(previous.Status, previous.LastFailure) && providerUnentitled(item.attempt.Status, failure) {
 			logf = c.debugf
 		}
-		logf("earnings provider %s outcome symbol=%s status=%s code=%s stage=%s retryable=%t", item.provider, sym, item.attempt.Status, failure.Code, failure.Stage, failure.Retryable)
+		logf("earnings provider %s outcome symbol=%s status=%s code=%s stage=%s retryable=%t cause=%s", item.provider, sym, item.attempt.Status, failure.Code, failure.Stage, failure.Retryable, failureCause(item.localErr))
 	}
 	if completedIdentity != nil {
 		identityCopy := *completedIdentity

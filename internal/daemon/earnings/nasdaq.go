@@ -40,6 +40,13 @@ func (e *earningsProviderError) Error() string {
 	return e.detail.Error()
 }
 
+func (e *earningsProviderError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.detail
+}
+
 func providerOutcomeError(status, code, stage string, retryable bool, detail error) error {
 	var failure *rpc.SourceFailure
 	if code != "" {

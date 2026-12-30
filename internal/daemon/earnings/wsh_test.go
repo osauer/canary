@@ -191,3 +191,38 @@ func TestWSHProviderAndIdentityContracts(t *testing.T) {
 		t.Fatalf("WSH provider result = %+v, err=%v", got, err)
 	}
 }
+
+// The outcome line names why a provider failed: for WSH the failure kind and
+// the broker's own numeric code, which the shared code folds away. It carries
+// no broker prose, and a failure without a broker code prints none.
+func TestEarningsOutcomeLineNamesTheWSHFailure(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"data":{"announcement":"Earnings announcement* for SYNTH: "},"message":null,"status":{"rCode":200}}`)
+	}))
+	defer srv.Close()
+	for name, tc := range map[string]struct {
+		err  error
+		want string
+	}{
+		"broker rejection": {&ibkrlib.WSHError{Kind: ibkrlib.WSHErrorProviderFailure, Operation: "event_data", Code: 10283}, " cause=provider_failure broker_code=10283"},
+		"no gateway":       {&ibkrlib.WSHError{Kind: ibkrlib.WSHErrorTransport, Operation: "metadata"}, " cause=transport_failure"},
+		"deadline":         {context.DeadlineExceeded, " cause=timeout"},
+		"unclassified":     {errors.New("synthetic broker prose"), " cause=other"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var lines []string
+			cache := newStoredCache(t, func(format string, args ...any) { lines = append(lines, fmt.Sprintf(format, args...)) }, nil)
+			cache.SetFetchURL(srv.URL + "/api/analyst/%s/earnings-date")
+			if err := cache.SetSecondaryProvider(WSHProvider, func(ctx context.Context, sym string) (ProviderFetchResult, error) {
+				return FetchWSH(ctx, sym, cache.clock(), wshContractClient{err: tc.err})
+			}); err != nil {
+				t.Fatal(err)
+			}
+			cache.RefreshTarget(t.Context(), RefreshTarget{Symbol: "SYNTH"})
+			if len(lines) != 1 || !strings.HasPrefix(lines[0], "earnings provider ibkr_wsh outcome symbol=SYNTH ") || !strings.HasSuffix(lines[0], tc.want) {
+				t.Fatalf("log = %q, want one WSH outcome line ending %q", lines, tc.want)
+			}
+		})
+	}
+}
