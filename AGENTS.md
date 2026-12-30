@@ -64,11 +64,12 @@ read-only [canary-harness](.agents/skills/canary-harness/SKILL.md) skill.
 
 `make help` lists the targets. Run a long gate once, in the background or teed
 to a log; gates share one machine-wide lock and print a keepalive while they
-wait.
+wait. None starts with less than 20 GB of free disk.
 
 | When | Run |
 | --- | --- |
 | While iterating on Go | `make check-fast` |
+| Before starting any gate | `make check-static`: every check of `make check` but its Go test legs; needs no gate lock and names every failure |
 | Before landing a change that can break only what its own tests cover: a log or CLI wording, a comment, a test, a tool under `internal/cmd` or `tools` | `make check-fast`, then `go test` on each package touched, in both builds where it has trading files |
 | Before landing any other change | `make check`: every Go test leg CI runs, and the simulator tier when the order path changed |
 | Orders, risk rules, policy, an RPC contract, or anything you are unsure of | `make check`, never the fast tier |

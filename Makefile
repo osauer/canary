@@ -380,6 +380,18 @@ check: ## agent config/hooks + Go docs/format/vet/staticcheck/vulns + modernize/
 	./scripts/with-gate-lock.sh check sh -c '$(LEG) check $(MAKE) $(CHECK_MAKEFLAGS) $(CHECK_TARGETS)$(if $(filter 0,$(CHECK_SIM)),, && $(MAKE) test-sim-scoped)'
 	$(call gate-stamp,check)
 
+# Everything `check` runs but its Go test legs, from the same list, so a new
+# check joins both. It takes no gate lock: it may run while another gate does,
+# in any worktree. It yields the processor to that gate, whose scenarios are
+# timed and run under a nice of their own, and it builds the site beside dist/pages, because docs-html-check
+# empties the directory it builds in. Every other check writes only to
+# temporary directories, Go's caches and the worktree's staticcheck cache,
+# listens only on free loopback ports and starts no browser.
+check-static: ## Every check of `make check` but its Go test legs, without the gate lock; goes on after a failure (run it before any gate)
+	@./scripts/gate-disk-check.sh
+	nice -n 19 $(LEG) check-static $(MAKE) -k $(CHECK_MAKEFLAGS) PAGES_DIST_DIR=dist/pages-static $(filter-out $(CHECK_TEST_LEGS),$(CHECK_TARGETS))
+	$(call gate-stamp,check-static)
+
 check-fast: ## Fast inner-loop Go gate: gofmt + vet (incl. canaryvet) + daemon-shape + repo-layout + staticcheck + cached non-daemon tests (use make check before commit)
 	./scripts/with-gate-lock.sh check-fast $(LEG) check-fast $(MAKE) $(CHECK_MAKEFLAGS) gofmt-check vet-check daemon-shape-check repo-layout-check commit-graph-check staticcheck-check test-internal test-pkg test-support
 
@@ -750,7 +762,7 @@ test-sim-scoped: ## Run the simulator tier when the change since local main touc
 		echo "test-sim-scoped: no order-path file changed since local main; the simulator tier did not run"; \
 	fi
 
-gate-lock-check: ## Two gates never overlap, check and check-fast hold the lock for all their steps, and a process a leg leaves running holds up no gate
+gate-lock-check: ## Two gates never overlap, check and check-fast hold the lock for all their steps, check-static takes none and runs all of check but its test legs, none starts on a nearly full disk, and a process a leg leaves running holds up no gate
 	@./scripts/with-gate-lock_test.sh
 	@./scripts/timed-leg_test.sh
 

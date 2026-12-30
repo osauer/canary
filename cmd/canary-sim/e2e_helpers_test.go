@@ -37,6 +37,55 @@ var e2eBuild struct {
 	sync.Mutex
 	dir   string
 	users int
+	// inUse is the directory's lock file, held as long as a process may use
+	// the binaries in it.
+	inUse *os.File
+}
+
+const (
+	e2eBinPrefix = "canary-e2e-bin-"
+	e2eBinInUse  = "in-use"
+	// e2eBinUnlockedAge is when a directory without a lock file counts as
+	// abandoned: no test run lasts that long.
+	e2eBinUnlockedAge = 24 * time.Hour
+)
+
+// lockE2EBin marks dir as in use. The kernel drops the lock with the last
+// process that holds the file, however that process ends.
+func lockE2EBin(dir string) (*os.File, error) {
+	f, err := os.OpenFile(filepath.Join(dir, e2eBinInUse), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
+// removeAbandonedE2EBins removes what killed runs left in temp. A run removes
+// its binaries, about 110 MB, in a test's cleanup, and no cleanup runs when
+// the process is killed, interrupted or ended by go test's timeout.
+func removeAbandonedE2EBins(temp string, now time.Time) {
+	dirs, _ := filepath.Glob(filepath.Join(temp, e2eBinPrefix+"*"))
+	for _, dir := range dirs {
+		info, err := os.Lstat(dir)
+		if err != nil || !info.IsDir() {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(dir, e2eBinInUse)); err != nil {
+			// A run that is just starting has no lock file yet.
+			if errors.Is(err, os.ErrNotExist) && now.Sub(info.ModTime()) > e2eBinUnlockedAge {
+				_ = os.RemoveAll(dir)
+			}
+			continue
+		}
+		if lock, err := lockE2EBin(dir); err == nil {
+			_ = os.RemoveAll(dir)
+			_ = lock.Close()
+		}
+	}
 }
 
 // e2eBinaries returns the directory that holds canary and canary-sim, both
@@ -50,17 +99,24 @@ func e2eBinaries(t *testing.T) string {
 		if root == "" {
 			t.Fatal("could not locate the canary checkout")
 		}
-		dir, err := os.MkdirTemp("", "canary-e2e-bin-")
+		removeAbandonedE2EBins(os.TempDir(), time.Now())
+		dir, err := os.MkdirTemp("", e2eBinPrefix)
 		if err != nil {
+			t.Fatal(err)
+		}
+		inUse, err := lockE2EBin(dir)
+		if err != nil {
+			_ = os.RemoveAll(dir)
 			t.Fatal(err)
 		}
 		cmd := exec.Command("go", "build", "-tags", "trading", "-o", dir+string(filepath.Separator), "./cmd/canary", "./cmd/canary-sim")
 		cmd.Dir = root
 		if out, err := cmd.CombinedOutput(); err != nil {
 			_ = os.RemoveAll(dir)
+			_ = inUse.Close()
 			t.Fatalf("build canary and canary-sim: %v\n%s", err, out)
 		}
-		e2eBuild.dir = dir
+		e2eBuild.dir, e2eBuild.inUse = dir, inUse
 	}
 	e2eBuild.users++
 	t.Cleanup(func() {
@@ -68,6 +124,7 @@ func e2eBinaries(t *testing.T) string {
 		defer e2eBuild.Unlock()
 		if e2eBuild.users--; e2eBuild.users == 0 {
 			_ = os.RemoveAll(e2eBuild.dir)
+			_ = e2eBuild.inUse.Close()
 		}
 	})
 	return e2eBuild.dir
@@ -115,6 +172,8 @@ func startE2EStack(t *testing.T, bin string) *e2eStack {
 		t.Fatal(err)
 	}
 	sim.Stdout, sim.Stderr = output, output
+	// It outlives a killed test for a while, and holds the binaries as long.
+	sim.ExtraFiles = []*os.File{e2eBuild.inUse}
 	if err := sim.Start(); err != nil {
 		t.Fatal(err)
 	}

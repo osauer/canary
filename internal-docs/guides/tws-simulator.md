@@ -486,7 +486,8 @@ and can fill.
 - Full gates wait for each other. `make check`, `make test` and
   `make test-sim`, from any worktree, take one machine-wide lock
   (`scripts/with-gate-lock.sh`). A second gate names the holder and waits,
-  because two gates side by side fail timed scenarios.
+  because two gates side by side fail timed scenarios. A gate refuses to start
+  with less than 20 GB of free disk (`scripts/gate-disk-check.sh`).
 - `make test-sim-race` runs the scenarios with the race detector on, twelve
   copies at a time; `RUN=<regex>` narrows it. No gate runs it. A scenario
   that times the daemon still runs there and judges no speed (`raceBuild`).

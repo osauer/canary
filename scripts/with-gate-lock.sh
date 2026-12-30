@@ -25,6 +25,9 @@
 #   a kill), and a process the gate leaves running cannot keep it. A holder
 #   that died is never waited on.
 #
+# A gate that holds the lock does not start on a nearly full disk
+# (scripts/gate-disk-check.sh).
+#
 # CANARY_GATE_LOCK_FILE names another lock file; only the script's own test
 # sets it.
 
@@ -75,6 +78,9 @@ perl -e '
     }
     printf STDERR "with-gate-lock: %s starts after waiting %ds\n", $target, time - $since;
 ' "$holder" "$target"
+
+# Asked once the lock is held: the gate before this one may have filled the disk.
+"${BASH_SOURCE[0]%/*}/gate-disk-check.sh"
 
 # Line one is what a nested gate compares with CANARY_GATE_LOCK_HOLDER.
 printf '%s\n%s\n%s\n%s\n' "$$" "$PWD" "$target" "$(date '+%Y-%m-%d %H:%M:%S %Z')" >"$holder"
