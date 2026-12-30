@@ -411,9 +411,10 @@ var saveRules = map[string]saveRule{
 		"batch.publications.*.published_at": "when the figure was published",
 		"source.first_failure":              "since when the source fails",
 	}},
-	// What each source did, looked at every 30 seconds. After a crash a last
-	// success reads up to the wait older than it was.
-	"data_health.diagnostics.v1": {every: 10 * time.Minute, times: []string{
+	// What each source did, looked at every 30 seconds. The store is read at a
+	// start only. After a crash a source reads as unknown until it reports
+	// again, and until then its last success is up to the wait older than it was.
+	"data_health.diagnostics.v1": {every: time.Hour, times: []string{
 		"*.last_success",
 	}, counts: map[string]string{
 		"*.first_observed":   "since when a source is watched",

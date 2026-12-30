@@ -105,7 +105,8 @@ func legacyDiagnosticLastSuccess(id string, lastSuccess, borrowFeeReceipt time.T
 
 // PersistHistory saves the diagnostic chronology when it changed. The save rule
 // holds back one in which only receipt clocks moved: they are display and
-// restart context, not a transition.
+// restart context, not a transition. A record may hold transitions older than
+// a week until its source makes the next one; LoadHistory drops them.
 func (state *Ledger) PersistHistory(ctx context.Context, core *corestore.Store, clock func() time.Time) {
 	if core == nil {
 		return
@@ -123,8 +124,7 @@ func (state *Ledger) PersistHistory(ctx context.Context, core *corestore.Store, 
 		if isInstrument(id) {
 			continue
 		}
-		history, truncated := retainHistory(slices.Clone(o.row.History), now)
-		records = append(records, diagnostic{Version: diagnosticVersion, ID: id, FirstObserved: o.row.FirstObserved, LastSuccess: o.row.LastSuccess, Transitions: history, Truncated: o.row.HistoryTruncated || truncated})
+		records = append(records, diagnostic{Version: diagnosticVersion, ID: id, FirstObserved: o.row.FirstObserved, LastSuccess: o.row.LastSuccess, Transitions: slices.Clone(o.row.History), Truncated: o.row.HistoryTruncated})
 	}
 	state.mu.Unlock()
 	// One order for one set of records: another order would count as a change.

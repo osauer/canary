@@ -104,12 +104,12 @@ func (state *Ledger) record(row rpc.DataSourceHealth, session broker.Session, bi
 		}
 		state.diagnosticRevision++
 		row.History = append(row.History, rpc.DataHealthTransition{At: observedAt, State: row.State, DataType: row.DataType, Reason: historyReason(reason)})
-	}
-	var truncated bool
-	row.History, truncated = retainHistory(row.History, observedAt)
-	row.HistoryTruncated = row.HistoryTruncated || truncated
-	if truncated {
-		state.diagnosticRevision++
+		// Only here do old transitions leave the ledger. Age alone is no news of
+		// a source, and each would cost a save of its own a week after it
+		// happened. Every read leaves them out by itself.
+		var truncated bool
+		row.History, truncated = retainHistory(row.History, observedAt)
+		row.HistoryTruncated = row.HistoryTruncated || truncated
 	}
 	state.observations[row.ID] = observation{row: row, session: session, binding: binding, broker: bound}
 }
@@ -192,6 +192,8 @@ func (state *Ledger) RecordRetained(row *rpc.DataSourceHealth, observedAt time.T
 	state.mu.Lock()
 	history := state.observations[row.ID].row
 	row.FirstObserved, row.LastSuccess = history.FirstObserved, history.LastSuccess
-	row.History, row.HistoryTruncated = slices.Clone(history.History), history.HistoryTruncated
+	var truncated bool
+	row.History, truncated = retainHistory(slices.Clone(history.History), observedAt)
+	row.HistoryTruncated = history.HistoryTruncated || truncated
 	state.mu.Unlock()
 }
