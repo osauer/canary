@@ -81,6 +81,26 @@ func (d *stopDesk) mandateReading(past time.Duration) {
 	d.srv.refreshMandateVerdict(d.t.Context())
 }
 
+// passVetoWindow lets the veto window of the row's waiting record end now, as
+// if its notice had gone out in time, and wakes the scheduler.
+func (d *stopDesk) passVetoWindow(key string) {
+	d.t.Helper()
+	e := d.srv.engines.tradeProposals
+	if err := e.automatic.update(d.t.Context(), func(records map[string]*automaticSubmissionRecord) (events []automaticSubmissionEvent) {
+		for _, r := range records {
+			if r.Key == key && r.pending() && r.SubmitAt.After(e.clock()) {
+				now := e.clock()
+				r.CreatedAt, r.NoticedAt, r.SubmitAt = now.Add(-31*time.Minute), now.Add(-31*time.Minute), now.Add(-time.Second)
+				events = append(events, automaticSubmissionEvent{At: now, Type: automaticEventRescheduled, Key: r.Key, Revision: r.Revision, Bucket: r.Bucket, State: r.State, SubmitAt: r.SubmitAt})
+			}
+		}
+		return events
+	}); err != nil && !strings.Contains(err.Error(), "context canceled") {
+		d.t.Fatal(err)
+	}
+	e.Kick()
+}
+
 // The daemon is stopped as its forced reduction reaches the broker, so the
 // outcome of the send is in the order record alone. The next daemon finds the
 // order working and unfilled in a market that has fallen through it: it moves
@@ -93,7 +113,7 @@ func TestSimulatedTWSMandateCutKeepsItsBoundsAcrossARestart(t *testing.T) {
 	row := d.exitRow(call, rpc.TradeProposalBucketMandateReduction)
 	worst := queuedDefaultWorstPrice(rpc.OrderActionSell, *row.LimitPrice, row.Contract)
 
-	srv, e := d.srv, d.srv.engines.tradeProposals
+	srv := d.srv
 	stopped := make(chan (<-chan struct{}), 1)
 	srv.testSeams.orderWriteBeforeBrokerSend = func() {
 		c := srv.gatewayConnectorForTest()
@@ -112,19 +132,7 @@ func TestSimulatedTWSMandateCutKeepsItsBoundsAcrossARestart(t *testing.T) {
 			return true
 		default:
 		}
-		if err := e.automatic.update(t.Context(), func(records map[string]*automaticSubmissionRecord) (events []automaticSubmissionEvent) {
-			for _, r := range records {
-				if r.Key == row.Key && r.pending() && r.SubmitAt.After(e.clock()) {
-					now := e.clock()
-					r.CreatedAt, r.NoticedAt, r.SubmitAt = now.Add(-31*time.Minute), now.Add(-31*time.Minute), now.Add(-time.Second)
-					events = append(events, automaticSubmissionEvent{At: now, Type: automaticEventRescheduled, Key: r.Key, Revision: r.Revision, Bucket: r.Bucket, State: r.State, SubmitAt: r.SubmitAt})
-				}
-			}
-			return events
-		}); err != nil && !strings.Contains(err.Error(), "context canceled") {
-			t.Fatal(err)
-		}
-		e.Kick()
+		d.passVetoWindow(row.Key)
 		time.Sleep(200 * time.Millisecond)
 		return false
 	})

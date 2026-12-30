@@ -1142,6 +1142,9 @@ func formatProposalAutomaticColumn(a *rpc.TradeProposalAutomatic) string {
 	}
 	switch a.State {
 	case rpc.TradeProposalAutomaticPending:
+		if a.RestartRetry {
+			return "  auto: not sent before the daemon restarted; places itself once more unless vetoed"
+		}
 		if !a.HeldAt.IsZero() {
 			return "  auto: held while a hand order placed or modified since this proposal appeared works at the broker; places itself once it settles unless vetoed"
 		}

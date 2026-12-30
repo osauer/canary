@@ -128,7 +128,14 @@ func (e *proposalEngine) automaticSupersedeStale(ctx context.Context, r *automat
 			continue
 		}
 		reason, carry := e.automaticSupersedeReason(ctx, r, rec)
+		if rec.retry {
+			reason = r.automaticRetryEnds(rec, reason)
+		}
 		if reason == "" {
+			continue
+		}
+		if rec.retry {
+			events = append(events, rec.endRetry(r.now, reason))
 			continue
 		}
 		rec.State = rpc.TradeProposalAutomaticSuperseded
@@ -404,7 +411,7 @@ func (e *proposalEngine) automaticPendingNotices(scope stateio.BrokerScope) []al
 			Bucket: rec.Bucket, SubmitAt: rec.SubmitAt, Latched: rec.LatchSkippedWindow, Deferred: rec.deferred()}
 		if !rec.HeldAt.IsZero() {
 			switch rec.HoldReason {
-			case automaticHoldUnavailable:
+			case automaticHoldUnavailable, automaticHoldRetryEvidence:
 				notice.Hold = alertshadow.AutomaticNoticeHoldUnverified
 			case automaticHoldMandateVerdict:
 				notice.Hold = alertshadow.AutomaticNoticeHoldMandate

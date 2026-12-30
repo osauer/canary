@@ -54,6 +54,9 @@ type TradeProposalAutomatic struct {
 	// still working at the broker; Reason says why. The veto window is not
 	// restarted by the hold.
 	HeldAt time.Time `json:"held_at,omitzero"`
+	// RestartRetry says the order was not sent before the daemon restarted and
+	// waits to be sent once more; Reason says what it waits for.
+	RestartRetry bool `json:"restart_retry,omitempty"`
 }
 
 // TradeProposalVetoParams stops the pending automatic submission for one

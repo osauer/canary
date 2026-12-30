@@ -30,7 +30,9 @@ import (
 // record per proposal key and revision carries the notice, the veto window
 // and the outcome. A record is created only for an unblocked proposal, is
 // superseded the moment that proposal blocks, disappears or changes revision,
-// submits exactly once, and never retries a possibly transmitted order.
+// submits exactly once, and never retries a possibly transmitted order. A
+// restart that proves a protective order unsent sends it once more
+// (proposal_automatic_restart.go).
 // Transient refusals before submission intent was staged keep their record
 // and veto clock for a paced, fully revalidated retry. A submission refused
 // by trading.freeze alone, having sent nothing, is deferred until the freeze
@@ -171,6 +173,13 @@ type automaticSubmissionRecord struct {
 	// the bounds it was placed under and the steps its limit has taken
 	// toward the bid since. Nil on every other record.
 	Step *automaticCutStep `json:"step,omitempty"`
+	// RetriedAt is when the one retry after a restart was on its way to the
+	// broker (proposal_automatic_restart.go). It is stored before the send, so
+	// a record that has it is never retried again.
+	RetriedAt time.Time `json:"retried_at,omitzero"`
+	// retry marks a record of this process that waits to be sent that once.
+	// It is pending here and stored as submitting (stored).
+	retry bool
 }
 
 // clockQuantity is the size a record's veto clock was started for.
@@ -196,12 +205,13 @@ func (r automaticSubmissionRecord) waiting() bool {
 }
 
 // due reports whether the scheduler may attempt r now: a pending record once
-// its window has closed after the notice (a latched record needs none), a
+// its window has closed after the notice (a latched record needs none) and,
+// for the retry after a restart, nothing is frozen, a
 // deferred record once its resubmit time has passed and the freeze is lifted.
 func (r automaticSubmissionRecord) due(now time.Time, frozen bool) bool {
 	switch {
 	case r.pending():
-		return !now.Before(r.SubmitAt) && !now.Before(r.ResubmitAt) && (!r.NoticedAt.IsZero() || r.LatchSkippedWindow)
+		return !(r.retry && frozen) && !now.Before(r.SubmitAt) && !now.Before(r.ResubmitAt) && (!r.NoticedAt.IsZero() || r.LatchSkippedWindow)
 	case r.deferred():
 		return !frozen && !now.Before(r.ResubmitAt)
 	default:
@@ -224,7 +234,7 @@ func (r automaticSubmissionRecord) view(preAuthorised bool, now time.Time) *rpc.
 		CreatedAt: r.CreatedAt, SubmitAt: r.SubmitAt, NoticedAt: r.NoticedAt, VetoedAt: r.VetoedAt,
 		SubmittedAt: r.SubmittedAt, OrderReference: r.OrderRef, Reason: r.Reason,
 		LatchSkippedWindow: r.LatchSkippedWindow, VetoWindow: r.VetoWindow,
-		DeferredAt: r.DeferredAt, ResubmitAt: r.ResubmitAt,
+		DeferredAt: r.DeferredAt, ResubmitAt: r.ResubmitAt, RestartRetry: r.retry && r.pending(),
 	}
 	switch {
 	case r.waiting() && !r.HeldAt.IsZero():
@@ -391,7 +401,7 @@ func (s *automaticSubmissionStore) update(ctx context.Context, mutate func(recor
 	}
 	doc := automaticSubmissionDocument{Version: automaticDocumentVersion}
 	for _, rec := range working {
-		doc.Records = append(doc.Records, *rec)
+		doc.Records = append(doc.Records, rec.stored())
 	}
 	sort.Slice(doc.Records, func(i, j int) bool {
 		return automaticRecordKey(doc.Records[i].Key, doc.Records[i].Revision) < automaticRecordKey(doc.Records[j].Key, doc.Records[j].Revision)

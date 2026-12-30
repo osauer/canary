@@ -219,6 +219,9 @@ for the owner's hand.
   - Every retry revalidates.
   - An order whose outcome is unknown, or that may have been transmitted,
     stays fenced: it is never retried.
+  - A cut proven not sent when the daemon stopped is sent once more after the
+    restart, with bounds worked out for the fresh row
+    ([protection.md](../../docs/operate/protection.md#after-a-restart)).
 - **At the maximum loss** the room and every gap cap are zero. After the same
   two readings, the batch reduces the book down to what it may not cut.
 

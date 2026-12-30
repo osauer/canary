@@ -312,6 +312,10 @@ func TestProposalAutomaticColumnNamesTheFreezeDeferral(t *testing.T) {
 
 func TestProposalAutomaticColumnNamesTheSettlingHold(t *testing.T) {
 	t.Parallel()
+	again := formatProposalAutomaticColumn(&rpc.TradeProposalAutomatic{PreAuthorised: true, State: rpc.TradeProposalAutomaticPending, RestartRetry: true, HeldAt: time.Date(2026, 9, 25, 14, 0, 0, 0, time.UTC)})
+	if !strings.Contains(again, "not sent before the daemon restarted") || !strings.Contains(again, "once more unless vetoed") {
+		t.Fatalf("retry column = %q", again)
+	}
 	held := formatProposalAutomaticColumn(&rpc.TradeProposalAutomatic{PreAuthorised: true, State: rpc.TradeProposalAutomaticPending, HeldAt: time.Date(2026, 9, 25, 14, 0, 0, 0, time.UTC)})
 	if !strings.Contains(held, "held while a hand order placed or modified since this proposal appeared works") {
 		t.Fatalf("held column = %q", held)

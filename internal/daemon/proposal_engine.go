@@ -120,6 +120,9 @@ type proposalEngine struct {
 	automatic      *automaticSubmissionStore
 	startedAt      time.Time
 	latchedForTest func(stateio.BrokerScope) bool
+	// executionsForTest replaces the broker's answer to today's executions
+	// (brokerDayExecutions); production leaves it nil.
+	executionsForTest func(context.Context) (ibkrlib.ExecutionsSnapshot, error)
 	// revalidateForTest replaces the live account/position revalidation
 	// (which needs a gateway) in hermetic tests of the submit path.
 	revalidateForTest func(ctx context.Context, key, revision string) (rpc.TradeProposal, []rpc.TradingBlocker, error)

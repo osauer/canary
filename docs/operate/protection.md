@@ -332,6 +332,38 @@ The list says what may go. The arming lets the daemon act on it:
   the freeze, if its revision is still current. An unclear outcome is never
   retried.
 
+### After a restart
+
+The daemon can stop while it is placing one of these orders. The next start
+settles that order from the order journal, which holds every attempt before
+its first byte leaves:
+
+| The first attempt | What happens |
+|---|---|
+| Reached the broker | It counts as placed. |
+| May have left | Never sent again. The row says the outcome is unknown; check it against the broker's statement. |
+| Proven not sent, and it protects or reduces | Sent once more, if everything below holds. |
+| Proven not sent, any other order (the cash sweep) | Not sent again. |
+
+The one further attempt is an ordinary submission: a fresh quote, preview and
+quantity, and the policy, arming, freeze, limit, session and mandate checks. A
+forced reduction gets price bounds for the fresh row. While it waits, the row
+says the order was not sent before the restart and goes once more, and your
+veto stops it.
+
+- **It waits** while the order journal, the broker's open orders or the
+  broker's executions of today cannot be read, while the row is blocked, while
+  trading is frozen, and while a hand order holds it.
+- **It ends for good** when the revision changed, the row is gone, the
+  authority was disarmed or armed again, or the day of the first attempt is
+  over. A new revision starts its own notice and window.
+- **It ends for good** when the proof has a gap: the journal does not hold the
+  order's preview, or the broker reports the order itself, or an order of
+  Canary's own connection that the journal does not hold.
+- **It happens once.** Canary records that the attempt is used before it sends
+  it. If the daemon stops again in between, that attempt is lost, and the
+  order is never tried a third time.
+
 ### Queued authorisations
 
 A queued authorisation carries one order you signed to the next regular

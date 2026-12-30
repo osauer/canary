@@ -48,6 +48,10 @@ type automaticTestRig struct {
 	brokerOrders []ibkrlib.OrderLifecycleEvent
 	freshOrders  []ibkrlib.OrderLifecycleEvent
 	inventoryErr error
+	// executions are the broker's executions of the day; executionsErr makes
+	// them unreadable.
+	executions    []ibkrlib.OrderLifecycleEvent
+	executionsErr error
 	// inventoryReads counts settling-rule reads of that inventory.
 	inventoryReads int
 	// queuedRefreshes counts the queued executor's revalidating refreshes,
@@ -124,6 +128,9 @@ func (r *automaticTestRig) newEngine() *proposalEngine {
 		return e.Snapshot(false), nil
 	}
 	e.latchedForTest = func(stateio.BrokerScope) bool { return r.latched }
+	e.executionsForTest = func(context.Context) (ibkrlib.ExecutionsSnapshot, error) {
+		return ibkrlib.ExecutionsSnapshot{Complete: r.executionsErr == nil, AsOf: r.now, Executions: r.executions}, r.executionsErr
+	}
 	e.startedAt = r.now
 	e.revalidateForTest = func(_ context.Context, key, revision string) (rpc.TradeProposal, []rpc.TradingBlocker, error) {
 		r.count(&r.revalidations)

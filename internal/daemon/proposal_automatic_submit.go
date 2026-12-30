@@ -79,11 +79,26 @@ func (e *proposalEngine) submitDueAutomatic(ctx context.Context) {
 				continue
 			}
 			if at := e.automaticSessionDue(prop, now); at.After(now) {
+				if rec.retry && !sameExecutionsDay(rec.SubmittingAt, at) {
+					e.endAutomaticRetry(ctx, rec, automaticRetryDayEnded)
+					continue
+				}
 				e.rescheduleAutomatic(ctx, rec, at)
 				continue
 			}
 			if rec.Episode != "" && e.automaticClockBeforeSession(prop, rec, now) {
 				e.restartAutomaticClock(ctx, prop, rec, automaticNewSessionReason)
+				continue
+			}
+		}
+		if rec.retry {
+			hold, end := e.retryEvidence(ctx, rec)
+			if end != "" {
+				e.endAutomaticRetry(ctx, rec, end)
+				continue
+			}
+			if hold != "" {
+				e.holdAutomatic(ctx, rec, hold)
 				continue
 			}
 		}
@@ -438,7 +453,10 @@ type automaticWriteGrant struct {
 // submitAutomatic performs one automatic submission. The intent (state
 // submitting, preview token id) is persisted after the preview is minted and
 // before the broker call, so a crash in between is resolved from the order
-// journal on restart and never produces a second order.
+// journal on restart and never produces a second order. The one retry after a
+// restart comes through here too (proposal_automatic_restart.go): its intent
+// also stores that the retry is used, and once it is stored the record ends
+// with this attempt whatever comes of it.
 func (e *proposalEngine) submitAutomatic(ctx context.Context, rec automaticSubmissionRecord) {
 	s := e.server
 	if s == nil {
@@ -466,6 +484,11 @@ func (e *proposalEngine) submitAutomatic(ctx context.Context, rec automaticSubmi
 		if rec.EngineBucket == rpc.TradeProposalBucketCashSweep && (rec.Quantity <= 0 || preview.Draft.Quantity > rec.Quantity) {
 			return errors.New("cash sweep quantity exceeds the amount in its automatic notice")
 		}
+		if current.retry {
+			if err := e.retryStillProven(ctx, current); err != nil {
+				return err
+			}
+		}
 		stageErr := e.automatic.update(ctx, func(records map[string]*automaticSubmissionRecord) []automaticSubmissionEvent {
 			r, ok := records[automaticRecordKey(rec.Key, rec.Revision)]
 			if !ok || !r.waiting() {
@@ -475,6 +498,9 @@ func (e *proposalEngine) submitAutomatic(ctx context.Context, rec automaticSubmi
 			r.SubmittingAt = e.clock()
 			r.PreviewTokenID = preview.PreviewTokenID
 			r.HeldAt, r.HoldReason = time.Time{}, ""
+			if r.retry {
+				r.retry, r.RetriedAt, r.Reason = false, r.SubmittingAt, automaticRetrySending
+			}
 			// Recorded before the send: a process that ends before the outcome
 			// is written leaves the order at the broker and its bounds here.
 			r.Step = e.mandateCutStepBounds(prop)
@@ -504,6 +530,9 @@ func (e *proposalEngine) submitAutomatic(ctx context.Context, rec automaticSubmi
 			r.SubmittedAt = finish
 			r.OrderRef = res.OrderRef
 			r.Reason = automaticPlacedReason
+			if current.retry {
+				r.Reason = automaticRetryPlaced
+			}
 			return []automaticSubmissionEvent{{At: finish, Type: automaticEventSubmitted, Key: r.Key, Revision: r.Revision, Bucket: r.Bucket, State: r.State, AccountID: r.AccountID, AccountMode: r.AccountMode, OrderRef: r.OrderRef, Origin: rpc.OrderOriginDaemonPreAuthorised}}
 		case err == nil && !staged && mandateHeldRefusal(res.Blockers):
 			// The revalidated mandate row is held (its verdict cannot be
@@ -515,6 +544,18 @@ func (e *proposalEngine) submitAutomatic(ctx context.Context, rec automaticSubmi
 				r.HeldAt = rec.HeldAt
 			}
 			return []automaticSubmissionEvent{{At: finish, Type: automaticEventHeld, Key: r.Key, Revision: r.Revision, Bucket: r.Bucket, State: r.State, AccountID: r.AccountID, AccountMode: r.AccountMode, SubmitAt: r.SubmitAt, Reason: r.HoldReason}}
+		case current.retry && !staged && (automaticFrozenRefusal(res, err, placeErr) || automaticTransientRefusal(res, err, placeErr)):
+			// Nothing was stored or sent, so the retry is not used and waits as
+			// any refused attempt does.
+			retry = true
+			r.ResubmitAt = finish.Add(automaticDeferRetry)
+			r.Reason = automaticRetryWaits + ": " + automaticOutcomeReason(res, err)
+			return []automaticSubmissionEvent{{At: finish, Type: automaticEventRetryScheduled, Key: r.Key, Revision: r.Revision, Bucket: r.Bucket, State: r.State, AccountID: r.AccountID, AccountMode: r.AccountMode, SubmitAt: r.SubmitAt, ResubmitAt: r.ResubmitAt, Reason: r.Reason}}
+		case current.retry:
+			if staged {
+				r.OrderRef = res.OrderRef
+			}
+			return []automaticSubmissionEvent{r.endRetry(finish, automaticOutcomeReason(res, err))}
 		case !staged && automaticDisarmedRefusal(res.Blockers), automaticUnsentAuthorityRefusal(placeErr):
 			// Authority changed between the cycle's read and the send. A
 			// staged refusal must carry both the typed authority cause and
@@ -707,77 +748,6 @@ func automaticOutcomeReason(res rpc.TradeProposalSubmitResult, err error) string
 	return "broker did not accept the order"
 }
 
-// recoverAutomaticAfterRestart resolves records a previous process left in
-// submitting: the intent was persisted before the broker call, so the order
-// journal decides what happened. A journaled send for the record's preview
-// token means the order went out; a staged attempt without an outcome is
-// uncertain and stays with the broker statements; no journal trace means the
-// process died before the send. None of them is retried.
-func (e *proposalEngine) recoverAutomaticAfterRestart(ctx context.Context) {
-	var stuck []automaticSubmissionRecord
-	for _, rec := range e.automatic.list() {
-		if rec.State == rpc.TradeProposalAutomaticSubmitting && rec.SubmittingAt.Before(e.startedAt) {
-			stuck = append(stuck, rec)
-		}
-	}
-	if len(stuck) == 0 {
-		return
-	}
-	var events []orderbook.OrderJournalEvent
-	if e.server != nil && e.server.orders.orderJournal != nil {
-		loaded, err := e.server.orders.orderJournal.LoadEvents(0)
-		if err != nil {
-			if e.server != nil {
-				e.server.warnf("pre-authorised protection: restart recovery cannot read the order journal: %v", err)
-			}
-			return
-		}
-		events = loaded
-	}
-	now := e.clock()
-	err := e.automatic.update(ctx, func(records map[string]*automaticSubmissionRecord) []automaticSubmissionEvent {
-		var out []automaticSubmissionEvent
-		for _, stale := range stuck {
-			r, ok := records[automaticRecordKey(stale.Key, stale.Revision)]
-			if !ok || r.State != rpc.TradeProposalAutomaticSubmitting {
-				continue
-			}
-			state, orderRef, reason := automaticRestartOutcome(events, r.PreviewTokenID)
-			r.State, r.Reason, r.ResolvedAt = state, reason, now
-			r.FailureFinal = state == rpc.TradeProposalAutomaticFailed
-			if orderRef != "" {
-				r.OrderRef = orderRef
-			}
-			eventType := automaticEventFailed
-			if state == rpc.TradeProposalAutomaticSubmitted {
-				eventType = automaticEventSubmitted
-				r.SubmittedAt = now
-			}
-			out = append(out, automaticSubmissionEvent{At: now, Type: eventType, Key: r.Key, Revision: r.Revision, Bucket: r.Bucket, State: r.State, AccountID: r.AccountID, AccountMode: r.AccountMode, OrderRef: r.OrderRef, Reason: reason})
-		}
-		return out
-	})
-	if err != nil && e.server != nil {
-		e.server.warnf("pre-authorised protection: restart recovery: %v", err)
-	}
-}
-
-// automaticRestartOutcome classifies a submitting record from the journal
-// events that carry its preview token.
-func automaticRestartOutcome(events []orderbook.OrderJournalEvent, tokenID string) (state, orderRef, reason string) {
-	outcome, orderRef := orderbook.OrderJournalSendOutcome(events, tokenID)
-	switch outcome {
-	case orderbook.OrderSendReached:
-		return rpc.TradeProposalAutomaticSubmitted, orderRef, "order reached the broker before the daemon restarted; confirmed from the order journal"
-	case orderbook.OrderSendFailedUnsent:
-		return rpc.TradeProposalAutomaticFailed, orderRef, "broker send failed before the daemon restarted; not retried"
-	case orderbook.OrderSendUnclear:
-		return rpc.TradeProposalAutomaticFailed, orderRef, "broker send outcome unknown across the restart; confirm against the order journal and broker statements, not retried"
-	default:
-		return rpc.TradeProposalAutomaticFailed, "", "daemon restarted before the broker send; not retried"
-	}
-}
-
 // Veto marks the pending automatic submission for a key vetoed. Only a human
 // origin may veto; the hold lasts until the proposal's revision changes.
 func (e *proposalEngine) Veto(ctx context.Context, p rpc.TradeProposalVetoParams) (rpc.TradeProposalVetoResult, error) {
@@ -875,6 +845,14 @@ func (e *proposalEngine) Veto(ctx context.Context, p rpc.TradeProposalVetoParams
 			result = rpc.TradeProposalVetoResult{Accepted: true, Key: key, Revision: rec.Revision, State: rec.State, Message: "already vetoed; the hold lasts until the proposal revision changes", Automatic: rec.view(true, now), AsOf: now}
 			return nil
 		case rpc.TradeProposalAutomaticSubmitting:
+			if e.leftSubmitting(*rec) {
+				// The restart has not settled this send yet. The order may be at
+				// the broker already; the veto keeps it from being sent again.
+				rec.VetoedAt, rec.Origin = now, p.Origin
+				rec.Reason = nonEmptyString(strings.TrimSpace(p.Reason), "vetoed by the owner")
+				result = rpc.TradeProposalVetoResult{Accepted: true, Key: key, Revision: rec.Revision, State: rec.State, Message: "Canary will not send this order again; whether it left before the daemon restarted is still being checked, so look for it among the open orders", Automatic: rec.view(true, now), AsOf: now}
+				return []automaticSubmissionEvent{{At: now, Type: automaticEventVetoed, Key: rec.Key, Revision: rec.Revision, Bucket: rec.Bucket, State: rec.State, AccountID: rec.AccountID, AccountMode: rec.AccountMode, Origin: p.Origin, Reason: rec.Reason}}
+			}
 			result = rpc.TradeProposalVetoResult{Accepted: false, Key: key, Revision: rec.Revision, State: rec.State, Message: "the order is already being placed; cancel it through the orders surface once it is journaled", Automatic: rec.view(true, now), AsOf: now}
 			return nil
 		case rpc.TradeProposalAutomaticPending, rpc.TradeProposalAutomaticDeferred:

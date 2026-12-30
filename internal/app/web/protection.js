@@ -1067,6 +1067,7 @@ function protectionAutomaticText(proposal = {}) {
   switch (automatic.state) {
     case "pending":
       // The daemon's own reason: a hold is not always a hand order.
+      if (automatic.restart_retry) return "Not sent before the daemon restarted; Canary places this once more unless you veto";
       if (automatic.held_at) return `Held: ${String(automatic.reason || "").replace(/^(settling|held):\s*/i, "") || "Canary has not said why"}`;
       if (automatic.latch_skipped_window) return "Canary is placing this now: the drawdown brake is latched";
       return `Canary places this itself at ${shortTimeWithZone(automatic.submit_at)} unless you veto`;

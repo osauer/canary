@@ -1752,6 +1752,12 @@ test("pre-authorised rows show the countdown and a veto that follows the daemon 
   proposal.automatic = { ...proposal.automatic, reason: "" };
   assert.equal(protection.protectionAutomaticText(proposal), "Held: Canary has not said why");
 
+  // Not sent before a restart: the copy says it goes once more, held or not,
+  // and the veto stays available.
+  proposal.automatic = { ...proposal.automatic, restart_retry: true };
+  assert.match(protection.protectionAutomaticText(proposal), /^Not sent before the daemon restarted; .*once more unless you veto$/);
+  assert.equal(protection.protectionVetoAvailable(proposal), true);
+
   // Deferred by the freeze: not failed, resubmits once lifted, veto available.
   proposal.automatic = { pre_authorised: true, state: "deferred", deferred_at: "2026-09-21T14:30:00Z", resubmit_at: "2026-09-21T14:31:00Z" };
   assert.match(protection.protectionAutomaticText(proposal), /^Deferred by the trading freeze/);
