@@ -4,6 +4,7 @@
 package daemon
 
 import (
+	"bytes"
 	"encoding/json"
 	"math"
 	"testing"
@@ -232,5 +233,23 @@ func TestReconClosingBasisComesFromTheSingleDayStatement(t *testing.T) {
 	merged = reconcile.Merge([]flexstmt.Statement{window(265, -time.Minute), window(34, 90*time.Minute)})
 	if got := s.reconEquityCheck(merged, scope); got.Comparability != "statement_basis_missing" || got.DivergencePct != nil {
 		t.Fatalf("a window without a closing basis passed: %+v", got)
+	}
+}
+
+// A daemon that ends calls Stop twice, from Start's own teardown and from its
+// caller. The first call saves the last reading, and the second, with the store
+// closed, must not say that it was lost.
+func TestTheSecondStopReportsNoLostRiskCapital(t *testing.T) {
+	store, pol, now := recoveryStore(t)
+	_, _, sample := reconValuationFixture()
+	*now = sample.AsOf
+	store.ObserveWithValuation(sample.EquityBase, riskcapital.MandatePnLReading{}, sample.AsOf, pol, testLiveObserveScope, true, &sample)
+	var log bytes.Buffer
+	s := &Server{coreStore: store.CoreStoreForTest(), now: func() time.Time { return *now }, logger: NewLogger(&log, "warn")}
+	s.policies.riskCapital = store
+	s.Stop()
+	s.Stop()
+	if log.Len() > 0 {
+		t.Fatalf("an orderly stop logged %s", log.String())
 	}
 }

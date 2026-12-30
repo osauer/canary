@@ -733,7 +733,9 @@ type storageRuntime struct {
 	persistenceLock         *persistenceLock
 	// outsideOpeners names other processes holding daemon.db open
 	// (outside_sqlite_opener.go).
-	outsideOpeners     outsideOpenerWatch
+	outsideOpeners outsideOpenerWatch
+	// unsavedOnce guards what the stop saves before the store closes.
+	unsavedOnce        sync.Once
 	authorityCloseOnce sync.Once
 	authorityCloseErr  error
 	retentionLoopWG    sync.WaitGroup

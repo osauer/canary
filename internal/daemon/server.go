@@ -573,11 +573,16 @@ func (s *Server) Stop() {
 
 // saveUnsavedState stores what the paced saves have held back. It runs once
 // the loops that produce it have stopped and before the store closes; a
-// failure is logged and never holds up the stop.
+// failure is logged and never holds up the stop. Stop runs twice in a daemon
+// that ends, and the second time the store is closed.
 func (s *Server) saveUnsavedState() {
 	if s.coreStore == nil {
 		return
 	}
+	s.storage.unsavedOnce.Do(s.saveUnsavedStateOnce)
+}
+
+func (s *Server) saveUnsavedStateOnce() {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	if err := s.engines.tradeProposals.saveUnsaved(ctx); err != nil {
