@@ -255,7 +255,10 @@ func SellOnlyFromRows(rows []RuleRow) RuleSellOnly {
 	return out
 }
 
-// EarningsInput is the per-name earnings context mapped by the daemon.
+// EarningsInput is the per-name earnings context mapped by the daemon. A name
+// without a usable date (Known false, or Stale) fails closed: the earnings
+// rules read unknown and rule 1 gives its long options no hedge credit. Only
+// the fields that say the name reports no earnings lift that.
 type EarningsInput struct {
 	Known bool
 	// NotApplicable marks fresh exact broker identity proving that this held
@@ -272,10 +275,16 @@ type EarningsInput struct {
 	// future issuer earnings event applies. It is neither a known date nor an
 	// unknown: rules 6-8 disclose an exemption for the relevant name.
 	TerminalNonReporting bool
-	Date                 time.Time // ET calendar date (midnight ET)
-	TimeOfDay            string    // "amc" | "bmo" | "" (unspecified)
-	Estimated            bool
-	Stale                bool
+	// HeldStockNonIssuer marks a name whose held stock the broker proves, by
+	// exact contract, to be a nonissuer security (an ETF) while the name also
+	// holds options. The proof does not reach the option legs, so rules 6-8 and
+	// 20 ignore it; rule 1 reads it, because the stock a hedge protects has no
+	// earnings date to outlive.
+	HeldStockNonIssuer bool
+	Date               time.Time // ET calendar date (midnight ET)
+	TimeOfDay          string    // "amc" | "bmo" | "" (unspecified)
+	Estimated          bool
+	Stale              bool
 	// ReportedOn is the last published date that has passed when no next
 	// date is published (Reason reported): the print is a kept fact, so the
 	// rules name it instead of reading the gap as "not published". Known is

@@ -25,10 +25,12 @@ import (
 // any price never breaks the netting. Between grid points every payoff is
 // linear, so the grid finds the true worst price. A long option pays off in
 // the grid only when it counts as protection: it expires after the issuer's
-// next earnings and at least hedge_min_days out. Otherwise it contributes its
-// full premium as loss and no protective payoff. A book that keeps losing as
-// the price rises (short stock, uncovered short calls) is unbounded; the
-// takeover gap sizes it and the legs responsible say so.
+// next earnings and at least hedge_min_days out. While that date is unknown it
+// never counts; an issuer that reports no earnings needs the minimum days only.
+// A long option that does not count contributes its full premium as loss and no
+// protective payoff. A book that keeps losing as the price rises (short stock,
+// uncovered short calls) is unbounded; the takeover gap sizes it and the legs
+// responsible say so.
 
 // Issuer leg kinds.
 const (
@@ -621,11 +623,15 @@ func (c *ruleContext) issuerBands(e *issuerEval) (watch, act float64) {
 }
 
 // issuerEarningsContext is the next earnings event an issuer's hedges must
-// outlive, or why there is none.
+// outlive. known and unknown are both false when no line of the issuer reports
+// earnings at all.
 type issuerEarningsContext struct {
 	known bool
 	e     EarningsInput
-	note  string
+	// unknown says a line reports earnings and no line has a usable next date,
+	// so nothing shows that a hedge outlives it.
+	unknown bool
+	note    string
 }
 
 func (c *ruleContext) issuerEarnings(names []NameInput) issuerEarningsContext {
@@ -641,6 +647,9 @@ func (c *ruleContext) issuerEarnings(names []NameInput) issuerEarningsContext {
 		if _, ok := c.nonIssuerSecurityEarningsFor(n.Symbol); ok {
 			continue
 		}
+		if c.heldStockNonIssuer(n.Symbol) {
+			continue
+		}
 		e, ok := c.earningsFor(n.Symbol)
 		if !ok {
 			unknown = true
@@ -651,16 +660,21 @@ func (c *ruleContext) issuerEarnings(names []NameInput) issuerEarningsContext {
 		}
 	}
 	if !out.known && unknown {
-		out.note = fmt.Sprintf("next earnings date unknown — hedge credit uses the %d-day minimum only", c.pol.HedgeMinDays)
+		out.unknown = true
+		out.note = "next earnings date unknown — no long option earns hedge credit"
 	}
 	return out
 }
 
 // hedgeCredit decides whether a long option counts as protection: it must
-// expire at least hedge_min_days out and after the issuer's next earnings.
+// expire at least hedge_min_days out and after the issuer's next earnings. It
+// fails closed: an unknown date earns no credit, whatever the expiry.
 func (c *ruleContext) hedgeCredit(l LegInput, earn issuerEarningsContext) (bool, string) {
 	if l.DTE < c.pol.HedgeMinDays {
 		return false, fmt.Sprintf("expires in %d days, inside the %d-day minimum", l.DTE, c.pol.HedgeMinDays)
+	}
+	if earn.unknown {
+		return false, "earnings date unknown"
 	}
 	if earn.known && expiresBeforeCatalyst(l.Expiry, earn.e) {
 		return false, fmt.Sprintf("expires %s, before earnings %s%s", l.Expiry.Format("Jan 2"), earn.e.Date.Format("Jan 2"), estNote(earn.e))
@@ -744,7 +758,9 @@ func (c *ruleContext) issuerSummary(x IssuerExposure) string {
 // issuer whose worst-case loss cannot be measured (missing mark, FX rate,
 // contract multiplier or unresolved short-option exposure) yields unknown when
 // no measured issuer breaches; a measured watch or act breach still stands
-// while unmeasured issuers remain disclosed on the row.
+// while unmeasured issuers remain disclosed on the row. An unknown next
+// earnings date is not a gap in the measure: the issuer's long options earn no
+// hedge credit, so the loss reads without them.
 func (c *ruleContext) singleNameExposure() RuleRow {
 	row := RuleRow{ID: RuleSingleNameExposure, Number: 1, Title: "Worst-case loss on one issuer", Unit: "% NLV"}
 	if g := c.portfolioGate(row.ID, row.Number, row.Title); g != nil {

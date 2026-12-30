@@ -4,15 +4,22 @@
 package daemon
 
 import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/briefrows"
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // After a print the vendor answers "no date" until it publishes the next
@@ -159,5 +166,92 @@ func TestAssembleEarningsWithEntitledWSHAndRefusingNasdaq(t *testing.T) {
 	unentitledHealth, unentitledDegraded := earnings.BookHealth(unentitledInfo, unentitledAt)
 	if !unentitledDegraded || unentitledHealth.LastFailure == nil || unentitledHealth.LastFailure.Code != rpc.SourceFailureTransportFailed || unentitledHealth.LastFailure.Stage != rpc.SourceFailureStageNasdaqRequest {
 		t.Fatalf("unentitled WSH overwrote Nasdaq's failure on earnings health: %+v", unentitledHealth)
+	}
+}
+
+type stockTypeByConID map[int]string
+
+func (m stockTypeByConID) ResolveWSHStockIdentity(_ context.Context, _ string, conID int) (*ibkrlib.ContractDetailsLite, error) {
+	return &ibkrlib.ContractDetailsLite{ConID: conID, SecType: "STK", StockType: m[conID]}, nil
+}
+
+// A put on a held ETF is a hedge with no earnings to outlive: the broker's
+// exact proof of the held stock reaches rule 1. Everything the proof does not
+// cover fails closed: an ordinary company, options with no stock held, another
+// contract under the same symbol, and an ETF a provider names a date for,
+// which that date judges.
+func TestAssembleEarningsKeepsTheHedgeOfAHeldETF(t *testing.T) {
+	now := time.Date(2026, 12, 21, 16, 0, 0, 0, time.UTC)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/DATED") {
+			_, _ = fmt.Fprint(w, `{"data":{"announcement":"Earnings announcement* for DATED: Mar 2, 2027"},"message":null,"status":{"rCode":200}}`)
+			return
+		}
+		_, _ = fmt.Fprint(w, `{"data":null,"message":null,"status":{"rCode":400}}`)
+	}))
+	t.Cleanup(srv.Close)
+	store, err := corestore.Open(t.Context(), corestore.Options{Path: filepath.Join(privateTestDir(t), "daemon.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	cache := earnings.NewCacheMemory(nil, nil)
+	cache.SetClockForTest(func() time.Time { return now })
+	cache.SetFetchURL(srv.URL + "/%s")
+	if err := cache.SetIdentityFetcher(func(ctx context.Context, sym string, conID int) (earnings.IdentityFetchResult, error) {
+		return earnings.FetchWSHIdentity(ctx, sym, conID, now, stockTypeByConID{101: "ETF", 102: "COMMON", 103: "ETF", 104: "ETF"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.UseCoreStore(store); err != nil {
+		t.Fatal(err)
+	}
+	for sym, conID := range map[string]int{"FUNDA": 101, "FIRMB": 102, "DATED": 103, "OTHER": 104} {
+		cache.RefreshTarget(t.Context(), earnings.RefreshTarget{Symbol: sym, ConID: conID, SecType: "STK"})
+	}
+	expiry := now.AddDate(0, 0, 60)
+	name := func(sym string, conID int) risk.NameInput {
+		n := risk.NameInput{Symbol: sym, ExposureBaseComplete: true, Legs: []risk.LegInput{{Desc: sym + " put", Right: "P", Strike: 90, Expiry: expiry, DTE: 60,
+			Quantity: 1, Multiplier: 100, Mark: 2, Underlying: new(100.0), MarketValueBase: 200, FXToBase: new(1.0)}}}
+		if conID > 0 {
+			n.HasStockLeg, n.StockConID, n.StockSecType, n.UnderlyingSecType = true, conID, "STK", "STK"
+			n.StockQuantity, n.StockMark, n.StockFXToBase = 100, 100, new(1.0)
+		}
+		return n
+	}
+	names := []risk.NameInput{name("FUNDA", 101), name("FIRMB", 102), name("OTHER", 999), name("DATED", 103), name("SPY", 0)}
+	s := &Server{earningsState: earningsRuntime{earnings: cache}}
+	pol := risk.DefaultRulebookPolicy()
+	cal := marketcal.NewWithClock(func() time.Time { return now })
+	hedges := func(names []risk.NameInput) map[string]float64 {
+		bySymbol, _ := s.assembleEarnings(t.Context(), names, pol, cal, now, false)
+		out := map[string]float64{}
+		for _, issuer := range risk.EvaluateIssuerConcentration(risk.RuleInputs{AsOf: now, NLVBase: new(100000.0), Names: names, Earnings: bySymbol}, pol) {
+			out[issuer.Exposure.Issuer] = issuer.Exposure.WorstCaseLossBase
+		}
+		return out
+	}
+	loss := hedges(names)
+	// A credited put stops the loss at its strike: 1,000 of stock and 200 of
+	// premium. Without credit the stock can lose all of its 10,000 as well.
+	for sym, want := range map[string]float64{"FUNDA": 1200, "FIRMB": 10200, "OTHER": 10200, "DATED": 10200, "SPY": 200} {
+		if loss[sym] != want {
+			t.Errorf("%s can lose %v, want %v", sym, loss[sym], want)
+		}
+	}
+
+	// Options on the same ETF with no stock held: nothing proves the ETF, so
+	// the bought put does not cap the sold one.
+	spread := name("FUNDA", 0)
+	short := spread.Legs[0]
+	short.Desc, short.Strike, short.Quantity, short.Mark, short.MarketValueBase = "FUNDA sold put", 100, -1, 5, -500
+	spread.Legs = append(spread.Legs, short)
+	if got := hedges([]risk.NameInput{spread})["FUNDA"]; got != 9700 {
+		t.Errorf("an option-only spread can lose %v, want 9700", got)
+	}
+	// The proof lifts rule 1's credit only: the earnings rules still ask.
+	bySymbol, _ := s.assembleEarnings(t.Context(), names[:1], pol, cal, now, false)
+	if e := bySymbol["FUNDA"]; e.NotApplicable || e.Known || !e.HeldStockNonIssuer {
+		t.Errorf("rule input = %+v, want an unknown date beside the held stock's proof", e)
 	}
 }

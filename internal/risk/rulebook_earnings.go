@@ -64,6 +64,13 @@ func (c *ruleContext) brokerNonIssuerEarningsFor(name NameInput) (EarningsInput,
 	return e, true
 }
 
+// heldStockNonIssuer reports a broker-proven ETF held as stock beside options
+// on it. Only rule 1's hedge credit reads it (EarningsInput.HeldStockNonIssuer).
+func (c *ruleContext) heldStockNonIssuer(sym string) bool {
+	e := c.in.Earnings[sym]
+	return e.HeldStockNonIssuer && !e.Known && !e.Stale
+}
+
 // unresolvedTerminalEarningsFor identifies exact-contract terminal authority
 // that was present but could not grant the exemption (expired, stale, identity
 // conflict, or date-source conflict). The daemon's Source vocabulary is the

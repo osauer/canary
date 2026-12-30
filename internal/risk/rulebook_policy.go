@@ -71,7 +71,7 @@ type RulebookPolicy struct {
 	SingleNameActPct float64 `toml:"single_name_act_pct" json:"single_name_act_pct"`
 	// TakeoverGapPct is the upward price scenario, in percent, for short stock and uncovered short calls. It is a finite scenario for an unbounded loss, not a maximum possible loss.
 	TakeoverGapPct float64 `toml:"takeover_gap_pct" json:"takeover_gap_pct"`
-	// HedgeMinDays is the minimum calendar days to expiry for same-issuer option hedge credit; expiry must also follow known earnings. Unknown earnings falls back to this minimum alone. Cross-issuer index hedges give no issuer credit.
+	// HedgeMinDays is the minimum calendar days to expiry for same-issuer option hedge credit; expiry must also follow the next earnings. While that date is unknown no option earns the credit; an issuer that reports no earnings needs this minimum alone. Cross-issuer index hedges give no issuer credit.
 	HedgeMinDays int `toml:"hedge_min_days" json:"hedge_min_days"`
 	// ExitParticipationPct is the percentage of 20-day average daily share volume available per exit day. Missing volume leaves the normal concentration bands in use, with liquidity unmeasured.
 	ExitParticipationPct float64 `toml:"exit_participation_pct" json:"exit_participation_pct"`

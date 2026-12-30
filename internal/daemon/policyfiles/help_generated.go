@@ -116,7 +116,7 @@ var rulebookPolicyHelp = map[string]string{
 	"greeks_gap_floor_pct_nlv":                      "is the materiality floor: a name whose legs missing delta exceed this share of NLV makes exposure rules unknown rather than understated.",
 	"hedge_line_act_pct":                            "acts at or above this protection option's premium at risk as a percent of NLV.",
 	"hedge_line_watch_pct":                          "watches at or above this protection option's premium at risk as a percent of NLV. Rule 12 separately measures total hedge size.",
-	"hedge_min_days":                                "is the minimum calendar days to expiry for same-issuer option hedge credit; expiry must also follow known earnings. Unknown earnings falls back to this minimum alone. Cross-issuer index hedges give no issuer credit.",
+	"hedge_min_days":                                "is the minimum calendar days to expiry for same-issuer option hedge credit; expiry must also follow the next earnings. While that date is unknown no option earns the credit; an issuer that reports no earnings needs this minimum alone. Cross-issuer index hedges give no issuer credit.",
 	"hedge_symbols":                                 "lists the index underlyings whose long puts can classify as protection (rules 1, 2, 5, 12, 13).",
 	"illiquid_act_pct":                              "acts at or above this illiquid issuer loss as a percent of NLV.",
 	"illiquid_days_to_exit":                         "switches to the illiquid bands only when estimated exit days strictly exceed this value.",

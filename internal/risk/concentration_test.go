@@ -170,12 +170,79 @@ func TestProtectivePutCreditNeedsEarningsAndMinimumDays(t *testing.T) {
 	if put := legNamed(t, x, "AAA 20260717 P"); put.Hedge != IssuerHedgeUncredited || !strings.Contains(put.Note, "inside the 14-day minimum") || x.WorstCaseLossBase != 40800 {
 		t.Fatalf("put inside the minimum days: loss %v, leg %+v", x.WorstCaseLossBase, put)
 	}
-	// Unknown earnings: only the minimum applies, and the row says so.
-	unknown := book(60)
-	delete(unknown.Earnings, "AAA")
-	x = issuerOf(t, unknown, pol, "AAA")
-	if x.WorstCaseLossBase != 4800 || len(x.Notes) == 0 || !strings.Contains(strings.Join(x.Notes, " "), "hedge credit uses the 14-day minimum only") {
-		t.Fatalf("unknown earnings: loss %v, notes %v", x.WorstCaseLossBase, x.Notes)
+}
+
+// While the next earnings date is unknown nothing shows that a long option
+// outlives it, so it earns no hedge credit however far out it expires: the
+// issuer reads its full loss and the leg says why.
+func TestUnknownEarningsDateEarnsNoHedgeCredit(t *testing.T) {
+	pol := DefaultRulebookPolicy()
+	expected := &ExpectedEarnings{Around: etDate(2026, 7, 21), From: etDate(2026, 7, 16), To: etDate(2026, 7, 28)}
+	for name, e := range map[string]*EarningsInput{
+		"no entry":                nil,
+		"not checked yet":         {Source: "unknown", Reason: "not_observed"},
+		"no date published":       {Source: "fetched", Reason: "no_date_published"},
+		"unsupported by provider": {Source: "fetched", Reason: "unsupported_security"},
+		"reported, no next date":  {Source: "fetched", Reason: "reported", ReportedOn: etDate(2026, 7, 1)},
+		"conflicting sources":     {Source: "fetched", Reason: "conflicting_sources"},
+		"withdrawn":               {Source: "fetched", Reason: "date_withdrawn"},
+		"stale date":              {Known: true, Stale: true, Date: etDate(2026, 8, 3), Source: "fetched", Reason: "retained_last_good"},
+		"expected window only":    {Source: "fetched", Reason: "no_date_published", Expected: expected},
+		"unresolved terminal":     {Source: "verified_terminal", Reason: "conflicting_sources"},
+		"broker identity, legs":   {NotApplicable: true, Source: "broker_identity", Reason: EarningsReasonBrokerNonIssuer},
+	} {
+		t.Run(name, func(t *testing.T) {
+			in := concInputs()
+			in.Names = []NameInput{withLegs(stockLine("AAA", 400, 100), optLeg("AAA", "P", 90, 4, 2, 136, 100))}
+			if e != nil {
+				in.Earnings["AAA"] = *e
+			}
+			x := issuerOf(t, in, pol, "AAA")
+			put := legNamed(t, x, "AAA 20261120 P")
+			if x.WorstCaseLossBase != 40800 || put.Hedge != IssuerHedgeUncredited || !strings.Contains(put.Note, "no protection credit: earnings date unknown") {
+				t.Errorf("loss %v, leg %+v, want the stock's full loss and the reason on the put", x.WorstCaseLossBase, put)
+			}
+			if len(x.Notes) == 0 || !strings.Contains(strings.Join(x.Notes, " "), "no long option earns hedge credit") {
+				t.Errorf("issuer notes = %v, want the unknown date named", x.Notes)
+			}
+			if row := rowByID(t, EvaluateRulebook(in, pol), RuleSingleNameExposure); row.Status != RuleStatusAct {
+				t.Errorf("rule 1 = %+v, want act", row)
+			}
+		})
+	}
+}
+
+// A holding that never reports earnings has no date to wait for: its hedge
+// needs the minimum days only. An issuer group with one such line and one
+// line whose date is unknown still waits for that date.
+func TestHedgeCreditWithoutIssuerEarningsNeedsOnlyTheMinimumDays(t *testing.T) {
+	pol := DefaultRulebookPolicy()
+	book := func(dte int, e EarningsInput) RuleInputs {
+		in := concInputs()
+		in.Names = []NameInput{withLegs(stockLine("AAA", 400, 100), optLeg("AAA", "P", 90, 4, 2, dte, 100))}
+		in.Earnings["AAA"] = e
+		return in
+	}
+	for name, e := range map[string]EarningsInput{
+		"security type": {NonIssuerSecurity: true, Source: "security_type", Reason: EarningsReasonNonIssuerSecurity},
+		"terminal":      {TerminalNonReporting: true, Source: "verified_terminal", Reason: EarningsReasonTerminalNonReporting},
+		"held fund":     {HeldStockNonIssuer: true, Source: "fetched", Reason: "unsupported_security"},
+	} {
+		x := issuerOf(t, book(60, e), pol, "AAA")
+		if put := legNamed(t, x, "AAA 20260905 P"); x.WorstCaseLossBase != 4800 || put.Hedge != IssuerHedgeCredited || len(x.Notes) != 1 {
+			t.Errorf("%s: loss %v, leg %+v, notes %v, want the put credited without an earnings note", name, x.WorstCaseLossBase, put, x.Notes)
+		}
+		x = issuerOf(t, book(10, e), pol, "AAA")
+		if put := legNamed(t, x, "AAA 20260717 P"); x.WorstCaseLossBase != 40800 || put.Hedge != IssuerHedgeUncredited {
+			t.Errorf("%s: loss %v, leg %+v, want no credit inside the minimum", name, x.WorstCaseLossBase, put)
+		}
+	}
+
+	grouped := book(60, EarningsInput{NonIssuerSecurity: true, Source: "security_type"})
+	grouped.Names = append(grouped.Names, stockLine("AAB", 10, 100))
+	pol.IssuerGroups = map[string][]string{"AAA": {"AAA", "AAB"}}
+	if put := legNamed(t, issuerOf(t, grouped, pol, "AAA"), "AAA 20260905 P"); put.Hedge != IssuerHedgeUncredited || !strings.Contains(put.Note, "earnings date unknown") {
+		t.Errorf("a group with an unknown date credited the put: %+v", put)
 	}
 }
 
@@ -237,7 +304,7 @@ func TestIssuerLegRulesNetFromCurrentMarks(t *testing.T) {
 // assignment gives up.
 func TestNettingHoldsWhenAShortLegIsAssignedEarly(t *testing.T) {
 	pol := DefaultRulebookPolicy()
-	in := concInputs()
+	in := datedInputs()
 	longPut := optLeg("AAA", "P", 90, 1, 1, 60, 100)
 	in.Names = []NameInput{optionsOnly("AAA", optLeg("AAA", "P", 110, -1, 12, 60, 100), longPut)}
 	spread := issuerOf(t, in, pol, "AAA")
@@ -278,7 +345,7 @@ func TestIndexPutGivesNoIssuerCredit(t *testing.T) {
 // Share classes the owner groups are one issuer: their legs net and their
 // losses add.
 func TestIssuerGroupsJoinShareClasses(t *testing.T) {
-	in := concInputs()
+	in := datedInputs()
 	in.Names = []NameInput{stockLine("AAA", 200, 100), stockLine("AAB", 300, 50)}
 	pol := DefaultRulebookPolicy()
 	if row := rowByID(t, EvaluateRulebook(in, pol), RuleSingleNameExposure); row.Status != RuleStatusPass || *row.Observed != 20 {

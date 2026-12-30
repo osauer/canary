@@ -208,8 +208,10 @@ These four rules need each issuer's next earnings date.
   - a reviewed `terminal_non_reporting` record bound to the exact contract id,
     symbol and `STK`.
 
-  None of them exempts option legs on the same symbol. An expired or
-  conflicting record fails closed as `unknown`.
+  The ETF identity and the terminal record do not exempt option legs on the
+  same symbol from these rules. Rule 1's hedge credit reads the ETF identity
+  separately (amendment 15). An expired or conflicting record fails closed
+  as `unknown`.
 - **Time of day.** Comparisons run in US Eastern time, with the
   announcement's time of day. An after-close print on an option's expiry day
   does not breach rule 7. An unknown time of day is treated conservatively
@@ -305,6 +307,17 @@ rule in force today.
     - `issuer_groups` joins share classes.
     - A long option earns hedge credit only when it expires after the next
       earnings and at least `hedge_min_days` out.
+    - The credit fails closed. While an issuer's next earnings date is
+      unknown (none published, reported with no next date, stale, conflicting,
+      withdrawn or not checked yet), none of its long options earns credit,
+      however far out they expire. The leg says "earnings date unknown".
+    - An issuer that reports no earnings has no date to wait for and needs
+      `hedge_min_days` only. That covers an exempt holding (see Earnings
+      rules) and an ETF held as stock beside options on it, proven by the
+      stock's exact contract id. Options on an ETF that is not itself held
+      carry no such proof, so outside the built-in index list (SPX, SPXW, SPY,
+      QQQ, IWM) they earn no credit.
+    - One known date is enough for a grouped issuer.
     - Unbounded upside loss is sized at `takeover_gap_pct`.
     - Rules 16, 17 and 18 exist as watch-only rows.
     - Rule 8's size test is rule 1's verdict.

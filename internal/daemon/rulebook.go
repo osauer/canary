@@ -824,6 +824,16 @@ func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, p
 		if _, ok := bySymbol[sym]; !ok {
 			bySymbol[sym] = risk.EarningsInput{Known: false, Source: "unknown", Reason: info.Reason}
 		}
+		if len(n.Legs) > 0 && s.earningsState.earnings != nil {
+			// The proof the view above leaves out for a name with options: rule 1
+			// credits a hedge of an ETF, which has no earnings to outlive. A
+			// provider date beside the proof is a conflict and proves nothing.
+			if held, ok := s.earningsState.earnings.ResolutionForIdentity(sym, n.StockConID, n.StockSecType); ok && held.Status == rpc.EarningsStatusNotApplicable {
+				e := bySymbol[sym]
+				e.HeldStockNonIssuer = true
+				bySymbol[sym] = e
+			}
+		}
 		if s.earningsState.releases != nil && n.USListed && view.WantsExpected() {
 			wantWindow++
 			e := bySymbol[sym]

@@ -17,6 +17,16 @@ import (
 // Books are synthetic as in concentration_test.go: NLV 100,000, FX 1, one
 // issuer at 100.
 
+// datedInputs is concInputs with an earnings date every option here outlives,
+// so expiry against the sold options alone decides what a long one offsets.
+func datedInputs() RuleInputs {
+	in := concInputs()
+	for _, sym := range []string{"AAA", "SYNA"} {
+		in.Earnings[sym] = knownEarnings(2026, 7, 20)
+	}
+	return in
+}
+
 // calendarPuts is ten bought 100 puts expiring in longDTE days against ten
 // sold 100 puts expiring in shortDTE days.
 func calendarPuts(longDTE, shortDTE int) NameInput {
@@ -25,7 +35,7 @@ func calendarPuts(longDTE, shortDTE int) NameInput {
 
 func TestALongPutDoesNotOffsetAShortPutThatExpiresLater(t *testing.T) {
 	pol := DefaultRulebookPolicy()
-	in := concInputs()
+	in := datedInputs()
 	in.Names = []NameInput{calendarPuts(30, 365)}
 	x := issuerOf(t, in, pol, "AAA")
 	// At zero the sold puts lose 100,000 less the 8,000 taken in; the bought
@@ -51,7 +61,7 @@ func TestALongPutStillOffsetsAShortPutThatExpiresNoLater(t *testing.T) {
 		name            string
 		longDTE, shortD int
 	}{{"long expires later", 365, 30}, {"same expiry", 60, 60}} {
-		in := concInputs()
+		in := datedInputs()
 		in.Names = []NameInput{calendarPuts(tc.longDTE, tc.shortD)}
 		if x := issuerOf(t, in, pol, "AAA"); x.WorstCaseLossBase != 0 {
 			t.Fatalf("%s: worst case %v, want 0 (the put spread nets to a credit at every price)", tc.name, x.WorstCaseLossBase)
@@ -63,7 +73,7 @@ func TestALongPutStillOffsetsAShortPutThatExpiresNoLater(t *testing.T) {
 // own: a short put that outlives it is counted in full beside it.
 func TestALongPutStillOffsetsStockBesideALaterShortPut(t *testing.T) {
 	pol := DefaultRulebookPolicy()
-	in := concInputs()
+	in := datedInputs()
 	in.Names = []NameInput{withLegs(stockLine("AAA", 500, 100), optLeg("AAA", "P", 100, 5, 3, 30, 100), optLeg("AAA", "P", 80, -5, 4, 365, 100))}
 	x := issuerOf(t, in, pol, "AAA")
 	// At zero: stock −50,000, covered by the bought puts' 48,500; the sold
@@ -84,7 +94,7 @@ func TestALongPutStillOffsetsStockBesideALaterShortPut(t *testing.T) {
 // uncovered as the price rises.
 func TestALongCallDoesNotCapAShortCallThatExpiresLater(t *testing.T) {
 	pol := DefaultRulebookPolicy()
-	in := concInputs()
+	in := datedInputs()
 	in.Names = []NameInput{optionsOnly("AAA", optLeg("AAA", "C", 110, 5, 2, 30, 100), optLeg("AAA", "C", 100, -5, 9, 365, 100))}
 	if x := issuerOf(t, in, pol, "AAA"); !x.Unbounded {
 		t.Fatalf("a 365-day short call under a 30-day long call reads as capped: %+v", x)
@@ -100,14 +110,14 @@ func TestALongCallDoesNotCapAShortCallThatExpiresLater(t *testing.T) {
 // order the same way.
 func TestIssuerTrimOnACalendarReachesTheWatchBand(t *testing.T) {
 	pol := DefaultRulebookPolicy()
-	in := concInputs()
+	in := datedInputs()
 	in.Names = []NameInput{calendarPuts(30, 365)}
 	plan, ok := PlanIssuerTrim(in, pol, "AAA")
 	if !ok || plan.Stock || plan.Held != -10 || !plan.Reachable || plan.LossBeforeBase != 92000 {
 		t.Fatalf("calendar plan = %+v, want sold puts bought back from a loss of 92000", plan)
 	}
 	after := func(buyBack float64) float64 {
-		book := concInputs()
+		book := datedInputs()
 		long, short := optLeg("AAA", "P", 100, 10, 3, 30, 100), optLeg("AAA", "P", 100, -10+buyBack, 8, 365, 100)
 		book.Names = []NameInput{optionsOnly("AAA", long, short)}
 		return issuerOf(t, book, pol, "AAA").WorstCaseLossBase
@@ -194,7 +204,7 @@ func TestIssuerTrimByExpiryMatchesEverySizeTried(t *testing.T) {
 			legs = append(legs, optLeg("AAA", right, float64(80+10*next(5)), float64(1+next(12)), float64(1+next(9)), dtes[next(3)], 100))
 			legs = append(legs, optLeg("AAA", right, float64(80+10*next(5)), -float64(1+next(12)), float64(1+next(9)), dtes[next(3)], 100))
 		}
-		in := concInputs()
+		in := datedInputs()
 		in.Names = []NameInput{withLegs(stockLine("AAA", float64(100*next(4)), 100), legs...)}
 		c := newRuleContext(in, pol)
 		e, _ := c.issuerFor("AAA")
@@ -247,7 +257,7 @@ func TestExpiryRuleWorstCaseSitsOnTheGrid(t *testing.T) {
 			legs = append(legs, optLeg("AAA", right, float64(80+10*next(5)), float64(1+next(12)), float64(1+next(9)), dtes[next(3)], 100))
 			legs = append(legs, optLeg("AAA", right, float64(80+10*next(5)), -float64(1+next(12)), float64(1+next(9)), dtes[next(3)], 100))
 		}
-		in := concInputs()
+		in := datedInputs()
 		in.Names = []NameInput{withLegs(stockLine("AAA", float64(100*(next(7)-3)), 100), legs...)}
 		e, _ := newRuleContext(in, pol).issuerFor("AAA")
 		if !e.byExpiry || !e.measured {
@@ -284,7 +294,7 @@ func TestStockAddIsSizedOnTheExpiryRule(t *testing.T) {
 		return []LegInput{optLeg("SYNA", "P", 100, 4, 3, longDTE, 100), optLeg("SYNA", "P", 100, -4, 8, 365, 100)}
 	}
 	rule1 := func(longDTE, shares int) float64 {
-		book := concInputs()
+		book := datedInputs()
 		book.Names = []NameInput{withLegs(stockLine("SYNA", float64(shares), 100), legs(longDTE)...)}
 		if shares == 0 {
 			book.Names = []NameInput{optionsOnly("SYNA", legs(longDTE)...)}
@@ -292,6 +302,7 @@ func TestStockAddIsSizedOnTheExpiryRule(t *testing.T) {
 		return issuerOf(t, book, in.Rulebook, "SYNA").WorstCaseLossPct
 	}
 
+	in.Rules.Earnings = datedInputs().Earnings
 	in.Rules.Names = []NameInput{{Symbol: "SYNA", ExposureBaseComplete: true, Legs: legs(365)}}
 	covered := SizeStockAdd(in)
 	if covered.Quantity == 0 {
