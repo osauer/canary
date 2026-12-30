@@ -36,11 +36,14 @@ func TestLendingHighDatesPersistDistinctAndReset(t *testing.T) {
 	if len(FeeHistory(cache.borrowingDates, "AAA", "", now)) != 0 {
 		t.Fatal("unknown identity inherited history")
 	}
-	restarted := New(Options{Now: func() time.Time { return now }})
-	if err := restarted.UseCoreStore(store); err != nil {
+	if err := store.SaveHeldDocuments(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if got := HighFeeDates(restarted.borrowingDates, "AAA", "91001", 50, now); got != 3 {
+	cache = New(Options{Now: func() time.Time { return now }})
+	if err := cache.UseCoreStore(store); err != nil {
+		t.Fatal(err)
+	}
+	if got := HighFeeDates(cache.borrowingDates, "AAA", "91001", 50, now); got != 3 {
 		t.Fatalf("restart/repeat source date: %d", got)
 	}
 	save(now.Add(time.Minute), 30)

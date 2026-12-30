@@ -21,20 +21,30 @@ import (
 // writes: TestEveryStoredTimeIsDecided (internal/daemon) reads them from the type the owner of
 // the kind names with [StoredAs].
 var saveRules = map[string]saveRule{
-	// IBKR's whole short-stock file and a week of its rates. A new file, a
-	// first failure and another failure are changes; the same file or failure
-	// read again is not. The wait is the age at which the fees count as stale.
-	// After a crash the older times allow one download sooner than its retry
-	// wait; no fee counts as newer, or for longer, because of them.
-	"borrow_fees.current.v1": {every: 90 * time.Minute, times: []string{
-		"last_good.fetched_at",
+	// IBKR's whole short-stock file and a week of its rates. IBKR publishes a
+	// new file every quarter hour of the US session, and the next one replaces
+	// it, so the file and the rates wait as whole parts. A first failure,
+	// another failure and the first success after one are changes. The fees are
+	// read from memory; the disk is read at a start only. The first read after
+	// the close writes the session's last file, and the next session ends
+	// before the wait of a day does.
+	//
+	// After a crash the fees read as of the last save until the next download.
+	// A start in the session downloads at once, unless the last save is a
+	// failure that still waits for its retry. A start after the close, before
+	// that session's last file was written, has the older file until the next
+	// open. Its own time stands beside it, and it reads as stale when it is of
+	// an earlier session. A fee seen below a threshold since the last save is
+	// forgotten, so the lending screen can count that day, and the days before
+	// it, as high. That count filters and sorts the screen; no order or limit
+	// reads it.
+	"borrow_fees.current.v1": {every: 24 * time.Hour, times: []string{
+		"last_good",
+		"dates",
 		"last_attempt.attempted_at",
 		"last_attempt.completed_at",
 		"last_attempt.next_attempt",
 		"last_attempt.failure.failed_at",
-	}, counts: map[string]string{
-		"last_good.as_of": "IBKR's own time of the file: a later one is a new file",
-		"dates.*.as_of":   "IBKR's own time of the file that day's rates came from",
 	}},
 	// The exercise opportunities, refreshed every two minutes with the market
 	// open or shut. The policy and the trading status stand in it twice. The

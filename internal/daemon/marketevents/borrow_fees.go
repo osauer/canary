@@ -69,7 +69,14 @@ func (c *Cache) BorrowFees(ctx context.Context) (BorrowFeeEntry, rpc.SourceHealt
 	cached := cloneBorrowFeeEntry(c.borrowFees)
 	lastAttempt := cloneBorrowFeeAttempt(c.borrowFeesLastAttempt)
 	if due, nextOpen := borrowFeeSourceDue(now); !due {
+		held := c.borrowFeesHeld
 		c.mu.Unlock()
+		if held {
+			// The session's last file goes to the disk now, or a crash before
+			// the next open would leave an older one to serve until then. A
+			// save that fails changes no answer: the next call tries again.
+			_ = c.persistBorrowFeeState(ctx, time.Time{}, cached, *lastAttempt)
+		}
 		return borrowFeesNotDue(cached, lastAttempt, now, nextOpen)
 	}
 	if borrowFeeEntryFresh(cached, now) {

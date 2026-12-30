@@ -114,6 +114,7 @@ type Cache struct {
 	borrowFees                BorrowFeeEntry
 	borrowFeesLastAttempt     *borrowFeeAttempt
 	borrowFeesRevision        int64
+	borrowFeesHeld            bool // the store has not written the newest fees yet
 	borrowingDates            []BorrowFeeDate
 	borrowFeeFallback         feeRateState
 	borrowFeeFallbackRevision int64

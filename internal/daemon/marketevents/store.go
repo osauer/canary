@@ -166,6 +166,7 @@ func (c *Cache) UseCoreStore(store *corestore.Store) error {
 	c.borrowingDates = mergeBorrowFeeDates(borrowFees.Dates, c.borrowFees)
 	c.borrowFeesLastAttempt = cloneBorrowFeeAttempt(borrowFees.LastAttempt)
 	c.borrowFeesRevision = borrowFeesRevision
+	c.borrowFeesHeld = false
 	c.borrowFeeFallback = feeRates
 	c.borrowFeeFallbackRevision = feeRateRevision
 	c.borrowFeeFallbackLoadedAt = loadedAt
@@ -353,68 +354,68 @@ func (c *Cache) persistBorrowFeeSuccess(ctx context.Context, entry BorrowFeeEntr
 	attempt := borrowFeeAttempt{
 		Outcome: borrowFeeOutcomeSuccess, AttemptedAt: attemptedAt, CompletedAt: completedAt,
 	}
-	revision, err := c.persistBorrowFeeState(ctx, &entry, attempt)
-	if err != nil {
+	if err := c.persistBorrowFeeState(ctx, c.now().UTC(), entry, attempt); err != nil {
 		return err
 	}
 	c.mu.Lock()
 	c.borrowFees = cloneBorrowFeeEntry(entry)
 	c.borrowingDates = mergeBorrowFeeDates(c.borrowingDates, entry)
 	c.borrowFeesLastAttempt = cloneBorrowFeeAttempt(&attempt)
-	c.borrowFeesRevision = revision
 	c.mu.Unlock()
 	return nil
 }
 
 func (c *Cache) persistBorrowFeeFailure(ctx context.Context, cached BorrowFeeEntry, attempt borrowFeeAttempt) error {
-	var lastGood *BorrowFeeEntry
-	if len(cached.Symbols) > 0 {
-		entry := cloneBorrowFeeEntry(cached)
-		lastGood = &entry
-	}
-	revision, err := c.persistBorrowFeeState(ctx, lastGood, attempt)
-	if err != nil {
+	if err := c.persistBorrowFeeState(ctx, c.now().UTC(), cached, attempt); err != nil {
 		return err
 	}
 	c.mu.Lock()
 	c.borrowFeesLastAttempt = cloneBorrowFeeAttempt(&attempt)
-	c.borrowFeesRevision = revision
 	c.mu.Unlock()
 	return nil
 }
 
-func (c *Cache) persistBorrowFeeState(ctx context.Context, lastGood *BorrowFeeEntry, attempt borrowFeeAttempt) (int64, error) {
+// persistBorrowFeeState saves the fees under their save rule, and remembers
+// whether the store holds them back. A lastGood without symbols is none. A zero
+// at writes them at once. The caller has the refresh gate and not c.mu, which
+// readers of the dates wait for.
+func (c *Cache) persistBorrowFeeState(ctx context.Context, at time.Time, lastGood BorrowFeeEntry, attempt borrowFeeAttempt) error {
 	c.mu.Lock()
 	dates := cloneBorrowFeeDates(c.borrowingDates)
 	c.mu.Unlock()
-	if attempt.Outcome == borrowFeeOutcomeSuccess && lastGood != nil {
-		dates = mergeBorrowFeeDates(dates, *lastGood)
+	if attempt.Outcome == borrowFeeOutcomeSuccess {
+		dates = mergeBorrowFeeDates(dates, lastGood)
 	}
-	state := borrowFeesState{Version: borrowFeesStateVersion, LastGood: cloneBorrowFeeEntryPtr(lastGood), LastAttempt: cloneBorrowFeeAttempt(&attempt), Dates: dates}
+	state := borrowFeesState{Version: borrowFeesStateVersion, LastAttempt: cloneBorrowFeeAttempt(&attempt), Dates: dates}
+	if len(lastGood.Symbols) > 0 {
+		state.LastGood = &lastGood
+	}
 	if err := validateBorrowFeesState(state); err != nil {
-		return 0, err
+		return err
 	}
 	c.mu.Lock()
 	store := c.authority
 	revision := c.borrowFeesRevision
 	c.mu.Unlock()
 	if store == nil {
-		return revision, nil
+		return nil
 	}
 	statePayload, err := json.Marshal(state)
 	if err != nil {
-		return 0, err
+		return err
 	}
-	// The save rule holds back a reading that brought no new file and no new
-	// failure: the document is the whole file and a week of rates.
-	saved, err := store.SaveStateDocument(ctx, c.now().UTC(), corestore.StateDocumentCAS{
+	saved, err := store.SaveStateDocument(ctx, at, corestore.StateDocumentCAS{
 		ScopeKey: borrowFeesScope, Kind: borrowFeesStateKind,
 		ExpectedRevision: revision, JSON: statePayload,
 	})
 	if err != nil {
-		return 0, err
+		return err
 	}
-	return saved.Revision, nil
+	c.mu.Lock()
+	c.borrowFeesRevision = saved.Revision
+	c.borrowFeesHeld = saved.JSON == nil
+	c.mu.Unlock()
+	return nil
 }
 
 func (c *Cache) persistBorrowInventory(ctx context.Context, observedAt time.Time, records map[string]borrowInventoryRecord) error {
