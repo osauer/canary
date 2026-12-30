@@ -150,6 +150,7 @@ func TestTWSOrderControlRecordsTheOutcomeOfAnEndedRequest(t *testing.T) {
 func TestTWSOrderControlSaysInPlainWordsThatTheRequestEnded(t *testing.T) {
 	const (
 		unsent     = "The request ended before anything was sent to TWS."
+		notActed   = "The request ended before the cancel or change was sent."
 		unanswered = "The request was sent, but Canary stopped waiting before TWS answered. Check your open orders."
 	)
 	wrap := func(kind, cause error) error { return fmt.Errorf("%w: %w", kind, cause) }
@@ -170,8 +171,11 @@ func TestTWSOrderControlSaysInPlainWordsThatTheRequestEnded(t *testing.T) {
 		{"no answer in time", true, rpc.TWSOrderControlOutcomeUncertain, rpc.TWSOrderControlBlockerUncertain, wrap(ibkrlib.ErrTWSOrderControlUncertain, errors.New("no answer within 5s")), ""},
 		{"a gate's reason", false, rpc.TWSOrderControlOutcomeRefused, rpc.TWSOrderControlBlockerGate, wrap(ibkrlib.ErrTWSOrderControlGate, errors.New("the order belongs to another account")), ""},
 		{"a broker refusal", false, rpc.TWSOrderControlOutcomeRefused, rpc.TWSOrderControlBlockerBrokerRefused, wrap(ibkrlib.ErrTWSOrderControlRefused, errors.New("201 rejected")), ""},
-		// The bind has been sent by then, and may have bound the order.
-		{"cancelled during the bind", false, rpc.TWSOrderControlOutcomeRefused, rpc.TWSOrderControlBlockerBind, wrap(ibkrlib.ErrTWSOrderControlBind, context.Canceled), ""},
+		// The bind may have reached TWS and bound the order; the cancel has not.
+		{"cancelled during the bind", false, rpc.TWSOrderControlOutcomeRefused, rpc.TWSOrderControlBlockerBind, wrap(ibkrlib.ErrTWSOrderControlBind, context.Canceled), notActed},
+		{"deadline during the bind", false, rpc.TWSOrderControlOutcomeRefused, rpc.TWSOrderControlBlockerBind, wrap(ibkrlib.ErrTWSOrderControlBind, context.DeadlineExceeded), notActed},
+		{"cancelled after the bind, before the send", false, rpc.TWSOrderControlOutcomeRefused, rpc.TWSOrderControlBlockerBrokerRefused, wrap(ibkrlib.ErrTWSOrderControlRefused, ibkrlib.WithSendDisposition(context.Canceled, ibkrlib.SendDispositionDefinitelyUnsent)), notActed},
+		{"the bind's own deadline", true, rpc.TWSOrderControlOutcomeRefused, rpc.TWSOrderControlBlockerBind, wrap(ibkrlib.ErrTWSOrderControlBind, errors.New("no openOrderEnd within 10s")), ""},
 		// Nothing proves that this frame left.
 		{"cancelled inside the send", false, rpc.TWSOrderControlOutcomeUncertain, rpc.TWSOrderControlBlockerUncertain, wrap(ibkrlib.ErrTWSOrderControlUncertain, ibkrlib.WithSendDisposition(context.Canceled, ibkrlib.SendDispositionUnknown)), ""},
 	} {

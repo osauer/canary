@@ -83,7 +83,11 @@ order-id floor.
 
 The outcome is recorded even when the request has ended: its deadline passed,
 or the daemon stops. A request that ends before TWS has answered is recorded
-as uncertain, one that ends before the send as refused. An outcome is missing
-only when the daemon dies, or its store cannot be written, between the send
-and the record. No later run fills it in: the request id reads uncertain for
-good, and `orders open` says what became of the order.
+as uncertain, one that ends before the send as refused. The refusal says how
+far the request came. Before the bind it reads "The request ended before
+anything was sent to TWS." From the bind on it reads "The request ended before
+the cancel or change was sent.", because the bind may have reached TWS and
+bound the order. An outcome is missing only when the daemon dies, or its store
+cannot be written, between the send and the record. No later run fills it in:
+the request id reads uncertain for good, and `orders open` says what became of
+the order.

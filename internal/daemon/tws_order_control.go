@@ -563,15 +563,20 @@ func twsOrderControlBlockerCode(err error) string {
 
 // twsOrderControlFailureMessage is what the reader is told of a run that did
 // not succeed: the error's own text, except where the end of the request ctx
-// is the cause. The connection's own deadline is not that. Once the bind has
-// been sent, "before anything was sent" is no longer true; a send that broke
-// off without proof that its frame left does not count as sent.
+// is the cause. The connection's own deadline is not that. From the bind on,
+// "before anything was sent" may be untrue, since the bind may have reached
+// TWS and bound the order; what is certain is that the cancel or change was
+// not sent. A send that broke off without proof either way keeps its own text.
 func twsOrderControlFailureMessage(ctx context.Context, err error) string {
 	if ctx.Err() == nil || (!errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded)) {
 		return err.Error()
 	}
 	_, brokeOffSending := errors.AsType[*ibkrlib.SendDispositionError](err)
 	switch {
+	// A refusal caused by the request's own end is a cancel or change that
+	// provably never left; TWS's own refusal carries no such cause.
+	case errors.Is(err, ibkrlib.ErrTWSOrderControlBind), errors.Is(err, ibkrlib.ErrTWSOrderControlRefused):
+		return "The request ended before the cancel or change was sent."
 	case errors.Is(err, ibkrlib.ErrTWSOrderControlGate), errors.Is(err, ibkrlib.ErrTWSOrderControlConnect):
 		return "The request ended before anything was sent to TWS."
 	case errors.Is(err, ibkrlib.ErrTWSOrderControlUncertain) && !brokeOffSending:

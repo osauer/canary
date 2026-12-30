@@ -118,6 +118,21 @@ func TestSimulatedTWSHandOrderOutcomeOutlivesTheRequest(t *testing.T) {
 			}
 			_, _ = askUntil[rpc.OrderTWSControlResult](ctx, t, d.srv, rpc.MethodOrderTWSCancel, p)
 		}},
+		{"the deadline passes between the bind and the send", rpc.TWSOrderControlOutcomeRefused, "The request ended before the cancel or change was sent.", 0, func(t *testing.T, d *stopDesk, p rpc.OrderTWSControlParams) {
+			ctx, end := context.WithCancel(t.Context())
+			d.srv.testSeams.twsOrderControlRun = func(ctx context.Context, cfg ibkrlib.TWSOrderControlConfig, action string, target ibkrlib.TWSOrderControlTarget, change ibkrlib.TWSOrderControlReplacement) (ibkrlib.TWSOrderControlReceipt, error) {
+				// Each send asks for its own guard: the bind first, then the cancel.
+				guards, newGuard := 0, cfg.NewWireGuard
+				cfg.NewWireGuard = func() (func() error, func()) {
+					if guards++; guards == 2 {
+						end()
+					}
+					return newGuard()
+				}
+				return ibkrlib.RunTWSOrderControl(ctx, cfg, action, target, change)
+			}
+			_, _ = askUntil[rpc.OrderTWSControlResult](ctx, t, d.srv, rpc.MethodOrderTWSCancel, p)
+		}},
 		{"the deadline passes at the confirmation", rpc.TWSOrderControlOutcomeConfirmed, "", 1, func(t *testing.T, d *stopDesk, p rpc.OrderTWSControlParams) {
 			ctx, end := context.WithCancel(t.Context())
 			d.srv.testSeams.twsOrderControlRun = func(ctx context.Context, cfg ibkrlib.TWSOrderControlConfig, action string, target ibkrlib.TWSOrderControlTarget, change ibkrlib.TWSOrderControlReplacement) (ibkrlib.TWSOrderControlReceipt, error) {
@@ -164,7 +179,8 @@ func TestSimulatedTWSHandOrderOutcomeOutlivesTheRequest(t *testing.T) {
 			tc.send(t, d, p)
 			// A repeat waits for the first request to give the write lock back.
 			res, rerr := dispatchJSON[rpc.OrderTWSControlResult](t, d.srv, rpc.MethodOrderTWSCancel, p)
-			if rerr != nil || res.Outcome != tc.outcome || strings.Contains(res.Message, "no outcome was recorded") || (res.BoundOrderID != 0) != (tc.cancels > 0) {
+			bound := tc.name != "the deadline passes before the send"
+			if rerr != nil || res.Outcome != tc.outcome || strings.Contains(res.Message, "no outcome was recorded") || (res.BoundOrderID != 0) != bound {
 				t.Errorf("the record says %q, want %q: %+v %+v", res.Outcome, tc.outcome, res, rerr)
 			}
 			if tc.message != "" && res.Message != tc.message {
