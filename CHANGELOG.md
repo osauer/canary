@@ -2,6 +2,41 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v5.2.0 — 2026-12-30 11:20 CET
+
+### What's new
+
+- Canary puts its own stop back when the sale it made room for fails. Before a sale that cannot be linked to a stop, Canary makes that stop smaller or cancels it. When the sale then provably never left or IBKR rejected it, also after a part of it was filled, Canary restores the stop once, for the shares that are still held and not covered by another sell order. Before, the shares stayed without it and only a message said so. Every check of an ordinary order applies, the freeze included. Canary tries until the day of the sale ends. While it is unknown whether the sale reached IBKR, it places no stop. It also places none when you cancelled the sale or its day ended, when the stop was a fixed one attached to a purchase, when the stop has already sold a part, when the price has already reached it, so that a new one would sell at once, or when IBKR refuses the new one. Until the stop is back, the order's error, the log, the app and `canary positions --json` say how many shares are without it, at what price it stood and why; the plain `canary positions` counts the holding as less protected without the reason. If the message says that no stop was placed, place one yourself.
+- If Canary stops while it is sending an order of a kind you pre-authorised that protects or reduces a position, and can prove that nothing left, it sends that order once more after the restart, after all the usual checks. Before, the order stayed unsent until its proposal changed or you acted. An order that may have left is never sent again, and a cash sweep is not either. Where the proof cannot be read yet, Canary waits until the end of that day; then, or when the proposal or your authority has changed, the order stays unsent.
+- Both need the build that can trade. They are proven against the simulated TWS and have not yet been seen on a live account.
+- Rule 1, the limit on what one company can cost you, no longer counts a long option as a hedge while the company's next earnings date is unknown. A missing, stale, conflicting or withdrawn date all count as unknown, and the position's line says "earnings date unknown". The worst-case loss of such a holding can therefore read higher, Canary can propose a trim although you changed nothing, and it can allow you to add less of the stock. Rules 8, 17 and 18 read the same loss. Options on SPX, SPXW, SPY, QQQ and IWM still count, and so do options on an ETF whose shares you hold. Options on another ETF whose shares you do not hold do not.
+- Desk, a private project that can trade automatically through Canary, can no longer send a sale that rule 1 proposes. Canary refuses it and asks for your confirmation. Sending such a sale yourself works as before.
+- Canary writes much less to disk. In quiet hours on one Mac, the rate by macOS's own count fell from 2.5 GB a day with v5.1.2 to about 0.5 GB; yours will differ. macOS allows a program about 2.1 GB a day before it files a report. The small file that names the newest save is now overwritten in place, and most records are saved when something in them changed or at a slower pace. You see new figures as soon as before.
+- What a crash can cost changes with that; an orderly stop, a restart or an update still saves everything. After a crash these can be older until they are read again, each with its own time: borrow fees by a day, and after a crash in the evening until the next open; public calendars and feeds by 12 hours; the bars of a chart by two hours; the evidence behind an alert, the measured figures of an unchanged proposal and the last contact of a data source by one hour. Up to 119 of the 500 stocks behind the market breadth are read again, which takes about 20 minutes, and up to five minutes of setup evaluation counts are lost. Orders, fills, changed proposals and the state of an alert are still saved at once.
+- The file `daemon.db.head` now keeps two records, so a power loss during a save cannot damage both. One bound remains, and it takes two faults at once: if a disk fault damages the newer record and the database has also lost its last save, Canary starts one save behind and cannot tell. A start that finds a record damaged logs a warning.
+- On macOS, `canary setup claude-desktop` is now the first way to connect Claude Desktop: Claude then starts the Canary you installed and follows its updates. The `canary.mcpb` extension stays for those who do not want a terminal, and on Linux. It contains its own copy of Canary and does not update itself. The setup command tells you when the extension is installed as well, and `canary_status` says when it is older than the Canary running on your computer.
+
+### Changed
+
+- You can go back to v5.1.2: the format of the database has not changed. v5.1.2 then knows less about some things. An alert that returns after more than a week opens as new. Older daily valuations are missing from the drawdown backtest. A cash sweep that is waiting or that you vetoed counts as new: veto it again, or it can be sent. A stop that v5.2.0 had still to put back stays away, and a protective order that waited for its second try is not sent. A comparison with a broker statement that is more than a week late can stay open. After a crash, up to an hour of data source history is missing. The regime's gamma curves and the list of sweep decisions are empty until the first refresh. v5.1.2 cannot start while one of the two records in `daemon.db.head` is damaged; start v5.2.0 once, which writes both again.
+- After a restart, `canary regime --profiles` can lack its curves until the next refresh; `profiles_unavailable` says why. When one part of a regime update is refused, the last good regime stays, with its own time.
+- `daemon.db-wal` can stay at about 33 MB while the daemon runs.
+- The daemon log says why Nasdaq or Wall Street Horizon gave no earnings date, and counts the events in each Wall Street Horizon answer. It names no symbol there. A lost connection to TWS is always logged, once for each loss.
+
+### Fixed
+
+- A cash sweep you had vetoed could come back when two other proposals changed places in the list, and be sent after a new waiting period. A waiting sweep could start its period again in the same way. What a sweep buys or sells, and its limits, are unchanged.
+- In a basket, a leg could be refused with "The broker did not answer the contract lookup in time" while Canary was still saving the reports of the leg before it. The lookup now waits as long as the preview's other reads, five seconds by default.
+- If the daemon stopped while it placed a forced reduction, the sale stayed at its first price and no longer followed the market down. It now does so after the restart, never below the worst price set when it was placed.
+- After a start before the connection to TWS stood, the first record of the market tape for a new session could be empty or incomplete.
+- The source of borrow fees could read as unknown when a portfolio update arrived while the sources were being read.
+- A cancel or change of an order entered by hand in TWS that ended after Canary had found the order kept the older text. It now reads "The request ended before the cancel or change was sent."
+- The daemon log said at a stop that the last risk capital reading was lost, although it had been saved.
+
+### Engineering notes
+
+- For people who build Canary: `make check-static` runs every check of `make check` but its tests, without the gate lock, and names every failure. No gate starts with less than 20 GB of free disk. The store compatibility check starts the candidate once more after the previous release has run on its store. `make work-compare` reports what macOS counts as written by each build; it stops nothing by that figure yet.
+
 ## v5.1.2 — 2026-12-29 20:24 CET
 
 ### What's new

@@ -1,6 +1,6 @@
 # Canary — Interactive Brokers (IBKR) MCP Server, Risk-Desk CLI & Go TWS API
 
-Updated: 2026-12-30 09:34 CET. Current release: v5.1.2.
+Updated: 2026-12-30 11:20 CET. Current release: v5.2.0.
 
 ## 1. What it does
 
@@ -85,6 +85,16 @@ Local Go daemon, stdio MCP server (`canary mcp`), JSON CLI (`canary`), paired ap
 - File reproducible bugs at https://github.com/osauer/canary/issues/new/choose, private gateway/account reports at https://osauer.dev/canary/feedback/#private, and security disclosures per https://github.com/osauer/canary/blob/main/SECURITY.md.
 
 ## Recent releases
+
+Version 5.2 tries once, on the same day, to put back a stop that Canary shrank
+or cancelled for a sale when that sale fails. It sends a pre-authorised
+protective order once more after a restart on the same day when it can prove
+that nothing left before it. A long option no longer counts as a
+hedge in rule 1 while the company's next earnings date is unknown. A cash sweep
+you vetoed stays vetoed when other proposals change places. The daemon writes
+much less to disk; after a crash some records are older until their next read.
+On macOS, `canary setup claude-desktop` is the first way to connect Claude
+Desktop. The database format is unchanged, so v5.1.2 can open what 5.2 wrote.
 
 Version 5.1 waits until IBKR has settled whether a new line is live before it
 prices an order from it, so a frozen price no longer passes as a live one. It
