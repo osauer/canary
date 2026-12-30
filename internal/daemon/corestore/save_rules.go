@@ -165,7 +165,14 @@ var saveRules = map[string]saveRule{
 	//
 	// The cursors and the counters are named as whole parts: all in them is
 	// bookkeeping of evaluations, so a field added there waits as well.
-	"alert_episode_registry": {every: 5 * time.Minute, times: []string{
+	//
+	// After a crash an alert has the state, severity and occurrence it had, with
+	// evidence and times up to the wait older, and a source whose time has run
+	// out reads as stale. The next evaluation of each source brings them up to
+	// date. Until then the app keeps what it last showed: it refuses an alert
+	// observed before one it has, by seconds or by an hour. The counters lose
+	// what they counted since the last save.
+	"alert_episode_registry": {every: time.Hour, times: []string{
 		"updated_at",
 		"scopes.*.as_of",
 		"scopes.*.coverage.as_of",

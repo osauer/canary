@@ -61,7 +61,7 @@ const (
 	// and counters of an evaluation that repeats what the registry holds, and
 	// the evidence of an alert that stands as it stood. An orderly stop stores
 	// them, so only a crash may lose up to one interval of them.
-	EpisodeIdlePersistInterval = 5 * time.Minute
+	EpisodeIdlePersistInterval = time.Hour
 )
 
 // EpisodeObservation is an already-classified, redacted producer fact.

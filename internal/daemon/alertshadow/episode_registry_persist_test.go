@@ -184,6 +184,15 @@ func TestRegistryWritesOnceWhileOnlyTimeAdvances(t *testing.T) {
 			if got := r.writes() - before; got != 0 {
 				t.Fatalf("100 evaluations inside the interval wrote %d times, want none", got)
 			}
+			// An evaluation every half minute through most of an hour, as the
+			// daemon makes them, is still nothing to store.
+			for range 100 {
+				at = at.Add(30 * time.Second)
+				r.apply(persistEvaluation(at, tt.later, tt.edit))
+			}
+			if got := r.writes() - before; got != 0 {
+				t.Fatalf("50 minutes in which only time moved wrote %d times, want none", got)
+			}
 			// The interval still flushes the clocks and counters.
 			r.apply(persistEvaluation(at.Add(EpisodeIdlePersistInterval), tt.later, tt.edit))
 			if got := r.writes() - before; got != 1 {
@@ -194,7 +203,7 @@ func TestRegistryWritesOnceWhileOnlyTimeAdvances(t *testing.T) {
 			if err != nil || !ok {
 				t.Fatalf("durable scope: ok=%v err=%v", ok, err)
 			}
-			if !durable.AsOf.Equal(at.Add(EpisodeIdlePersistInterval)) || durable.Metrics.Evaluations < 102 {
+			if !durable.AsOf.Equal(at.Add(EpisodeIdlePersistInterval)) || durable.Metrics.Evaluations < 202 {
 				t.Fatalf("the interval write kept as_of %s and %d evaluations", durable.AsOf, durable.Metrics.Evaluations)
 			}
 		})
