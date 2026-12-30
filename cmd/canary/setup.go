@@ -163,6 +163,10 @@ func setupClaudeDesktop() int {
 
 	fmt.Printf("Wired Canary into %s (mcpServers.canary)\n", configPath)
 	fmt.Println()
+	if warning := claudeExtensionWarning(configPath, binPath); warning != "" {
+		fmt.Println(warning)
+		fmt.Println()
+	}
 	fmt.Println("Next:")
 	fmt.Println("  1. Fully quit Claude Desktop (⌘Q on macOS — not just close the window).")
 	fmt.Println("  2. Reopen it.")
