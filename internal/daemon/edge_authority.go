@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -217,19 +218,9 @@ func (s *Server) rebuildEdgePublication(ctx context.Context) error {
 	contracts := decisioncloses.TradedContracts(statements, s.edgeNow().AddDate(0, 0, -decisioncloses.FullLookbackDays), s.edgeNow())
 	now := s.edgeNow()
 	full := cache.LastFullRevalidation.IsZero() || now.Sub(cache.LastFullRevalidation) >= decisioncloses.FullRevalidateAfter
-	fetchFailures, options, err := decisioncloses.RefreshContracts(ctx, cache, contracts, now, full, s.fetchEdgeBars, s.saveEdgeBarCache)
+	fetchFailures, err := s.refreshEdgeCloses(ctx, &cache, contracts, now, full)
 	if err != nil {
 		return err
-	}
-	s.reportEdgeOptionReads(options)
-	if err := decisioncloses.RefreshMarketContext(ctx, cache, now, full, s.fetchEdgeMarketBars, s.saveEdgeBarCache); err != nil {
-		return err
-	}
-	if full && fetchFailures == 0 {
-		cache.LastFullRevalidation = now
-		if err := s.saveEdgeBarCache(ctx, cache); err != nil {
-			return err
-		}
 	}
 
 	localEvents, localProposals, localFingerprint := s.edgeProtectionEvidence(ctx, scope)
@@ -244,6 +235,27 @@ func (s *Server) rebuildEdgePublication(ctx context.Context) error {
 	}
 	lastFull := oldestEdgeRevalidation(lastFullRevalidation, cache.LastFullRevalidation)
 	return s.saveEdgePublication(ctx, edgePublication{Version: edgePublicationVersion, ScopeFingerprint: scopeFingerprint, State: state, Reason: reason, EvidenceFingerprint: evidenceFingerprint, Windows: windows, LocalContextFingerprint: localFingerprint, LocalContextAsOf: now, LastFullRevalidation: lastFull, UpdatedAt: s.edgeNow()})
+}
+
+// refreshEdgeCloses reads the closes that are due into the cache and saves it,
+// what a stop or an error left of it included. It returns how many stock and
+// ETF reads failed.
+func (s *Server) refreshEdgeCloses(ctx context.Context, cache *decisioncloses.EdgeCloses, contracts []decisioncloses.Contract, now time.Time, full bool) (failures int, err error) {
+	saves := decisioncloses.NewEdgeSaves(s.edgeNow, s.saveEdgeBarCache)
+	defer func() { err = errors.Join(err, saves.Finish(ctx, *cache)) }()
+	failures, options, err := decisioncloses.RefreshContracts(ctx, *cache, contracts, now, full, s.fetchEdgeBars, saves.Changed)
+	if err != nil {
+		return failures, err
+	}
+	s.reportEdgeOptionReads(options)
+	if err := decisioncloses.RefreshMarketContext(ctx, *cache, now, full, s.fetchEdgeMarketBars, saves.Changed); err != nil {
+		return failures, err
+	}
+	if full && failures == 0 {
+		cache.LastFullRevalidation = now
+		return failures, saves.Changed(ctx, *cache)
+	}
+	return failures, nil
 }
 
 // edgeSimulatorEvidence is the statement evidence the simulator generated

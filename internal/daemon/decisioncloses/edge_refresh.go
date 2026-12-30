@@ -15,6 +15,49 @@ import (
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
+// edgeSaveEvery is how long the closes a running rebuild has read may wait for
+// the disk. The broker's history allowance is sixty requests in ten minutes, so
+// a crash costs at most about thirty reads again. Engineering bound.
+const edgeSaveEvery = 5 * time.Minute
+
+// EdgeSaves saves the cache of one rebuild: on the way only when the last save
+// is edgeSaveEvery ago, and once at the end. Only the next rebuild reads the
+// stored cache, and each save writes all of it.
+type EdgeSaves struct {
+	now     func() time.Time
+	save    func(ctx context.Context, cache EdgeCloses) error
+	last    time.Time
+	waiting bool
+}
+
+// NewEdgeSaves starts the saves of a rebuild.
+func NewEdgeSaves(now func() time.Time, save func(ctx context.Context, cache EdgeCloses) error) *EdgeSaves {
+	return &EdgeSaves{now: now, save: save, last: now()}
+}
+
+// Changed takes a cache that differs from the one last saved.
+func (e *EdgeSaves) Changed(ctx context.Context, cache EdgeCloses) error {
+	e.waiting = true
+	// A clock set back counts as due.
+	if since := e.now().Sub(e.last); since >= 0 && since < edgeSaveEvery {
+		return nil
+	}
+	return e.Finish(ctx, cache)
+}
+
+// Finish saves what waits. A rebuild calls it however it ends: a stop has
+// canceled its context, and what it has read is saved all the same.
+func (e *EdgeSaves) Finish(ctx context.Context, cache EdgeCloses) error {
+	if !e.waiting {
+		return nil
+	}
+	if err := e.save(context.WithoutCancel(ctx), cache); err != nil {
+		return err
+	}
+	e.last, e.waiting = e.now(), false
+	return nil
+}
+
 // OptionReads counts one rebuild's option history requests. unreachable
 // stops the asking without a stamp; firstErr is the first failure's.
 type OptionReads struct {
@@ -29,9 +72,10 @@ func (r OptionReads) looksBroken() bool {
 }
 
 // RefreshContracts reads the daily bars every due contract still needs
-// into the cache, saving after each contract. It returns how many stock and
-// ETF reads failed and how the option reads went; an option that cannot be
-// read degrades nothing.
+// into the cache, and tells save after each contract. It returns how many stock
+// and ETF reads failed and how the option reads went; an option that cannot be
+// read degrades nothing. A stop ends it, and the read it broke off is no
+// failure.
 func RefreshContracts(ctx context.Context, cache EdgeCloses, contracts []Contract, now time.Time, full bool,
 	fetch func(ctx context.Context, spec Contract, lookback int) ([]edgecore.DailyBar, error), save func(ctx context.Context, cache EdgeCloses) error) (int, OptionReads, error) {
 	fetchFailures := 0
@@ -63,6 +107,9 @@ func RefreshContracts(ctx context.Context, cache EdgeCloses, contracts []Contrac
 		}
 		bars, fetchErr := fetch(ctx, spec, lookback)
 		if fetchErr != nil {
+			if ctx.Err() != nil {
+				return fetchFailures, options, ctx.Err()
+			}
 			if !spec.Option {
 				fetchFailures++
 				continue

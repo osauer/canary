@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/decisioncloses"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -174,4 +175,70 @@ func TestEdgeRebuildThatFindsTheSameIsNotSaved(t *testing.T) {
 			}
 			return p.LocalContextAsOf
 		})
+}
+
+// The closes one rebuild reads are saved together. A rebuild that takes long
+// saves on the way, and one that a stop ends saves what it has read, without
+// calling the read it broke off a failure.
+func TestEdgeClosesOfOneRebuildAreSavedTogether(t *testing.T) {
+	for name, tc := range map[string]struct {
+		each      time.Duration // how long one read takes
+		stopAfter int
+		saves     func(reads int) int64
+	}{
+		"in one go":       {each: time.Second, saves: func(int) int64 { return 1 }},
+		"with a long one": {each: 2 * time.Minute, saves: func(reads int) int64 { return int64((reads + 2) / 3) }},
+		"up to a stop":    {each: time.Second, stopAfter: 2, saves: func(int) int64 { return 1 }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			now := time.Date(2026, time.August, 24, 8, 0, 0, 0, time.UTC)
+			s, _ := publicationServer(t, &now)
+			ctx, stop := context.WithCancel(t.Context())
+			defer stop()
+			reads := 0
+			read := func() error {
+				now = now.Add(tc.each)
+				if tc.stopAfter > 0 && reads == tc.stopAfter {
+					stop()
+				}
+				if ctx.Err() == nil {
+					reads++
+				}
+				return ctx.Err()
+			}
+			contract, market := s.testSeams.edgeFetchBarsFn, s.testSeams.edgeFetchMarketBarsFn
+			s.testSeams.edgeFetchBarsFn = func(ctx context.Context, c ibkrlib.Contract, lookback int) ([]ibkrlib.HistoricalBar, error) {
+				if err := read(); err != nil {
+					return nil, err
+				}
+				return contract(ctx, c, lookback)
+			}
+			s.testSeams.edgeFetchMarketBarsFn = func(ctx context.Context, symbol string, lookback int) ([]ibkrlib.HistoricalBar, error) {
+				if err := read(); err != nil {
+					return nil, err
+				}
+				return market(ctx, symbol, lookback)
+			}
+			if err := s.rebuildEdgePublication(ctx); (err != nil) != (tc.stopAfter > 0) {
+				t.Fatal(err)
+			}
+			if reads < 2 {
+				t.Fatalf("the rebuild read %d series, want several", reads)
+			}
+			doc, ok, err := s.coreStore.GetStateDocument(t.Context(), stateio.DaemonStateScope, edgeBarCacheStateKind)
+			if err != nil || !ok {
+				t.Fatalf("stored closes: ok=%v err=%v", ok, err)
+			}
+			if want := tc.saves(reads); doc.Revision != want {
+				t.Errorf("%d series were saved in %d saves, want %d", reads, doc.Revision, want)
+			}
+			cache, err := decisioncloses.DecodeEdgeCloses(doc.JSON)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stored := len(cache.Contracts) + len(cache.MarketContext); stored != reads {
+				t.Errorf("%d series are stored of %d read", stored, reads)
+			}
+		})
+	}
 }

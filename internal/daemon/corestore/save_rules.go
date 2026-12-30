@@ -295,6 +295,9 @@ var saveRules = map[string]saveRule{
 		"windows.*.options.realized.episodes.*.activity_from":     "the first trade of the episode",
 		"windows.*.options.realized.episodes.*.activity_to":       "the last trade of the episode",
 	}},
+	// A rebuild reads one series after the other and saves them together
+	// (decisioncloses.EdgeSaves). The times stay in counts: the next rebuild
+	// plans its requests by the stored ones.
 	"edge_bar_cache": {counts: map[string]string{
 		"last_full_revalidation":               "every close is read again a fixed time after it",
 		"contracts.*.bars.*.day":               "the day of the bar",
