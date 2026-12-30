@@ -131,6 +131,17 @@ func LoadAuthorityWatermark(path string) (*corestore.AuthorityHead, error) {
 	return decodeAuthorityWatermark(raw)
 }
 
+// AuthorityWatermarkDamaged reports whether one of the two records of the file
+// at path is unreadable, so that the other one answers for both.
+func AuthorityWatermarkDamaged(path string) bool {
+	raw, err := os.ReadFile(path)
+	if err != nil || len(raw) != watermarkFileBytes {
+		return false
+	}
+	slots, _ := decodeWatermarkSlots(raw)
+	return (slots[0] == nil) != (slots[1] == nil)
+}
+
 func decodeAuthorityWatermark(raw []byte) (*corestore.AuthorityHead, error) {
 	if len(raw) == watermarkFileBytes {
 		slots, newest := decodeWatermarkSlots(raw)

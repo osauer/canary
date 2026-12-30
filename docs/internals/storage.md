@@ -85,7 +85,8 @@ Rules a change must respect:
 `daemon.db.head` holds two records, each with a checksum. Step 4 overwrites the
 older one in place, so a write cut short by a power loss leaves the other whole.
 The start uses the newest whole record: the commit being saved, or the one
-before it. The file is one JSON value whose `head` field is the first record.
+before it. A start that finds one record damaged says so in the log as a warning.
+The file is one JSON value whose `head` field is the first record.
 Canary 5.1.2 and older read only that field, which is at most one commit
 behind, and replace the file with a single record that this build takes over.
 They refuse a file with a damaged record until this build has started once and

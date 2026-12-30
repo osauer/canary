@@ -52,6 +52,9 @@ func (s *Server) openCoreStore(ctx context.Context) error {
 		lock.Release()
 		return fmt.Errorf("load daemon authority watermark: %w", err)
 	}
+	if stateio.AuthorityWatermarkDamaged(s.storage.coreStorePath + ".head") {
+		s.warnf("one of the two records of daemon.db.head was damaged, as a power loss during a save leaves it; the start checks the database against the other, which can be one save older, and writes both again")
+	}
 	if minimum != nil && !corestore.TestFastSyncEnabled() {
 		// Commits change the watermark in place and sync only the file. A
 		// process killed right after it had replaced the file may have left the

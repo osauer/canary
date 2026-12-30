@@ -104,10 +104,12 @@ func TestDaemonStartsWithOneWatermarkRecordDamaged(t *testing.T) {
 				t.Setenv(env, filepath.Join(dir, env))
 			}
 			db := filepath.Join(dir, "store", "daemon.db")
+			var log bytes.Buffer
 			open := func() (*Server, error) {
+				log.Reset()
 				srv := New(Options{
 					Config:     &config.Resolved{Gateway: config.Gateway{Host: "127.0.0.1", Port: new(4002), ClientID: new(99)}},
-					SocketPath: filepath.Join(dir, "ibkrd.sock"), Version: "test", Logger: NewLogger(&bytes.Buffer{}, "error"),
+					SocketPath: filepath.Join(dir, "ibkrd.sock"), Version: "test", Logger: NewLogger(&log, "warn"),
 					StateDatabasePath: db, DisableMacroSources: true,
 				})
 				return srv, srv.openCoreStore(t.Context())
@@ -134,12 +136,19 @@ func TestDaemonStartsWithOneWatermarkRecordDamaged(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			const warned = "one of the two records of daemon.db.head was damaged"
+			if strings.Contains(log.String(), warned) {
+				t.Fatalf("a whole file is reported as damaged: %s", log.String())
+			}
 			damage()
 			if srv, err = open(); err != nil {
 				t.Fatalf("one damaged record stopped the start: %v", err)
 			}
 			if err := srv.closeCoreStore(); err != nil {
 				t.Fatal(err)
+			}
+			if n := strings.Count(log.String(), warned); n != 1 {
+				t.Fatalf("the start on the other record is logged %d times, want once: %s", n, log.String())
 			}
 			raw, err := os.ReadFile(db + ".head")
 			if err != nil || bytes.IndexByte(raw, 0) >= 0 {
