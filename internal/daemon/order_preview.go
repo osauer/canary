@@ -1659,9 +1659,10 @@ func replaceTargetFromView(view rpc.OrderView) orderPreviewReplaceTarget {
 	}
 }
 
-// previewMinTickTimeout bounds the one-off broker contract-details fetch a
-// preview pays on a cold cache. Trail rounding falls back to the static grid
-// when it expires; broker WhatIf stays the fail-closed backstop.
+// previewMinTickTimeout bounds a read an order can do without: the venue's
+// minimum tick on a cold cache, where trail rounding falls back to the static
+// grid, and the quote that re-checks a trail. It never bounds the lookup of the
+// order's exact contract, which refuses the order when it runs out.
 const previewMinTickTimeout = 2 * time.Second
 
 // resolveContractMinTick returns the venue minimum price increment for a

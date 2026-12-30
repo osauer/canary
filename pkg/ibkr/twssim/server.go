@@ -112,6 +112,9 @@ type Server struct {
 	// (HoldPortfolioRows).
 	rowsHeld             bool
 	portfolioSocketBound bool
+	// silent are the contracts whose details are never answered
+	// (SilenceDefinition).
+	silent map[int]bool
 	// startupHold delays the startup burst (see HoldStartup).
 	startupHold time.Duration
 	// linkDown is set between BreakLink and RestoreLink; waiting holds what
@@ -695,6 +698,9 @@ func contractQueryOf(fs []string, at int) contractQuery {
 
 func (ss *session) contractDetails(reqID int, q contractQuery) {
 	found := ss.srv.book.lookupContract(q)
+	if ss.srv.silentOn(found) {
+		return
+	}
 	ss.afterDefinitionDelay(func() {
 		// A bill or bond asked for by symbol that names no line ends its
 		// search empty, without an error, as seen live.

@@ -210,6 +210,8 @@ owner's reviewed policies.
   between the two is not on record.
 - `d.sim.DelayFills` makes a marketable order work for a while before it fills,
   so that a fill arrives while the daemon is busy with its next order.
+- `d.sim.SilenceDefinition` leaves the contract lookups of one contract
+  unanswered for good.
 - `d.sim.SpeakOfOrder` makes the broker name an order the daemon believes it
   never sent.
 - `twssim.Options{MasterClientID: 15}` makes the daemon hear the executions of

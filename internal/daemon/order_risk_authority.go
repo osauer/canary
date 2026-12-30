@@ -101,6 +101,11 @@ func (s *Server) orderPreviewBrokerAuthorityCurrent(authority *orderPreviewBroke
 	return current && authority.connector.SessionCurrent(authority.session)
 }
 
+// resolvePreviewOrderContract resolves the exact contract an order needs, and
+// refuses the order without it. timeout is the preview's own wait for a broker
+// read (orderPreviewTimeout), not a shorter one: in a basket this is the first
+// read after the order before it, and both the request and its answer wait
+// while the socket's reader saves that order's reports, one by one.
 func (s *Server) resolvePreviewOrderContract(ctx context.Context, authority *orderPreviewBrokerAuthority, contract rpc.ContractParams, timeout time.Duration) (rpc.ContractParams, error) {
 	resolved, _, err := s.resolvePreviewOrderContractLot(ctx, authority, contract, timeout)
 	return resolved, err

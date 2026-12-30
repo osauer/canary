@@ -140,7 +140,7 @@ func (s *Server) ownerQueueContract(ctx context.Context, r *ownerQueueRun) []rpc
 	if err != nil {
 		return preparedBlocker(rpc.ReadinessBrokerUnavailable, "Broker identity could not be verified.")
 	}
-	r.contract, err = s.resolvePreviewOrderContract(ctx, authority, order.Contract, previewMinTickTimeout)
+	r.contract, err = s.resolvePreviewOrderContract(ctx, authority, order.Contract, orderPreviewDefaultWait)
 	if err != nil {
 		return preparedBlocker(previewContractUnresolvedCode, err.Error())
 	}

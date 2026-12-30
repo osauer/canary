@@ -215,7 +215,7 @@ func (s *Server) previewResolveContract(ctx context.Context, pv *orderPreviewRun
 		terms.FaceValue = float64(pv.p.Quantity) * terms.FacePerUnit
 		pv.bondTerms = &terms
 	} else {
-		pv.contract, err = s.resolvePreviewOrderContract(ctx, pv.previewAuthority, pv.contract, min(pv.timeout, previewMinTickTimeout))
+		pv.contract, err = s.resolvePreviewOrderContract(ctx, pv.previewAuthority, pv.contract, pv.timeout)
 		if err != nil {
 			return previewStageRefusal(previewContractUnresolvedCode, err)
 		}

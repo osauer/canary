@@ -129,7 +129,7 @@ func (e *proposalEngine) exitPlanAuthority(r *exitPlanPrepareRun) []rpc.TradingB
 // exitPlanContract resolves the option at the broker and refuses anything
 // but a call on a stock.
 func (s *Server) exitPlanContract(ctx context.Context, r *exitPlanPrepareRun) []rpc.TradingBlocker {
-	contract, err := s.resolvePreviewOrderContract(ctx, r.authority, r.plan.Contract, previewMinTickTimeout)
+	contract, err := s.resolvePreviewOrderContract(ctx, r.authority, r.plan.Contract, orderPreviewDefaultWait)
 	if err != nil {
 		return preparedBlocker(previewContractUnresolvedCode, err.Error())
 	}
@@ -211,7 +211,7 @@ func (s *Server) exitPlanWindow(ctx context.Context, r *exitPlanPrepareRun) []rp
 	if !ok || !day.IsOpen || day.Close.IsZero() {
 		return preparedBlocker("queue_session_unknown", "The trading calendar does not show the regular session open at the plan's start.")
 	}
-	underlying, err := s.resolvePreviewOrderContract(ctx, r.authority, mandateOptionUnderlyingContract(strings.ToUpper(strings.TrimSpace(contract.Symbol)), contract.Currency), previewMinTickTimeout)
+	underlying, err := s.resolvePreviewOrderContract(ctx, r.authority, mandateOptionUnderlyingContract(strings.ToUpper(strings.TrimSpace(contract.Symbol)), contract.Currency), orderPreviewDefaultWait)
 	if err != nil || underlying.ConID <= 0 || underlying.SecType != "STK" {
 		return preparedBlocker("queue_underlying_unresolved", "The option's underlying stock could not be resolved at the broker.")
 	}

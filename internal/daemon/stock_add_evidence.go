@@ -91,7 +91,7 @@ func (s *Server) stockAddReadInstrument(ctx context.Context, r *stockAddReads, e
 		return fmt.Errorf("current broker session unavailable")
 	}
 	ev.broker = broker
-	contract, lot, err := s.resolvePreviewOrderContractLot(ctx, broker, r.p.Contract, previewMinTickTimeout)
+	contract, lot, err := s.resolvePreviewOrderContractLot(ctx, broker, r.p.Contract, orderPreviewDefaultWait)
 	if err != nil {
 		return err
 	}

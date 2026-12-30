@@ -3,7 +3,10 @@
 
 package twssim
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 // AddOutsideOrder lists a working limit order placed outside the client,
 // as a hand order in TWS is (client 0): every all-client open-order read
@@ -94,6 +97,24 @@ func (s *Server) BeforeNextWhatIfAnswer(fn func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.beforeWhatIf = fn
+}
+
+// SilenceDefinition leaves every later contract-details request that finds the
+// contract without an answer, as a broker that has lost the request does: no
+// row, no end marker, no error. Everything else about the contract works.
+func (s *Server) SilenceDefinition(conID int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.silent == nil {
+		s.silent = map[int]bool{}
+	}
+	s.silent[conID] = true
+}
+
+func (s *Server) silentOn(found []Instrument) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.ContainsFunc(found, func(in Instrument) bool { return s.silent[in.ConID] })
 }
 
 // AddOutsideTrail lists a working GTC sell trailing stop placed outside the

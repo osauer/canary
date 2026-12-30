@@ -183,6 +183,7 @@
 //	  or 0.01%, contract id 905000 + the pair's place
 //	a held startup (HoldStartup): 2110 at once, the burst   assumed
 //	  after the hold; the client id taken meanwhile
+//	a contract lookup never answered (SilenceDefinition)    assumed
 //	bondContractData (18) field order at server version 203  EDecoder.java
 //	a CUSIP as the symbol finds a bond                       IBKR's ContractSamples
 //	yield ticks 50, 51, 52                                   TickType.java; percent,

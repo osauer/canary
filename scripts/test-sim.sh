@@ -16,9 +16,9 @@
 # daemon, so copies overlap waits rather than compete for cores; they run
 # under nice, beside the live daemon. A daemon's start is the exception, it
 # computes: copies started all at once took most of the machine for the first
-# quarter of a minute, and the product's own time limits (two seconds for a
-# contract lookup) run out in a daemon that gets no core. So the copies start
-# one after another, and the machine's cores decide how many run and how fast
+# quarter of a minute, and the product's own time limits (three seconds for
+# the account's base currency) run out in a daemon that gets no core. So the
+# copies start one after another, and the machine's cores decide how many run and how fast
 # they follow. A failing copy's log is printed whole;
 # on success the slowest scenarios are listed. Every copy's verbose log is
 # kept in the work directory the last line names. The run fails when a copy

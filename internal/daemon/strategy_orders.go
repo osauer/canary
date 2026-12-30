@@ -208,7 +208,7 @@ func (s *Server) strategyPreviewResolveAndQuoteLegs(ctx context.Context, sp *str
 	}
 	quotes := make([]rpc.OrderQuoteSnapshot, 0, len(sp.group.Legs))
 	for _, held := range sp.group.Legs {
-		resolved, timeZone, err := s.resolveStrategyLeg(ctx, sp.previewAuthority, held.Contract, min(sp.timeout, previewMinTickTimeout))
+		resolved, timeZone, err := s.resolveStrategyLeg(ctx, sp.previewAuthority, held.Contract, sp.timeout)
 		if err != nil {
 			return err
 		}
