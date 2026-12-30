@@ -556,13 +556,6 @@ func (s *Server) Stop() {
 	// post-publish projections after an observing RPC may already have gone.
 	s.stopServerContextAndWait()
 	s.saveUnsavedState()
-	// Capture the last minute of contract resolutions before tearing
-	// the connectors down. The save loop runs every 60s; without this
-	// final flush, anything resolved in the trailing tick would be
-	// lost across the restart. Best-effort: a save error here just
-	// logs, since shutdown shouldn't fail because a disk write
-	// couldn't complete.
-	s.saveContractCache()
 
 	s.stopConnector()
 	s.stopBreadthConnector()
@@ -593,6 +586,9 @@ func (s *Server) saveUnsavedState() {
 	if err := s.policies.riskCapital.SaveUnsaved(); err != nil {
 		s.warnf("the last risk capital reading was not saved at the stop: %v", err)
 	}
+	// The contracts resolved since the last tick of the save loop, read from
+	// the connectors before they are torn down.
+	s.saveContractCache()
 	// After the parts above, so that what they still save is written too. The
 	// alert register is among them.
 	if err := s.coreStore.SaveHeldDocuments(ctx); err != nil {

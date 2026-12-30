@@ -305,6 +305,19 @@ func TestContractStoreUseAuthorityValidatesBeforeSwitching(t *testing.T) {
 	if opts, err := store.LoadOptions(); err != nil || len(opts) != 0 {
 		t.Fatalf("empty authority LoadOptions = %v %v", opts, err)
 	}
+	// Until there is a snapshot the authority is asked, and its failure shows.
+	authority.mu.Lock()
+	authority.loadErr = errors.New("synthetic outage")
+	authority.mu.Unlock()
+	if _, _, err := store.Load(); err == nil {
+		t.Fatal("authority load failure hidden")
+	}
+	if _, err := store.LoadOptions(); err == nil {
+		t.Fatal("authority load failure hidden from options")
+	}
+	authority.mu.Lock()
+	authority.loadErr = nil
+	authority.mu.Unlock()
 	before, err := os.ReadFile(filepath.Join(dir, contractStoreFile))
 	if err != nil {
 		t.Fatal(err)
@@ -337,16 +350,7 @@ func TestContractStoreUseAuthorityValidatesBeforeSwitching(t *testing.T) {
 	}
 
 	authority.mu.Lock()
-	authority.loadErr = errors.New("synthetic outage")
-	authority.mu.Unlock()
-	if _, _, err := store.Load(); err == nil {
-		t.Fatal("authority load failure hidden")
-	}
-	if _, err := store.LoadOptions(); err == nil {
-		t.Fatal("authority load failure hidden from options")
-	}
-	authority.mu.Lock()
-	authority.loadErr, authority.saveErr = nil, errors.New("synthetic write refusal")
+	authority.saveErr = errors.New("synthetic write refusal")
 	authority.mu.Unlock()
 	if err := store.Save(nil, nil, ""); err == nil {
 		t.Fatal("authority save failure hidden")
@@ -570,6 +574,18 @@ func TestContractStoreSkipsAnUnchangedAuthoritySnapshot(t *testing.T) {
 	}
 	if authority.saves != 1 {
 		t.Fatalf("first save: authority saves = %d, want 1", authority.saves)
+	}
+
+	// A store that starts on the stored document knows it as published.
+	restarted := NewContractStore(t.TempDir())
+	if err := restarted.UseAuthority(authority); err != nil {
+		t.Fatal(err)
+	}
+	if err := restarted.SaveRetainingOptions(contracts, nil, "h"); err != nil {
+		t.Fatal(err)
+	}
+	if authority.saves != 1 {
+		t.Fatalf("unchanged save after a restart: authority saves = %d, want 1", authority.saves)
 	}
 
 	// Reads of the stored document now fail: nothing below may need one.

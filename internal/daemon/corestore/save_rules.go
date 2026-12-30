@@ -355,8 +355,16 @@ var saveRules = map[string]saveRule{
 	"entitlement_gaps": {counts: map[string]string{
 		"gaps.*": "when a gap was warned about; the next warning waits a day from it",
 	}},
-	"contract_cache.current.v3": {counts: map[string]string{
-		"": "the JSON is pkg/ibkr's own; its store saves only contracts that changed, and stamps them",
+	// The contracts IBKR has described, nearly all of them option listings kept
+	// until they expire. New listings arrive through the session and the expired
+	// ones leave each night. They wait: the contract store serves them from
+	// memory, and a crash costs one contract request for each expiry listed since
+	// the last save, or one for a listing resolved alone. An order's contract is
+	// asked of IBKR afresh. A stock's or an index's contract is
+	// saved at once, so a start does not go back to one IBKR has replaced.
+	"contract_cache.current.v3": {every: 24 * time.Hour, times: []string{
+		"as_of",
+		"options",
 	}},
 	"lending_contract_verdicts": {counts: map[string]string{
 		"verdicts.*": "when IBKR last did not know the contract; it is not asked again for a time from it",
@@ -452,7 +460,7 @@ type saveRule struct {
 	// everyCall, when set, is why every save writes, unchanged bytes included.
 	everyCall string
 	// times are the fields that say only when something was read, or that it
-	// was read once more. A path is field names joined by dots; "*" stands for
+	// was read once more, and the parts a source gives again when asked. A path is field names joined by dots; "*" stands for
 	// every entry of a map or list, and a path to a part takes the whole part.
 	// All a path does not name counts as a change, a field added later
 	// included.

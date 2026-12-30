@@ -39,19 +39,29 @@ type ContractStore struct {
 	mu        sync.Mutex
 	authority ContractCacheAuthority
 
-	// After the first authority save, the content this store last published
-	// (as_of excluded) and the options it holds. The daemon is the only
-	// writer of its authority document, so an unchanged snapshot is skipped
-	// without reading the multi-megabyte document back, and the retained
-	// options are merged from memory. Reset by UseAuthority.
-	published        bool
-	publishedDigest  [sha256.Size]byte
-	publishedOptions map[string]ContractDetailsLite
+	// Once the authority has a snapshot, the one it was last given: read from
+	// it by UseAuthority, then as published. The daemon is the only writer of
+	// its authority document, so loads and the merge of retained options are
+	// answered from here, also while the authority holds a newer snapshot back
+	// from its storage. digest is the snapshot without as_of, and offeredAt is
+	// when the authority was last given it.
+	published bool
+	snapshot  contractCacheFile
+	digest    [sha256.Size]byte
+	offeredAt time.Time
 }
+
+// contractReofferInterval is how often an unchanged snapshot is given to the
+// authority again, byte for byte. An authority may hold a snapshot back from
+// its storage and store it when a later call finds it due.
+const contractReofferInterval = time.Hour
 
 // ContractCacheAuthority stores the encoded contract-cache envelope for a
 // [ContractStore]. SaveContractCache must publish payload and observedAt as one
-// logical update; observedAt is the same UTC timestamp encoded in the payload.
+// logical update; observedAt is the present. The payload's as_of is when its
+// content last changed. An authority may defer the storing of a payload it has
+// accepted: an unchanged one is given to it again from time to time, and the
+// store answers loads with the last one accepted.
 //
 // Once [ContractStore.UseAuthority] succeeds, the store never reads or writes
 // its legacy JSON path. An authority that reports ok=false represents an empty
@@ -84,14 +94,19 @@ func (s *ContractStore) UseAuthority(authority ContractCacheAuthority) error {
 	if err != nil {
 		return fmt.Errorf("load contract authority: %w", err)
 	}
+	var snapshot contractCacheFile
+	var digest [sha256.Size]byte
 	if ok {
-		if _, err := decodeContractCache(raw, true); err != nil {
+		if snapshot, err = decodeContractCache(raw, true); err != nil {
 			return fmt.Errorf("validate contract authority: %w", err)
+		}
+		if digest, err = snapshot.digest(); err != nil {
+			return err
 		}
 	}
 	s.mu.Lock()
 	s.authority = authority
-	s.published, s.publishedDigest, s.publishedOptions = false, [sha256.Size]byte{}, nil
+	s.published, s.snapshot, s.digest, s.offeredAt = ok, snapshot, digest, time.Now()
 	s.mu.Unlock()
 	return nil
 }
@@ -112,6 +127,16 @@ type contractCacheFile struct {
 	MembersHash string                         `json:"members_hash,omitempty"`
 	Contracts   map[string]ContractDetailsLite `json:"contracts"`
 	Options     map[string]ContractDetailsLite `json:"options,omitempty"`
+}
+
+// digest is a digest of all the snapshot says besides when it was taken.
+func (f contractCacheFile) digest() ([sha256.Size]byte, error) {
+	f.AsOf = time.Time{}
+	content, err := json.Marshal(f)
+	if err != nil {
+		return [sha256.Size]byte{}, fmt.Errorf("encode contracts: %w", err)
+	}
+	return sha256.Sum256(content), nil
 }
 
 // Load returns a caller-owned symbol-to-contract map and the membership hash
@@ -135,7 +160,7 @@ func (s *ContractStore) Load() (map[string]ContractDetailsLite, string, error) {
 	if f.Version > contractStoreVersion {
 		return nil, "", nil
 	}
-	return f.Contracts, f.MembersHash, nil
+	return maps.Clone(f.Contracts), f.MembersHash, nil
 }
 
 // LoadOptions returns a caller-owned option-key-to-contract map. Options whose
@@ -182,7 +207,12 @@ func (s *ContractStore) LoadOptions() (map[string]ContractDetailsLite, error) {
 	return out, nil
 }
 
+// loadEnvelopeLocked returns the last snapshot, whose maps the caller does not
+// change.
 func (s *ContractStore) loadEnvelopeLocked() (contractCacheFile, bool, error) {
+	if s.authority != nil && s.published {
+		return s.snapshot, true, nil
+	}
 	var raw []byte
 	if s.authority != nil {
 		payload, ok, err := s.authority.LoadContractCache()
@@ -318,17 +348,13 @@ func (s *ContractStore) Save(contracts map[string]ContractDetailsLite, options m
 func (s *ContractStore) SaveRetainingOptions(contracts map[string]ContractDetailsLite, options map[string]ContractDetailsLite, membersHash string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	previous, ok, err := s.loadEnvelopeLocked()
+	if err != nil {
+		return fmt.Errorf("load retained option contracts: %w", err)
+	}
 	var retained map[string]ContractDetailsLite
-	if s.authority != nil && s.published {
-		retained = s.publishedOptions
-	} else {
-		previous, ok, err := s.loadEnvelopeLocked()
-		if err != nil {
-			return fmt.Errorf("load retained option contracts: %w", err)
-		}
-		if ok && previous.Version == contractStoreVersion {
-			retained = previous.Options
-		}
+	if ok && previous.Version == contractStoreVersion {
+		retained = previous.Options
 	}
 	merged := make(map[string]ContractDetailsLite, len(retained)+len(options))
 	maps.Copy(merged, retained)
@@ -368,30 +394,27 @@ func (s *ContractStore) saveLocked(contracts map[string]ContractDetailsLite, opt
 		Options:     filteredOptions,
 	}
 	if s.authority != nil {
-		// as_of changes on every save, so the envelope never matched the
-		// stored one and the whole cache was rewritten every minute under
-		// the store's write lock. Publish only when the content changed.
-		content, err := json.Marshal(struct {
-			Version     int                            `json:"version"`
-			MembersHash string                         `json:"members_hash"`
-			Contracts   map[string]ContractDetailsLite `json:"contracts"`
-			Options     map[string]ContractDetailsLite `json:"options"`
-		}{env.Version, env.MembersHash, env.Contracts, env.Options})
+		// A new as_of alone would rewrite the whole cache at every call and
+		// every start, so an unchanged snapshot keeps the one it has.
+		now := env.AsOf
+		digest, err := env.digest()
 		if err != nil {
-			return fmt.Errorf("encode contracts: %w", err)
+			return err
 		}
-		digest := sha256.Sum256(content)
-		if s.published && digest == s.publishedDigest {
-			return nil
+		if s.published && digest == s.digest {
+			if since := now.Sub(s.offeredAt); since >= 0 && since < contractReofferInterval {
+				return nil
+			}
+			env.AsOf = s.snapshot.AsOf
 		}
 		payload, err := json.Marshal(env)
 		if err != nil {
 			return fmt.Errorf("encode contracts: %w", err)
 		}
-		if err := s.authority.SaveContractCache(payload, env.AsOf); err != nil {
+		if err := s.authority.SaveContractCache(payload, now); err != nil {
 			return err
 		}
-		s.published, s.publishedDigest, s.publishedOptions = true, digest, filteredOptions
+		s.published, s.snapshot, s.digest, s.offeredAt = true, env, digest, now
 		return nil
 	}
 

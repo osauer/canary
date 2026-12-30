@@ -7,10 +7,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
@@ -46,6 +49,9 @@ func TestContractCacheRetainsOnlyNonexpiredOptionsInDaemonAuthority(t *testing.T
 	if err := cache.SaveRetainingOptions(map[string]ibkrlib.ContractDetailsLite{}, nil, "synthetic"); err != nil {
 		t.Fatal(err)
 	}
+	if err := core.SaveHeldDocuments(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	restarted := ibkrlib.NewContractStore(t.TempDir())
 	if err := restarted.UseAuthority(authority); err != nil {
 		t.Fatal(err)
@@ -67,6 +73,115 @@ func TestContractCacheRetainsOnlyNonexpiredOptionsInDaemonAuthority(t *testing.T
 	if _, ok := envelope.Options[expiredKey]; ok {
 		t.Fatal("expired hint retained in durable state")
 	}
+}
+
+// The day of a daemon that is restarted, learns option listings as they are
+// asked for and sees listings expire stores the cache about once. A changed
+// contract is stored at once, and what waits is served to a reconnect and
+// stored within the pace or at the orderly stop.
+func TestContractCacheIsStoredOnceADay(t *testing.T) {
+	path := filepath.Join(privateTestDir(t), "daemon.db")
+	synctest.Test(t, func(t *testing.T) {
+		option := func(expiry string, strike int) (string, ibkrlib.ContractDetailsLite) {
+			return fmt.Sprintf("SYNTH|SYNTH|%s|%d.000000|C", expiry, strike),
+				ibkrlib.ContractDetailsLite{ConID: 1000 + strike, Symbol: "SYNTH", SecType: "OPT", TradingClass: "SYNTH", Expiry: expiry, Strike: float64(strike), Right: "C"}
+		}
+		contracts := map[string]ibkrlib.ContractDetailsLite{"SYNTH": {ConID: 7, Symbol: "SYNTH"}}
+		options := map[string]ibkrlib.ContractDetailsLite{}
+		list := func(expiry string, strike int) {
+			key, detail := option(expiry, strike)
+			options[key] = detail
+		}
+
+		var core *corestore.Store
+		var cache *ibkrlib.ContractStore
+		start := func() {
+			var err error
+			if core, err = corestore.Open(t.Context(), corestore.Options{Path: path}); err != nil {
+				t.Fatal(err)
+			}
+			cache = ibkrlib.NewContractStore("")
+			if err := cache.UseAuthority(coreContractCacheAuthority{store: core}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		stop := func() {
+			if err := core.SaveHeldDocuments(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if err := core.Close(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		stored := func() (int64, string) {
+			doc, ok, err := core.GetStateDocument(t.Context(), contractAuthorityScope, contractStateKind)
+			if err != nil || !ok {
+				t.Fatalf("stored cache: ok=%v err=%v", ok, err)
+			}
+			return doc.Revision, string(doc.JSON)
+		}
+		run := func(minutes int) {
+			for range minutes {
+				time.Sleep(contractCacheSaveInterval)
+				if err := cache.SaveRetainingOptions(contracts, options, "synthetic"); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+
+		t.Cleanup(func() { _ = core.Close() })
+		start()
+		list("19991231", 50) // the bubble starts on this New York day
+		list("20991016", 100)
+		run(1)
+		first, asStored := stored()
+
+		// Restarts that learn nothing store nothing, at the start or the stop.
+		for range 3 {
+			stop()
+			start()
+			run(5)
+		}
+		if revision, raw := stored(); revision != first || raw != asStored {
+			t.Fatalf("restarts with an unchanged cache stored it %d times", revision-first)
+		}
+
+		// New listings and an expired one wait. A reconnect is served them.
+		list("20991016", 110)
+		run(60)
+		list("20991016", 120)
+		run(5 * 60)
+		delete(options, "SYNTH|SYNTH|19991231|50.000000|C")
+		run(1)
+		if revision, _ := stored(); revision != first {
+			t.Fatalf("option listings stored the cache %d times within hours of the last save", revision-first)
+		}
+		served, err := cache.LoadOptions()
+		if err != nil || len(served) != 3 {
+			t.Fatalf("a reconnect is served %d option listings, want 3 (err %v)", len(served), err)
+		}
+		// They are stored within the pace though nothing else changes.
+		run(24 * 60)
+		if revision, raw := stored(); revision != first+1 || !strings.Contains(raw, "|120.000000|") {
+			t.Fatalf("after a day the cache was stored %d times, want once with the listings that waited", revision-first)
+		}
+
+		// A replaced contract does not wait.
+		contracts["SYNTH"] = ibkrlib.ContractDetailsLite{ConID: 8, Symbol: "SYNTH"}
+		run(1)
+		if revision, raw := stored(); revision != first+2 || !strings.Contains(raw, `"ConID":8,`) {
+			t.Fatalf("a replaced contract was not stored at once (%d saves)", revision-first)
+		}
+
+		list("20991016", 130)
+		run(1)
+		stop()
+		start()
+		if served, err = cache.LoadOptions(); err != nil || len(served) != 4 {
+			t.Fatalf("after an orderly stop %d option listings were left, want 4 (err %v)", len(served), err)
+		}
+		stop()
+	})
 }
 
 func TestStartShutdownFlushesContractCacheBeforeStoppingConnectors(t *testing.T) {

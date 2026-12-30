@@ -494,9 +494,10 @@ var breadthClientStartBudget = 12 * time.Second
 
 // contractCacheSaveInterval is how often the background loop reads
 // both connectors' contractCache, merges the entries, and writes the
-// result to ContractStore. 60s balances transaction cost against the "how much
-// recent work would we lose on a crash?" risk; the worst case is one minute of
-// resolutions which the next daemon restart re-fetches transparently.
+// result to ContractStore, which serves it to the next reconnect. When it
+// reaches the disk is the save rule's to decide: a changed contract at once,
+// option listings within a day or at an orderly stop. After a crash the next
+// start asks IBKR again for the listings that waited.
 const contractCacheSaveInterval = 60 * time.Second
 
 // seedFromContractStore loads the persisted contract cache from daemon.db

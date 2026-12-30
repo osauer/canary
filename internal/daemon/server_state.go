@@ -576,7 +576,7 @@ type marketCacheRuntime struct {
 	// doesn't help here — the cap is upstream); every restart that
 	// re-resolves the 503 SPX members from scratch pays that bucket
 	// over and over. The store loads at postConnectSetup and seeds
-	// both connectors, saves every minute + on Stop. Reconstitution
+	// both connectors, takes theirs every minute + on Stop. Reconstitution
 	// is handled via a members-hash field on the file: stale members
 	// get pruned at load when the current member list differs from
 	// the cached one. nil only on the rare path where

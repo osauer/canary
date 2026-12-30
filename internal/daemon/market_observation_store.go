@@ -5,7 +5,6 @@ package daemon
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -107,7 +106,17 @@ const (
 	contractStateKind      = "contract_cache.current.v3"
 )
 
-var _ = corestore.StoredAs[json.RawMessage](contractStateKind)
+// storedContractCache is the document pkg/ibkr's contract store encodes, for
+// the save rule to name its parts.
+type storedContractCache struct {
+	Version     int                                    `json:"version"`
+	AsOf        time.Time                              `json:"as_of"`
+	MembersHash string                                 `json:"members_hash"`
+	Contracts   map[string]ibkrlib.ContractDetailsLite `json:"contracts"`
+	Options     map[string]ibkrlib.ContractDetailsLite `json:"options"`
+}
+
+var _ = corestore.StoredAs[storedContractCache](contractStateKind)
 
 type coreContractCacheAuthority struct {
 	store *corestore.Store
@@ -123,7 +132,8 @@ func (a coreContractCacheAuthority) LoadContractCache() ([]byte, bool, error) {
 // decision rests on it. Writing the whole cache into the immutable ledger once
 // a minute put 5.1 GB of unread snapshots in daemon.db, and because every boot
 // re-hashes the ledger before opening the socket, that cost was paid as startup
-// latency. The ledger's prohibitions are in the corestore package doc.
-func (a coreContractCacheAuthority) SaveContractCache(payload []byte, _ time.Time) error {
-	return stateio.SaveMarketDocument(context.Background(), a.store, contractAuthorityScope, contractStateKind, payload)
+// latency. The ledger's prohibitions are in the corestore package doc. The save
+// rule may hold the payload back; the contract store serves it meanwhile.
+func (a coreContractCacheAuthority) SaveContractCache(payload []byte, now time.Time) error {
+	return stateio.SaveMarketDocumentAt(context.Background(), a.store, now, contractAuthorityScope, contractStateKind, payload)
 }
