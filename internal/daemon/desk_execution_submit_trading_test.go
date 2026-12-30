@@ -111,6 +111,43 @@ func TestDeskExecutionSubmitSendsAServedRowOnceUnderTheMandate(t *testing.T) {
 	}
 }
 
+// Rule 1's trim, sent through the production write path: refused for Desk's
+// controller with the broker never called, then sent by a person, by hand and
+// from a preparation Desk confirms on the device.
+func TestDeskExecutionSubmitLeavesRule1sTrimToAPerson(t *testing.T) {
+	t.Parallel()
+	for _, by := range []string{"by hand", "from a preparation"} {
+		t.Run(by, func(t *testing.T) {
+			rig := newAutomaticTradingRig(t, `pre_authorised = []`)
+			s := rig.server
+			s.startedAt = rig.now
+			broker := &brokerCallLog{}
+			broker.install(s)
+			trim := rig.reductionRow(rpc.TradeProposalBucketRiskReduction, automaticTestStockRow(), 40)
+			trim.Issuer = "SYN"
+			revision := rig.install(trim)
+			full := installDeskMandate(t, s, rig.scope, "full", true)
+			item := rpc.DeskExecutionItem{RequestID: "req-trim", EpisodeID: "trim", Intent: rpc.DeskExecutionIntent{Class: rpc.DeskClassReduce, Proposal: &rpc.DeskExecutionProposal{Key: trim.Key, Revision: revision}}}
+			got, err := deskExecutionSubmit(t, s, rpc.DeskExecutionSubmitParams{Automatic: &full, Items: []rpc.DeskExecutionItem{item}})
+			if err != nil || got.Receipts[0].Outcome != rpc.DeskOutcomeRefused || got.Receipts[0].Blockers[0].Code != rpc.DeskBlockerOwnerReview || broker.count() != 0 {
+				t.Fatalf("Desk's controller: %+v %v, broker calls %d", got, err, broker.count())
+			}
+			p := rpc.TradeProposalSubmitParams{Key: trim.Key, Revision: revision, FastPath: true, Origin: rpc.OrderOriginHumanTTY}
+			if by == "from a preparation" {
+				prepared, err := rig.engine.Prepare(t.Context(), rpc.TradeProposalPreviewParams{Key: trim.Key, Revision: revision, FastPath: true})
+				if err != nil || prepared.PreparedRef == "" {
+					t.Fatalf("prepare: %+v %v", prepared, err)
+				}
+				p.PreparedRef, p.Origin = prepared.PreparedRef, rpc.OrderOriginPairedDevice
+			}
+			res, err := rig.engine.Submit(t.Context(), p)
+			if err != nil || !res.Accepted || broker.count() != 1 {
+				t.Fatalf("a person's send: %+v %v, broker calls %d", res.Blockers, err, broker.count())
+			}
+		})
+	}
+}
+
 // The write transaction carries the mandate's fence to the wire guard for
 // the desk-automatic origin, and only while a grant is held; the guard then
 // refuses an entry fence once the mandate has dropped to Protection, with

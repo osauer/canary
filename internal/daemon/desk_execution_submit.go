@@ -163,6 +163,11 @@ func (e *proposalEngine) deskSubmitBlockers(prop rpc.TradeProposal, grant *deskE
 	if hedgePutSale(e.rulebookPolicy(), prop) {
 		return []rpc.TradingBlocker{{Code: deskBlockerProtectionOwnerOnly, Message: "a put on a hedge-listed index is sold on your confirmation only; nothing was sent", Action: "Confirm the row on your device."}}
 	}
+	// A sale rule 1 proposes is the owner's to confirm, checked again here on
+	// the revalidated row.
+	if b := e.deskIssuerTrimBlocker(prop); b != nil {
+		return []rpc.TradingBlocker{*b}
+	}
 	// A reserved line is left out of automatic protection sales (core-sleeve
 	// design, D5, which names Desk's controller too). Canary's own path has
 	// had the exclusion in automaticBucket; this path had none. The mandate's
@@ -525,8 +530,9 @@ func (s *Server) deskExecutionRegisterChanged(authority deskAuthorityRecord, key
 	return s.deskRegisterBlocker(authority.RegisterDigest, prop)
 }
 
-// deskExecutionOwnerReview is deskOwnerReviewBlocker before journaling, on
-// the served row; nil while the row is not served.
+// deskExecutionOwnerReview is deskOwnerReviewBlocker and
+// deskIssuerTrimBlocker before journaling, on the served row; nil while the
+// row is not served (the attempt checks the revalidated one).
 func (s *Server) deskExecutionOwnerReview(key string) *rpc.TradingBlocker {
 	if s == nil || s.engines.tradeProposals == nil {
 		return nil
@@ -535,7 +541,10 @@ func (s *Server) deskExecutionOwnerReview(key string) *rpc.TradingBlocker {
 	if !ok {
 		return nil
 	}
-	return deskOwnerReviewBlocker(prop)
+	if b := deskOwnerReviewBlocker(prop); b != nil {
+		return b
+	}
+	return s.engines.tradeProposals.deskIssuerTrimBlocker(prop)
 }
 
 // deskOwnerReviewBlocker refuses, under the standing mandate, a row the
@@ -551,6 +560,30 @@ func deskOwnerReviewBlocker(prop rpc.TradeProposal) *rpc.TradingBlocker {
 	}
 	return &rpc.TradingBlocker{Code: rpc.DeskBlockerOwnerReview,
 		Message: fmt.Sprintf("the row goes to you for review: %s holds, and only the sale the rule wants is served, for your confirmation on your device; the standing mandate never sends it, and nothing was journaled", nonEmptyString(deskExecutionStrategyName(prop), "the strategy")),
+		Action:  "Review the row and confirm it on your device, or leave it."}
+}
+
+// deskIssuerTrimBlocker refuses, under the standing mandate, a sale rule 1
+// (issuer concentration) proposes: the trim goes on the owner's confirmation
+// only. Two rules propose sales in the risk-reduction bucket, and rule 12's
+// sale of index protection has its own refusal (hedgePutSale), so every other
+// sale there is refused. That fails closed: a row that names no issuer, which
+// rule 1's trim always does, is refused because its rule cannot be told, never
+// sent for want of the name.
+//
+// The bucket decides, not the reasons a row carries: a cut, an exit or a
+// budget sale that covers rule 1's smaller trim of the same contract is its
+// own rule's sale and still goes.
+func (e *proposalEngine) deskIssuerTrimBlocker(prop rpc.TradeProposal) *rpc.TradingBlocker {
+	if prop.Bucket != rpc.TradeProposalBucketRiskReduction || strings.EqualFold(strings.TrimSpace(prop.Action), rpc.OrderActionBuy) || hedgePutSale(e.rulebookPolicy(), prop) {
+		return nil
+	}
+	why := "Canary cannot tell whether rule 1 (issuer concentration) proposed it"
+	if issuer := strings.TrimSpace(prop.Issuer); issuer != "" {
+		why = "rule 1 (issuer concentration) proposed it for " + issuer
+	}
+	return &rpc.TradingBlocker{Code: rpc.DeskBlockerOwnerReview,
+		Message: "this sale needs your confirmation because " + why + "; nothing was sent",
 		Action:  "Review the row and confirm it on your device, or leave it."}
 }
 

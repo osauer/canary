@@ -147,6 +147,9 @@ confirmed.
   uses the 60% act line as a full-close candidate. Averaging down resets the
   basis and clears the flag. The guard against that is the preview warning on
   adding to a flagged line.
+- **Rule 1's trim.** A person confirms it: Canary's scheduler never takes it,
+  and Desk's standing mandate is refused it
+  ([desk-execution.md](desk-execution.md), "What submit refuses").
 - **Rule 12's trim.** Past the over-hedge line, the risk-reduction bucket
   offers a sale of index puts back to the band top: nearest expiry first, in
   whole contracts, for the owner to confirm on the device

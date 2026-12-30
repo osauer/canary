@@ -39,6 +39,13 @@ the readiness object and the decision log.
   mandate. It is refused before journaling, so nothing is spent, and again at
   the wire. A sale of a put on a hedge-listed index is refused with
   `protection_owner_only`.
+- `owner_review` also covers a sale rule 1 (issuer concentration) proposes: a
+  person confirms it. The check fails closed. Any sale in the
+  `risk_reduction` bucket that is not rule 12's sale of index protection is
+  refused, also when the row names no issuer and Canary cannot tell which
+  rule proposed it. A sale of another bucket still goes, even when it covers
+  rule 1's smaller trim of the same contract. A person's own send is not
+  affected.
 - Every item still passes policy, the hard drawdown brake, funding and
   margin. Desk may also branch on `drawdown_brake`, `episode_consumed`,
   `request_conflict`, `prior_outcome_unknown` and `proposal_changed`.

@@ -83,8 +83,9 @@ const (
 	// different class than the item claims.
 	DeskBlockerClassMismatch = "class_mismatch"
 	// DeskBlockerOwnerReview: the row goes to the owner for review (its
-	// entry holds and only the sale the rule wants is served), so the
-	// standing mandate never sends it; nothing is journaled.
+	// entry holds and only the sale the rule wants is served, or rule 1
+	// proposed the sale), so the standing mandate never sends it; nothing is
+	// journaled.
 	DeskBlockerOwnerReview = "owner_review"
 	// DeskBlockerPriorUnknown: an earlier item of the same submission ended
 	// unknown, so later additions are not sent; protection and reductions
