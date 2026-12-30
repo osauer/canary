@@ -756,12 +756,7 @@ func (s *Server) postConnectSetup(a connectAttempter, ep discover.Endpoint) {
 	// when a bootstrap Refresh is about to fire. No-op when the cached
 	// snapshot is fresh enough that Run() would skip straight to the
 	// daily-tick wait — so the flag never sticks.
-	if s.breadthLane.breadth != nil && s.serverCtx != nil {
-		s.breadthLane.breadthStarted.Do(func() {
-			s.breadthLane.breadth.MarkPendingBootstrap()
-			go s.breadthLane.breadth.Run(s.serverCtx)
-		})
-	}
+	s.startBreadthScheduler()
 
 	// Launch the runtime members refresher alongside the breadth
 	// scheduler. The refresher's Run() no-ops immediately when the

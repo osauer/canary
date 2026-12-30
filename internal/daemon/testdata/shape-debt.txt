@@ -118,7 +118,7 @@ goroutine: rulebook_concentration.go 1 # its contract lookup at the broker does 
 goroutine: rulebook_regime_stage.go 1 # ends with the server context; the refresh it asks for is waited for by the snapshot cache
 goroutine: server.go 1 # the accept loop ends when Stop closes its listener
 goroutine: server_breadth_lane.go 1 # dials the bulk connection; shutdown must not wait for a handshake
-goroutine: server_connect.go 9 # broker connection steps and loops that end with the server context or the handshake, and one warm-up of contract lookups with its own time limits; a wait would hold the disconnect that ends their reads
+goroutine: server_connect.go 8 # broker connection steps and loops that end with the server context or the handshake, and one warm-up of contract lookups with its own time limits; a wait would hold the disconnect that ends their reads
 goroutine: server_transport.go 1 # a defect: one handler per client connection, and shutdown does not wait for those still running
 goroutine: setuprecord/coverage.go 1 # one flusher at a time; shutdown waits for it for two seconds at most
 misplaced: account_authority.go 180 # the one account read every reader shares: a single flight bound to the session and the broker scope it was asked in

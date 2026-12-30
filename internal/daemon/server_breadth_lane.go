@@ -51,6 +51,18 @@ func (s *Server) installBreadthEngine() {
 	})
 }
 
+// startBreadthScheduler launches the engine's scheduler, once per process.
+// The stop waits for it: a pass under way then saves the names it completed.
+func (s *Server) startBreadthScheduler() {
+	if s.breadthLane.breadth == nil || s.serverCtx == nil {
+		return
+	}
+	s.breadthLane.breadthStarted.Do(func() {
+		s.breadthLane.breadth.MarkPendingBootstrap()
+		s.background.start(s.serverCtx, s.breadthLane.breadth.Run)
+	})
+}
+
 // breadthConnectionOutage takes the breadth engine's connection failures, the
 // ones typed ErrIBKRUnavailable, to their owner: the bulk lane's connect path.
 // Whatever saw the lane down (the health gate, the fetcher's connector read)

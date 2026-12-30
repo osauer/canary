@@ -182,13 +182,13 @@ func (f *checkpointBlockingFetcher) FetchDaily(ctx context.Context, symbol strin
 	return append([]Bar(nil), f.bars...), nil
 }
 
-func TestEngineCheckpointsBatchAndRestartResumesWithoutSnapshot(t *testing.T) {
+func TestEngineCancelledPassResumesAfterRestartWithoutSnapshot(t *testing.T) {
 	now := time.Date(2026, 5, 18, 21, 30, 0, 0, time.UTC)
 	members := []string{"S00", "S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10"}
 	_, core := openTestAuthority(t)
 	fetcher := &checkpointBlockingFetcher{
 		bars:    makeSeries(100, 1, WindowSize, now),
-		blockAt: windowCheckpointBatchSize + 1,
+		blockAt: windowPublishBatchSize + 1,
 		blocked: make(chan struct{}),
 	}
 	e := newStoredEngine(t, core, fetcher, Options{Clock: frozenClock(now), Workers: 1, Members: members})
@@ -205,7 +205,7 @@ func TestEngineCheckpointsBatchAndRestartResumesWithoutSnapshot(t *testing.T) {
 		t.Fatal("cancelled refresh should retain observable progress")
 	}
 	deadline, _ := PublicationDeadline(CompletedSessionKey(now))
-	if !progress.StartedAt.Equal(now) || progress.Processed != windowCheckpointBatchSize+1 || progress.Total != len(members) ||
+	if !progress.StartedAt.Equal(now) || progress.Processed != windowPublishBatchSize+1 || progress.Total != len(members) ||
 		!progress.Deadline.Equal(deadline) || progress.LastFailure != RefreshFailureCancelled {
 		t.Fatalf("progress=%+v, want deterministic cancelled 11/%d attempt", progress, len(members))
 	}
@@ -215,8 +215,8 @@ func TestEngineCheckpointsBatchAndRestartResumesWithoutSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load checkpoint: %v", err)
 	}
-	if len(windows) != windowCheckpointBatchSize {
-		t.Fatalf("checkpoint windows=%d, want %d", len(windows), windowCheckpointBatchSize)
+	if len(windows) != windowPublishBatchSize {
+		t.Fatalf("checkpoint windows=%d, want %d", len(windows), windowPublishBatchSize)
 	}
 	if snap, err := store.LoadSnapshot(); err != nil {
 		t.Fatalf("load snapshot: %v", err)
@@ -226,8 +226,8 @@ func TestEngineCheckpointsBatchAndRestartResumesWithoutSnapshot(t *testing.T) {
 
 	restarted := newStoredEngine(t, core, &FakeBarFetcher{}, Options{Clock: frozenClock(now), Workers: 1, Members: members})
 	plan := restarted.planFetches(members, maps.Clone(restarted.windows))
-	if len(plan) != len(members)-windowCheckpointBatchSize {
-		t.Fatalf("restart plan=%+v, want only %d unfinished names", plan, len(members)-windowCheckpointBatchSize)
+	if len(plan) != len(members)-windowPublishBatchSize {
+		t.Fatalf("restart plan=%+v, want only %d unfinished names", plan, len(members)-windowPublishBatchSize)
 	}
 	if plan[0].Symbol != "S10" {
 		t.Fatalf("restart plan=%+v, want only S10", plan)

@@ -141,7 +141,8 @@ market.
   than 1%, because an old denominator overstates backwardation.
 - **Breadth** starts 35 minutes after the US equity close. The previous
   result is `pending` for at most 90 minutes, then `overdue`. Progress is
-  saved every ten names, so a restart resumes.
+  saved every 120 names and at an orderly stop, so a restart resumes; after a
+  crash it reads up to 119 completed names again.
 - **USD/JPY** needs a live tick only while its venue trades. The weekend and
   the daily 17:00–17:15 New York break are `not_due`.
 

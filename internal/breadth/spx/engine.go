@@ -16,11 +16,19 @@ import (
 	"github.com/osauer/canary/v5/internal/marketcal"
 )
 
-// windowCheckpointBatchSize bounds how much successful fan-out work a daemon
-// restart can discard. At the production 0.1 request/second paced rate, ten
-// names are roughly 100 seconds of progress. Checkpoints replace only the
-// current state document; finalise records the canonical observation once.
-const windowCheckpointBatchSize = 10
+// windowPublishBatchSize is how many completed names a running pass gathers
+// before Windows serves them.
+const windowPublishBatchSize = 10
+
+// windowSaveBatchSize is how many completed names a running pass gathers
+// before it saves the windows. They are one document of several megabytes that
+// every save rewrites whole, so this trades disk writes against what a crash
+// loses: a pass over MaxMembers names saves five times, and a crash loses at
+// most 119 completed names beside the reads in flight. The next start reads
+// those again, which takes about twenty minutes at the paced rate of one
+// history request in ten seconds. It is a multiple of windowPublishBatchSize,
+// where the save is decided.
+const windowSaveBatchSize = 120
 
 // Logger is the minimal logging surface the engine needs. The daemon
 // passes its standard logger; tests can pass nil to silence output.
@@ -94,10 +102,10 @@ type Options struct {
 //   - Get() / Status() are fast read-only views; safe to call during
 //     a Refresh in progress.
 //
-// State is held in memory and successful window progress is persisted in
-// bounded batches during a refresh, then once more when the pass completes. A
-// crash mid-refresh therefore resumes from the last committed daemon.db
-// checkpoint without publishing an incomplete snapshot.
+// State is held in memory. A refresh saves its window progress every
+// windowSaveBatchSize names and once more when it ends, also by cancellation. A
+// crash mid-refresh therefore resumes from the last save in daemon.db without
+// publishing an incomplete snapshot.
 type Engine struct {
 	store   *Store
 	fetcher BarFetcher
@@ -170,6 +178,11 @@ type Engine struct {
 	// The daemon fires it when the bulk lane finishes a rebuild, so recovery
 	// does not wait out whatever delay the scheduler was sleeping on.
 	kick chan struct{}
+	// unsavedWindows counts the names whose windows changed since the last
+	// successful save. It outlives a pass: the next one does not read those
+	// names again, so only this says that they still have to be saved. Only
+	// Refresh holds it, under refreshMu.
+	unsavedWindows int
 }
 
 // New constructs a cold Engine; UseCoreStore attaches daemon.db and loads what
@@ -446,7 +459,7 @@ func (e *Engine) Refresh(ctx context.Context) error {
 			}
 		}
 		// The gate turned red mid-fan-out. Progress so far is
-		// checkpointed; classify the attempt as transport, not coverage,
+		// saved; classify the attempt as transport, not coverage,
 		// so the scheduler retries on its short cadence.
 		e.recordRefreshFailure(RefreshFailureTransport)
 		return transportErr
@@ -539,34 +552,31 @@ func (e *Engine) planFetches(members []string, cached map[string]ConstituentWind
 }
 
 // execute runs the fetch plan in parallel with bounded concurrency. Successful
-// bars are merged into windows immediately and the full window projection is
-// checkpointed after each small batch. The snapshot and history are not
-// touched here: finalise remains the only publication gate, so a checkpoint
-// can resume after restart without exposing below-threshold breadth.
+// bars are merged into windows immediately, served from memory after each
+// windowPublishBatchSize names and saved after each windowSaveBatchSize. The
+// snapshot and history are not touched here: finalise remains the only
+// publication gate, so a restart can resume from saved windows without
+// exposing below-threshold breadth.
 //
-// The final partial batch is checkpointed even when ctx was cancelled. A
-// graceful daemon stop therefore keeps every completed name; an abrupt crash
-// loses at most windowCheckpointBatchSize-1 names.
+// What is left is saved at the end even when ctx was cancelled. A graceful
+// daemon stop therefore keeps every completed name; an abrupt crash loses at
+// most windowSaveBatchSize-1 of them. A save that fails is tried again after
+// the next windowPublishBatchSize names, and until then a crash loses more.
 func (e *Engine) execute(ctx context.Context, plan []fetchPlan, windows map[string]ConstituentWindow) (map[string]error, error) {
 	errs := make(map[string]error)
 	var transportErr error
 
 	var mu sync.Mutex
-	dirty := 0
-	checkpointLocked := func() {
-		if dirty == 0 {
+	unpublished := 0
+	publishLocked := func() {
+		if unpublished == 0 {
 			return
 		}
-		checkpoint := maps.Clone(windows)
-		if err := e.store.checkpointWindows(checkpoint, e.clock()); err != nil {
-			e.warnf("breadth: checkpoint windows: %v", err)
-			e.recordRefreshFailure(RefreshFailurePersist)
-			return
-		}
+		published := maps.Clone(windows)
 		e.mu.Lock()
-		e.windows = checkpoint
+		e.windows = published
 		e.mu.Unlock()
-		dirty = 0
+		unpublished = 0
 	}
 	readOne := func(readCtx context.Context, item fetchPlan, recovery bool) error {
 		bars, err := e.fetcher.FetchDaily(readCtx, item.Symbol, item.LookbackDays)
@@ -619,9 +629,13 @@ func (e *Engine) execute(ctx context.Context, plan []fetchPlan, windows map[stri
 			return nil
 		}
 		windows[item.Symbol] = merged
-		dirty++
-		if dirty >= windowCheckpointBatchSize {
-			checkpointLocked()
+		unpublished++
+		e.unsavedWindows++
+		if unpublished >= windowPublishBatchSize {
+			publishLocked()
+			if e.unsavedWindows >= windowSaveBatchSize {
+				e.saveWindows(windows)
+			}
 		}
 		e.recordRefreshProcessed("")
 		return nil
@@ -677,10 +691,24 @@ dispatch:
 		})
 	}
 	wg.Wait()
-	mu.Lock()
-	checkpointLocked()
-	mu.Unlock()
+	publishLocked()
+	e.saveWindows(windows)
 	return errs, transportErr
+}
+
+// saveWindows saves windows if a name in them changed since the last
+// successful save. A failure keeps the count, so the next call tries again.
+// Refresh's workers call it one at a time.
+func (e *Engine) saveWindows(windows map[string]ConstituentWindow) {
+	if e.unsavedWindows == 0 {
+		return
+	}
+	if err := e.store.SaveWindows(windows, e.clock()); err != nil {
+		e.warnf("breadth: save windows: %v", err)
+		e.recordRefreshFailure(RefreshFailurePersist)
+		return
+	}
+	e.unsavedWindows = 0
 }
 
 // rememberDefinitionMiss keeps a name the broker refused out of the fetch
@@ -707,7 +735,7 @@ func constituentWindowsEqual(a, b ConstituentWindow) bool {
 // finalise computes a snapshot from the (possibly updated) windows
 // and persists what's safe to persist for the achieved coverage:
 //
-//   - Windows are persisted unconditionally (in-memory and on-disk).
+//   - Windows are kept whatever the coverage (in-memory and on-disk).
 //     Per-name daily closes are authoritative even when partial — the
 //     mergeBars step in Refresh never overwrites valid closes with
 //     empty ones — and persisting them lets each refresh attempt
@@ -715,7 +743,9 @@ func constituentWindowsEqual(a, b ConstituentWindow) bool {
 //     cold start that's bottlenecked on IBKR's per-account
 //     reqContractDetails budget (~50 / 10 min, observed) can never
 //     converge: each refresh tick starts from zero and re-attempts
-//     the same names while IBKR's bucket is still draining.
+//     the same names while IBKR's bucket is still draining. execute has
+//     saved them already; here only a save that failed is made up for, and
+//     a pass that brought nothing new writes nothing.
 //
 //   - Snapshot and history are gated at MinCoverageFraction. Those
 //     are the published surface (Get() reads snapshot, History()
@@ -742,11 +772,8 @@ func (e *Engine) finalise(members []string, windows map[string]ConstituentWindow
 
 	minCoverage := int(MinCoverageFraction * float64(snap.MemberCount))
 
-	// Persist windows unconditionally — see docstring above for why.
-	if err := e.store.SaveWindows(windows, now); err != nil {
-		e.warnf("breadth: save windows: %v", err)
-		e.recordRefreshFailure(RefreshFailurePersist)
-	}
+	// Whatever the coverage — see docstring above for why.
+	e.saveWindows(windows)
 	e.mu.Lock()
 	e.windows = windows
 	e.lastCoverage = snap.Coverage

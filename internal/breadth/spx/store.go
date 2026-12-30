@@ -121,41 +121,6 @@ func (s *Store) SaveWindows(windows map[string]ConstituentWindow, asOf time.Time
 	return s.saveAuthority(breadthWindowsStateKind, breadthWindowsObservationKind, asOf, set, metadata)
 }
 
-// checkpointWindows replaces the resumable window projection without
-// appending a full-map immutable observation. The finalise path calls
-// SaveWindows once per completed pass to retain the canonical observation;
-// interim batches are crash-recovery coordination, not separate market
-// evidence.
-func (s *Store) checkpointWindows(windows map[string]ConstituentWindow, asOf time.Time) error {
-	set := WindowSet{
-		Version: CurrentWindowSetVersion,
-		AsOf:    asOf,
-		Windows: windows,
-	}
-	if s.authority == nil {
-		return errStoreNotAttached
-	}
-	payload, err := json.Marshal(set)
-	if err != nil {
-		return err
-	}
-	ctx := context.Background()
-	for range 4 {
-		revision, _, _, err := s.authority.StateDocumentDigest(ctx, breadthAuthorityScope, breadthWindowsStateKind)
-		if err != nil {
-			return err
-		}
-		_, err = s.authority.SaveStateDocument(ctx, time.Time{}, corestore.StateDocumentCAS{
-			ScopeKey: breadthAuthorityScope, Kind: breadthWindowsStateKind,
-			ExpectedRevision: revision, JSON: payload,
-		})
-		if !errors.Is(err, corestore.ErrRevisionConflict) {
-			return err
-		}
-	}
-	return fmt.Errorf("checkpoint breadth authority %s: %w", breadthWindowsStateKind, corestore.ErrRevisionConflict)
-}
-
 // LoadHistory returns the persisted rolling-history series or (nil,
 // nil) when none is stored yet. Like the other loaders, an unknown
 // schema version triggers a cold rebuild rather than an error so a
