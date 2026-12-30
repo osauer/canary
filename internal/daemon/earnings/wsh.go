@@ -185,7 +185,12 @@ func classifyWSHEarningsError(err error, now time.Time) ProviderFetchResult {
 	case ibkrlib.WSHErrorMetadataRequired:
 		code = rpc.SourceFailureProtocolRejected
 		stage = rpc.SourceFailureStageWSHMetadata
-	case ibkrlib.WSHErrorCanceled, ibkrlib.WSHErrorContractResolution, ibkrlib.WSHErrorProviderFailure:
+	case ibkrlib.WSHErrorProviderFailure:
+		// A broker code on the event request is the broker's refusal of it.
+		if wshErr.Operation == "event_data" && wshErr.Code != 0 {
+			code = rpc.SourceFailureProtocolRejected
+		}
+	case ibkrlib.WSHErrorCanceled, ibkrlib.WSHErrorContractResolution:
 		code = rpc.SourceFailureTransportFailed
 	default:
 		code = rpc.SourceFailureTransportFailed

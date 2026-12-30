@@ -164,6 +164,10 @@ func TestWSHProviderAndIdentityContracts(t *testing.T) {
 		{&ibkrlib.WSHError{Kind: ibkrlib.WSHErrorEntitlementRequired, Operation: "event_data"}, rpc.EarningsStatusTransportFailure, rpc.SourceFailureNotEntitled, rpc.SourceFailureStageWSHEvent, false},
 		{&ibkrlib.WSHError{Kind: ibkrlib.WSHErrorMalformedResponse, Operation: "event_data"}, rpc.EarningsStatusFormatChange, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageWSHDecode, false},
 		{context.DeadlineExceeded, rpc.EarningsStatusTransportFailure, rpc.SourceFailureTimeout, rpc.SourceFailureStageWSHEvent, true},
+		// The broker refused the event request: its answer, not a lost one.
+		{&ibkrlib.WSHError{Kind: ibkrlib.WSHErrorProviderFailure, Operation: "event_data", Code: 10283}, rpc.EarningsStatusTransportFailure, rpc.SourceFailureProtocolRejected, rpc.SourceFailureStageWSHEvent, true},
+		{&ibkrlib.WSHError{Kind: ibkrlib.WSHErrorProviderFailure, Operation: "event_data"}, rpc.EarningsStatusTransportFailure, rpc.SourceFailureTransportFailed, rpc.SourceFailureStageWSHEvent, true},
+		{&ibkrlib.WSHError{Kind: ibkrlib.WSHErrorProviderFailure, Operation: "metadata", Code: 10279}, rpc.EarningsStatusTransportFailure, rpc.SourceFailureTransportFailed, rpc.SourceFailureStageWSHMetadata, true},
 	} {
 		got := classifyWSHEarningsError(tc.err, now)
 		if got.Status != tc.status || got.Failure == nil || got.Failure.Code != tc.code || got.Failure.Stage != tc.stage || got.Failure.Retryable != tc.retryable {

@@ -101,7 +101,7 @@ func (c *Cache) fetchOne(ctx context.Context, sym string) (Entry, error) {
 	}
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return Entry{}, providerOutcomeError(rpc.EarningsStatusTransportFailure, rpc.SourceFailureTransportFailed, rpc.SourceFailureStageNasdaqRequest, true, err)
+		return Entry{}, providerOutcomeError(rpc.EarningsStatusTransportFailure, nasdaqLostRequestCode(err), rpc.SourceFailureStageNasdaqRequest, true, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -110,9 +110,22 @@ func (c *Cache) fetchOne(ctx context.Context, sym string) (Entry, error) {
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return Entry{}, providerOutcomeError(rpc.EarningsStatusTransportFailure, rpc.SourceFailureTransportFailed, rpc.SourceFailureStageNasdaqRequest, true, err)
+		return Entry{}, providerOutcomeError(rpc.EarningsStatusTransportFailure, nasdaqLostRequestCode(err), rpc.SourceFailureStageNasdaqRequest, true, err)
 	}
 	return parseNasdaqEarnings(body, providerSymbol, c.clock())
+}
+
+// nasdaqLostRequestCode types a request that got no complete HTTP answer. A
+// reset the publisher sent is its refusal, as an HTTP refusal is. Every such
+// failure is retryable whatever its code, so the code never moves the retry.
+func nasdaqLostRequestCode(err error) string {
+	switch transportCause(err) {
+	case causeStreamReset:
+		return rpc.SourceFailureProtocolRejected
+	case causeTimeout:
+		return rpc.SourceFailureTimeout
+	}
+	return rpc.SourceFailureTransportFailed
 }
 
 // parseNasdaqEarnings accepts only the observed authority envelope and typed
