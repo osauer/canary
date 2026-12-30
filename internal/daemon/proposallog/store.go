@@ -264,6 +264,14 @@ func (s *Proposals) SaveCurrentWithEvents(ctx context.Context, snap rpc.TradePro
 	// LoadedFromState describes this process's adapter cache, not the durable
 	// proposal document. It is restored only after a successful attach.
 	snap.LoadedFromState = false
+	// The recorded sweep decisions have a document of their own, saved before
+	// this one and as large as all the proposals. The engine reads them back
+	// from there when it attaches.
+	if sweep := snap.CashSweep; sweep != nil && sweep.TraceState == "recorded" {
+		stored := *sweep
+		stored.DecisionTrace = nil
+		snap.CashSweep = &stored
+	}
 	if !ProposalsValid(snap) {
 		return errors.New("proposal state is malformed")
 	}

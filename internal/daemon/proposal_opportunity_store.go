@@ -59,6 +59,9 @@ func (e *proposalEngine) bindCore(ctx context.Context, core *corestore.Store) er
 			delete(ignored, proposallog.IgnoreKey(scope, ev.Key))
 		}
 	}
+	if err := restoreCashSweepTrace(ctx, core, &snap); err != nil && e.server != nil && e.server.logger != nil {
+		e.server.logger.Warnf("cash sweep decisions not loaded; the first refresh reads them again: %v", err)
+	}
 	e.mu.Lock()
 	if snap.Kind != "" {
 		snap.LoadedFromState = true

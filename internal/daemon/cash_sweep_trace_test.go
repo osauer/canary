@@ -6,6 +6,7 @@ package daemon
 import (
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -155,5 +156,83 @@ func TestCashSweepTraceOriginalClocksAndScenarioProvenance(t *testing.T) {
 	}
 	if len(st.DecisionTrace) != 2 || st.DecisionTrace[0].ScenarioFingerprint != st.ScenarioFingerprint {
 		t.Fatal("changed scenario provenance was deduped")
+	}
+}
+
+// The stored proposals do not carry the recorded decisions a second time. A
+// start shows the ones the last saved proposals were served with, whichever
+// build stored them, and says so when it cannot read them.
+func TestCashSweepTraceIsStoredOnceAndShownAfterARestart(t *testing.T) {
+	core, err := corestore.Open(t.Context(), corestore.Options{Path: filepath.Join(privateTestDir(t), "daemon.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = core.Close() })
+	now := time.Now().UTC()
+	if err := proposallog.InitializeEmpty(t.Context(), core, now); err != nil {
+		t.Fatal(err)
+	}
+	start := func() *proposalEngine {
+		t.Helper()
+		e := &proposalEngine{store: proposallog.NewProposals(nil, time.Now)}
+		if err := e.bindCore(t.Context(), core); err != nil {
+			t.Fatal(err)
+		}
+		return e
+	}
+	e, scope := start(), stateio.BrokerScope{Account: "UTEST", Mode: "paper"}
+	st := rpc.TradeProposalCashSweepStatus{Mode: rpc.CashSweepModeShadow, Currencies: []rpc.TradeProposalCashSweepCurrency{{Currency: "USD", State: "hold"}}}
+	decide := func(at time.Time, cash float64) {
+		t.Helper()
+		st.Currencies[0].Cash = new(cash)
+		if err := e.persistCashSweepTrace(t.Context(), cashSweepTestPolicy(rpc.CashSweepModeShadow, 100000), rpc.TradeProposalSourceFingerprints{}, scope, at, &st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	decide(now, 1000)
+	decide(now.Add(time.Minute), 2000)
+	served := st
+	snap := rpc.TradeProposalSnapshot{Kind: rpc.TradeProposalSnapshotKind, SchemaVersion: rpc.TradeProposalSnapshotSchemaVersion,
+		AsOf: now.Add(time.Minute), Revision: "list-1", AccountID: scope.Account, AccountMode: scope.Mode, CashSweep: &served}
+	if err := e.store.SaveCurrentWithEvents(t.Context(), snap, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(served.DecisionTrace) != 2 {
+		t.Fatalf("the save left the served proposals %d decisions, want 2", len(served.DecisionTrace))
+	}
+	doc, _, err := core.GetStateDocument(t.Context(), stateio.DaemonStateScope, "trade_proposals_current")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(doc.JSON), "decision_trace") {
+		t.Fatal("the stored proposals carry the decisions their own document has")
+	}
+	decide(now.Add(2*time.Minute), 3000) // served with no saved proposals
+	shown := func(what string) {
+		t.Helper()
+		got := start().snapshot.CashSweep
+		if got == nil || got.TraceState != "recorded" || len(got.DecisionTrace) != 2 || *got.DecisionTrace[0].Currencies[0].Cash != 2000 {
+			t.Fatalf("%s: a restart shows %+v, want the two decisions the proposals were served with", what, got)
+		}
+	}
+	shown("this build's proposals")
+
+	// The build before stored them with the proposals.
+	raw, err := json.Marshal(snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := core.SaveStateDocument(t.Context(), now, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: "trade_proposals_current", ExpectedRevision: doc.Revision, JSON: raw}); err != nil {
+		t.Fatal(err)
+	}
+	shown("the build before's proposals")
+
+	snap.AccountID = "UOTHER" // no decisions are recorded for it
+	other := start()
+	if err := other.store.SaveCurrentWithEvents(t.Context(), snap, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := start().snapshot.CashSweep; got == nil || got.TraceState != "unavailable" || len(got.DecisionTrace) != 0 {
+		t.Fatalf("decisions that cannot be read are shown as %+v, want unavailable", got)
 	}
 }

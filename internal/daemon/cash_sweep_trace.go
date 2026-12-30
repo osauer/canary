@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
@@ -133,4 +134,28 @@ func (e *proposalEngine) persistCashSweepTrace(ctx context.Context, policy polic
 func cashSweepTraceScopeKey(scope stateio.BrokerScope) string {
 	scopeHash := sha256.Sum256([]byte(scope.KeyAccount() + "|" + scope.Mode))
 	return "cash_sweep:" + hex.EncodeToString(scopeHash[:])
+}
+
+// restoreCashSweepTrace puts the recorded decisions back into a loaded
+// snapshot, which is stored without them: those up to its own time.
+func restoreCashSweepTrace(ctx context.Context, core *corestore.Store, snap *rpc.TradeProposalSnapshot) error {
+	st := snap.CashSweep
+	if st == nil || st.TraceState != "recorded" || len(st.DecisionTrace) != 0 {
+		return nil
+	}
+	scope := stateio.RecordScope(snap.Broker, snap.AccountID, snap.AccountMode)
+	doc, ok, err := core.GetStateDocument(ctx, cashSweepTraceScopeKey(scope), cashSweepTraceKind)
+	state := cashSweepTraceState{}
+	if err == nil && !ok {
+		err = errors.New("the decision document is missing")
+	}
+	if err == nil {
+		err = json.Unmarshal(doc.JSON, &state)
+	}
+	if err != nil {
+		st.TraceState = "unavailable"
+		return err
+	}
+	st.DecisionTrace = slices.DeleteFunc(state.Recent, func(t rpc.CashSweepDecisionTrace) bool { return t.At.After(snap.AsOf) })
+	return nil
 }
