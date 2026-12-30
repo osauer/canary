@@ -33,6 +33,9 @@ type Ledger struct {
 	mu sync.Mutex
 	// +checklocks:mu
 	observations map[string]observation
+	// recent has the transitions the stored history does not have yet.
+	// +checklocks:mu
+	recent map[string][]rpc.DataHealthTransition
 	// +checklocks:mu
 	checkResult rpc.DataCheckResult
 	// +checklocks:mu
@@ -103,7 +106,12 @@ func (state *Ledger) record(row rpc.DataSourceHealth, session broker.Session, bi
 			reason = "analytics_" + row.Usability
 		}
 		state.diagnosticRevision++
-		row.History = append(row.History, rpc.DataHealthTransition{At: observedAt, State: row.State, DataType: row.DataType, Reason: historyReason(reason)})
+		transition := rpc.DataHealthTransition{At: observedAt, State: row.State, DataType: row.DataType, Reason: historyReason(reason)}
+		row.History = append(row.History, transition)
+		if state.recent == nil {
+			state.recent = map[string][]rpc.DataHealthTransition{}
+		}
+		state.recent[row.ID] = append(state.recent[row.ID], transition)
 		// Only here do old transitions leave the ledger. Age alone is no news of
 		// a source, and each would cost a save of its own a week after it
 		// happened. Every read leaves them out by itself.

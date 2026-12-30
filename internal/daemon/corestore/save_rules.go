@@ -435,13 +435,19 @@ var saveRules = map[string]saveRule{
 		"source.first_failure":              "since when the source fails",
 	}},
 	// What each source did, looked at every 30 seconds. The store is read at a
-	// start only. After a crash a source reads as unknown until it reports
-	// again, and until then its last success is up to the wait older than it was.
+	// start only. The transitions wait here because the recent ones stand in
+	// data_health.recent.v1, which is saved at once. After a crash a source reads
+	// as unknown until it reports again, and until then its last success is up to
+	// the wait older than it was; no transition is lost.
 	"data_health.diagnostics.v1": {every: time.Hour, times: []string{
 		"*.last_success",
+		"*.transitions",
+		"*.truncated",
 	}, counts: map[string]string{
-		"*.first_observed":   "since when a source is watched",
-		"*.transitions.*.at": "when the source failed or recovered",
+		"*.first_observed": "since when a source is watched",
+	}},
+	"data_health.recent.v1": {counts: map[string]string{
+		"transitions.*.*.at": "when the source failed or recovered",
 	}},
 	"fx_rates.current.v1": {counts: map[string]string{
 		"rates.*.at": "how old the rate is, by which a restart may use it; fxrates holds back a save for this alone",

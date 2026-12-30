@@ -21,7 +21,8 @@
 1 stress_decision (event)                # the stress decision read differently on the new snapshot
 # Its first read after the close also brings:
 1 regime_official_series.current.v1      # Cboe's dated VIX3M close, asked for only when VIX3M is no longer published
-2 data_health.diagnostics.v1             # two sources change state: the VIX term at the close, gamma with the snapshot (the simulator lists no index options to compute it from)
+1 data_health.diagnostics.v1             # the whole history of the sources, once an hour, so 0 or 1
+2 data_health.recent.v1                  # two sources change state: the VIX term at the close, gamma with the snapshot (the simulator lists no index options to compute it from)
 
 1 broker-acknowledged (event)            # the unchanged answer about the waiting order, once in five minutes
 1 status-updated (event)                 # the second half of the same answer
