@@ -203,7 +203,8 @@ How the cap is applied:
 
 Buying back the option contracts a staged sale sold the same day passes both
 the option contract cap and the order cap. It is bounded by what that sale
-filled ([Staged orders](../operate/orders.md#staged-orders)).
+filled ([Staged orders](../operate/orders.md#staged-orders)). Rolling a held
+option into a later expiry passes neither: its size is the net price paid.
 
 An order reduces delta when it only closes or shrinks a position you hold and
 lowers the absolute net delta of both its underlying and your book. The book

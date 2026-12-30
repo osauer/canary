@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bondfacts"
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/fillquotes"
+	"github.com/osauer/canary/v5/internal/daemon/optionroll"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/daemon/ruleresult"
@@ -89,6 +90,9 @@ func (s *Server) previewTokenScope(pv *orderPreviewRun) error {
 	}
 	if strings.TrimSpace(pv.p.BuyBackOf) != "" && !pv.p.Stage {
 		return errBadRequest("only a staged order can replace a staged sale")
+	}
+	if pv.p.Roll != nil && !pv.p.Stage {
+		return errBadRequest("a roll is only ever staged in TWS")
 	}
 	if pv.p.Stage {
 		if pv.scope != rpc.OrderTokenScopePlace {
@@ -511,7 +515,7 @@ func (s *Server) evaluatePreviewRiskAndMandateGates(ctx context.Context, status 
 	if _, err := s.prepareMandatePremium(ctx, mandateDraft, position); err != nil {
 		return nil, nil, refusePreview(errBadRequest("Mandate premium: "+err.Error()), rpc.TradingBlocker{Code: rpc.MandatePremiumBlockerCode, Message: "Mandate premium: " + err.Error(), Action: "Refresh orders and positions before adding option premium."})
 	}
-	brake, brakeWarnings := s.riskPolicyBrakeFor(mandateDraft, position, staging)
+	brake, brakeWarnings := s.riskPolicyBrakeFor(mandateDraft, position, staging, s.stagedRollPasses(draft, limits, notionalAuthority.BaseNotional, staging))
 	if brake != nil {
 		return nil, nil, refusePreview(errBadRequest(brake.Message), *brake)
 	}
@@ -571,7 +575,7 @@ func (s *Server) previewBrokerAnswerGates(ctx context.Context, pv *orderPreviewR
 	// Modification previews supply the same permission evidence; an
 	// accepted reduce or close supplies none.
 	s.noteBoundBrokerPermissionPreview(ctx, pv.status, pv.draft, pv.positionAuthority, pv.previewAuthority, pv.permissionBinding, pv.whatIf, pv.permissionAt)
-	if b := s.brokerPermissionBlocker(pv.contract); b != nil && pv.position.Effect != rpc.OrderPositionEffectReduce && pv.position.Effect != rpc.OrderPositionEffectClose {
+	if b := s.brokerPermissionBlocker(optionroll.PermissionContract(pv.draft)); b != nil && pv.position.Effect != rpc.OrderPositionEffectReduce && pv.position.Effect != rpc.OrderPositionEffectClose {
 		return refusePreview(errBadRequest(b.Message), *b)
 	}
 	if pv.bondRequest != nil && pv.action == rpc.OrderActionBuy && pv.whatIf.Status == rpc.OrderWhatIfStatusAccepted {
@@ -726,6 +730,7 @@ func orderJournalHeaderForDraft(draft rpc.OrderDraft, eventType string, status r
 		Trail:            orderbook.CloneTrailSpec(draft.Trail),
 		OpenClose:        draft.OpenClose,
 		StrategyGroup:    draft.StrategyGroup,
+		Roll:             draft.Roll,
 		Source:           draft.Source,
 	}
 }

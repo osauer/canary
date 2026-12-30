@@ -83,11 +83,18 @@ Other documents cite these by number.
    - Block is a hard gate. When the block tier is latched or breached, it
      refuses every risk-adding order at preview, at admission and at the final
      wire guard, with the blocker `drawdown_brake`. Exempt are reductions,
-     closes, cancels, hedge-classified entries, and a staged buy-back of the
+     closes, cancels, hedge-classified entries, a staged roll of a held long
+     option whose net price paid fits the notional cap in force
+     ([order-staging.md](order-staging.md), "What bounds a roll"), and a
+     staged buy-back of the
      same option contract that a staged sale sold the same day
      ([order-staging.md](order-staging.md), "What a buy-back is exempt
-     from"). The buy-back exemption fails closed: when any input it needs is
-     unavailable, the order is refused.
+     from"). Both staged exemptions fail closed: when any input they need is
+     unavailable, the order is refused. For a roll those are the two
+     positions, the broker's positions report, the open orders, the staging
+     record, the order limits and the exchange rate to base currency. The
+     capital evidence itself is not one of them: a fitting roll passes when
+     it is stale or missing, as it passes a latched brake.
    - `block_enforcement` accepts only `hard` or absent. `shadow` and
      `advisory` are refused.
    - While a `[mandate]` is active, the peak is the mandate's confirmed

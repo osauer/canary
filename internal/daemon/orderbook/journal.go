@@ -152,9 +152,13 @@ type OrderJournalEvent struct {
 	SendDisposition     ibkrlib.SendDisposition  `json:"send_disposition,omitempty"`
 	Message             string                   `json:"message,omitempty"`
 	StrategyGroup       *rpc.StrategyOrderDraft  `json:"strategy_group,omitempty"`
-	Bond                *rpc.OrderBondTerms      `json:"bond,omitempty"`
-	FeeUpper            *float64                 `json:"fee_upper,omitempty"`
-	FeeCurrency         string                   `json:"fee_currency,omitempty"`
+	// Roll is on the reviewed event of a staged roll: the two contracts its
+	// combination trades, which no later event names. An older build reads the
+	// order as a combination with unknown legs.
+	Roll        *rpc.OptionRoll     `json:"roll,omitempty"`
+	Bond        *rpc.OrderBondTerms `json:"bond,omitempty"`
+	FeeUpper    *float64            `json:"fee_upper,omitempty"`
+	FeeCurrency string              `json:"fee_currency,omitempty"`
 	// Quote is the exact-contract quote the event was priced on or read for:
 	// the preview quote on previewed and send-attempted events. Fill quotes
 	// live in the fill-quote store keyed by exec id (fill_quotes.go).

@@ -21,6 +21,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/marketlines"
+	"github.com/osauer/canary/v5/internal/daemon/optionroll"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
@@ -402,6 +403,14 @@ func (s *Server) previewOrderFor(ctx context.Context, p rpc.OrderPreviewParams, 
 	if err := s.previewTokenScope(pv); err != nil {
 		return nil, err
 	}
+	if pv.p.Roll != nil {
+		// A roll reads two contracts, positions and quotes; its gates, WhatIf
+		// and token below are the common ones (previewReviewed).
+		if err := s.previewRoll(ctx, pv); err != nil {
+			return nil, err
+		}
+		return s.previewReviewed(ctx, pv)
+	}
 	if err := s.previewRequest(pv); err != nil {
 		return nil, err
 	}
@@ -429,6 +438,13 @@ func (s *Server) previewOrderFor(ctx context.Context, p rpc.OrderPreviewParams, 
 	if err := s.previewDraft(pv); err != nil {
 		return nil, err
 	}
+	return s.previewReviewed(ctx, pv)
+}
+
+// previewReviewed is the second half of every review, once the draft stands:
+// Canary's limits, the broker's WhatIf and what follows from it, the token
+// and its journal record.
+func (s *Server) previewReviewed(ctx context.Context, pv *orderPreviewRun) (*rpc.OrderPreviewResult, error) {
 	if err := s.previewRiskGates(ctx, pv); err != nil {
 		return nil, s.previewLostSession(pv, err)
 	}
@@ -665,15 +681,18 @@ func previewIBKRQuoteContract(contract rpc.ContractParams) *ibkrlib.Contract {
 func previewIBKRStrategyContract(draft rpc.OrderDraft) *ibkrlib.Contract {
 	contract := previewIBKRContract(draft.Contract)
 	contract.BondRules = previewBondRules(draft)
-	if draft.StrategyGroup == nil {
+	legs := optionroll.DraftLegs(draft)
+	if len(legs) == 0 {
 		return contract
 	}
 	// The legs go as Same (openClose 0, the official default); the order
 	// itself says open or close (draft.OpenClose). Tagging each leg buy+open
 	// and sell+open, as an add would, is what TWS rule 10123 refuses on
-	// accounts that check it.
-	contract.ComboLegs = make([]ibkrlib.ComboLeg, 0, len(draft.StrategyGroup.Legs))
-	for _, leg := range draft.StrategyGroup.Legs {
+	// accounts that check it. A roll closes one leg and opens the other, so
+	// its legs could not both follow the order's mark either; it opens, as
+	// its effect says.
+	contract.ComboLegs = make([]ibkrlib.ComboLeg, 0, len(legs))
+	for _, leg := range legs {
 		action := rpc.OrderActionBuy
 		if leg.Ratio < 0 {
 			action = rpc.OrderActionSell

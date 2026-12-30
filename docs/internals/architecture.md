@@ -108,6 +108,7 @@ say what belongs in a part and what stays in the daemon itself.
 | `markettape` | The daily market tape: one row per completed US session, its measures, their reading and the archive. |
 | `optionchain` | The live option chain a person looks at: the expiries with their volatility, or one expiry's strikes and legs, read under one ceiling of lines, and the contract that fits an add's horizon. |
 | `optionexit` | What a held option is for and when it should be sold: which legs belong together, what each protects, and the exit a leg or a combination needs, by sale or by exercise. |
+| `optionroll` | What makes an order a roll of a held option: its two contracts, the shape its draft must have and the position effect it is given. |
 | `orderbook` | The record of orders: the journal of what was ordered and the fold that says what became of it. |
 | `orderprice` | What price an order may carry: the grid the venue accepts, and for a trailing stop how far it trails, where it rests and what is then at risk. |
 | `policyedit` | What a change from Desk to the policy files means: the settings in scope, what a draft loosens, the terms the owner signs and the lines the files would hold. |

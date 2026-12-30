@@ -91,8 +91,9 @@ block tier is the brake:
 - `block_enforcement` accepts only `hard`, also when omitted.
 - While the block tier is reached or the brake is latched, orders that add
   risk are refused with `drawdown_brake`. Reductions, closes, cancels and
-  qualifying hedges stay available, and so does buying back the same option
-  contracts you sold that day through a staged order
+  qualifying hedges stay available. So do two staged orders: buying back the
+  same option contracts you sold that day, and rolling an option you hold into
+  a later expiry at a net price that fits the order cap
   ([Staged orders](../operate/orders.md#staged-orders)).
 - **Old or missing capital evidence also refuses additions**, because the
   brake cannot be shown released.

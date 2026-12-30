@@ -561,6 +561,9 @@ func mergeOrderJournalLinksIntoView(view *rpc.OrderView, ev OrderJournalEvent) {
 	if view.Combination == nil && ev.StrategyGroup != nil {
 		view.Combination = orderCombinationFromGroup(ev.StrategyGroup)
 	}
+	if view.Combination == nil && ev.Roll != nil {
+		view.Combination = orderCombinationFromRoll(ev.Roll)
+	}
 }
 
 // mergeOrderJournalIdentityIntoView merges which order the row is and where

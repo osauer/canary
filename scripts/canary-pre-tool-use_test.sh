@@ -359,6 +359,8 @@ run_case path-variable-read 0 "$live_ready" none '$S/canary edge --json'
 run_case parallel-staging 2 "$live_ready" none 'parallel canary staging ::: off'
 run_case find-exec-path 2 "$live_ready" none 'find wipe -maxdepth 0 -exec canary daemon {} \;'
 run_case watch-write 2 "$live_ready" none 'watch -n 5 canary staging off'
+run_case staging-roll-direct 0 "$live_ready" none 'canary staging roll SYNTH 1 --limit 1'
+run_case staging-roll-composed 2 "$live_ready" none 'true; canary staging roll SYNTH 1 --limit 1'
 run_case watch-read 0 "$live_ready" none 'watch -n 5 canary status'
 
 # A comment runs nothing: a help word in it exempts nothing, and a direct

@@ -6,6 +6,7 @@ package ibkr
 import (
 	"errors"
 	"math"
+	"slices"
 	"testing"
 )
 
@@ -168,12 +169,122 @@ func TestStageOrderWritesAHeldOptionFrame(t *testing.T) {
 	}
 }
 
-// Every shape but a standalone limit day order for a stock or one exact
-// option contract is refused before any byte is written.
+func stageTestRoll() *Contract {
+	return &Contract{Symbol: "TEST", SecType: "BAG", Exchange: "SMART", Currency: "USD", ComboLegs: []ComboLeg{
+		{ConID: 9001, Ratio: 1, Action: "SELL", Exchange: "SMART"}, {ConID: 9002, Ratio: 1, Action: "BUY", Exchange: "SMART"}}}
+}
+
+// A roll is staged held as one combination. Its contract carries secType BAG
+// (Contract.proto 3), conId (1) zero as the official client sends an unnamed
+// contract, and two comboLegs (20), each with conId,
+// ratio, action and exchange (ComboLeg.proto 1 to 4) and no openClose (5):
+// zero is Same, the official client's default. The order carries the net
+// limit (Order.proto 9) and openClose O (68), and neither transmit (66),
+// whatIf (65) nor smartComboRoutingParams (64).
+func TestStageOrderWritesAHeldRollFrame(t *testing.T) {
+	_, connector, socket, _, _ := newQueuedInstructionReconnectFixture(t)
+	binding, ok := connector.CaptureSession()
+	if !ok {
+		t.Fatal("no session to bind")
+	}
+	order := stageTestOrder()
+	order.LmtPrice, order.OpenClose = 1.45, "O"
+	if err := connector.StageOrderForSessionGuarded(t.Context(), binding, stageTestRoll(), order, nil); err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	payload := extractFramePayload(t, socket)
+	if err := requireHeldPlaceOrderFrame(payload); err != nil {
+		t.Fatalf("frame on the wire is not held: %v", err)
+	}
+	type leg struct {
+		conID, ratio, openClose uint64
+		action, exchange        string
+	}
+	var legs []leg
+	secType, openClose, conID := "", "", uint64(0)
+	present := map[int]bool{}
+	var limit float64
+	readLeg := func(value []byte) error {
+		var l leg
+		err := forEachProtoField(value, func(f, w int, v []byte) error {
+			var err error
+			switch f {
+			case 1:
+				l.conID, err = protoVarintValue(f, w, v)
+			case 2:
+				l.ratio, err = protoVarintValue(f, w, v)
+			case 3:
+				l.action = string(v)
+			case 4:
+				l.exchange = string(v)
+			case 5:
+				l.openClose, err = protoVarintValue(f, w, v)
+			}
+			return err
+		})
+		legs = append(legs, l)
+		return err
+	}
+	if err := forEachProtoField(payload[4:], func(field, _ int, value []byte) error {
+		switch field {
+		case 2: // PlaceOrderRequest.contract
+			return forEachProtoField(value, func(f, w int, v []byte) error {
+				var err error
+				switch f {
+				case 1:
+					conID, err = protoVarintValue(f, w, v)
+				case 3:
+					secType = string(v)
+				case 20:
+					return readLeg(v)
+				}
+				return err
+			})
+		case 3: // PlaceOrderRequest.order
+			return forEachProtoField(value, func(f, w int, v []byte) error {
+				present[f] = true
+				switch f {
+				case 9:
+					bits, err := protoFixed64Value(f, w, v)
+					limit = math.Float64frombits(bits)
+					return err
+				case 68:
+					openClose = string(v)
+				}
+				return nil
+			})
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("read frame: %v", err)
+	}
+	want := []leg{{conID: 9001, ratio: 1, action: "SELL", exchange: "SMART"}, {conID: 9002, ratio: 1, action: "BUY", exchange: "SMART"}}
+	if secType != "BAG" || conID != 0 || !slices.Equal(legs, want) {
+		t.Fatalf("contract on the wire: secType %q, conId %d, legs %+v", secType, conID, legs)
+	}
+	if limit != 1.45 || openClose != "O" || present[64] || present[65] || present[66] {
+		t.Fatalf("order on the wire: limit %g, openClose %q, fields %v", limit, openClose, present)
+	}
+}
+
+// Every shape but a standalone limit day order for a stock, one exact
+// option contract or a roll is refused before any byte is written.
 func TestStageOrderRefusesOtherShapes(t *testing.T) {
 	option := func(c *Contract) { *c = *stageTestOption() }
+	roll := func(c *Contract) { *c = *stageTestRoll() }
 	cases := map[string]func(*Contract, *RawOrder){
-		"combination": func(c *Contract, _ *RawOrder) { c.ComboLegs = []ComboLeg{{ConID: 2, Ratio: 1, Action: "BUY"}} },
+		"roll sold":                func(c *Contract, o *RawOrder) { roll(c); o.Action = "SELL" },
+		"roll at zero":             func(c *Contract, o *RawOrder) { roll(c); o.LmtPrice = 0 },
+		"roll for a credit":        func(c *Contract, o *RawOrder) { roll(c); o.LmtPrice = -0.5 },
+		"roll of unequal counts":   func(c *Contract, _ *RawOrder) { roll(c); c.ComboLegs[1].Ratio = 2 },
+		"roll buying both":         func(c *Contract, _ *RawOrder) { roll(c); c.ComboLegs[0].Action = "BUY" },
+		"roll of one contract":     func(c *Contract, _ *RawOrder) { roll(c); c.ComboLegs[1].ConID = 9001 },
+		"roll with a third leg":    func(c *Contract, _ *RawOrder) { roll(c); c.ComboLegs = append(c.ComboLegs, c.ComboLegs[1]) },
+		"roll with a marked leg":   func(c *Contract, _ *RawOrder) { roll(c); c.ComboLegs[0].OpenClose = 2 },
+		"roll on another exchange": func(c *Contract, _ *RawOrder) { roll(c); c.Exchange = "CBOE" },
+		"roll naming a contract":   func(c *Contract, _ *RawOrder) { roll(c); c.ConID = 9003 },
+		"roll in another currency": func(c *Contract, _ *RawOrder) { roll(c); c.Currency = "EUR" },
+		"combination":              func(c *Contract, _ *RawOrder) { c.ComboLegs = []ComboLeg{{ConID: 2, Ratio: 1, Action: "BUY"}} },
 		"option combination": func(c *Contract, _ *RawOrder) {
 			option(c)
 			c.ComboLegs = []ComboLeg{{ConID: 2, Ratio: 1, Action: "BUY"}}

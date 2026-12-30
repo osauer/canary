@@ -414,6 +414,11 @@ func renderGoldenCases() []renderGoldenCase {
 			rpc.MethodOrderPreview: goldenStagingOptionSellReview(), rpc.MethodOrderStage: goldenStagedSale()}},
 		{name: "staging_order_buy_back", argv: []string{"staging", "order", "buy", "SYNTHB", "2", "--limit", "2.35", "--expiry", "2030-01-18", "--strike", "100", "--right", "C", "--replaces", "canary-SYNTHB-sale"}, conn: goldenConn{
 			rpc.MethodOrderPreview: goldenStagingBuyBackReview(), rpc.MethodOrderStage: goldenStagedOption()}},
+		{name: "staging_roll", argv: []string{"staging", "roll", "SYNTHB", "2", "--from-expiry", "2030-01-18", "--from-strike", "100", "--to-expiry", "2030-06-21", "--to-strike", "105", "--right", "C", "--limit", "1.45"}, conn: goldenConn{
+			rpc.MethodOrderPreview: goldenStagingRollReview(true), rpc.MethodOrderStage: goldenStagedRoll()}},
+		{name: "staging_roll_review", argv: []string{"staging", "roll", "SYNTHB", "2", "--from-expiry", "2030-01-18", "--from-strike", "100", "--to-expiry", "2030-06-21", "--to-strike", "105", "--right", "C", "--limit", "1.45", "--review"}, conn: goldenConn{
+			rpc.MethodOrderPreview: goldenStagingRollReview(false)}},
+		{name: "staging_status_roll", argv: []string{"staging"}, conn: goldenConn{rpc.MethodStagingStatus: goldenStagingRolls()}},
 		{name: "staging_status_option_sale", argv: []string{"staging"}, conn: goldenConn{rpc.MethodStagingStatus: goldenStagingSale()}},
 		{name: "chains_recorded", argv: []string{"chains", "recorded"}, conn: goldenConn{rpc.MethodChainsRecorded: goldenChainsRecorded()}},
 		{name: "chains_recorded_off", argv: []string{"chains", "recorded"}, conn: goldenConn{rpc.MethodChainsRecorded: goldenChainsOff()}},
@@ -488,6 +493,7 @@ func renderGoldenCases() []renderGoldenCase {
 		{name: "reporting_performance", argv: []string{"reporting", "performance"}, conn: goldenConn{rpc.MethodReportingPerformance: goldenReportingPerformance()}},
 		{name: "account", argv: []string{"account"}, conn: goldenConn{rpc.MethodAccountSummary: goldenAccount()}},
 		{name: "orders_open", argv: []string{"orders", "open"}, conn: goldenConn{rpc.MethodOrdersOpen: goldenOrdersOpen()}},
+		{name: "orders_open_roll", argv: []string{"orders", "open"}, conn: goldenConn{rpc.MethodOrdersOpen: goldenOrdersOpenRoll()}},
 		{name: "orders_open_combination", argv: []string{"orders", "open"}, conn: goldenConn{rpc.MethodOrdersOpen: goldenOrdersOpenCombination()}},
 		{name: "order_status", argv: []string{"order", "status", "canary-20260905-113702"}, conn: goldenConn{rpc.MethodOrderStatus: goldenOrderStatus()}},
 		{name: "setups_evaluate_confirmed", argv: []string{"setups", "evaluate"}, render: func(env *Env) { renderSetupResult(env, goldenSetup()) }},
@@ -1799,6 +1805,56 @@ func goldenStagingBuyBackReview() rpc.OrderPreviewResult {
 	res := goldenStagingOptionReview()
 	res.Draft.BuyBack = &rpc.StagedBuyBack{SaleRef: "canary-SYNTHB-sale", Sold: 2, Left: 2}
 	return res
+}
+
+// goldenRoll moves two of four held calls into a later expiry.
+func goldenRoll() *rpc.OptionRoll {
+	leg := func(action, expiry string, conID, ratio int, strike, before float64) rpc.StrategyOrderLeg {
+		return rpc.StrategyOrderLeg{Action: action, Ratio: ratio, Quantity: 2, Before: before, After: before + float64(2*ratio),
+			Contract: rpc.ContractParams{ConID: conID, Symbol: "SYNTHB", SecType: "OPT", Exchange: "SMART", Currency: "USD", Expiry: expiry, Strike: strike, Right: "C", Multiplier: 100, TradingClass: "SYNTHB"}}
+	}
+	return &rpc.OptionRoll{Sell: leg(rpc.OrderActionSell, "20300118", 9001, -1, 100, 4), Buy: leg(rpc.OrderActionBuy, "20300621", 9003, 1, 105, 0)}
+}
+
+func goldenStagingRollReview(brake bool) rpc.OrderPreviewResult {
+	bid, ask := 1.35, 1.55
+	res := goldenStagingReview()
+	res.Draft.Contract = rpc.ContractParams{Symbol: "SYNTHB", SecType: "BAG", Exchange: "SMART", Currency: "USD", Multiplier: 100}
+	res.Draft.Roll, res.Draft.Quantity, res.Draft.LimitPrice, res.Draft.OrderRef = goldenRoll(), 2, 1.45, "canary-SYNTHB-roll"
+	res.Quote = rpc.OrderQuoteSnapshot{Symbol: "SYNTHB", Bid: &bid, Ask: &ask, DataType: rpc.MarketDataLive, QuoteQuality: "firm"}
+	res.Position = rpc.OrderPositionImpact{Before: 4, After: 2, Effect: rpc.OrderPositionEffectRoll}
+	res.Notional, res.NotionalBase, res.Warnings = 290, 266.8, nil
+	if brake {
+		res.Warnings = []rpc.DataWarning{{Code: rpc.RollPassesBrakeCode, Severity: "watch",
+			Message: "This roll is let through although the drawdown brake is on: it moves a held long option to a later expiry, and its net price paid fits the order cap in force."}}
+	}
+	return res
+}
+
+func goldenStagedRoll() rpc.OrderStageResult {
+	res := goldenStagedOption()
+	res.Order = rpc.StagedOrder{OrderRef: "canary-SYNTHB-roll", OrderID: 104, ClientID: 15, Account: "DU1234567", Mode: "paper", Action: "BUY", Quantity: 2,
+		Symbol: "SYNTHB", Currency: "USD", SecType: "BAG", Multiplier: 100, Roll: goldenRoll(), LimitPrice: 1.45, TIF: "DAY", Origin: rpc.OrderOriginAgent,
+		StagedAt: goldenAt, State: rpc.StagedOrderWaiting}
+	return res
+}
+
+func goldenOrdersOpenRoll() rpc.OrdersOpenResult {
+	roll := goldenRoll()
+	combination := &rpc.OrderCombination{Kind: rpc.OrderPositionEffectRoll, Operation: rpc.OrderPositionEffectRoll, Units: 2}
+	for _, leg := range roll.Legs() {
+		c := leg.Contract
+		combination.Legs = append(combination.Legs, rpc.OrderCombinationLeg{Action: leg.Action, Ratio: 1, ConID: c.ConID, Expiry: c.Expiry, Right: c.Right, Strike: c.Strike})
+	}
+	return rpc.OrdersOpenResult{AsOf: goldenAt, Orders: []rpc.OrderView{{OrderRef: "canary-SYNTHB-roll", ReservedOrderID: 104, PermID: 7104, Account: "DU1234567", Mode: "paper",
+		Symbol: "SYNTHB", SecType: "BAG", Currency: "USD", Multiplier: 100, Action: "BUY", OrderType: "LMT", TIF: "DAY", Quantity: 2, Remaining: 2, LimitPrice: 1.45,
+		Status: "Submitted", LifecycleStatus: "submitted", UpdatedAt: goldenAt, Open: true, Combination: combination}}}
+}
+
+func goldenStagingRolls() rpc.StagingStatus {
+	st := goldenStaging(true)
+	st.Orders = append(st.Orders[:2:2], goldenStagedRoll().Order)
+	return st
 }
 
 func goldenStagingSale() rpc.StagingStatus {

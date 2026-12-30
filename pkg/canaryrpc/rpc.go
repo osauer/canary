@@ -510,7 +510,23 @@ type OrderDraft struct {
 	// BuyBack is set by the daemon on a staged option buy it found to buy
 	// back a staged sale of the same contract; nil otherwise.
 	BuyBack *StagedBuyBack `json:"buy_back,omitempty"`
+	// Roll is set by the daemon on a staged order that moves a held long
+	// option into a later expiry; nil otherwise. Contract is then the
+	// combination (BAG) and LimitPrice the net price paid per share.
+	Roll *OptionRoll `json:"roll,omitempty"`
 }
+
+// OptionRoll is one order that sells a held long option and buys the same
+// number of a later expiry on the same underlying, as one combination: the
+// contract sold, the contract bought, and what the book held of each when the
+// order was reviewed.
+type OptionRoll struct {
+	Sell StrategyOrderLeg `json:"sell"`
+	Buy  StrategyOrderLeg `json:"buy"`
+}
+
+// Legs are the roll's two legs, the contract sold first.
+func (r OptionRoll) Legs() []StrategyOrderLeg { return []StrategyOrderLeg{r.Sell, r.Buy} }
 
 // StagedBuyBack is what a staged option buy replaces: the staged sale, the
 // contracts that sale filled and how many of them could still be bought back

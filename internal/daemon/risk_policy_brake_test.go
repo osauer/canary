@@ -17,7 +17,7 @@ import (
 )
 
 func (s *Server) riskPolicyBrake(draft rpc.OrderDraft, position rpc.OrderPositionImpact) (*rpc.TradingBlocker, []rpc.DataWarning) {
-	return s.riskPolicyBrakeFor(draft, position, false)
+	return s.riskPolicyBrakeFor(draft, position, false, false)
 }
 
 // brakeTestServer is a preview server whose risk policy is an approved
@@ -184,39 +184,39 @@ func TestStagedBuyWithoutDeclaredCapitalIsWarnedNotRefused(t *testing.T) {
 
 	srv, _, c, _ := brakeTestServer(t)
 	c.Capital.DeclaredRiskCapital = nil
-	if blocker, _ := srv.riskPolicyBrakeFor(draft, open, false); blocker == nil || blocker.Code != drawdownBrakeCode {
+	if blocker, _ := srv.riskPolicyBrakeFor(draft, open, false, false); blocker == nil || blocker.Code != drawdownBrakeCode {
 		t.Fatalf("a placed buy without declared capital: %+v, want drawdown_brake", blocker)
 	}
-	blocker, warnings := srv.riskPolicyBrakeFor(draft, open, true)
+	blocker, warnings := srv.riskPolicyBrakeFor(draft, open, true, false)
 	if blocker != nil || len(warnings) != 1 || warnings[0].Code != capitalNotDeclaredCode {
 		t.Fatalf("a staged buy without declared capital: blocker %+v warnings %+v, want one capital_not_declared warning", blocker, warnings)
 	}
-	if err := srv.riskPolicyBrakeErrorFor(draft, open, true); err != nil {
+	if err := srv.riskPolicyBrakeErrorFor(draft, open, true, false); err != nil {
 		t.Fatalf("the staged send without declared capital: %v, want allowed", err)
 	}
 
 	// Declared capital: missing evidence, stale evidence and a latch all
 	// refuse a staged buy as they refuse a placed one.
 	srv, st, c, now := brakeTestServer(t)
-	if blocker, _ := srv.riskPolicyBrakeFor(draft, open, true); blocker == nil || !strings.Contains(blocker.Message, "missing") {
+	if blocker, _ := srv.riskPolicyBrakeFor(draft, open, true, false); blocker == nil || !strings.Contains(blocker.Message, "missing") {
 		t.Fatalf("a staged buy on declared capital without an equity reading: %+v, want refused", blocker)
 	}
 	st.Observe(260000, now.Add(-2*time.Minute), c, testLiveObserveScope, true)
 	later := now.Add(time.Duration(*c.Capital.MaxEquityAgeMinutes+1) * time.Minute)
 	srv.now = func() time.Time { return later }
 	st.SetNow(func() time.Time { return later })
-	if blocker, _ := srv.riskPolicyBrakeFor(draft, open, true); blocker == nil || !strings.Contains(blocker.Message, "stale") {
+	if blocker, _ := srv.riskPolicyBrakeFor(draft, open, true, false); blocker == nil || !strings.Contains(blocker.Message, "stale") {
 		t.Fatalf("a staged buy on stale evidence: %+v, want refused", blocker)
 	}
 	srv, st, c, now = brakeTestServer(t)
 	st.Observe(260000, now.Add(-3*time.Minute), c, testLiveObserveScope, true)
 	st.Observe(240000, now.Add(-2*time.Minute), c, testLiveObserveScope, true)
-	if blocker, _ := srv.riskPolicyBrakeFor(draft, open, true); blocker == nil || !strings.Contains(blocker.Message, "Drawdown brake on") {
+	if blocker, _ := srv.riskPolicyBrakeFor(draft, open, true, false); blocker == nil || !strings.Contains(blocker.Message, "Drawdown brake on") {
 		t.Fatalf("a staged buy under a latched brake: %+v, want refused", blocker)
 	}
 	// A latch outlives a capital number taken out of the policy.
 	c.Capital.DeclaredRiskCapital = nil
-	if blocker, _ := srv.riskPolicyBrakeFor(draft, open, true); blocker == nil || blocker.Code != drawdownBrakeCode {
+	if blocker, _ := srv.riskPolicyBrakeFor(draft, open, true, false); blocker == nil || blocker.Code != drawdownBrakeCode {
 		t.Fatalf("a staged buy under a latch with the capital number removed: %+v, want refused", blocker)
 	}
 }

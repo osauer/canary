@@ -44,7 +44,7 @@ var localLifecycle = map[string]bool{"app restart": true, "restart": true, "stop
 // route (staging ships in every build and transmits nothing): the hook lets
 // them through when run directly and refuses them inside shell composition,
 // like every broker write.
-var hookStaging = map[string]bool{"staging clear": true, "staging off": true, "staging on": true, "staging order": true}
+var hookStaging = map[string]bool{"staging clear": true, "staging off": true, "staging on": true, "staging order": true, "staging roll": true}
 
 // ownerPolicyWrites are writes the catalogue cannot list, because they sit a
 // level below its subcommands: `canary rules policy set|reset` edits the

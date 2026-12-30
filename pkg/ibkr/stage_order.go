@@ -30,8 +30,8 @@ const (
 // the only order-writing method the standard build can use on a live account.
 //
 // It is deliberately not a switch on the placing path. It builds its own
-// frame, refuses every shape but a plain limit day order for a stock, an ETF
-// or one exactly named option contract, and reads the
+// frame, refuses every shape but a plain limit day order for a stock, an ETF,
+// one exactly named option contract or a two-leg roll, and reads the
 // finished frame back: a frame that carries transmit or whatIf is never
 // written. The order ID is always freshly allocated; an explicit ID (a change
 // to an existing order) is refused. A nil error means the frame was written,
@@ -108,15 +108,20 @@ func (c *Connector) StageOrderForSessionGuarded(ctx context.Context, binding Con
 	if strings.EqualFold(contract.SecType, "OPT") {
 		what = fmt.Sprintf("%s %s %g %s (conId %d)", contract.Symbol, contract.Expiry, contract.Strike, strings.ToUpper(contract.Right), contract.ConID)
 	}
+	if len(contract.ComboLegs) == 2 {
+		what = fmt.Sprintf("%s combination (%s conId %d, %s conId %d)", contract.Symbol, contract.ComboLegs[0].Action, contract.ComboLegs[0].ConID, contract.ComboLegs[1].Action, contract.ComboLegs[1].ConID)
+	}
 	c.logInfo("Order staged untransmitted: ID=%d, %s %s %d @ %.2f (TIF=%s)",
 		ibkrOrder.OrderID, order.Action, what, order.TotalQty, order.LmtPrice, order.TIF)
 	return nil
 }
 
-// validateStageOrderShape admits the two shapes staging supports: a stock or
-// ETF, or one exactly named option contract, bought or sold at a limit, for
-// the day, standing alone. A combination, a roll and every other contract type stay
-// refused.
+// validateStageOrderShape admits the three shapes staging supports: a stock
+// or ETF, or one exactly named option contract, bought or sold at a limit, or
+// a roll bought at a net limit; each for the day, standing alone. Every other
+// combination and contract type stays refused. A combination names its legs by
+// contract ID alone, so what those contracts are (held long, same right, later
+// expiry) is judged by the daemon, never here.
 func validateStageOrderShape(contract *Contract, order *RawOrder) error {
 	refuse := func(what string) error {
 		return fmt.Errorf("%w: %s", ErrStageOrderRefused, what)
@@ -128,11 +133,15 @@ func validateStageOrderShape(contract *Contract, order *RawOrder) error {
 		if contract.ConID <= 0 || len(strings.TrimSpace(contract.Expiry)) != 8 || !(contract.Strike > 0) || (right != "C" && right != "P") || contract.Multiplier <= 0 {
 			return refuse("a staged option names one exact contract: its contract ID, expiry, strike, right and multiplier")
 		}
+	case "BAG":
+		if !stagedRollContract(contract) || !strings.EqualFold(strings.TrimSpace(order.Action), "BUY") {
+			return refuse("a staged combination buys one option and sells another, one for one, at a net price paid")
+		}
 	default:
-		return refuse("only a stock, an ETF or one option contract can be staged")
+		return refuse("only a stock, an ETF, one option contract or a roll can be staged")
 	}
-	if len(contract.ComboLegs) > 0 {
-		return refuse("a combination cannot be staged")
+	if len(contract.ComboLegs) > 0 && !strings.EqualFold(strings.TrimSpace(contract.SecType), "BAG") {
+		return refuse("only a roll has legs")
 	}
 	switch strings.ToUpper(strings.TrimSpace(order.Action)) {
 	case "BUY", "SELL":
@@ -162,6 +171,27 @@ func validateStageOrderShape(contract *Contract, order *RawOrder) error {
 		return refuse("stops, trails, Adaptive and outside-hours orders cannot be staged")
 	}
 	return nil
+}
+
+// stagedRollContract reports a USD combination on SMART of exactly two
+// different contracts, one sold and one bought, one for one. The combination
+// itself names no contract of its own, and a leg carries no open or close
+// mark: some accounts refuse leg marks (error 10123).
+func stagedRollContract(c *Contract) bool {
+	if strings.TrimSpace(c.Symbol) == "" || !strings.EqualFold(strings.TrimSpace(c.Exchange), "SMART") || !strings.EqualFold(strings.TrimSpace(c.Currency), "USD") ||
+		c.ConID != 0 || c.Expiry != "" || c.Strike != 0 || c.Right != "" || c.Multiplier != 0 || len(c.ComboLegs) != 2 {
+		return false
+	}
+	bought := 0
+	for _, leg := range c.ComboLegs {
+		if leg.ConID <= 0 || leg.Ratio != 1 || leg.OpenClose != 0 || leg.Exchange != "SMART" || (leg.Action != "BUY" && leg.Action != "SELL") {
+			return false
+		}
+		if leg.Action == "BUY" {
+			bought++
+		}
+	}
+	return bought == 1 && c.ComboLegs[0].ConID != c.ComboLegs[1].ConID
 }
 
 func (c *Connection) stageOrderForEpochGuarded(ctx context.Context, order *IBKROrder, epoch uint64, guard func() error) error {

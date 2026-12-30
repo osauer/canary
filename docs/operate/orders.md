@@ -54,13 +54,14 @@ canary staging order buy SAP 10 --limit 180 --market de --review   # the review 
 canary staging order buy SAP 10 --limit 180 --market de            # review, then stage
 canary staging order buy AAPL 1 --limit 2.35 --expiry 2027-01-15 --strike 250 --right C --review   # one call option, the review only
 canary staging order buy AAPL 1 --limit 2.35 --expiry 2027-01-15 --strike 250 --right C --replaces ORDER_REF   # buy back what a staged sale sold today
+canary staging roll AAPL 1 --from-expiry 2027-01-15 --from-strike 250 --to-expiry 2027-06-18 --to-strike 260 --right C --limit 4.50 --review   # move a held call to a later expiry
 canary staging                                                     # what is staged, and the caps
 canary staging clear                                               # you deleted the waiting lines in TWS
 ```
 
 An assistant does the same with `canary_staging_order`.
 
-- **Two shapes.** A stock or ETF, or one option contract (a single call or
+- **Three shapes.** A stock or ETF, a roll (below), or one option contract (a single call or
   put, named by the stock or index it is written on, its expiry, its strike
   and whether it is a call or a put: `--right C` or `--right P`), bought or
   sold at a limit price, for the day, in regular trading hours, standing alone. For an
@@ -68,7 +69,7 @@ An assistant does the same with `canary_staging_order`.
   the review shows the contract IBKR found and the total premium (contracts
   x limit x the contract's multiplier, the number of shares one contract
   covers). Where an underlying lists more than one class of
-  options (SPX and SPXW), give the class with `--class`. Spreads, rolls and
+  options (SPX and SPXW), give the class with `--class`. Spreads and
   other orders with several legs, bonds, futures, stops, brackets, changes
   and cancels are not staged: place those yourself in TWS.
 - **Selling an option you do not hold is refused** unless your
@@ -87,6 +88,15 @@ An assistant does the same with `canary_staging_order`.
   you transmit. Every other check applies. Each sold contract can be replaced
   once. If the order does not qualify, Canary refuses it and says why. It
   never stages it as an ordinary buy instead.
+- **You can roll an option you hold into a later expiry** as one order: it
+  sells the contract you hold and buys one that expires later on the same
+  underlying, a call for a call or a put for a put, at the same strike or
+  another. The limit is the net price you pay per share, the later option's
+  price less the held one's, and it must be above zero. Canary counts that net
+  price as the order's size. A roll that fits your order cap passes the
+  drawdown brake, which would refuse an ordinary purchase; the option
+  contract cap, the mandate's limits and every other check apply. Each roll is
+  judged on its own. A roll at zero or for a credit you place yourself in TWS.
 - **TWS only, with `Read-Only API` off.** IB Gateway has no order window to
   transmit from, so Canary refuses to stage through it. It never stages
   through OpenD. In TWS, untick Global Configuration → API → Settings →

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/optionroll"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -384,11 +385,12 @@ func journalOrderInventoryFrom(journal orderbook.OrderJournalRead) journalInvent
 	j := journalInventory{views: journal.Views, legsByRef: map[string]map[int]rpc.StrategyOrderLeg{}, legsByOrderID: map[int]map[int]rpc.StrategyOrderLeg{}, executions: orderbook.OutsideExecutions{}}
 	for event := range journal.Rows.All() {
 		j.executions.Add(event)
-		if event.StrategyGroup == nil || len(event.StrategyGroup.Legs) == 0 {
+		traded := optionroll.DraftLegs(rpc.OrderDraft{StrategyGroup: event.StrategyGroup, Roll: event.Roll})
+		if len(traded) == 0 {
 			continue
 		}
-		legs := make(map[int]rpc.StrategyOrderLeg, len(event.StrategyGroup.Legs))
-		for _, leg := range event.StrategyGroup.Legs {
+		legs := make(map[int]rpc.StrategyOrderLeg, len(traded))
+		for _, leg := range traded {
 			legs[leg.Contract.ConID] = leg
 		}
 		if event.OrderRef != "" {

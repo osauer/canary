@@ -310,7 +310,7 @@ func (s *Server) recordRegimeProjectionReceipt(ctx context.Context, publication 
 // riskPolicyBrakeError is the brake as the admission and wire-guard checks
 // report it: a trading-disabled error carrying the blocker's words.
 func (s *Server) riskPolicyBrakeError(draft rpc.OrderDraft, position rpc.OrderPositionImpact) error {
-	return s.riskPolicyBrakeErrorFor(draft, position, false)
+	return s.riskPolicyBrakeErrorFor(draft, position, false, false)
 }
 
 // legacyLiveMarkType is the mark v3.25.4 and earlier kept under

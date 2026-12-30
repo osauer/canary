@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/optionexit"
+	"github.com/osauer/canary/v5/internal/daemon/optionroll"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -580,6 +581,14 @@ func (wg *brokerWireGuardRun) checkBoundRisk() error {
 			return buyBackLapsedError(wg.binding.riskDraft, err)
 		}
 	}
+	if wg.binding.riskDraft.Roll != nil {
+		if !wg.binding.stage {
+			return fmt.Errorf("%w: a roll is only ever staged", ErrTradingDisabled)
+		}
+		if err := s.judgeStagedRoll(wg.binding.riskDraft); err != nil {
+			return rollLapsedError(err)
+		}
+	}
 	limits := s.buyBackOrderCaps(wg.limits, wg.binding.riskNotional.BaseNotional, wg.binding.riskDraft, current.Impact, wg.binding.stage)
 	if err := validateOrderRiskAuthority(limits, wg.binding.riskDraft, current.Impact, wg.binding.riskNotional, current.BaseCurrency, wg.binding.riskProtectiveExit, wg.binding.riskDeltaReduction); err != nil {
 		return fmt.Errorf("%w: current trading controls reject the order: %v", ErrTradingDisabled, err)
@@ -589,7 +598,8 @@ func (wg *brokerWireGuardRun) checkBoundRisk() error {
 			return err
 		}
 	}
-	if err := s.riskPolicyBrakeErrorFor(wg.binding.riskDraft, current.Impact, wg.binding.stage); err != nil {
+	rollPasses := s.stagedRollPasses(wg.binding.riskDraft, wg.limits, wg.binding.riskNotional.BaseNotional, wg.binding.stage)
+	if err := s.riskPolicyBrakeErrorFor(wg.binding.riskDraft, current.Impact, wg.binding.stage, rollPasses); err != nil {
 		return err
 	}
 	if err := s.mandateBudgetGateError(wg.binding.riskDraft, current.Impact); err != nil {
@@ -598,7 +608,7 @@ func (wg *brokerWireGuardRun) checkBoundRisk() error {
 	// A class denial can arrive after the reviewed preview or admission.
 	// Keep the existing reduction/close exception at the last send check.
 	if !orderbook.IsRiskReducing(current.Impact.Effect) {
-		if blocker := s.brokerPermissionBlocker(wg.binding.riskDraft.Contract); blocker != nil {
+		if blocker := s.brokerPermissionBlocker(optionroll.PermissionContract(wg.binding.riskDraft)); blocker != nil {
 			return refusePreview(tradingBlockersError([]rpc.TradingBlocker{*blocker}), *blocker)
 		}
 	}

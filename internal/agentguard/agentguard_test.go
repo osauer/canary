@@ -71,7 +71,7 @@ func TestCatalogPolicyGeneration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RenderCodexRules: %v", err)
 	}
-	if !strings.Contains(string(rules), `pattern = ["canary", "staging", ["on", "off", "order", "clear"]]`) {
+	if !strings.Contains(string(rules), `pattern = ["canary", "staging", ["on", "off", "order", "roll", "clear"]]`) {
 		t.Fatalf("expected staging prompt rule in generated codex rules")
 	}
 }

@@ -81,3 +81,64 @@ func TestStagingBuyBackNeedsADaemonThatKnowsIt(t *testing.T) {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
 	}
 }
+
+// A roll is asked for whole: every flag but --class, a price above zero, and
+// one review of a combination whose two options go to the daemon as given. A
+// daemon that does not know rolls stages nothing.
+func TestStagingRollFlags(t *testing.T) {
+	full := map[string]string{"--from-expiry": "2030-01-18", "--from-strike": "100", "--to-expiry": "2030-06-21", "--to-strike": "105", "--right": "call", "--limit": "1.45"}
+	args := func(change map[string]string) []string {
+		out := []string{"roll", "synthb", "2"}
+		for flag, value := range full {
+			if v, ok := change[flag]; ok {
+				value = v
+			}
+			if value != "" {
+				out = append(out, flag+"="+value)
+			}
+		}
+		return out
+	}
+	for flag, values := range map[string][]string{"--from-expiry": {"", "Jan30"}, "--from-strike": {"", "-1"}, "--to-expiry": {"", "2030"}, "--to-strike": {"", "0"},
+		"--right": {"", "X"}, "--limit": {"", "0", "-0.5"}} {
+		for _, value := range values {
+			conn := &stagingCalls{}
+			var stdout, stderr bytes.Buffer
+			code := Run(t.Context(), &Env{Stdout: &stdout, Stderr: &stderr, Conn: conn}, "staging", args(map[string]string{flag: value}))
+			if code == 0 || len(conn.methods) != 0 || !strings.Contains(stderr.String(), "staging roll") {
+				t.Errorf("%s=%q: exit %d, calls %v, stderr %q", flag, value, code, conn.methods, stderr.String())
+			}
+		}
+	}
+	conn := &rollCall{}
+	var stdout, stderr bytes.Buffer
+	env := &Env{Stdout: &stdout, Stderr: &stderr, Conn: conn}
+	code := Run(t.Context(), env, "staging", args(nil))
+	want := rpc.ContractParams{Symbol: "SYNTHB", SecType: "OPT", Expiry: "20300118", Strike: 100, Right: "C"}
+	later := want
+	later.Expiry, later.Strike = "20300621", 105
+	if p := conn.asked; !p.Stage || p.Action != "BUY" || p.Quantity != 2 || p.LimitPrice == nil || *p.LimitPrice != 1.45 || p.Contract.SecType != "BAG" || p.Roll == nil || p.Roll.Sell != want || p.Roll.Buy != later {
+		t.Fatalf("review asked for = %+v", p)
+	}
+	if code == 0 || conn.staged || !strings.Contains(stderr.String(), "Nothing was staged") {
+		t.Fatalf("a daemon without rolls: exit %d, staged %v, stderr %q", code, conn.staged, stderr.String())
+	}
+}
+
+// rollCall is a daemon that does not know rolls: it reviews the order and
+// says nothing of one.
+type rollCall struct {
+	stagingCalls
+	asked  rpc.OrderPreviewParams
+	staged bool
+}
+
+func (c *rollCall) Call(_ context.Context, method string, params, out any) error {
+	if method == rpc.MethodOrderStage {
+		c.staged = true
+	}
+	raw, _ := json.Marshal(params)
+	_ = json.Unmarshal(raw, &c.asked)
+	*out.(*rpc.OrderPreviewResult) = rpc.OrderPreviewResult{SubmitEligible: true, PreviewTokenScope: rpc.OrderTokenScopeStage}
+	return nil
+}

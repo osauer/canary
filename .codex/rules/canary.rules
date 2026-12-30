@@ -196,7 +196,7 @@ prefix_rule(
 )
 
 prefix_rule(
-    pattern = ["canary", "staging", ["on", "off", "order", "clear"]],
+    pattern = ["canary", "staging", ["on", "off", "order", "roll", "clear"]],
     decision = "prompt",
     justification = "Staging writes an untransmitted line to TWS or switches staging; it needs the owner's instruction in the current turn (AGENTS.md, Authority).",
     match = [

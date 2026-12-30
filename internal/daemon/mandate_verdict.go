@@ -726,7 +726,14 @@ func (s *Server) mandateVolatilityGate(draft rpc.OrderDraft, position rpc.OrderP
 			Action: "Retry once the history has arrived (the background lane reads it within minutes); `canary mandate` has the measurement."}
 	}
 	var legs []mandate.Leg
-	if strategyAdd(draft) != nil {
+	if draft.Roll != nil {
+		// A roll is measured once with both legs, the held one at its own
+		// volatility and the new one at its midpoint's.
+		var why string
+		if legs, why = mandatebook.StrategyLegs(&rpc.StrategyOrderDraft{Operation: rpc.StrategyOperationOpen, Legs: draft.Roll.Legs()}, draft.Contract.Currency, 0, &book); why != "" {
+			return &rpc.TradingBlocker{Code: mandateBudgetCode, Message: "Mandate budget: this order cannot be measured: " + why + "." + open, Action: action}
+		}
+	} else if strategyAdd(draft) != nil {
 		// A strategy add is measured once, with every leg of the order on
 		// the book, and never passed unmeasured: a leg the kept book cannot
 		// price refuses the order.

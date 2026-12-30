@@ -80,6 +80,11 @@ func (s *Server) bindRiskPositionAuthority(ctx context.Context, ra *riskAuthorit
 			ra.current.BaseCurrency = strings.ToUpper(strings.TrimSpace(ra.draft.Contract.Currency))
 			ra.current.BaseCurrencyProvenance = ibkrlib.AccountBaseCurrencyExplicitTag
 		}
+	} else if ra.draft.Roll != nil {
+		ra.current, err = s.captureBoundRollPositionAuthority(ctx, ra.binding.connector, ra.binding.session, ra.status, *ra.draft.Roll)
+		if err != nil {
+			return err
+		}
 	} else if ra.draft.StrategyGroup != nil {
 		ra.current, err = s.captureBoundStrategyPositionAuthority(ctx, ra.binding.connector, ra.binding.session, ra.status, *ra.draft.StrategyGroup)
 		if err != nil {
@@ -199,6 +204,9 @@ func (s *Server) bindRiskNotionalAndLimits(ctx context.Context, ra *riskAuthorit
 	if err := s.admitBuyBack(ctx, ra); err != nil {
 		return err
 	}
+	if err := s.admitRoll(ctx, ra); err != nil {
+		return err
+	}
 	var err error
 	ra.currentNotional, err = s.captureOrderNotionalAuthority(ctx, fxAuthority, signedNotional.QuoteNotional, ra.draft.Contract.Currency, ra.current.BaseCurrency, orderFXQuoteBudget)
 	if err != nil {
@@ -230,7 +238,9 @@ func (s *Server) bindRiskPolicyAndMandateGates(ctx context.Context, ra *riskAuth
 	if premiumFillBinding != nil {
 		ra.binding.reduceFillEvidence = premiumFillBinding
 	}
-	if err := s.riskPolicyBrakeErrorFor(ra.draft, ra.current.Impact, ra.payload.Scope == rpc.OrderTokenScopeStage); err != nil {
+	staging := ra.payload.Scope == rpc.OrderTokenScopeStage
+	rollPasses := s.stagedRollPasses(ra.draft, ra.limits, max(ra.payload.NotionalAuthority.BaseNotional, ra.currentNotional.BaseNotional), staging)
+	if err := s.riskPolicyBrakeErrorFor(ra.draft, ra.current.Impact, staging, rollPasses); err != nil {
 		return err
 	}
 	return s.mandateBudgetGateError(ra.draft, ra.current.Impact)

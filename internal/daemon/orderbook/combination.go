@@ -23,8 +23,7 @@ func orderCombinationFromGroup(g *rpc.StrategyOrderDraft) *rpc.OrderCombination 
 	rows := make([]rpc.PositionView, 0, len(g.Legs))
 	for _, leg := range g.Legs {
 		c := leg.Contract
-		out.Legs = append(out.Legs, rpc.OrderCombinationLeg{Action: leg.Action, Ratio: AbsOrderRatio(leg.Ratio), Quantity: leg.Quantity, ConID: c.ConID,
-			Symbol: c.Symbol, SecType: c.SecType, Expiry: c.Expiry, Strike: c.Strike, Right: c.Right, Multiplier: c.Multiplier, TradingClass: c.TradingClass, Exchange: c.Exchange})
+		out.Legs = append(out.Legs, orderCombinationLeg(leg))
 		rows = append(rows, rpc.PositionView{Symbol: c.Symbol, SecType: "OPT", ConID: c.ConID, Currency: c.Currency, Quantity: float64(leg.Ratio),
 			Multiplier: ContractMultiplier(c), Expiry: c.Expiry, Strike: c.Strike, Right: c.Right, TradingClass: c.TradingClass})
 	}
@@ -37,6 +36,19 @@ func orderCombinationFromGroup(g *rpc.StrategyOrderDraft) *rpc.OrderCombination 
 		out.Strategy = strings.ReplaceAll(name, " ", "_")
 	}
 	return out
+}
+
+// orderCombinationFromRoll is what a staged roll trades. It is no strategy:
+// the kind and the operation are both "roll", and no strategy ID is given.
+func orderCombinationFromRoll(r *rpc.OptionRoll) *rpc.OrderCombination {
+	return &rpc.OrderCombination{Source: rpc.OrderCombinationCanary, Kind: rpc.OrderPositionEffectRoll, Operation: rpc.OrderPositionEffectRoll,
+		Units: r.Sell.Quantity, Legs: []rpc.OrderCombinationLeg{orderCombinationLeg(r.Sell), orderCombinationLeg(r.Buy)}}
+}
+
+func orderCombinationLeg(leg rpc.StrategyOrderLeg) rpc.OrderCombinationLeg {
+	c := leg.Contract
+	return rpc.OrderCombinationLeg{Action: leg.Action, Ratio: AbsOrderRatio(leg.Ratio), Quantity: leg.Quantity, ConID: c.ConID,
+		Symbol: c.Symbol, SecType: c.SecType, Expiry: c.Expiry, Strike: c.Strike, Right: c.Right, Multiplier: c.Multiplier, TradingClass: c.TradingClass, Exchange: c.Exchange}
 }
 
 // BrokerOrderCombination is a combination placed elsewhere, as the broker's

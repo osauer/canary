@@ -304,7 +304,7 @@ func isCancelWrite(args []string, nounAt int, bag bool) bool {
 }
 
 func isStagingWrite(args []string, nounAt int, bag bool) bool {
-	return nounIs(args, nounAt, bag, "staging") && laterWordIs(args, nounAt, "on", "off", "clear", "order")
+	return nounIs(args, nounAt, bag, "staging") && laterWordIs(args, nounAt, "on", "off", "clear", "order", "roll")
 }
 
 func isSettingsWrite(args []string, nounAt int, bag bool) bool {
@@ -402,7 +402,7 @@ func isBagWrite(text string) bool {
 		case "proposals", "preview", "submit", "submit-bundle", "ignore", "request-stop",
 			"reduce", "opportunities", "exercise", "strategies", "open", "close", "add",
 			"order", "place", "modify", "cancel", "tws-cancel", "tws-modify", "transmit",
-			"staging", "on", "off", "clear", "settings", "set", "rules", "policy", "reset",
+			"staging", "on", "off", "clear", "roll", "settings", "set", "rules", "policy", "reset",
 			"daemon", "purge", "wipe", "-submit", "--submit":
 			args = append(args, tok)
 		}

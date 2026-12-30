@@ -13,11 +13,13 @@ which binds staging to one account, is set once, at first use (below, "The
 switch and the account tie").
 
 An assistant (an AI model working through Canary's MCP tools or CLI) may
-stage option orders. Each order is for one option contract, a limit order
-for the day, a buy or a sell. Every existing gate applies unchanged, except
-to a buy that restores what a staged sale sold the same day (below, "What a
-buy-back is exempt from"). A sale that opens a short (sell-to-open) is
-allowed only where the policy allows it. Spreads and rolls are planned, not built.
+stage option orders. Each order is a limit order for the day, for one option
+contract, bought or sold, or for a roll: a held long option moved to a later
+expiry as one order. Every existing gate applies unchanged, with two
+exceptions: a buy that restores what a staged sale sold the same day (below,
+"What a buy-back is exempt from"), and the drawdown brake for a roll (below,
+"What bounds a roll"). A sale that opens a short (sell-to-open) is allowed
+only where the policy allows it. Spreads are planned, not built.
 
 A few rules hold throughout:
 
@@ -32,7 +34,8 @@ A few rules hold throughout:
 The feature is the daemon's `order.stage`, `staging.status` and
 `staging.set`, the stage-only sender, and the two MCP staging tools. The
 code is in `pkg/ibkr/stage_order.go`, `internal/daemon/order_staging.go`,
-`internal/daemon/order_staging_store.go`, `internal/cli/staging.go` and
+`internal/daemon/order_staging_store.go`, `internal/daemon/optionroll`,
+`internal/cli/staging.go`, `internal/cli/staging_roll.go` and
 `internal/mcp/staging.go`. The premium count is `addStagedOptionPremium` in
 `internal/daemon/mandate_options_gate.go`.
 
@@ -47,11 +50,11 @@ code is in `pkg/ibkr/stage_order.go`, `internal/daemon/order_staging.go`,
   always takes a fresh order ID.
 - **Every build serves it.** `order.stage` is not behind the `trading` build
   tag. In a standard build it is the only write to the broker.
-- **Two shapes.** A staged order is a stock or ETF (`STK`), or one option
-  contract (`OPT`). Either may be bought or sold. It must be `LMT` with an
-  explicit price, `DAY`, for regular hours, and standing alone. Staging
-  refuses:
-  - combinations (`BAG`) and rolls;
+- **Three shapes.** A staged order is a stock or ETF (`STK`), one option
+  contract (`OPT`), or a roll (`BAG`, below). A stock or an option may be
+  bought or sold. It must be `LMT` with an explicit price, `DAY`, for regular
+  hours, and standing alone. Staging refuses:
+  - every combination (`BAG`) that is not a roll;
   - trail, attached stop, entry link and strategy group;
   - bond, FX and futures;
   - adaptive priority and a one-cancels-all (OCA) group;
@@ -63,8 +66,35 @@ code is in `pkg/ibkr/stage_order.go`, `internal/daemon/order_staging.go`,
   broker work. The reviewed draft, which the review's single-use token signs
   (below, "Its own token scope"), must name one exactly resolved option:
   contract ID, `YYYYMMDD` expiry, strike, right and multiplier. The sender
-  checks the same on the contract it is handed. It still refuses any combo
-  leg, and a limit that is not positive.
+  checks the same on the contract it is handed. It refuses a combo leg on
+  anything but a roll, and a limit that is not positive.
+- **A roll.** One two-leg combination sells an option the book holds long and
+  buys an option of a later expiry on the same underlying. Both are calls or
+  both are puts, in US dollars, with 100 shares a contract; the strike may
+  differ. One is bought for each one sold, at most as many as are held. The
+  limit is the net price paid per share and is above zero. A roll at zero or
+  for a credit is not this order: the person places it in TWS. A roll is for
+  staging only, and Canary never starts one itself.
+
+  It is its own order kind. The request carries `roll` (the two contracts)
+  and `sec_type` `BAG`; the signed draft carries `roll` with both resolved
+  legs and no strategy group. Its position effect is `roll`, assigned and
+  never computed. A strategy's effect is read from its units before and
+  after, and a roll read that way would look like a reduction and pass the
+  brake unconditionally. `validateRollRequest`, `optionroll.ValidateDraft` and
+  `stagedRollContract` hold the shape at the request, the reviewed draft and
+  the sender. Each leg must have a guaranteed combination route
+  (`guaranteedUSOptionComboLeg`), which does not depend on the expiries.
+
+  On the wire it is a `BUY` of a `BAG` with two combo legs of ratio 1
+  (`SELL` the held contract, `BUY` the later one), each on `SMART`, at the
+  net limit. The order's `openClose` is `O`, as on every order Canary sends
+  that adds, and the legs carry none, which IBKR's client reads as the same
+  as the parent. That marking is an assumption for an order that closes one
+  leg and opens the other: IBKR documents `openClose` for institutional
+  orders only and its client leaves it empty by default, and a mark on a leg
+  can draw TWS error 10123. Each leg also carries `exemptCode` -1, the
+  client's own default.
 - **A buy-back of a staged sale.** An option buy may name the staged sale it
   replaces: `--replaces ORDER_REF`, or `replaces` on the MCP tool. It buys
   back, on the same trading day, contracts that sale sold, for example to
@@ -107,6 +137,45 @@ code is in `pkg/ibkr/stage_order.go`, `internal/daemon/order_staging.go`,
 
   Without a `[mandate]` there are no premium limits, for a placed option buy
   as for a staged one.
+- **What bounds a roll.** Its size for every money limit is the net price
+  paid: contracts x 100 x the net limit, never the sum of the two options'
+  values. One check is waived: a roll that fits the notional cap in force
+  passes the drawdown brake (`stagedRollPasses`), latched or shown stale. It
+  keeps a position the book already has, and what it can add is capped. The
+  review then carries the warning `roll_passes_brake`.
+
+  Everything else applies. The notional cap and `max_option_contracts` (per
+  leg) always do. `riskAddingOrder` counts a roll as adding risk, and the
+  mandate judges it as an option purchase of the net price: its maximum loss
+  and premium limits refuse it as they refuse any purchase. The freeze, the
+  account and client pins, the WhatIf, the staging caps and one waiting order
+  per underlying are unchanged.
+
+  Rolls are judged one by one and never summed over a day. A day's total is
+  bounded by the mandate's premium limits where a `[mandate]` is active, and
+  by the staging caps: at most `max_staged_waiting` waiting and
+  `max_staged_per_day` a day, each within the notional cap. Without a
+  `[mandate]` the worst case under a latched brake is therefore
+  `max_staged_per_day` rolls of the notional cap each, on positions held.
+
+  `judgeStagedRoll` reads the evidence at the review, at admission and in the
+  wire guard:
+  - The book holds the option to sell long, in at least the quantity, and is
+    not short the option to buy. The broker's own positions report, asked for
+    at the review and at admission, agrees.
+  - Neither position changed since the review.
+  - No other order on either contract works at the broker or waits staged. A
+    combination on the name whose legs are unknown counts as one.
+
+  Every input fails closed. A position, a report or an open-order list that
+  is missing, unreadable or does not agree refuses the order (blocker
+  `roll_refused`), as does an unreadable staging record. A roll is never
+  judged as another kind of order instead.
+
+  The cover rule needs no exemption: it counts a long option as cover for a
+  sold one that expires no later, so the later option covers what the earlier
+  one did. A roll of a put is judged as adding risk even where a plain put
+  purchase would pass as a hedge.
 - **What a buy-back is exempt from.** Sale and buy-back together leave the
   position as it was, so a buy that qualifies passes three checks that would
   judge it as a fresh addition: the drawdown brake (`riskPolicyBrakeFor`),
@@ -246,7 +315,7 @@ code is in `pkg/ibkr/stage_order.go`, `internal/daemon/order_staging.go`,
   Three readers use it, at review and again at admission under the
   broker-write lock (admission is the re-check when the reviewed order
   comes back to be staged or placed):
-  - The premium limits (below).
+  - The premium limits (below). A roll counts its net price paid.
   - Stock-entry admission (`stockAddEvidence`). A waiting buy commits its
     cost and commission bound as cash and margin headroom, and its shares
     count in the book and in `max_stock_pct_nlv`. A waiting sale or option
@@ -467,6 +536,8 @@ would trip both.
   be bought back this way.
   An option's record also carries `sec_type`, `expiry`, `strike`, `right`,
   `trading_class`, `local_symbol` and `multiplier`, all absent for a stock.
+  A roll's record carries `sec_type` `BAG`, `multiplier`, the net price paid
+  as `limit_price`, and `roll` with both legs; it has no `con_id` of its own.
   These fields are additive under version 1: the loader is `json.Unmarshal`
   with no unknown-field check, in this build and in v3.54.1.
 - **Rollback.** v3.54.1 starts and reads the document, but its first write
@@ -477,13 +548,24 @@ would trip both.
   leaves the window. A waiting stock buy that lost its `con_id` or
   `fee_upper` holds every stock-entry Add until it leaves the window (fail
   closed). So does one staged before these fields existed.
+  A build without rolls that reads a waiting roll keeps its place under the
+  caps and the per-underlying refusal, but does not count its premium until
+  it leaves the window. Once transmitted, that build sees a combination whose
+  legs it does not know and refuses other option purchases while it works.
 - **The journal.** The review leaves its `previewed` journal event, as every
   review does. While the order waits, that row is not open and nothing
   counts it. Once a person transmits, the broker's first openOrder names the
   order by its reference. No open journal row pairs with it, because the
   review's row never was a broker order. So the lifecycle handler journals
   it on the staging record's match (reference, order ID, client, account).
-  From then on the journal follows the order like a placed one.
+  From then on the journal follows the order like a placed one. A roll's
+  `previewed` event carries both legs, which is how every reader of a working
+  order knows them: the exits hold back a contract the roll sells, and the
+  premium limits count the net price once, beside other option purchases. The
+  open-order report as Canary reads it carries no fills, so a partly filled roll or
+  option purchase stays counted whole until it is done. While a roll works,
+  the cash committed in its currency is unknown to the cash plan, which holds
+  what depends on it.
 - **Untried.** Two behaviours are untried, and nothing depends on them:
   cancelling an untransmitted order through the API, and whether a staged
   line survives a TWS restart (its record would wait out its 24 hours).
@@ -491,11 +573,15 @@ would trip both.
 ## Surfaces
 
 - **CLI.** The commands are `canary staging [status]`,
-  `canary staging on|off|clear` and
-  `canary staging order buy|sell SYMBOL QTY --limit PRICE [--expiry YYYY-MM-DD --strike K --right C|P [--class CLASS] [--replaces ORDER_REF]] [--review]`.
+  `canary staging on|off|clear`,
+  `canary staging order buy|sell SYMBOL QTY --limit PRICE [--expiry YYYY-MM-DD --strike K --right C|P [--class CLASS] [--replaces ORDER_REF]] [--review]`,
+  and
+  `canary staging roll SYMBOL QTY --from-expiry YYYY-MM-DD --from-strike K --to-expiry YYYY-MM-DD --to-strike K --right C|P --limit NET_PRICE [--class CLASS] [--review]`.
   A staged option sale shows its reference, in the answer and in the status.
   A staged or reviewed option shows the contract and the total premium. The
-  status names each staged option's contract. On, off, clear and order are
+  status names each staged option's contract. A roll shows both contracts with
+  the position now and after, the net price paid, and whether the drawdown
+  brake's exemption was used. On, off, clear, order and roll are
   confirm-class in the catalogue: an agent asks the user before running
   them. The daemon refuses `clear` and a moved tie from any origin but a
   human terminal.
@@ -506,7 +592,10 @@ would trip both.
   call, put), and optional `trading_class` and `multiplier`. These are the
   fields `canary_chains_live` returns. `replaces` names the staged sale a buy
   buys back; `review.buy_back` in the answer confirms it with the sale's
-  reference, what it filled and what could still be bought back. Expiry, strike and right come all
+  reference, what it filled and what could still be bought back.
+  `roll_from_expiry` and `roll_from_strike` name the held option of a roll;
+  the other option fields then name the later one, and `review.roll` states
+  both, the net price and `drawdown_brake_exemption_used`. Expiry, strike and right come all
   three or none, checked before any daemon call. The answer echoes the
   resolved contract, `position_effect` (opens, closes) and the total
   premium. `canary_staging` takes status, on and off. With
@@ -529,7 +618,8 @@ would trip both.
   covers the default configuration. The account tie at first use is proven
   by unit tests up to the sender seam.
 - proof pending: first live staged order, first live staged option, first
-  live buy-back of a staged sale, and the account tie at first use on real
+  live buy-back of a staged sale, first live roll (its open and close marking
+  included), and the account tie at first use on real
   TWS.
 
 ## Open
@@ -540,6 +630,8 @@ would trip both.
   average cost and Canary stores none.
 - The exit inventories do not read the staging record (see "Contract"
   above).
+- A roll of an option other than a US dollar one with 100 shares a contract
+  is refused.
 - P3, seen on paper TWS: a large option chain's first read can time out
   (`chainPrewarmTimeout`), and the answer gives no hint to read again.
 - P3: a line the person discarded in TWS ends as "refused by the broker

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
+	"github.com/osauer/canary/v5/internal/daemon/optionroll"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -53,9 +54,9 @@ import (
 // premium to bound it, so it stays on the volatility gate as before.
 
 // mandateOptionAddition reports a BUY of an option: the addition the premium
-// limits gate.
+// limits gate. A roll is one, of the net price it pays.
 func mandateOptionAddition(draft rpc.OrderDraft) bool {
-	return strings.EqualFold(strings.TrimSpace(draft.Action), rpc.OrderActionBuy) &&
+	return draft.Roll != nil || strings.EqualFold(strings.TrimSpace(draft.Action), rpc.OrderActionBuy) &&
 		strings.EqualFold(strings.TrimSpace(draft.Contract.SecType), "OPT")
 }
 
@@ -382,7 +383,8 @@ func (s *Server) mandatePendingPremium(draft rpc.OrderDraft, input *mandate.Inpu
 		// Even a terminal fill must wait for the positions measurement to catch
 		// up; otherwise a fast fill releases its reservation before becoming held.
 		filledAt := fills[orderbook.OrderViewKey(view)].at
-		if strings.EqualFold(view.SecType, "OPT") && strings.EqualFold(view.Action, rpc.OrderActionBuy) && tally.filledAfterReading(view, filledAt) {
+		purchase := strings.EqualFold(view.SecType, "OPT") && strings.EqualFold(view.Action, rpc.OrderActionBuy) || optionroll.SellsHeld(journal.legsOf(&view))
+		if purchase && tally.filledAfterReading(view, filledAt) {
 			return nil, fmt.Errorf("an option purchase filled after the premium reading")
 		}
 		if !view.Open {
@@ -457,7 +459,8 @@ func (t mandatePremiumTally) add(view rpc.OrderView, remaining float64, legs map
 }
 
 // addCombination counts a working combination that buys options to open: only
-// a covered strategy add has a net limit that bounds its bought legs.
+// a covered strategy add and a roll have a net limit that bounds their bought
+// legs.
 func (t mandatePremiumTally) addCombination(view rpc.OrderView, remaining float64, legs map[int]rpc.StrategyOrderLeg, filledAt time.Time) error {
 	if view.OrderRef != "" && view.OrderRef == t.draftRef {
 		return nil
@@ -481,18 +484,19 @@ func (t mandatePremiumTally) addCombination(view rpc.OrderView, remaining float6
 		return nil
 	}
 	slices.SortFunc(group.Legs, func(a, b rpc.StrategyOrderLeg) int { return cmp.Compare(a.Contract.ConID, b.Contract.ConID) })
-	if !strings.EqualFold(view.Action, rpc.OrderActionBuy) || !mandatebook.Covered(&group) {
+	if !strings.EqualFold(view.Action, rpc.OrderActionBuy) || !mandatebook.Covered(&group) && !optionroll.SellsHeld(legs) {
 		return fmt.Errorf("a working combination's net limit cannot bound its bought option premiums")
 	}
 	if t.filledAfterReading(view, filledAt) {
 		return fmt.Errorf("a strategy purchase filled after the premium reading")
 	}
-	if !(view.LimitPrice > 0) {
+	limited := strings.ToUpper(strings.TrimSpace(view.OrderType)) == "LMT"
+	if limited && !(view.LimitPrice > 0) {
 		return nil
 	}
 	fx := t.baseRate(view)
 	amount := remaining * view.LimitPrice * float64(orderbook.ContractMultiplier(group.Legs[0].Contract)) * fx
-	if strings.ToUpper(strings.TrimSpace(view.OrderType)) != "LMT" || !positiveFinite(remaining) || !positiveFinite(fx) || !positiveFinite(amount) || normSym(view.Symbol) == "" || !positiveFinite(t.bySymbol[normSym(view.Symbol)]+amount) {
+	if !limited || !positiveFinite(remaining) || !positiveFinite(fx) || !positiveFinite(amount) || normSym(view.Symbol) == "" || !positiveFinite(t.bySymbol[normSym(view.Symbol)]+amount) {
 		return fmt.Errorf("a working strategy purchase has no bounded premium")
 	}
 	t.bySymbol[normSym(view.Symbol)] += amount
@@ -526,9 +530,9 @@ func (t mandatePremiumTally) addOption(view rpc.OrderView, remaining float64, fi
 	return nil
 }
 
-// addStagedOptionPremium adds the premium of every staged option buy that
-// waits in TWS and nothing else lists (waitingStagedOrders): quantity x
-// multiplier x limit, in base currency at the gate's rates; no rate refuses.
+// addStagedOptionPremium adds the premium of every staged option buy and roll
+// that waits in TWS and nothing else lists (waitingStagedOrders): quantity x
+// multiplier x limit (a roll's is its net price paid), in base currency at the gate's rates; no rate refuses.
 // An unreadable record leaves the waiting premium unknown: refused.
 func (s *Server) addStagedOptionPremium(out map[string]float64, draft rpc.OrderDraft, input *mandate.Input, scope stateio.BrokerScope, base string, listed map[string]bool) error {
 	waiting, err := s.waitingStagedOrders(scope, draft.OrderRef, listed)
@@ -536,7 +540,7 @@ func (s *Server) addStagedOptionPremium(out map[string]float64, draft rpc.OrderD
 		return err
 	}
 	for _, o := range waiting {
-		if !o.IsOption() || !strings.EqualFold(strings.TrimSpace(o.Action), rpc.OrderActionBuy) {
+		if !o.IsOption() && !o.IsRoll() || !strings.EqualFold(strings.TrimSpace(o.Action), rpc.OrderActionBuy) {
 			continue
 		}
 		fx := 1.0

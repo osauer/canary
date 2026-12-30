@@ -152,6 +152,10 @@ func PreviewWarnings(res *rpc.RulesResult, draft rpc.OrderDraft, position rpc.Or
 	case "close", "reduce":
 		return out
 	}
+	if draft.Roll != nil {
+		// A roll warns as the purchase of the option it moves into.
+		draft.Contract = draft.Roll.Buy.Contract
+	}
 	sym := strings.ToUpper(draft.Contract.Symbol)
 	isBuy := strings.EqualFold(draft.Action, "BUY")
 	isOption := strings.EqualFold(draft.Contract.SecType, "OPT")

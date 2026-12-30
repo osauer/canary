@@ -530,7 +530,8 @@ func (s *Server) transmittedStagedBuys(orders []ibkrlib.OrderLifecycleEvent, eve
 // carries the exact contract and order terms whose WhatIf bounded r.FeeUpper.
 // A staged line sits editable in TWS before and after Transmit; any edit to
 // quantity, price, order type, TIF, session, algorithm or contract invalidates
-// the recorded commission bound.
+// the recorded commission bound. A transmitted roll never matches: it names no
+// contract of its own, so its currency's committed cash stays unknown.
 func stagedWorkingOrderMatchesRecord(r rpc.StagedOrder, o ibkrlib.OrderLifecycleEvent, ref string, scope stateio.BrokerScope, now time.Time) bool {
 	if r.State != rpc.StagedOrderTransmitted || r.FeeUpper == nil || ref == "" || r.OrderRef != ref || r.OrderID != o.OrderID ||
 		!o.ClientIDPresent || r.ClientID != o.ClientID || !strings.EqualFold(r.Account, o.Account) || !strings.EqualFold(r.Account, scope.Account) {
@@ -564,13 +565,13 @@ func stagedWorkingOrderMatchesRecord(r rpc.StagedOrder, o ibkrlib.OrderLifecycle
 // stagedOrderEvents presents waiting staged orders to stockAddPending as the
 // working orders they become on a person's Transmit, so a staged buy counts
 // in the book as a working buy and a staged sale or option holds the Add as
-// a working one does.
+// a working one does; so does a staged roll.
 func stagedOrderEvents(staged []rpc.StagedOrder) []ibkrlib.OrderLifecycleEvent {
 	out := make([]ibkrlib.OrderLifecycleEvent, 0, len(staged))
 	for _, o := range staged {
 		sec := "STK"
-		if o.IsOption() {
-			sec = "OPT"
+		if o.IsOption() || o.IsRoll() {
+			sec = strings.ToUpper(strings.TrimSpace(o.SecType))
 		}
 		q := float64(o.Quantity)
 		out = append(out, ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: o.OrderID, ClientID: o.ClientID, ClientIDPresent: true,

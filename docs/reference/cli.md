@@ -1081,6 +1081,7 @@ Guard `read-only`, with `confirm` subcommands. Also available as an MCP tool.
 canary staging [status] [--json]
 canary staging on|off|clear [--json]
 canary staging order buy|sell SYMBOL QTY --limit PRICE [--expiry YYYY-MM-DD --strike K --right C|P [--class CLASS] [--replaces ORDER_REF]] [--review] [--market us|de|uk] [--exchange X] [--primary X] [--currency CCY] [--json]
+canary staging roll SYMBOL QTY --from-expiry YYYY-MM-DD --from-strike K --to-expiry YYYY-MM-DD --to-strike K --right C|P --limit NET_PRICE [--class CLASS] [--review] [--json]
 ```
 
 **Subcommands**
@@ -1091,6 +1092,7 @@ canary staging order buy|sell SYMBOL QTY --limit PRICE [--expiry YYYY-MM-DD --st
 | `on` | `confirm` |
 | `off` | `confirm` |
 | `order` | `confirm` |
+| `roll` | `confirm` |
 | `clear` | `confirm` |
 
 **Flags**
@@ -1110,6 +1112,10 @@ canary staging order buy|sell SYMBOL QTY --limit PRICE [--expiry YYYY-MM-DD --st
 | `--right` | yes | - |
 | `--class` | yes | - |
 | `--replaces` | yes | - |
+| `--from-expiry` | yes | - |
+| `--from-strike` | yes | - |
+| `--to-expiry` | yes | - |
+| `--to-strike` | yes | - |
 
 ## `canary orders`
 

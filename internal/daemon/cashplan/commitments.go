@@ -341,8 +341,8 @@ func AddStagedPrincipal(committed map[string]float64, unknown map[string]string,
 		}
 		ccy := wording.Code(o.Currency)
 		secType := "STK"
-		if o.IsOption() {
-			secType = "OPT"
+		if o.IsOption() || o.IsRoll() {
+			secType = strings.ToUpper(strings.TrimSpace(o.SecType))
 		}
 		mult, ok := cashMultiplier(secType, o.Multiplier, ccy)
 		amount := float64(o.Quantity) * o.LimitPrice * mult

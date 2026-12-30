@@ -100,6 +100,11 @@ const (
 	OrderPositionEffectClose     = "close"
 	OrderPositionEffectFlip      = "flip"
 	OrderPositionEffectOpenShort = "open_short"
+	// OrderPositionEffectRoll closes one held long option and opens or
+	// increases a later one in the same order. It is neither a close nor a
+	// reduction: the order adds the net price paid. Before and After are the
+	// contract sold; the draft's Roll has both.
+	OrderPositionEffectRoll = "roll"
 
 	// OrderWhatIfStatusUnavailable classifies broker WhatIf evidence.
 	OrderWhatIfStatusUnavailable = "unavailable"
@@ -217,6 +222,11 @@ type OrderPreviewParams struct {
 	// this staged option buy buys back. The daemon checks the claim itself;
 	// it is refused without Stage.
 	BuyBackOf string `json:"buy_back_of,omitempty"`
+	// Roll names the two options of a staged roll. Action is then BUY,
+	// Contract the combination (sec_type BAG) on the underlying and
+	// LimitPrice the net price paid per share. The daemon resolves the
+	// contracts and checks the roll itself; it is refused without Stage.
+	Roll *OptionRollContracts `json:"roll,omitempty"`
 	// HandPlaced is daemon-internal: the order.preview handler sets it for an
 	// order the owner places by hand, which is never allowed to take the
 	// cover from a short option. The
@@ -254,6 +264,20 @@ type OrderPreviewParams struct {
 
 // StagedBuyBack is [canaryrpc.StagedBuyBack].
 type StagedBuyBack = canaryrpc.StagedBuyBack
+
+// OptionRoll is [canaryrpc.OptionRoll].
+type OptionRoll = canaryrpc.OptionRoll
+
+// OptionRollContracts are the option a roll sells, held long, and the later
+// one it buys.
+type OptionRollContracts struct {
+	Sell ContractParams `json:"sell"`
+	Buy  ContractParams `json:"buy"`
+}
+
+// RollPassesBrakeCode is the warning of a staged roll the drawdown brake
+// would have refused as an ordinary purchase; the message says why it passes.
+const RollPassesBrakeCode = "roll_passes_brake"
 
 // OrderAllowanceLimit is [canaryrpc.OrderAllowanceLimit].
 type OrderAllowanceLimit = canaryrpc.OrderAllowanceLimit
@@ -473,7 +497,8 @@ type StagedOrder struct {
 	// ConID is the broker's contract ID of the stock or option. The fields
 	// after it describe a staged option (sec_type OPT) and are absent for a
 	// stock. They were added with single-leg option staging: additive, the
-	// document version is unchanged.
+	// document version is unchanged. A roll (sec_type BAG) has no ConID: Roll
+	// names its two contracts and Multiplier is theirs.
 	ConID        int     `json:"con_id,omitempty"`
 	SecType      string  `json:"sec_type,omitempty"`
 	Expiry       string  `json:"expiry,omitempty"` // YYYYMMDD
@@ -482,7 +507,10 @@ type StagedOrder struct {
 	TradingClass string  `json:"trading_class,omitempty"`
 	LocalSymbol  string  `json:"local_symbol,omitempty"`
 	Multiplier   int     `json:"multiplier,omitempty"`
-	// LimitPrice is per share; for an option, the premium per share.
+	// Roll is a staged roll's contract sold and contract bought; additive.
+	Roll *OptionRoll `json:"roll,omitempty"`
+	// LimitPrice is per share; for an option, the premium per share, and for
+	// a roll the net premium paid per share.
 	LimitPrice float64 `json:"limit_price"`
 	// FeeUpper is the broker's commission bound from the review's WhatIf,
 	// in the order's currency; absent when the broker gave none. A waiting

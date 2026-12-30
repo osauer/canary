@@ -40,7 +40,7 @@ func ClassifyCatalogCommand(noun, sub string, guard cli.GuardClass) (AgentComman
 		"recon dismiss",
 		"opportunities reconcile-exercise":
 		return TierHumanForbidden, nil
-	case "staging on", "staging off", "staging clear", "staging order":
+	case "staging on", "staging off", "staging clear", "staging order", "staging roll":
 		return TierStagingPrompt, nil
 	case "order place", "order modify", "order cancel", "order tws-cancel", "order tws-modify",
 		"proposals submit", "proposals submit-bundle", "proposals reduce", "proposals queue",

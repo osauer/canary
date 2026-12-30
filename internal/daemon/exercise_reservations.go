@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/optionroll"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -155,9 +156,9 @@ func (s *Server) pendingExerciseOrderBlocker(ctx context.Context, status rpc.Tra
 	}
 	for _, record := range pending {
 		conflict := exerciseReservationConflicts(record.Event, draft.Contract, draft.Action)
-		if draft.StrategyGroup != nil {
+		if legs := optionroll.DraftLegs(draft); len(legs) > 0 {
 			conflict = false
-			for _, leg := range draft.StrategyGroup.Legs {
+			for _, leg := range legs {
 				conflict = conflict || exerciseReservationConflicts(record.Event, leg.Contract, leg.Action)
 			}
 		}

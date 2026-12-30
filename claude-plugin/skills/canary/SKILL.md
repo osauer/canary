@@ -200,6 +200,12 @@ once the sale has filled and the user asks for it, pass the sale's
 `order_ref` as `replaces` (CLI `--replaces`): same contract, no more than the
 sale filled. `review.buy_back` in the answer confirms it. One that does not
 qualify is refused: relay why, and do not retry it without `replaces`.
+To move a long option the user holds to a later expiry, when the user asks
+for it, stage one roll rather than a sale and a buy: name the held contract
+in `roll_from_expiry` and `roll_from_strike` and the later one in `expiry`,
+`strike` and `right`, with `limit_price` the net price paid per share.
+Read `review.roll` back: both contracts, the total and whether the drawdown
+brake's exemption was used.
 `canary_staging` shows what waits, and switches staging only at the user's
 request.
 

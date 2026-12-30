@@ -199,6 +199,17 @@ func (s *Server) pendingPutCover(draft rpc.OrderDraft) (sold, bought float64, er
 		return 0, 0, err
 	}
 	for _, o := range staged {
+		if o.IsRoll() {
+			if o.Roll == nil {
+				return 0, 0, fmt.Errorf("a staged roll waiting in TWS names no options")
+			}
+			for _, leg := range o.Roll.Legs() {
+				if err := addContract(leg.Contract, leg.Action, float64(o.Quantity)); err != nil {
+					return 0, 0, err
+				}
+			}
+			continue
+		}
 		c := rpc.ContractParams{ConID: o.ConID, Symbol: o.Symbol, SecType: "STK", Currency: o.Currency}
 		if o.IsOption() {
 			c.SecType, c.Right, c.Multiplier = "OPT", o.Right, o.Multiplier

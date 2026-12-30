@@ -354,6 +354,9 @@ func (s *Server) captureWireOrderPositionAuthority(binding brokerWriteTransactio
 		}, nil
 	}
 	if s.testSeams.orderRiskAuthorityForTest != nil || s.testSeams.orderPreviewPositionImpact != nil {
+		if draft.Roll != nil {
+			return s.captureBoundRollPositionAuthority(context.Background(), binding.connector, binding.session, status, *draft.Roll)
+		}
 		return s.captureBoundOrderPositionAuthority(context.Background(), binding.connector, binding.session, status, draft.Contract, draft.Action, draft.Quantity)
 	}
 	if binding.connector == nil {
@@ -366,6 +369,16 @@ func (s *Server) captureWireOrderPositionAuthority(binding brokerWriteTransactio
 	scope := stateio.RecordScope(status.Broker, status.Account, status.Mode)
 	if err := confirmedPositionProjection(scope, projection, s.orderNow()); err != nil {
 		return orderPositionAuthority{}, err
+	}
+	if draft.Roll != nil {
+		impact, err := wireRollImpact(projection.Positions, *draft.Roll)
+		if err != nil {
+			return orderPositionAuthority{}, err
+		}
+		return orderPositionAuthority{
+			Impact: impact, Generation: projection.Generation, Health: projection.Health, EvidenceAt: portfolioStreamEvidenceAsOf(projection.Health),
+			BaseCurrency: binding.riskBaseCurrency, BaseCurrencyProvenance: binding.riskBaseCurrencyProvenance,
+		}, nil
 	}
 	if draft.StrategyGroup != nil {
 		if err := verifyStrategyPositionProjection(projection.Positions, *draft.StrategyGroup); err != nil {
@@ -616,6 +629,10 @@ func validateOrderRiskAuthority(limits risk.OrderLimitsInForce, draft rpc.OrderD
 	wantBase := notional.QuoteNotional * notional.BasePerContract
 	if math.Abs(wantBase-notional.BaseNotional) > max(1e-8, math.Abs(wantBase)*1e-9) {
 		return fmt.Errorf("order base notional does not match typed FX evidence")
+	}
+	if draft.Roll != nil || position.Effect == rpc.OrderPositionEffectRoll {
+		// A roll has its own shape and no exemption (package optionroll).
+		return validateRollLimits(limits, draft, position, notional, baseCurrency)
 	}
 	// A close or reduction that lowers the absolute net delta of its
 	// underlying passes the option-contract cap and the notional cap (the

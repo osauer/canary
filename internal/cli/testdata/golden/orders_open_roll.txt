@@ -1,0 +1,20 @@
+# canary orders open · COLUMNS=80 · colour off
+
+Canary Open Orders  1
+Scope          unknown unknown
+  canary-SYNTHB-roll  BUY 2 SYNTHB LMT 1.4500 DAY
+    roll into a later expiry, 2 contract(s), one combination order
+      SELL 1×  20300118 C 100.00  conID 9001
+      BUY 1×  20300621 C 105.00  conID 9003
+    submitted  Submitted  updated 2026-09-05T14:00:00+02:00  origin none
+
+# canary orders open · COLUMNS=80 · colour on, ESC written as \x1b
+
+Canary Open Orders  \x1b[32m\x1b[1m1\x1b[0m\x1b[0m
+\x1b[2mScope         \x1b[0m unknown unknown
+  canary-SYNTHB-roll  BUY 2 SYNTHB LMT 1.4500 DAY
+    roll into a later expiry, 2 contract(s), one combination order
+      SELL 1×  20300118 C 100.00  conID 9001
+      BUY 1×  20300621 C 105.00  conID 9003
+    submitted  Submitted  updated 2026-09-05T14:00:00+02:00  origin none
+

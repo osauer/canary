@@ -173,6 +173,9 @@ func orderCombinationTitle(c *rpc.OrderCombination) string {
 		}
 		return fmt.Sprintf("combination of %d legs, placed outside Canary", len(c.Legs))
 	}
+	if c.Operation == rpc.OrderPositionEffectRoll {
+		return fmt.Sprintf("roll into a later expiry, %d contract(s), one combination order", c.Units)
+	}
 	name := strings.ReplaceAll(nonEmpty(c.Strategy, nonEmpty(c.Kind, "strategy")), "_", " ")
 	return fmt.Sprintf("%s, %s %d unit(s), one combination order", name, nonEmpty(c.Operation, "order"), c.Units)
 }

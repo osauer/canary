@@ -530,7 +530,10 @@ const capitalNotDeclaredCode = "capital_not_declared"
 // on the rulebook hedge index list) and bill purchases pass, and so does a
 // staged buy of the option contracts a staged sale sold the same day
 // (judgeStagedBuyBack), which this check alone exempts while riskAddingOrder
-// still counts it as adding risk; cancels never reach it. A warn tier keeps its advisory preview cause. Without a policy
+// still counts it as adding risk. A staged roll whose net price paid fits the
+// notional cap in force passes too (rollPasses, stagedRollPasses), with a
+// warning that names the brake it passed; it also still counts as adding
+// risk. Cancels never reach it. A warn tier keeps its advisory preview cause. Without a policy
 // manager or capital store there is no brake (synthetic servers); without an
 // accepted policy the order limits already refuse every order. Cheap by
 // construction: in-memory policy plus persisted equity, never an account
@@ -539,7 +542,7 @@ const capitalNotDeclaredCode = "capital_not_declared"
 // new install could otherwise stage no purchase at all. With capital declared,
 // a latch, a breach and stale or missing evidence refuse a staged order as
 // they refuse a placed one, and a latch refuses whatever the policy declares.
-func (s *Server) riskPolicyBrakeFor(draft rpc.OrderDraft, position rpc.OrderPositionImpact, stage bool) (*rpc.TradingBlocker, []rpc.DataWarning) {
+func (s *Server) riskPolicyBrakeFor(draft rpc.OrderDraft, position rpc.OrderPositionImpact, stage, rollPasses bool) (*rpc.TradingBlocker, []rpc.DataWarning) {
 	if s.policies.riskPolicies == nil || s.policies.riskCapital == nil {
 		return nil, nil
 	}
@@ -563,15 +566,31 @@ func (s *Server) riskPolicyBrakeFor(draft rpc.OrderDraft, position rpc.OrderPosi
 		consumed = fmt.Sprintf("%.1f%%", *v.ConsumedPct)
 	}
 	const open = " Reductions, closes, cancels and hedges stay open."
+	undeclared := stage && evaluation.policy.Capital.DeclaredRiskCapital == nil
+	latched := v.Tier == risk.CapitalTierBlock || v.BlockLatched
+	known := !v.EquityStale && !v.ReconcileStale && (v.Tier == risk.CapitalTierOK || v.Tier == risk.CapitalTierWarn)
 	switch {
-	case v.Tier == risk.CapitalTierBlock || v.BlockLatched:
+	case rollPasses && (latched || !undeclared && !known):
+		why := fmt.Sprintf("the drawdown brake is on (%s of declared risk capital consumed from the adjusted peak)", consumed)
+		if !latched {
+			why = "the capital evidence is stale or missing, so the drawdown brake cannot be shown released"
+		}
+		return nil, []rpc.DataWarning{{
+			Code:     rpc.RollPassesBrakeCode,
+			Scope:    "risk_policy",
+			Severity: "watch",
+			Message:  "This roll is let through although " + why + ": it moves a held long option to a later expiry, and its net price paid fits the order cap in force.",
+			Impact:   "It adds the net price paid to the money at risk. An ordinary purchase is refused now.",
+			Action:   "`canary policy show --explain` has the capital state.",
+		}}
+	case latched:
 		s.recordBrakeRefusal(evaluation, now)
 		return &rpc.TradingBlocker{
 			Code:    drawdownBrakeCode,
 			Message: fmt.Sprintf("Drawdown brake on: %s of declared risk capital consumed from the adjusted peak; this order adds risk.", consumed) + open,
 			Action:  "Reduce or close instead, or wait for the brake to clear; `canary policy show --explain` has the capital state.",
 		}, nil
-	case stage && evaluation.policy.Capital.DeclaredRiskCapital == nil:
+	case undeclared:
 		return nil, []rpc.DataWarning{{
 			Code:     capitalNotDeclaredCode,
 			Scope:    "risk_policy",
@@ -607,8 +626,8 @@ func (s *Server) riskPolicyBrakeFor(draft rpc.OrderDraft, position rpc.OrderPosi
 	return nil, nil
 }
 
-func (s *Server) riskPolicyBrakeErrorFor(draft rpc.OrderDraft, position rpc.OrderPositionImpact, stage bool) error {
-	blocker, _ := s.riskPolicyBrakeFor(draft, position, stage)
+func (s *Server) riskPolicyBrakeErrorFor(draft rpc.OrderDraft, position rpc.OrderPositionImpact, stage, rollPasses bool) error {
+	blocker, _ := s.riskPolicyBrakeFor(draft, position, stage, rollPasses)
 	if blocker == nil {
 		return nil
 	}

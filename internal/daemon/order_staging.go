@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/optionroll"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/discover"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -186,9 +188,10 @@ func (s *Server) pinStagingAccount(ctx context.Context, origin string, repin boo
 }
 
 // The shapes staging admits: a stock or ETF (STK) or one listed option
-// contract (OPT), bought or sold at an explicit limit, for the day, in
-// regular hours, standing alone. Everything else is placed by the person in
-// TWS: combinations, rolls, trails, attached stops, entry links, strategy
+// contract (OPT), bought or sold at an explicit limit, or a roll of a held
+// long option into a later expiry (BAG, package optionroll) at a net price paid;
+// each for the day, in regular hours, standing alone. Everything else is
+// placed by the person in TWS: every other combination, trails, attached stops, entry links, strategy
 // groups, bonds, FX, futures, Adaptive, OCA groups and orders outside regular
 // hours. A sold option that opens a short is admitted only where
 // [order_limits].allow_option_sell_to_open allows it, as for a placed order
@@ -219,9 +222,15 @@ func stagedSecType(secType string) (option, ok bool) {
 // shape staging does not support.
 func validateStageOrderRequest(p rpc.OrderPreviewParams) error {
 	option, ok := stagedSecType(p.Contract.SecType)
+	if p.Roll != nil {
+		if _, _, err := validateRollRequest(p); err != nil {
+			return err
+		}
+		option, ok = false, true
+	}
 	switch {
 	case !ok:
-		return errBadRequest("only a stock or ETF (sec_type STK) or one option contract (OPT) can be staged; place any other order yourself in TWS")
+		return errBadRequest("only a stock or ETF (sec_type STK), one option contract (OPT) or a roll of a held long option can be staged; place any other order yourself in TWS")
 	case p.LimitPrice == nil || *p.LimitPrice <= 0:
 		return errBadRequest("a staged order needs a limit price")
 	case p.OrderType != "" && !strings.EqualFold(strings.TrimSpace(p.OrderType), rpc.OrderTypeLMT):
@@ -243,32 +252,41 @@ func validateStageOrderRequest(p rpc.OrderPreviewParams) error {
 }
 
 // validateStageOrderDraft is the same rule on the reviewed draft, the one the
-// token signs: a stock or ETF, or one exactly resolved option contract, at a
-// limit, for the day, standing alone.
+// token signs: a stock or ETF, one exactly resolved option contract, or a
+// roll of two, at a limit, for the day, standing alone.
 func validateStageOrderDraft(draft rpc.OrderDraft) error {
 	c := draft.Contract
 	contract := strings.EqualFold(c.SecType, "STK") ||
 		strings.EqualFold(c.SecType, "OPT") && c.ConID > 0 && len(strings.TrimSpace(c.Expiry)) == 8 && c.Strike > 0 &&
 			(strings.EqualFold(c.Right, "C") || strings.EqualFold(c.Right, "P")) && c.Multiplier > 0
+	if draft.Roll != nil {
+		if err := optionroll.ValidateDraft(draft); err != nil {
+			return errBadRequest("this order cannot be staged as a roll: " + err.Error())
+		}
+		contract = true
+	}
 	plain := contract &&
 		strings.EqualFold(draft.OrderType, rpc.OrderTypeLMT) && draft.LimitPrice > 0 &&
 		strings.EqualFold(draft.TIF, "DAY") && !draft.OutsideRTH && draft.Quantity > 0 &&
 		draft.Trail == nil && draft.AttachedStop == nil && draft.EntryLink == nil && draft.StrategyGroup == nil &&
 		draft.Bond == nil && draft.FX == nil && draft.AdaptivePriority == "" && draft.OCAGroup == "" && draft.OCAType == 0
 	if !plain {
-		return errBadRequest("only a plain limit day order for a stock, an ETF or one exactly named option contract can be staged; place any other order yourself in TWS")
+		return errBadRequest("only a plain limit day order for a stock, an ETF, one exactly named option contract or a roll can be staged; place any other order yourself in TWS")
 	}
 	return nil
 }
 
 // stagedOrderRecord is the staging record of a reviewed draft: the order and,
-// for an option, the contract a person finds waiting in TWS.
+// for an option or a roll, the contracts a person finds waiting in TWS.
 func stagedOrderRecord(draft rpc.OrderDraft) rpc.StagedOrder {
 	c := draft.Contract
 	o := rpc.StagedOrder{Action: draft.Action, Quantity: draft.Quantity, Symbol: c.Symbol, Currency: c.Currency, LimitPrice: draft.LimitPrice, TIF: draft.TIF, ConID: c.ConID}
 	if strings.EqualFold(c.SecType, "OPT") {
 		o.SecType, o.Expiry, o.Strike = "OPT", c.Expiry, c.Strike
 		o.Right, o.TradingClass, o.LocalSymbol, o.Multiplier = strings.ToUpper(c.Right), c.TradingClass, c.LocalSymbol, orderbook.ContractMultiplier(c)
+	}
+	if draft.Roll != nil {
+		o.SecType, o.Multiplier, o.Roll = "BAG", orderbook.ContractMultiplier(c), new(*draft.Roll)
 	}
 	return o
 }
@@ -911,7 +929,7 @@ func (s *Server) judgeStagedBuyBack(saleRef string, draft rpc.OrderDraft, positi
 		return none, err
 	}
 	for _, o := range waiting {
-		if o.ConID == draft.Contract.ConID && strings.EqualFold(o.Action, rpc.OrderActionBuy) {
+		if o.Trades(draft.Contract.ConID) && strings.EqualFold(o.Action, rpc.OrderActionBuy) {
 			return none, errors.New("another staged buy of this contract waits in TWS")
 		}
 	}
@@ -1027,4 +1045,321 @@ func (s *Server) admitBuyBack(ctx context.Context, ra *riskAuthorityBindRun) err
 
 func buyBackLapsedError(draft rpc.OrderDraft, err error) error {
 	return fmt.Errorf("%w: this order was reviewed as a buy-back of %s and no longer is one: %v; review it again", ErrTradingDisabled, draft.BuyBack.SaleRef, err)
+}
+
+// rollRefusedCode is the blocker of a review whose two contracts are no roll
+// Canary can stage now.
+const rollRefusedCode = "roll_refused"
+
+// validateRollRequest checks a roll's request before any broker work and
+// returns its two contracts, normalised.
+func validateRollRequest(p rpc.OrderPreviewParams) (sell, buy rpc.ContractParams, err error) {
+	refuse := func(why string) (rpc.ContractParams, rpc.ContractParams, error) {
+		return rpc.ContractParams{}, rpc.ContractParams{}, errBadRequest("not a roll: " + why)
+	}
+	switch {
+	case p.Roll == nil || !strings.EqualFold(strings.TrimSpace(p.Contract.SecType), "BAG") || !strings.EqualFold(strings.TrimSpace(p.Action), rpc.OrderActionBuy):
+		return refuse("it is requested as one combination (sec_type BAG), bought, with both options named")
+	case strings.TrimSpace(p.BuyBackOf) != "" || p.Add:
+		return refuse("it buys back no staged sale and is no stock Add")
+	case p.Quantity <= 0:
+		return refuse("the number of contracts must be positive")
+	case p.LimitPrice == nil || !positiveFinite(*p.LimitPrice):
+		return refuse("the limit is the net price paid per share and must be above zero; place a roll at zero or for a credit yourself in TWS")
+	}
+	for _, c := range []rpc.ContractParams{p.Roll.Sell, p.Roll.Buy} {
+		if sec := strings.TrimSpace(c.SecType); sec != "" && !strings.EqualFold(sec, "OPT") {
+			return refuse("it sells one option and buys another, and has no other leg")
+		}
+	}
+	if sell, err = normaliseOptionQuoteContract(p.Roll.Sell); err != nil {
+		return refuse("the option to sell: " + err.Error())
+	}
+	if buy, err = normaliseOptionQuoteContract(p.Roll.Buy); err != nil {
+		return refuse("the option to buy: " + err.Error())
+	}
+	if normSym(p.Contract.Symbol) != normSym(sell.Symbol) {
+		return refuse("the combination and its options must be on the same underlying")
+	}
+	if why := optionroll.ContractsRefusal(sell, buy); why != nil {
+		return refuse(why.Error())
+	}
+	return sell, buy, nil
+}
+
+// readRollPositions reads what the book holds of both contracts from one
+// confirmed portfolio projection. The authority's impact is the sold leg's
+// own; every caller replaces it with optionroll.Impact.
+func (s *Server) readRollPositions(ctx context.Context, connector *ibkrlib.Connector, session ibkrlib.ConnectorSessionBinding, status rpc.TradingStatus, sell, buy rpc.ContractParams, qty int) (auth orderPositionAuthority, buyHeld float64, err error) {
+	auth, err = s.captureBoundOrderPositionAuthority(ctx, connector, session, status, sell, rpc.OrderActionSell, qty)
+	if err != nil {
+		return auth, 0, err
+	}
+	if other, ok, err := s.captureTestOrderPositionAuthority(ctx, status, buy, rpc.OrderActionBuy, qty); ok {
+		return auth, other.Impact.Before, err
+	}
+	projection, ok := connector.CapturePortfolioProjectionForSession(session)
+	if !ok || projection.Generation != auth.Generation {
+		return auth, 0, brokerWriteTransactionDriftError()
+	}
+	if buyHeld, err = exactRiskPositionQuantity(projection.Positions, buy); err != nil {
+		return auth, 0, fmt.Errorf("%w: exact contract position evidence unavailable: %v", ErrTradingDisabled, err)
+	}
+	return auth, buyHeld, nil
+}
+
+// rollPositionsStand refuses when either contract is no longer held as the
+// review found it.
+func rollPositionsStand(roll rpc.OptionRoll, sellHeld, buyHeld float64) error {
+	if !(math.Abs(sellHeld-roll.Sell.Before) <= 1e-9) || !(math.Abs(buyHeld-roll.Buy.Before) <= 1e-9) {
+		return fmt.Errorf("%w: the position in one of the roll's options changed after the review; review it again", ErrTradingDisabled)
+	}
+	return nil
+}
+
+// captureBoundRollPositionAuthority re-reads both positions at admission.
+func (s *Server) captureBoundRollPositionAuthority(ctx context.Context, connector *ibkrlib.Connector, session ibkrlib.ConnectorSessionBinding, status rpc.TradingStatus, roll rpc.OptionRoll) (orderPositionAuthority, error) {
+	auth, buyHeld, err := s.readRollPositions(ctx, connector, session, status, roll.Sell.Contract, roll.Buy.Contract, roll.Sell.Quantity)
+	if err != nil {
+		return orderPositionAuthority{}, err
+	}
+	if err := rollPositionsStand(roll, auth.Impact.Before, buyHeld); err != nil {
+		return orderPositionAuthority{}, err
+	}
+	auth.Impact = optionroll.Impact(roll)
+	return auth, nil
+}
+
+// wireRollImpact is the same read for the last check before the frame, from
+// the projection the wire guard already holds.
+func wireRollImpact(positions []*ibkrlib.RawPosition, roll rpc.OptionRoll) (rpc.OrderPositionImpact, error) {
+	unavailable := func(err error) (rpc.OrderPositionImpact, error) {
+		return rpc.OrderPositionImpact{}, fmt.Errorf("%w: exact contract position evidence unavailable: %v", ErrTradingDisabled, err)
+	}
+	sellHeld, err := exactRiskPositionQuantity(positions, roll.Sell.Contract)
+	if err != nil {
+		return unavailable(err)
+	}
+	buyHeld, err := exactRiskPositionQuantity(positions, roll.Buy.Contract)
+	if err != nil {
+		return unavailable(err)
+	}
+	return optionroll.Impact(roll), rollPositionsStand(roll, sellHeld, buyHeld)
+}
+
+// judgeStagedRoll decides whether draft still is a roll Canary can stage:
+// its shape, and no other order on either contract, in either direction, at
+// the broker or waiting in TWS. The positions its legs state are the ones the
+// caller just read (rollPositionsStand). It asks the broker nothing and is
+// served from memory, so the wire guard may call it.
+func (s *Server) judgeStagedRoll(draft rpc.OrderDraft) error {
+	if err := optionroll.ValidateDraft(draft); err != nil {
+		return err
+	}
+	if s == nil || s.orders.orderStaging == nil {
+		return errors.New("the record of staged orders cannot be read")
+	}
+	scope := s.currentBrokerStateScope()
+	if !brokerScopeConcrete(scope) {
+		return errors.New("the account is not known")
+	}
+	snapshot, journal, _, err := s.currentMandateCommitments()
+	if err != nil {
+		return errors.New("the broker's open orders or the order journal cannot be read now")
+	}
+	waiting, err := s.waitingStagedOrders(scope, draft.OrderRef, nil)
+	if err != nil {
+		return err
+	}
+	inventory := protectiveExitInventoryFromSnapshot(snapshot, journal, scope, draft, orderPreviewReplaceTarget{})
+	for _, leg := range draft.Roll.Legs() {
+		c := leg.Contract
+		label := rpc.OptionContractLabel(c.Symbol, c.Expiry, c.Strike, c.Right, c.TradingClass)
+		for _, action := range []string{rpc.OrderActionBuy, rpc.OrderActionSell} {
+			if working := inventory.competing(c, action); math.IsNaN(working) || working != 0 {
+				return fmt.Errorf("another order on %s is working at the broker, or that cannot be ruled out", label)
+			}
+		}
+		for _, o := range waiting {
+			if o.Trades(c.ConID) {
+				return fmt.Errorf("another staged order on %s waits in TWS", label)
+			}
+		}
+	}
+	return nil
+}
+
+// confirmStagedRoll is judgeStagedRoll after asking the broker for what it
+// reads: the open orders of every client, and a positions report that must
+// agree with both positions. The returned binding names the order reports
+// known at that read; the wire guard refuses when one came since.
+func (s *Server) confirmStagedRoll(ctx context.Context, draft rpc.OrderDraft) (*protectionOrderSnapshotBinding, error) {
+	if err := optionroll.ValidateDraft(draft); err != nil {
+		return nil, err
+	}
+	if _, _, err := s.brokerOpenOrderInventory(ctx, false); err != nil {
+		return nil, errors.New("the broker's open orders cannot be read now")
+	}
+	held := []reduceHeldPosition{{contract: draft.Roll.Sell.Contract, quantity: draft.Roll.Sell.Before}, {contract: draft.Roll.Buy.Contract, quantity: draft.Roll.Buy.Before}}
+	binding, unconfirmed := s.ensureOrderFillCoherence(ctx, held, 0, rpc.OrderActionBuy)
+	if err := s.judgeStagedRoll(draft); err != nil {
+		return nil, err
+	}
+	if unconfirmed != nil {
+		return nil, errors.New("the broker's own positions report does not confirm the position yet")
+	}
+	return &binding, nil
+}
+
+// stagedRollPasses reports a staged roll the drawdown brake lets through: it
+// still is a roll, and the net price paid fits the notional cap in force. It
+// reads the cap itself, so no order of checks can let a larger one pass.
+func (s *Server) stagedRollPasses(draft rpc.OrderDraft, limits risk.OrderLimitsInForce, notionalBase float64, stage bool) bool {
+	return stage && draft.Roll != nil && limits.Complete && positiveFinite(notionalBase) && notionalBase <= limits.CapBase && s.judgeStagedRoll(draft) == nil
+}
+
+// validateRollLimits applies the order limits to a roll: the option contract
+// cap to its quantity, which is each leg's, and the notional cap to the net
+// price paid. No exemption applies to either.
+func validateRollLimits(limits risk.OrderLimitsInForce, draft rpc.OrderDraft, position rpc.OrderPositionImpact, notional orderNotionalAuthority, baseCurrency string) error {
+	if err := optionroll.ValidateDraft(draft); err != nil {
+		return fmt.Errorf("this order is not a roll: %w", err)
+	}
+	if !sameOrderPositionImpact(position, optionroll.Impact(*draft.Roll)) {
+		return rpc.Defect(errors.New("a roll's position effect does not match its contracts"))
+	}
+	if paid := float64(draft.Quantity) * float64(draft.Roll.Buy.Contract.Multiplier) * draft.LimitPrice; math.Abs(paid-notional.QuoteNotional) > max(1e-8, paid*1e-9) {
+		return rpc.Defect(errors.New("a roll's notional is not its net price paid"))
+	}
+	if draft.Quantity > limits.MaxOptionContracts {
+		return fmt.Errorf("option quantity %d exceeds the option cap in force of %d contracts ([order_limits].max_option_contracts)", draft.Quantity, limits.MaxOptionContracts)
+	}
+	if notional.BaseNotional > limits.CapBase {
+		return fmt.Errorf("order notional %s (the roll's net price paid) exceeds the order cap in force %s", risk.FormatOrderMoney(notional.BaseNotional, baseCurrency), limits.Summary)
+	}
+	return nil
+}
+
+// admitRoll confirms again, at admission, a roll the review found.
+func (s *Server) admitRoll(ctx context.Context, ra *riskAuthorityBindRun) error {
+	if ra.draft.Roll == nil {
+		return nil
+	}
+	if ra.payload.Scope != rpc.OrderTokenScopeStage {
+		return fmt.Errorf("%w: a roll is only ever staged", ErrTradingDisabled)
+	}
+	binding, err := s.confirmStagedRoll(ctx, ra.draft)
+	if err != nil {
+		return rollLapsedError(err)
+	}
+	ra.binding.reduceFillEvidence = binding
+	return nil
+}
+
+func rollLapsedError(err error) error {
+	return fmt.Errorf("%w: this order was reviewed as a roll and no longer is one: %v; review it again", ErrTradingDisabled, err)
+}
+
+// previewRoll is the first half of a roll's review: both contracts and
+// quotes, the positions, the price and the draft, as previewOrder's stages do
+// it for one contract. The gates, the broker's WhatIf and the token are the
+// common ones.
+func (s *Server) previewRoll(ctx context.Context, pv *orderPreviewRun) error {
+	sell, buy, err := validateRollRequest(pv.p)
+	if err != nil {
+		return err
+	}
+	pv.contract = buy
+	if err := s.previewSessionRefusals(pv); err != nil {
+		return err
+	}
+	pv.timeout = orderPreviewTimeout(pv.p.TimeoutMs)
+	if pv.previewAuthority, err = s.captureOrderPreviewBrokerAuthority(); err != nil {
+		return previewStageRefusal("gateway_unavailable", err)
+	}
+	roll := rpc.OptionRoll{
+		Sell: rpc.StrategyOrderLeg{Contract: sell, Ratio: -1, Action: rpc.OrderActionSell, Quantity: pv.p.Quantity},
+		Buy:  rpc.StrategyOrderLeg{Contract: buy, Ratio: 1, Action: rpc.OrderActionBuy, Quantity: pv.p.Quantity},
+	}
+	for _, leg := range []*rpc.StrategyOrderLeg{&roll.Sell, &roll.Buy} {
+		if err := s.resolveRollLeg(ctx, pv, leg); err != nil {
+			return s.previewLostSession(pv, err)
+		}
+	}
+	pv.permissionBinding = s.reduceFillBinding()
+	var connector *ibkrlib.Connector
+	var session ibkrlib.ConnectorSessionBinding
+	if a := pv.previewAuthority; a != nil {
+		connector, session = a.connector, a.session
+	}
+	var buyHeld float64
+	pv.positionAuthority, buyHeld, err = s.readRollPositions(ctx, connector, session, pv.status, roll.Sell.Contract, roll.Buy.Contract, pv.p.Quantity)
+	if err != nil {
+		return s.previewLostSession(pv, previewStageRefusal(previewPositionUnavailableCode, err))
+	}
+	qty := float64(pv.p.Quantity)
+	roll.Sell.Before, roll.Sell.After = pv.positionAuthority.Impact.Before, pv.positionAuthority.Impact.Before-qty
+	roll.Buy.Before, roll.Buy.After = buyHeld, buyHeld+qty
+	pv.position = optionroll.Impact(roll)
+	pv.positionAuthority.Impact = pv.position
+
+	quotes := make([]rpc.OrderQuoteSnapshot, 0, 2)
+	for _, leg := range roll.Legs() {
+		quote, err := s.fetchPreviewQuoteBound(ctx, leg.Contract, pv.timeout, pv.previewAuthority)
+		if err != nil {
+			return s.previewLostSession(pv, previewStageRefusal(previewQuoteUnavailableCode, err))
+		}
+		quotes = append(quotes, quote)
+	}
+	roll.Sell.Mark, roll.Buy.Mark = rollMark(quotes[0]), rollMark(quotes[1])
+	pv.quote, pv.limit, _, err = strategyPriceQuote(roll.Sell.Contract.Symbol, roll.Legs(), quotes, pv.p.LimitPrice)
+	if err != nil {
+		return previewStageRefusal(previewQuoteUnavailableCode, err)
+	}
+	if orderprice.Round(*pv.p.LimitPrice) != *pv.p.LimitPrice {
+		return errBadRequest("the net price has more decimals than an option can trade at")
+	}
+
+	// The combination carries its options' contract size, so that every
+	// reading of its value is quantity x size x net price.
+	pv.contract = rpc.ContractParams{Symbol: roll.Sell.Contract.Symbol, SecType: "BAG", Exchange: "SMART", Currency: roll.Sell.Contract.Currency, Multiplier: roll.Sell.Contract.Multiplier}
+	pv.action, pv.orderType, pv.tif, pv.strategy = rpc.OrderActionBuy, rpc.OrderTypeLMT, rpc.OrderTIFDay, rpc.OrderStrategyExplicitLimit
+	pv.notional = qty * pv.limit * float64(orderbook.ContractMultiplier(pv.contract))
+	if err := s.previewDraft(pv); err != nil {
+		return err
+	}
+	pv.draft.Roll = &roll
+	if _, err := s.confirmStagedRoll(ctx, pv.draft); err != nil {
+		return s.previewLostSession(pv, refusePreviewCode(rollRefusedCode, errBadRequest("Canary cannot stage this roll: "+err.Error())))
+	}
+	return nil
+}
+
+// rollMark is a leg's midpoint when reviewed, zero when unknown.
+func rollMark(q rpc.OrderQuoteSnapshot) float64 {
+	if q.Midpoint == nil {
+		return 0
+	}
+	return *q.Midpoint
+}
+
+// resolveRollLeg resolves one leg to its exact contract on the review's
+// session and holds it to the route of a guaranteed US option combination,
+// which judges each leg alone and allows two expiries.
+func (s *Server) resolveRollLeg(ctx context.Context, pv *orderPreviewRun, leg *rpc.StrategyOrderLeg) error {
+	timeZone := "US/Eastern"
+	var err error
+	if pv.previewAuthority == nil {
+		// Reached under a test seam only (captureOrderPreviewBrokerAuthority).
+		leg.Contract, err = s.resolvePreviewOrderContract(ctx, nil, leg.Contract, pv.timeout)
+	} else {
+		leg.Contract, timeZone, err = s.resolveStrategyLeg(ctx, pv.previewAuthority, leg.Contract, pv.timeout)
+	}
+	if err != nil {
+		return previewStageRefusal(previewContractUnresolvedCode, err)
+	}
+	if !guaranteedUSOptionComboLeg(leg.Contract, timeZone) {
+		return refusePreviewCode(rollRefusedCode, errBadRequest("Canary stages a roll of US options with 100 shares a contract only; place this one yourself in TWS"))
+	}
+	return nil
 }

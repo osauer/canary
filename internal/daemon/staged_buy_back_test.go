@@ -243,7 +243,7 @@ func TestStagedBuyBackKeepsTheScopeTheLimitsAndTheFreeze(t *testing.T) {
 	if got := r.srv.buyBackOrderCaps(limits, limits.CapBase+1, review.Draft, review.Position, false); got.MaxOptionContracts != 1 || got.CapBase != limits.CapBase {
 		t.Fatalf("a placed order's caps = %+v", got)
 	}
-	if b, _ := r.srv.riskPolicyBrakeFor(review.Draft, review.Position, false); b == nil {
+	if b, _ := r.srv.riskPolicyBrakeFor(review.Draft, review.Position, false, false); b == nil {
 		t.Fatal("a placed order carrying a buy-back passed the brake")
 	}
 	r.policy.OrderLimits.MaxOptionContracts = nil

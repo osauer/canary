@@ -21,7 +21,7 @@ func runStaging(ctx context.Context, env *Env, args []string) int {
 	sub, rest := "status", args
 	for i, arg := range args {
 		switch arg {
-		case "status", "on", "off", "order", "clear":
+		case "status", "on", "off", "order", "roll", "clear":
 			sub = arg
 			rest = append(append([]string{}, args[:i]...), args[i+1:]...)
 		default:
@@ -30,6 +30,8 @@ func runStaging(ctx context.Context, env *Env, args []string) int {
 		break
 	}
 	switch sub {
+	case "roll":
+		return runStagingRoll(ctx, env, rest)
 	case "order":
 		return runStagingOrder(ctx, env, rest)
 	case "on", "off":
@@ -43,7 +45,7 @@ func runStaging(ctx context.Context, env *Env, args []string) int {
 		return parseExit(err)
 	}
 	if fs.NArg() > 0 {
-		return fail(env, "staging: unknown subcommand %q (status, on, off, order, clear)", fs.Arg(0))
+		return fail(env, "staging: unknown subcommand %q (status, on, off, order, roll, clear)", fs.Arg(0))
 	}
 	var res rpc.StagingStatus
 	if err := rpc.Call(ctx, env.Conn, api.StagingStatus, rpc.StagingStatusParams{}, &res); err != nil {
@@ -131,18 +133,13 @@ func runStagingOrder(ctx context.Context, env *Env, args []string) int {
 		Exchange: *exchange, PrimaryExch: *primary, Currency: *currency}
 	switch given := btoi(*expiry != "") + btoi(*strike != 0) + btoi(*right != ""); {
 	case given == 3:
-		day, err := parseStagingExpiry(*expiry)
+		day, err := parseStagingExpiry("--expiry", *expiry)
 		if err != nil {
 			return fail(env, "staging order: %v", err)
 		}
-		r := strings.ToUpper(strings.TrimSpace(*right))
-		switch r {
-		case "C", "CALL":
-			r = "C"
-		case "P", "PUT":
-			r = "P"
-		default:
-			return fail(env, "staging order: --right %q is neither C (call) nor P (put)", *right)
+		r, err := parseStagingRight(*right)
+		if err != nil {
+			return fail(env, "staging order: %v", err)
 		}
 		if *strike <= 0 {
 			return fail(env, "staging order: --strike must be positive")
@@ -176,16 +173,22 @@ func runStagingOrder(ctx context.Context, env *Env, args []string) int {
 		// A daemon that does not know buy-backs would stage an ordinary buy.
 		return fail(env, "staging order: the running daemon does not support --replaces; restart Canary. Nothing was staged")
 	}
+	return stageReviewed(ctx, env, "staging order", review, *reviewOnly, *jsonOut)
+}
+
+// stageReviewed stages a reviewed order, unless only the review was asked for
+// or the broker's check refused it, and prints the outcome.
+func stageReviewed(ctx context.Context, env *Env, command string, review rpc.OrderPreviewResult, reviewOnly, jsonOut bool) int {
 	stageable := review.SubmitEligible && review.PreviewTokenScope == rpc.OrderTokenScopeStage
 	var staged *rpc.OrderStageResult
-	if stageable && !*reviewOnly {
+	if stageable && !reviewOnly {
 		var res rpc.OrderStageResult
 		if err := rpc.Call(ctx, env.Conn, api.OrderStage, rpc.OrderStageParams{PreviewToken: review.PreviewToken, Origin: env.Origin}, &res); err != nil {
-			return fail(env, "staging order: %v", err)
+			return fail(env, "%s: %v", command, err)
 		}
 		staged = &res
 	}
-	if *jsonOut {
+	if jsonOut {
 		review.PreviewToken = ""
 		return printJSON(env, struct {
 			Staged bool                    `json:"staged"`
@@ -193,25 +196,36 @@ func runStagingOrder(ctx context.Context, env *Env, args []string) int {
 			Result *rpc.OrderStageResult   `json:"result,omitempty"`
 		}{staged != nil && staged.Staged, &review, staged})
 	}
-	renderStagingOrderText(env, &review, staged, *reviewOnly)
-	if staged == nil && !*reviewOnly {
+	renderStagingOrderText(env, &review, staged, reviewOnly)
+	if staged == nil && !reviewOnly {
 		return 1
 	}
 	return 0
 }
 
-// parseStagingExpiry reads an option expiry given as YYYY-MM-DD (or
-// YYYYMMDD) and returns it as the daemon reads it, YYYYMMDD.
-func parseStagingExpiry(text string) (string, error) {
+// parseStagingExpiry reads an option expiry, given with flag as YYYY-MM-DD
+// (or YYYYMMDD), and returns it as the daemon reads it, YYYYMMDD.
+func parseStagingExpiry(flag, text string) (string, error) {
 	text = strings.TrimSpace(text)
 	day, err := time.Parse("2006-01-02", text)
 	if err != nil {
 		day, err = time.Parse("20060102", text)
 	}
 	if err != nil {
-		return "", fmt.Errorf("--expiry %q is not a date; give it as YYYY-MM-DD", text)
+		return "", fmt.Errorf("%s %q is not a date; give it as YYYY-MM-DD", flag, text)
 	}
 	return day.Format("20060102"), nil
+}
+
+// parseStagingRight reads an option right as C or P.
+func parseStagingRight(text string) (string, error) {
+	switch strings.ToUpper(strings.TrimSpace(text)) {
+	case "C", "CALL":
+		return "C", nil
+	case "P", "PUT":
+		return "P", nil
+	}
+	return "", fmt.Errorf("--right %q is neither C (call) nor P (put)", text)
 }
 
 func btoi(b bool) int {
@@ -254,7 +268,9 @@ func renderStagingOrderText(env *Env, review *rpc.OrderPreviewResult, staged *rp
 	}
 	fmt.Fprintf(out, "%s  %s\n", env.bold("Canary Staged Order"), env.statusBadge(badge))
 	fmt.Fprintln(out)
-	if opt, ok := stagedDraftOption(review.Draft); ok {
+	if review.Draft.Roll != nil {
+		renderStagingRollRows(env, review)
+	} else if opt, ok := stagedDraftOption(review.Draft); ok {
 		contracts := "contracts"
 		if opt.Quantity == 1 {
 			contracts = "contract"
@@ -287,7 +303,9 @@ func renderStagingOrderText(env *Env, review *rpc.OrderPreviewResult, staged *rp
 	if review.BaseCurrency != "" && review.BaseCurrency != review.NotionalCurrency {
 		statusRow(env, out, "Value (base)", risk.FormatOrderMoney(review.NotionalBase, review.BaseCurrency))
 	}
-	statusRow(env, out, "Position", formatPositionChange(review.Position.Before, review.Position.After, review.Position.Effect))
+	if review.Draft.Roll == nil { // a roll's rows give each contract's position
+		statusRow(env, out, "Position", formatPositionChange(review.Position.Before, review.Position.After, review.Position.Effect))
+	}
 	statusRow(env, out, "Quote", formatOrderPreviewQuote(review.Quote))
 	statusRow(env, out, "Broker check", string(review.WhatIf.Status))
 	if len(review.Warnings) > 0 {
