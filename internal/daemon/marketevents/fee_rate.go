@@ -224,7 +224,9 @@ func (c *Cache) heldShortFeeRateCoverage(
 	if err != nil || !expectedScope.Same(scopeProvider()) {
 		return feeRateGapResult(primaryHealth, symbols, "portfolio_stream_unavailable", now)
 	}
-	health := c.streamHealth(expectedScope, receipt, now)
+	// Judged as of this read: a receipt can arrive while the snapshot reads its
+	// earlier sources (borrowApplicability).
+	health := c.streamHealth(expectedScope, receipt, c.now().UTC())
 	if health != alertshadow.OrderIntegrityHealthCurrent {
 		reason := "portfolio_stream_unavailable"
 		if health == alertshadow.OrderIntegrityHealthStale {
