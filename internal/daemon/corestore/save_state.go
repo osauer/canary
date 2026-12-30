@@ -136,12 +136,8 @@ func (c StateCommit) validate() error {
 		if err := validateStateCAS(update); err != nil {
 			return err
 		}
-		rule, ok := saveRules[update.Kind]
-		if !ok {
+		if _, ok := saveRules[update.Kind]; !ok {
 			return errNoSaveRule(update.Kind)
-		}
-		if rule.every != 0 {
-			return fmt.Errorf("corestore: state kind %q has a pace; it cannot be saved together with others", update.Kind)
 		}
 	}
 	for _, event := range c.Events {
@@ -156,8 +152,9 @@ func (c StateCommit) validate() error {
 // commit, all or none, and returns the documents in the given order. Each is
 // held to what SaveStateDocument holds it to: a conflict on any one of them, a
 // proven lost write included, saves none. A document whose bytes are stored
-// already stays as it is, unless every call of its kind writes. A kind with a
-// pace is refused: what waits and what must land together exclude each other.
+// already stays as it is, unless every call of its kind writes. A pace does not
+// hold a document back here: what must land together cannot wait, and a reading
+// of it that waited is older and is dropped.
 //
 // derive, when set, adds what depends on the revisions and the commit time of
 // those documents. It runs within the commit, so it must not call the Store,
@@ -225,7 +222,7 @@ func deriveCommit(derive func([]StateDocument) (StateCommit, error), saved []Sta
 // storedAlreadyTx reports whether the very bytes of update are stored at the
 // revision it expects and its kind has no need to write them again.
 func storedAlreadyTx(ctx context.Context, tx *sql.Tx, update StateDocumentCAS) (StateDocument, bool, error) {
-	if saveRules[update.Kind].everyCall != "" || update.ExpectedHead != nil || !update.UpdatedAtNotBefore.IsZero() {
+	if rule := saveRules[update.Kind]; rule.everyCall != "" || rule.every != 0 || update.ExpectedHead != nil || !update.UpdatedAtNotBefore.IsZero() {
 		return StateDocument{}, false, nil
 	}
 	digest := sha256.Sum256(update.JSON)

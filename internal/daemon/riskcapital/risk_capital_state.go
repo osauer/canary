@@ -4,6 +4,7 @@
 package riskcapital
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -144,7 +145,9 @@ type capitalEventReplay struct {
 
 var _ = corestore.StoredAs[SQLiteDocument](stateio.StateKindRiskCapital)
 
-// SQLiteDocument is the complete authoritative capital state.
+// SQLiteDocument is the authoritative capital state. In the database the daily
+// valuations its statements have left behind stand in a document of their own
+// (settled_valuations.go).
 // Capital declarations and governance evidence live with the current facts
 // so a state transition and the evidence explaining it commit under one CAS.
 // The JSONL files are read only by a store without daemon.db, which tests alone
@@ -165,6 +168,7 @@ type Store struct {
 	scopeKey               string
 	revision               int64
 	committed              SQLiteDocument
+	settled                settledValuations
 	committedCapitalEvents []CapitalEventV1
 	pendingEvents          []corestore.EventInput
 	capitalEvents          []CapitalEventV1
@@ -488,6 +492,10 @@ func (st *Store) selectScopeLocked(scope stateio.BrokerScope) error {
 		}
 		revision = persisted.Revision
 	}
+	settled, err := joinSettledValuations(context.Background(), st.core, scopeKey, &doc)
+	if err != nil {
+		return err
+	}
 	events, err := LoadCoreEventsForScope(context.Background(), st.core, scopeKey, stateio.CoreEventCapital)
 	if err != nil {
 		return fmt.Errorf("load scoped capital events: %w", err)
@@ -502,7 +510,7 @@ func (st *Store) selectScopeLocked(scope stateio.BrokerScope) error {
 	}
 	st.scope = stateio.BrokerScope{Kind: scope.Kind, Account: strings.ToUpper(strings.TrimSpace(scope.Account)), Mode: strings.ToLower(strings.TrimSpace(scope.Mode))}
 	st.scopeKey = scopeKey
-	st.revision = revision
+	st.revision, st.settled = revision, settled
 	st.capitalEvents = append([]CapitalEventV1(nil), capitalEvents...)
 	st.pendingEvents = nil
 	st.installSQLiteDocumentLocked(doc)
@@ -702,14 +710,26 @@ func (st *Store) persistLocked(force bool) error {
 			at = time.Time{}
 		}
 		doc := st.sqliteDocumentLocked()
-		raw, err := json.Marshal(doc)
+		current, settled, err := st.settled.splitSettledValuations(doc)
+		var raw []byte
+		if err == nil {
+			raw, err = json.Marshal(current)
+		}
 		if err == nil {
 			var saved corestore.StateDocument
 			if st.scopeKey == "" || st.scopeKey == stateio.DaemonStateScope {
 				err = errRiskCapitalScopeUnresolved
 			} else {
 				update := corestore.StateDocumentCAS{ScopeKey: st.scopeKey, Kind: stateio.StateKindRiskCapital, ExpectedRevision: st.revision, JSON: raw}
-				if len(st.pendingEvents) > 0 {
+				if !bytes.Equal(settled, st.settled.raw) {
+					var both []corestore.StateDocument
+					both, err = st.core.SaveStateDocuments(context.Background(), corestore.StateCommit{Documents: []corestore.StateDocumentCAS{update, {
+						ScopeKey: st.scopeKey, Kind: settledValuationsKind, ExpectedRevision: st.settled.revision, JSON: settled,
+					}}, Events: st.pendingEvents}, nil)
+					if err == nil {
+						saved, st.settled = both[0], settledValuations{raw: settled, revision: both[1].Revision}
+					}
+				} else if len(st.pendingEvents) > 0 {
 					saved, _, err = st.core.CompareAndSwapStateDocumentWithEvents(context.Background(), update, st.pendingEvents)
 				} else {
 					saved, err = st.core.SaveStateDocument(context.Background(), at, update)

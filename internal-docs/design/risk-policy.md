@@ -26,8 +26,10 @@ Who owns what:
   key can change.
 - The daemon owns observed and derived state: the equity peak, the drawdown
   brake's latch, flows and overrides. It keeps them in `daemon.db`, in the
-  `risk_capital` document, `capital_events` and `risk_policy_events`. There
-  is no file fallback for that state.
+  `risk_capital` document, `capital_events` and `risk_policy_events`. The
+  daily valuations its statements have left behind stand beside it in
+  `risk_capital_valuations`; no order is judged on them. There is no file
+  fallback for that state.
 
 Missing and bad values:
 

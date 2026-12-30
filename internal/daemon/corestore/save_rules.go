@@ -159,6 +159,14 @@ var saveRules = map[string]saveRule{
 		"state.mandate_owner_sleeve.pending_high_at":        "since when a new high waits to be confirmed; the wait counts from it",
 		"state.mandate_owner_sleeve.engaged_at":             "when the sleeve's stop engaged",
 	}},
+	// The valuations of an account that its statements have left behind. A day in
+	// it no longer changes; the document does, once a day, when a day joins it
+	// or grows too old.
+	"risk_capital_valuations": {counts: map[string]string{
+		"daily_valuation.*.as_of":                       "the last reading of that day",
+		"daily_valuation.*.positions.*.observed_at":     "when that day's last mark was read",
+		"daily_valuation.*.currencies.*.fx_observed_at": "when that day's last rate was read",
+	}},
 	// The alerts and what became of them. An evaluation that changes none moves
 	// the clocks, the cursors of its inputs and the counters. An alert's
 	// evidence waits with them: a producer hashes the figures behind an alert

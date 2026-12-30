@@ -95,8 +95,8 @@ func TestDocumentsSavedTogetherAreAllOrNone(t *testing.T) {
 			func(err error) bool { return errors.Is(err, refused) }, ""},
 		{"a panic", func([]StateDocument) (StateCommit, error) { panic("synthetic") },
 			func(err error) bool { return err != nil && strings.Contains(err.Error(), "panicked") }, ""},
-		{"a paced kind", derives(StateCommit{Documents: []StateDocumentCAS{together(togetherPaced, 0, 2)}}),
-			func(err error) bool { return err != nil && strings.Contains(err.Error(), "has a pace") }, ""},
+		{"a kind without a rule", derives(StateCommit{Documents: []StateDocumentCAS{together(savedKind, 0, 2)}}),
+			func(err error) bool { return err != nil && strings.Contains(err.Error(), "has no save rule") }, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := openObservedStore(t)
@@ -126,5 +126,33 @@ func TestDocumentsSavedTogetherAreAllOrNone(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A document with a pace is written at once when it is saved with others, and
+// the reading that waited before it does not replace it at the stop.
+func TestAPacedDocumentSavedTogetherDropsTheHeldReading(t *testing.T) {
+	s := openObservedStore(t)
+	at := time.Date(2026, 9, 24, 15, 0, 0, 0, time.UTC)
+	paced := func(revision int64, minute int) StateDocumentCAS {
+		return StateDocumentCAS{ScopeKey: savedScope, Kind: togetherPaced, ExpectedRevision: revision,
+			JSON: fmt.Appendf(nil, `{"state":{"last_equity_as_of":%q}}`, at.Add(time.Duration(minute)*time.Minute).Format(time.RFC3339))}
+	}
+	if _, err := s.SaveStateDocument(t.Context(), at, paced(0, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if doc, err := s.SaveStateDocument(t.Context(), at.Add(time.Minute), paced(1, 1)); err != nil || doc.JSON != nil {
+		t.Fatalf("the test needs a held reading: %+v %v", doc, err)
+	}
+	last := paced(1, 2)
+	saved, err := s.SaveStateDocuments(t.Context(), StateCommit{Documents: []StateDocumentCAS{last, together(togetherOnChange, 0, 1)}}, nil)
+	if err != nil || saved[0].Revision != 2 {
+		t.Fatalf("saved %+v: %v", saved, err)
+	}
+	if err := s.SaveHeldDocuments(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if doc, _, err := s.GetStateDocument(t.Context(), savedScope, togetherPaced); err != nil || string(doc.JSON) != string(last.JSON) {
+		t.Fatalf("after the stop the store has %s (%v), want %s", doc.JSON, err, last.JSON)
 	}
 }
