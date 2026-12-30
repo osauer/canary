@@ -434,7 +434,7 @@ func (s *Server) edgeProjectionFingerprint(ctx context.Context, scope stateio.Br
 }
 
 func (s *Server) loadEdgePublication(ctx context.Context) (edgePublication, bool, error) {
-	doc, ok, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, edgePublicationStateKind)
+	doc, ok, err := s.coreStore.NewestStateDocument(ctx, stateio.DaemonStateScope, edgePublicationStateKind)
 	if err != nil || !ok {
 		return edgePublication{}, ok, err
 	}

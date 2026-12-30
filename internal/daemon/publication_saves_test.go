@@ -43,9 +43,13 @@ func publicationServer(t *testing.T, now *time.Time) (s *Server, closes map[int6
 			edgeFetchMarketBarsFn: func(context.Context, string, int) ([]ibkrlib.HistoricalBar, error) { return bars(0), nil },
 		},
 	}
+	schema, err := s.latestReportingSchemaFingerprint(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := s.saveEdgeFlexAcquisition(t.Context(), edgeFlexAcquisition{
 		ScopeFingerprint: edgeScopeFingerprint(s.currentBrokerStateScope()), QueryFingerprint: flexstatements.QueryFingerprint("424242"),
-		SchemaBasis: edgeFlexSchemaBasis, LastFullRevalidation: *now,
+		SchemaFingerprint: schema, SchemaBasis: edgeFlexSchemaBasis, LastFullRevalidation: *now,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -120,8 +124,11 @@ func TestScorecardPassThatFindsTheSameIsNotSaved(t *testing.T) {
 		},
 		func() time.Time {
 			result, err := s.handleScorecardRead(t.Context(), &rpc.Request{Params: []byte(`{}`)})
-			if err != nil || len(result.Decisions) == 0 {
-				t.Fatalf("scorecard read: %+v, %v", result, err)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(result.Decisions) == 0 {
+				t.Fatalf("the scorecard read shows no decision: state %s, reason %s", result.State, result.Reason)
 			}
 			return result.AsOf
 		},
@@ -131,5 +138,40 @@ func TestScorecardPassThatFindsTheSameIsNotSaved(t *testing.T) {
 				t.Fatal(err)
 			}
 			return p.Result.AsOf
+		})
+}
+
+// A rebuild on the same statements, closes and protection finds the same
+// review. It does not save it again, and the reader still sees when the
+// protection beside the trades was last read.
+func TestEdgeRebuildThatFindsTheSameIsNotSaved(t *testing.T) {
+	now := time.Date(2026, time.August, 24, 8, 0, 0, 0, time.UTC)
+	s, closes := publicationServer(t, &now)
+	checkPublicationSaves(t, s, &now, edgePublicationStateKind,
+		func() {
+			if err := s.rebuildEdgePublication(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		},
+		func() {
+			closes[1001] = 7 // the broker corrects one contract's closes
+			now = now.Add(18 * time.Hour)
+		},
+		func() time.Time {
+			result, err := s.handleEdgeSnapshot(t.Context(), &rpc.Request{Params: []byte(`{}`)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.Coverage.TradeChanges == 0 {
+				t.Fatalf("the Edge read shows no trade: state %s, reason %s", result.State, result.Reason)
+			}
+			return result.ProtectionAsOf
+		},
+		func(raw []byte) time.Time {
+			var p edgePublication
+			if err := json.Unmarshal(raw, &p); err != nil {
+				t.Fatal(err)
+			}
+			return p.LocalContextAsOf
 		})
 }

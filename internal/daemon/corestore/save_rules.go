@@ -263,10 +263,17 @@ var saveRules = map[string]saveRule{
 	"prepared_proposal_v1":        {everyCall: "it is written once for a reference, and deleted a fixed time after the store's own stamp"},
 	"prepared_leveling_bundle_v1": {everyCall: "each save is a step of its one submission: the revision it moves is what refuses a second one, and it is deleted a fixed time after the store's own stamp"},
 	"earnings_dates.current.v1":   {everyCall: "a proof in it names the revision it was saved as, and each save is one revision"},
-	"edge_publication": {counts: map[string]string{
-		"local_context_as_of":                                     "when the protection beside the trades was read, which the view shows",
+	// The review of past trades, the largest document here, made anew at each
+	// start, reconnect, statement and US close, often from the same evidence. A
+	// reader is shown the times of the last rebuild, saved or not
+	// (NewestStateDocument). What the protection said is a change of its own:
+	// its fingerprint stands beside local_context_as_of. After a crash the times
+	// are up to the wait too old until the first rebuild, which runs at the start.
+	"edge_publication": {every: 12 * time.Hour, times: []string{
+		"local_context_as_of",
+		"updated_at",
+	}, counts: map[string]string{
 		"last_full_revalidation":                                  "when every close was last read again",
-		"updated_at":                                              "saved with a new publication",
 		"windows.*.account.actual_from":                           "the first day the statements cover",
 		"windows.*.account.actual_to":                             "the last day the statements cover",
 		"windows.*.account.requested_from":                        "the first day asked for",
