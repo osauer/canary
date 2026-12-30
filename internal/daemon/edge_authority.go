@@ -206,10 +206,9 @@ func (s *Server) rebuildEdgePublication(ctx context.Context) error {
 		return s.saveEdgePublication(ctx, edgePublication{Version: edgePublicationVersion, ScopeFingerprint: scopeFingerprint, State: rpc.EdgeStateActionRequired, Reason: "flex_query_incomplete", MissingRequirements: append([]string(nil), missing...), EvidenceFingerprint: evidenceFingerprint, LastFullRevalidation: lastFullRevalidation, UpdatedAt: s.edgeNow()})
 	}
 
-	if err := s.degradeChangedEdgePublication(ctx, scopeFingerprint, evidenceFingerprint); err != nil {
-		return err
-	}
-
+	// The review of the older statements stays stored while the closes are read.
+	// A reader compares its fingerprint with the statements' and is told that the
+	// evidence changed (edgeSnapshotResult), so nothing is saved to say so.
 	cache, err := s.loadEdgeBarCache(ctx)
 	if err != nil {
 		return err
@@ -285,21 +284,6 @@ func (s *Server) saveEdgePendingAcquisition(ctx context.Context, scopeFingerprin
 	publication.LastFullRevalidation = acquisition.LastFullRevalidation
 	publication.UpdatedAt = s.edgeNow()
 	return s.saveEdgePublication(ctx, publication)
-}
-
-// degradeChangedEdgePublication marks the prior result degraded before any
-// HMDS work starts. A caller can keep reading the last complete snapshot, but
-// cannot mistake it for one reconciled to the new statement fingerprint.
-func (s *Server) degradeChangedEdgePublication(ctx context.Context, scopeFingerprint, evidenceFingerprint string) error {
-	if previous, ok, readErr := s.loadEdgePublication(ctx); readErr == nil && ok && previous.ScopeFingerprint == scopeFingerprint && previous.EvidenceFingerprint != evidenceFingerprint && len(previous.Windows) > 0 {
-		previous.State = rpc.EdgeStateDegraded
-		previous.Reason = "evidence_changed"
-		previous.UpdatedAt = s.edgeNow()
-		if err := s.saveEdgePublication(ctx, previous); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // reportEdgeOptionReads logs one summary line for the rebuild's option

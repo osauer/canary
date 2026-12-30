@@ -177,6 +177,71 @@ func TestEdgeRebuildThatFindsTheSameIsNotSaved(t *testing.T) {
 		})
 }
 
+// A new statement makes a new review, which is saved once. While its closes are
+// read a reader still gets the review before, and is told that the evidence has
+// changed, as after a stop in the middle.
+func TestEdgeRebuildOnANewStatementIsSavedOnce(t *testing.T) {
+	now := time.Date(2026, time.August, 24, 8, 0, 0, 0, time.UTC)
+	s, closes := publicationServer(t, &now)
+	if err := s.rebuildEdgePublication(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// The stored review is of other statements than those in force.
+	older, ok, err := s.loadEdgePublication(t.Context())
+	if err != nil || !ok || older.State == rpc.EdgeStateDegraded {
+		t.Fatalf("first review: %s/%s ok=%t %v", older.State, older.Reason, ok, err)
+	}
+	older.EvidenceFingerprint = "of the statements before"
+	if err := s.saveEdgePublication(t.Context(), older); err != nil {
+		t.Fatal(err)
+	}
+	revision := func() int64 {
+		t.Helper()
+		rev, _, _, err := s.coreStore.StateDocumentDigest(t.Context(), stateio.DaemonStateScope, edgePublicationStateKind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rev
+	}
+	shown := func() string {
+		t.Helper()
+		result, err := s.handleEdgeSnapshot(t.Context(), &rpc.Request{Params: []byte(`{}`)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.Coverage.TradeChanges == 0 {
+			t.Fatalf("the Edge read shows no trade: state %s, reason %s", result.State, result.Reason)
+		}
+		return result.State + "/" + result.Reason
+	}
+	const changed = rpc.EdgeStateDegraded + "/evidence_changed"
+	before, during := revision(), ""
+	read := s.testSeams.edgeFetchBarsFn
+	s.testSeams.edgeFetchBarsFn = func(ctx context.Context, contract ibkrlib.Contract, lookback int) ([]ibkrlib.HistoricalBar, error) {
+		if during == "" {
+			during = shown()
+		}
+		return read(ctx, contract, lookback)
+	}
+	closes[1001] = 7
+	now = now.Add(19 * time.Hour)
+	if got := shown(); got != changed {
+		t.Fatalf("before the rebuild a reader is shown %s, want %s", got, changed)
+	}
+	if err := s.rebuildEdgePublication(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if during != changed {
+		t.Fatalf("while the closes are read a reader is shown %q, want %s", during, changed)
+	}
+	if got := shown(); got == changed {
+		t.Fatalf("after the rebuild a reader is still shown %s", got)
+	}
+	if saves := revision() - before; saves != 1 {
+		t.Fatalf("one new statement saved the review %d times, want once", saves)
+	}
+}
+
 // The closes one rebuild reads are saved together. A rebuild that takes long
 // saves on the way, and one that a stop ends saves what it has read, without
 // calling the read it broke off a failure.
