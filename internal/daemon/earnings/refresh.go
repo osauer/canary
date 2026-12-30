@@ -113,7 +113,18 @@ func earningsProviderDue(provider string, state ProviderState, now time.Time) bo
 	if state.LastAttempt.NextAttempt == nil {
 		return true
 	}
-	return !now.Before(*state.LastAttempt.NextAttempt)
+	next := *state.LastAttempt.NextAttempt
+	// Older builds stored a day's wait after a WSH answer.
+	if at := state.LastAttempt.CompletedAt.Add(wshAnswerRetry); wshAnswered(provider, state.LastAttempt.Status) && at.Before(next) {
+		next = at
+	}
+	return !now.Before(next)
+}
+
+// wshAnswered reports a WSH answer that is asked for again after
+// wshAnswerRetry: a date, or the verdict that none is published.
+func wshAnswered(provider, status string) bool {
+	return provider == WSHProvider && (status == rpc.EarningsStatusDate || status == rpc.EarningsStatusNoDatePublished)
 }
 
 func canonicalEarningsIdentitySecType(secType string) string {
@@ -410,6 +421,9 @@ func normalizeEarningsAttempt(provider, symbol string, result ProviderFetchResul
 		attempt.LastFailure = &failure
 	}
 	next := earningsNextAttempt(status, attempt.LastFailure, completedAt, previous)
+	if wshAnswered(provider, status) {
+		next = completedAt.Add(wshAnswerRetry)
+	}
 	attempt.NextAttempt = &next
 	return attempt
 }

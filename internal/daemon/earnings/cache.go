@@ -42,8 +42,12 @@ const (
 	earningsNasdaqParserContractFirstExact = 2
 	NasdaqParserContract                   = 5
 	FreshWindow                            = 24 * time.Hour
-	earningsTTL                            = 45 * 24 * time.Hour
-	fetchTimeout                           = 8 * time.Second
+	// wshAnswerRetry is the wait after a WSH answer, half of FreshWindow: a
+	// date is asked for again well before it turns stale, and a next date that
+	// was not published yet is found the same day.
+	wshAnswerRetry = FreshWindow / 2
+	earningsTTL    = 45 * 24 * time.Hour
+	fetchTimeout   = 8 * time.Second
 	// A source that refuses every request is asked half as often after each
 	// refusal, up to a cap; its first answer returns to the daily cadence.
 	// Without it, when Nasdaq's edge refused every request, the daemon asked

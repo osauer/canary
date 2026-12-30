@@ -221,7 +221,10 @@ func resolveLiveEarningsProviders(providers map[string]ProviderState, now time.T
 		if !ok {
 			return Resolution{Status: rpc.EarningsStatusConflictingSources, Reason: ReasonConflicting}
 		}
-		return Resolution{Status: rpc.EarningsStatusDate, Reason: earningsReasonRetainedLastGood, Entry: &chosen, Stale: true}
+		// The oldest observation decides. One unanswered request does not age a
+		// date that was read within the day.
+		stale := now.Before(chosen.ObservedAt) || now.Sub(chosen.ObservedAt) > FreshWindow
+		return Resolution{Status: rpc.EarningsStatusDate, Reason: earningsReasonRetainedLastGood, Entry: &chosen, Stale: stale}
 	}
 	return resolutionWithoutDate(statuses)
 }

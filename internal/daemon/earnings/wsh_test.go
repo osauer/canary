@@ -270,3 +270,76 @@ func TestEachWSHAnswerLogsItsCountsAndNoContent(t *testing.T) {
 		t.Error("a request without an answer logged an answer")
 	})
 }
+
+// WSH is asked twice a day. A date holds for a day, so one unanswered request
+// in between costs nothing: the date stays current until it is a day old. An
+// older build stored a day's wait after an answer; that wait is cut short too.
+func TestWSHIsAskedTwiceADayAndADateHoldsForADay(t *testing.T) {
+	start := time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC)
+	date := ProviderFetchResult{Status: rpc.EarningsStatusDate, Entry: Entry{Date: "2027-02-04", TimeOfDay: "amc"}}
+	none := ProviderFetchResult{Status: rpc.EarningsStatusNoDatePublished}
+	setup := func(t *testing.T, answer *ProviderFetchResult) (*Cache, *time.Time, *int) {
+		var refuse atomic.Bool
+		var nasdaq atomic.Int32
+		refuse.Store(true)
+		cache := newStoredCache(t, nil, nil)
+		cache.fetchURL = refusingEarningsServer(t, &refuse, &nasdaq).URL + "/%s"
+		now, asked := start, 0
+		cache.clock = func() time.Time { return now }
+		if err := cache.SetSecondaryProvider(WSHProvider, func(context.Context, string) (ProviderFetchResult, error) {
+			asked++
+			return *answer, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		cache.RefreshTarget(t.Context(), RefreshTarget{Symbol: "SYNTH"})
+		if asked != 1 {
+			t.Fatalf("first refresh asked WSH %d times", asked)
+		}
+		return cache, &now, &asked
+	}
+
+	for name, first := range map[string]ProviderFetchResult{"date": date, "no date": none} {
+		for stored, wait := range map[string]time.Duration{"this build": 0, "a day's stored wait": FreshWindow} {
+			t.Run(name+"/"+stored, func(t *testing.T) {
+				cache, now, asked := setup(t, &first)
+				if wait > 0 {
+					state := cache.symbols["SYNTH"].Providers[WSHProvider]
+					state.LastAttempt.NextAttempt = new(start.Add(wait))
+					cache.symbols["SYNTH"].Providers[WSHProvider] = state
+				}
+				*now = start.Add(12*time.Hour - time.Minute)
+				cache.RefreshTarget(t.Context(), RefreshTarget{Symbol: "SYNTH"})
+				if *asked != 1 {
+					t.Fatalf("asked %d times before 12 hours, want 1", *asked)
+				}
+				*now = start.Add(12 * time.Hour)
+				cache.RefreshTarget(t.Context(), RefreshTarget{Symbol: "SYNTH"})
+				if *asked != 2 {
+					t.Fatalf("asked %d times at 12 hours, want 2", *asked)
+				}
+			})
+		}
+	}
+
+	t.Run("one unanswered request", func(t *testing.T) {
+		answer := date
+		cache, now, asked := setup(t, &answer)
+		answer = TransportFailureResult(rpc.SourceFailureTimeout, rpc.SourceFailureStageWSHEvent, true, start)
+		*now = start.Add(12 * time.Hour)
+		cache.RefreshTarget(t.Context(), RefreshTarget{Symbol: "SYNTH"})
+		if *asked != 2 {
+			t.Fatalf("asked %d times, want 2", *asked)
+		}
+		for _, tc := range []struct {
+			age   time.Duration
+			stale bool
+		}{{12 * time.Hour, false}, {FreshWindow, false}, {FreshWindow + time.Minute, true}} {
+			*now = start.Add(tc.age)
+			view, ok := cache.ResolutionForIdentity("SYNTH", 0, "")
+			if !ok || view.Status != rpc.EarningsStatusDate || view.Entry.Date != "2027-02-04" || view.Stale != tc.stale {
+				t.Errorf("%s after the answer: %+v, want the date with stale=%t", tc.age, view, tc.stale)
+			}
+		}
+	})
+}
