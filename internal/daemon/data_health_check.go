@@ -28,6 +28,7 @@ func (s *Server) startDataHealthChecks(ctx context.Context) {
 		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()
 		var lastQuoteProbeAt time.Time
+		feesUnsaved := false
 		for {
 			manual := false
 			select {
@@ -61,6 +62,13 @@ func (s *Server) startDataHealthChecks(ctx context.Context) {
 			persistCtx, persistCancel := context.WithTimeout(ctx, 2*time.Second)
 			state.PersistHistory(persistCtx, s.coreStore, s.orderNow)
 			persistCancel()
+			feesCtx, feesCancel := context.WithTimeout(ctx, 10*time.Second)
+			err := s.marketCaches.marketEvents.SaveBorrowFeesAfterClose(feesCtx)
+			if err != nil && !feesUnsaved && ctx.Err() == nil {
+				s.warnf("borrow fees: the session's last file is not saved yet; trying again every half minute: %v", err)
+			}
+			feesUnsaved = err != nil
+			feesCancel()
 			if !skipQuoteProbe {
 				state.SetCheck(result)
 			}

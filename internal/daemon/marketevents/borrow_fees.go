@@ -48,12 +48,7 @@ func (c *Cache) BorrowFees(ctx context.Context) (BorrowFeeEntry, rpc.SourceHealt
 		// Off for this broker, not stale: there is nothing to retry.
 		return BorrowFeeEntry{}, sourceHealth("borrow_fee", rpc.SourceStatusNotApplicable, time.Time{}, c.now().UTC(), borrowFeeMaxAge, "none", []string{"IBKR only"}), nil
 	}
-	c.mu.Lock()
-	if c.borrowFeesRefreshGate == nil {
-		c.borrowFeesRefreshGate = make(chan struct{}, 1)
-	}
-	gate := c.borrowFeesRefreshGate
-	c.mu.Unlock()
+	gate := c.borrowFeesGate()
 	select {
 	case gate <- struct{}{}:
 	case <-ctx.Done():
@@ -69,14 +64,7 @@ func (c *Cache) BorrowFees(ctx context.Context) (BorrowFeeEntry, rpc.SourceHealt
 	cached := cloneBorrowFeeEntry(c.borrowFees)
 	lastAttempt := cloneBorrowFeeAttempt(c.borrowFeesLastAttempt)
 	if due, nextOpen := borrowFeeSourceDue(now); !due {
-		held := c.borrowFeesHeld
 		c.mu.Unlock()
-		if held {
-			// The session's last file goes to the disk now, or a crash before
-			// the next open would leave an older one to serve until then. A
-			// save that fails changes no answer: the next call tries again.
-			_ = c.persistBorrowFeeState(ctx, time.Time{}, cached, *lastAttempt)
-		}
 		return borrowFeesNotDue(cached, lastAttempt, now, nextOpen)
 	}
 	if borrowFeeEntryFresh(cached, now) {
@@ -140,6 +128,46 @@ func (c *Cache) BorrowFees(ctx context.Context) (BorrowFeeEntry, rpc.SourceHealt
 		health.NextAttempt = &next
 	}
 	return entry, health, nil
+}
+
+func (c *Cache) borrowFeesGate() chan struct{} {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.borrowFeesRefreshGate == nil {
+		c.borrowFeesRefreshGate = make(chan struct{}, 1)
+	}
+	return c.borrowFeesRefreshGate
+}
+
+// SaveBorrowFeesAfterClose writes the session's last file once the session is
+// over, or a crash before the next open would leave an older one to serve until
+// then. The daemon calls it by its own clock, whether or not anyone reads the
+// fees. It does nothing in the session, while a refresh runs, or when the store
+// has the newest fees; after a failed save the next call tries again.
+func (c *Cache) SaveBorrowFeesAfterClose(ctx context.Context) error {
+	if c == nil {
+		return nil
+	}
+	gate := c.borrowFeesGate()
+	select {
+	case gate <- struct{}{}:
+	default:
+		return nil
+	}
+	defer func() { <-gate }()
+	c.mu.Lock()
+	held := c.borrowFeesHeld
+	c.mu.Unlock()
+	if !held {
+		return nil
+	}
+	if due, _ := borrowFeeSourceDue(c.now().UTC()); due {
+		return nil
+	}
+	c.mu.Lock()
+	cached, attempt := cloneBorrowFeeEntry(c.borrowFees), cloneBorrowFeeAttempt(c.borrowFeesLastAttempt)
+	c.mu.Unlock()
+	return c.persistBorrowFeeState(ctx, time.Time{}, cached, *attempt)
 }
 
 // borrowFeeDeliveredHealth is the health of a file IBKR delivered, by the

@@ -25,9 +25,9 @@ var saveRules = map[string]saveRule{
 	// new file every quarter hour of the US session, and the next one replaces
 	// it, so the file and the rates wait as whole parts. A first failure,
 	// another failure and the first success after one are changes. The fees are
-	// read from memory; the disk is read at a start only. The first read after
-	// the close writes the session's last file, and the next session ends
-	// before the wait of a day does.
+	// read from memory; the disk is read at a start only. The daemon's clock
+	// writes the session's last file within a minute or so of the close, and the
+	// next session ends before the wait of a day does.
 	//
 	// After a crash the fees read as of the last save until the next download.
 	// A start in the session downloads at once, unless the last save is a

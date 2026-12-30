@@ -156,6 +156,14 @@ func (d *feeDays) start() {
 	}
 }
 
+// clock is the daemon's own call, which needs no reader of the fees.
+func (d *feeDays) clock() {
+	d.t.Helper()
+	if err := d.cache.SaveBorrowFeesAfterClose(d.t.Context()); err != nil {
+		d.t.Fatal(err)
+	}
+}
+
 func (d *feeDays) published() time.Time { return time.Now().UTC().Truncate(15 * time.Minute) }
 
 // serves reads the fees and their dates, and both must be of the file of want.
@@ -180,6 +188,7 @@ func (d *feeDays) session() (last time.Time) {
 		before := d.downloads
 		last = d.published()
 		d.serves(last)
+		d.clock()
 		if d.downloads != before+1 {
 			d.t.Fatalf("at %v: %d downloads, want one", time.Now().UTC(), d.downloads-before)
 		}
@@ -213,13 +222,15 @@ func (d *feeDays) wantStored(revision int64, file time.Time) {
 func TestBorrowFeesAreStoredOnceAfterTheClose(t *testing.T) {
 	inFeeDays(t, func(d *feeDays) {
 		first := d.published()
+		d.clock()
 		last := d.session()
 		d.wantStored(1, first)
-		d.serves(last)
+		d.clock()
 		d.wantStored(2, last)
 		for _, wait := range []time.Duration{time.Second, time.Hour, 16 * time.Hour} {
 			time.Sleep(wait)
 			d.serves(last)
+			d.clock()
 			d.wantStored(2, last)
 		}
 
@@ -227,7 +238,7 @@ func TestBorrowFeesAreStoredOnceAfterTheClose(t *testing.T) {
 		d.sleepTo(time.Date(2026, 6, 9, 13, 30, 1, 0, time.UTC))
 		tuesday := d.session()
 		d.wantStored(2, last)
-		d.serves(tuesday)
+		d.clock()
 		d.wantStored(3, tuesday)
 	})
 }
@@ -236,7 +247,7 @@ func TestBorrowFeesAfterACrash(t *testing.T) {
 	t.Run("after the close", func(t *testing.T) {
 		inFeeDays(t, func(d *feeDays) {
 			last := d.session()
-			d.serves(last)
+			d.clock()
 			d.start()
 			before := d.downloads
 			if health := d.serves(last); health.Status != rpc.SourceStatusOK || d.downloads != before {
@@ -262,7 +273,7 @@ func TestBorrowFeesAfterACrash(t *testing.T) {
 	t.Run("in the session and a start after the close", func(t *testing.T) {
 		inFeeDays(t, func(d *feeDays) {
 			monday := d.session()
-			d.serves(monday)
+			d.clock()
 			d.sleepTo(time.Date(2026, 6, 9, 13, 30, 1, 0, time.UTC))
 			d.session()
 			d.start()
@@ -283,6 +294,7 @@ func TestBorrowFeesAfterAnOrderlyStop(t *testing.T) {
 		// The stop left nothing to write after the close.
 		d.start()
 		d.serves(last)
+		d.clock()
 		d.wantStored(2, last)
 	})
 }
@@ -300,6 +312,7 @@ func TestTheFirstBorrowFeeFailureIsStoredWithTheNewestFile(t *testing.T) {
 		// That write left nothing held, so the close has nothing to write.
 		d.sleepTo(time.Date(2026, 6, 8, 20, 0, 1, 0, time.UTC))
 		d.serves(newest)
+		d.clock()
 		d.wantStored(2, newest)
 	})
 }
@@ -313,11 +326,14 @@ func TestAFailedSaveAfterTheCloseIsTriedAgain(t *testing.T) {
 			d.t.Fatal(err)
 		}
 		d.cache.authority = closed
+		if err := d.cache.SaveBorrowFeesAfterClose(d.t.Context()); err == nil {
+			d.t.Fatal("a save on a closed store reported no error")
+		}
 		if health := d.serves(last); health.Status != rpc.SourceStatusOK || health.RefreshState != rpc.SourceRefreshNotDue || health.LastFailure != nil {
 			d.t.Fatalf("the failed save shows in %+v", health)
 		}
 		d.cache.authority = d.store
-		d.serves(last)
+		d.clock()
 		d.wantStored(2, last)
 	})
 }
