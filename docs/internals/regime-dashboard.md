@@ -1,6 +1,6 @@
 # Regime dashboard contract
 
-Updated: 2026-12-20 10:33 CET
+Updated: 2026-12-30 09:19 CET
 
 The daemon's Regime engine reads broad-market stress as one of seven stages:
 `quiet`, `early_warning`, `confirmed_stress`, `panic`, `stabilization`,
@@ -23,6 +23,10 @@ the threshold set used. The envelope adds `lifecycle`, `source_health` per
 cluster and a semantic `fingerprint`. Missing, stale and degraded data stays
 visible: a quiet reading with a critical input missing is not a confirmed
 calm.
+
+`--profiles` adds the gamma curves. After a restart they can be missing until
+the next refresh; `profiles_unavailable` then says why. No figure or band is
+read from them.
 
 ## Rows, sources and bands
 
