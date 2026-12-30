@@ -18,7 +18,7 @@ import (
 )
 
 // A refresh that moves only clocks and re-measured figures is served but not
-// saved again within five minutes; a restart then shows the proposals as they
+// saved again within the idle interval; a restart then shows the proposals as they
 // were last saved. A changed row is saved at once.
 func TestProposalRefreshWithUnchangedRowsIsNotSavedAgain(t *testing.T) {
 	s := phase1MandateEpisodeServer(t)
@@ -76,19 +76,20 @@ func TestProposalRefreshWithUnchangedRowsIsNotSavedAgain(t *testing.T) {
 	if got := revision(); got != saved+1 {
 		t.Fatalf("a changed row was not saved: stored revision %d, want %d", got, saved+1)
 	}
-	// The re-measured figures are not lost for good: five minutes after the
-	// last save the next refresh stores them.
-	if err := e.installSnapshot(snapshot(at.Add(8*time.Minute), "row-2", 899), false); err != nil {
+	// The re-measured figures are not lost for good: once the interval has
+	// passed since the last save the next refresh stores them.
+	last := at.Add(4 * time.Minute)
+	if err := e.installSnapshot(snapshot(last.Add(59*time.Minute), "row-2", 899), false); err != nil {
 		t.Fatal(err)
 	}
 	if got := revision(); got != saved+1 {
-		t.Fatalf("four minutes after a save the same rows were saved again (revision %d)", got)
+		t.Fatalf("59 minutes after a save the same rows were saved again (revision %d)", got)
 	}
-	if err := e.installSnapshot(snapshot(at.Add(9*time.Minute), "row-2", 898), false); err != nil {
+	if err := e.installSnapshot(snapshot(last.Add(proposallog.ProposalsIdlePersistInterval), "row-2", 898), false); err != nil {
 		t.Fatal(err)
 	}
 	if got := revision(); got != saved+2 {
-		t.Fatalf("five minutes after a save the figures were not stored: revision %d, want %d", got, saved+2)
+		t.Fatalf("an interval after a save the figures were not stored: revision %d, want %d", got, saved+2)
 	}
 }
 

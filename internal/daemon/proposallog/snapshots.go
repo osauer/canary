@@ -39,8 +39,10 @@ func EmptyOpportunities(now time.Time) rpc.OpportunitySnapshot {
 // ProposalsIdlePersistInterval bounds how far the stored proposals may lag the
 // served ones. What ProposalsDigest covers is saved at once; a refresh that
 // moved only clocks, marks and re-measured figures is saved on this slower
-// pace, so a restart shows such figures at most one interval old.
-const ProposalsIdlePersistInterval = 5 * time.Minute
+// pace. A start after a crash therefore shows such figures up to one interval
+// older than the crash, under their own time and marked as loaded, until the
+// first refresh. Nothing is previewed, sent or repriced on a loaded snapshot.
+const ProposalsIdlePersistInterval = time.Hour
 
 // ProposalsDigest identifies what must be stored the moment it changes: what
 // the first refresh after a restart carries forward from the stored copy, and

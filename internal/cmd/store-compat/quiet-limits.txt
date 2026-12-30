@@ -25,7 +25,7 @@
 
 1 broker-acknowledged (event)            # the unchanged answer about the waiting order, once in five minutes
 1 status-updated (event)                 # the second half of the same answer
-1 trade_proposals_current                # figures and clocks of unchanged proposals, once in five minutes
+1 trade_proposals_current                # figures and clocks of unchanged proposals, once an hour, so 0 or 1
 1 opportunities_current                  # the first refresh after the close: the account value and the order cap follow the last price
 1 risk_capital                           # an unchanged account reading, once in five minutes, so 0 or 1 in this stretch; varies
 report alert_episode_registry            # moved evidence, clocks and counters of standing alerts, once an hour; not measured since the wait grew
