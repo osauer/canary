@@ -25,18 +25,21 @@ you explicitly authorise.
 
 ## Install
 
-Requires IB Gateway 10.37 or newer, or TWS, with API socket access enabled; an
-IBKR Pro account (paper or live); and macOS, Linux, or Windows via WSL.
+Requires IB Gateway 10.37 or newer, or Trader Workstation (TWS), with
+[API socket access enabled](docs/start/install.md#before-you-start); an IBKR Pro
+account (paper or live); and macOS, Linux, or Windows via WSL.
 
 **Claude Desktop.** On macOS, install the [command line](#command-line) and run
 `canary setup claude-desktop`, then quit Claude with Command-Q and reopen it.
 Claude then starts the Canary you installed and follows its updates.
 
-Without a terminal, or on Linux, download
+Without a terminal, or on Linux (where Claude Desktop is in beta, for Ubuntu and
+Debian), download
 [`canary.mcpb`](https://github.com/osauer/canary/releases/latest/download/canary.mcpb),
 open it with Claude Desktop, then quit and reopen Claude. This extension
 contains its own copy of Canary and does not update itself: to update, download
-the file again, install it the same way and reopen Claude.
+the file again, install it the same way and reopen Claude. It does not run in
+Claude Desktop on Windows.
 
 **Cursor, Zed and other stdio MCP hosts.** With Node 20 or newer,
 [`@osauer/canary-mcp`](https://www.npmjs.com/package/@osauer/canary-mcp)
@@ -62,7 +65,7 @@ set, or point an MCP host directly at `/ABSOLUTE/PATH/TO/canary` with
 
 ```sh
 brew install osauer/tap/canary
-# or without Homebrew (verifies the PGP-signed release archive):
+# or without Homebrew (needs gpg to verify the PGP-signed release):
 curl -fsSLO https://raw.githubusercontent.com/osauer/canary/main/install.sh
 less install.sh && sh install.sh
 
@@ -77,7 +80,7 @@ manual signature checks.
 
 **First questions to ask Claude or Cursor:**
 - *"Group my IBKR option positions by underlying, check net exposure against my risk limits, and flag any missing or stale market data."*
-- *"What changed since yesterday's brief, and how do my live positions reconcile with my latest IBKR Flex statement?"*
+- *"What changed since yesterday's brief, and how do my live positions reconcile with my latest IBKR Flex statement?"* (needs [broker reporting](docs/start/reporting.md) set up first)
 
 If Canary is useful on your desk, starring [osauer/canary](https://github.com/osauer/canary) helps other IBKR developers find it.
 
@@ -123,7 +126,7 @@ Canary comes in two builds. The standard binary reads, and has no compiled
 path that sends an order to the market. It can stage a limit order for a
 stock, an ETF or a single option contract in TWS, where the order waits until
 you press Transmit. The installer, the updater, the `npx` launcher and the
-MCP Bundle never install the trading binary.
+Claude Desktop extension never install the trading binary.
 
 The trading binary is a separate download. It sends an order you confirmed.
 It sends an order without a per-order confirmation only under an authority you set up

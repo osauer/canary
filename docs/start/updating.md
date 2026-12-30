@@ -1,6 +1,6 @@
 # Updating
 
-Updated: 2026-12-30 08:29 CET
+Updated: 2026-12-30 08:56 CET
 
 After this page you can move Canary to a new release and make the running
 processes use it. A replaced binary does not change a process that is already
@@ -134,15 +134,19 @@ canary restart --json           # result for scripts, with gateway health
 
 ## Updating Claude Desktop MCPB installs
 
-A bundle installed in Claude Desktop carries its own binary, which
-`canary update` does not touch. Download the latest bundle and reinstall it:
+If you connected Claude Desktop with `canary setup claude-desktop`, it runs the
+Canary you installed: after `canary update`, quit Claude Desktop completely and
+reopen it. The rest of this section is for the extension, `canary.mcpb`.
+
+The extension carries its own binary, which `canary update` does not touch.
+Download the latest `canary.mcpb` and install it again:
 
 <https://github.com/osauer/canary/releases/latest/download/canary.mcpb>
 
 Quit Claude Desktop completely and reopen it. Then ask for `canary_status`
-and compare `mcp_client.version` with `daemon_version`. When the bundle is
+and compare `mcp_client.version` with `daemon_version`. When the extension is
 older than the daemon, the answer also carries `mcp_client.update_notice`,
-which says so and links the download. It cannot tell when the bundle started
+which says so and links the download. It cannot tell when the extension started
 the daemon itself, because both are then the same version. If
 `mcp_client.activation_required` is true, run the `mcp_client.restart_command`
 it gives in your terminal and check again. The host never restarts the daemon

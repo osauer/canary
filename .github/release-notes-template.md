@@ -14,7 +14,7 @@ For the standard CLI and local MCP server, which send no orders:
 curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh
 ~~~
 
-For Claude Desktop on macOS, install the command line above and run `canary setup claude-desktop`, then quit Claude with Command-Q and reopen it. Without a terminal, or on Linux, download `canary.mcpb` from the assets below, open it with Claude Desktop, then quit and reopen Claude. This extension contains its own copy of Canary and does not update itself.
+For Claude Desktop on macOS, install the command line above and run `canary setup claude-desktop`, then quit Claude with Command-Q and reopen it. Without a terminal, or on Linux (where Claude Desktop is in beta, for Ubuntu and Debian), download `canary.mcpb` from the assets below, open it with Claude Desktop, then quit and reopen Claude. This extension contains its own copy of Canary and does not update itself. It does not run in Claude Desktop on Windows.
 
 For order submission, choose a `canary-trading-__VERSION__-*` archive and follow the [trading guide](https://github.com/osauer/canary/blob/__VERSION__/docs/operate/orders.md) and [security guidance](https://github.com/osauer/canary/blob/__VERSION__/SECURITY.md).
 

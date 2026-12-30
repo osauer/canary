@@ -1,6 +1,6 @@
 # Canary — Interactive Brokers (IBKR) MCP Server, Risk-Desk CLI & Go TWS API
 
-Updated: 2026-12-30 08:41 CET. Current release: v5.1.2.
+Updated: 2026-12-30 08:56 CET. Current release: v5.1.2.
 
 ## 1. What it does
 
@@ -15,8 +15,8 @@ Local Go daemon, stdio MCP server (`canary mcp`), JSON CLI (`canary`), paired ap
 ## 2. How to install it
 
 - **Claude Desktop on macOS:** install the command line (below) and run `canary setup claude-desktop`, then quit Claude with Command-Q and reopen it. Claude then starts the Canary you installed and follows its updates.
-- **Claude Desktop without a terminal, or on Linux:** download `https://github.com/osauer/canary/releases/latest/download/canary.mcpb`, open it with Claude Desktop, then quit and reopen Claude. This extension contains its own copy of Canary and does not update itself: to update, download the file again, install it the same way and reopen Claude.
-- **CLI and stdio MCP binary (macOS & Linux, `arm64` / `amd64`, signed checksum verification, or Homebrew):**
+- **Claude Desktop without a terminal, or on Linux (where it is in beta, for Ubuntu and Debian):** download `https://github.com/osauer/canary/releases/latest/download/canary.mcpb`, open it with Claude Desktop, then quit and reopen Claude. This extension contains its own copy of Canary and does not update itself: to update, download the file again, install it the same way and reopen Claude. It does not run in Claude Desktop on Windows.
+- **CLI and stdio MCP binary (macOS & Linux, `arm64` / `amd64`, signed checksum verification, which needs `gpg`, or Homebrew):**
   ```sh
   curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh
   # or: brew install osauer/tap/canary
@@ -44,7 +44,7 @@ Local Go daemon, stdio MCP server (`canary mcp`), JSON CLI (`canary`), paired ap
 ## 3. What it can and cannot do
 
 - **Default build and MCP boundary:** standard downloads (`install.sh`, Homebrew, `@osauer/canary-mcp`, plain release tarballs and `canary.mcpb`) have **no compiled path that sends an order to the market**. In every build, `canary mcp` exposes **no tools to place, modify, cancel or exercise broker orders**. `canary_staging_order` stages one limit day order for a stock, an ETF or a single option contract (a call or a put) in TWS as an untransmitted line that does nothing until the user presses Transmit there (TWS only, not IB Gateway; capped in the risk policy); `canary_staging` reports staging and switches it on or off; `canary_reporting_setup` only opens the local `127.0.0.1` Flex setup page. Every other MCP tool is read-only.
-- **Opt-in gated trading build (`canary-trading`):** order execution requires downloading the separate `canary-trading` binary and acts only through the gated CLI or paired app. Every order is pinned to one account, client ID and mode, consumes a draft-specific preview token, is journaled with its origin before send, and passes the risk policy's order limits, mandate gate and freeze. Pre-authorised policy lists ship empty and unarmed; shrinking or cancelling Canary's own protective stop when held shares drop below the stop is the only automatic broker write.
+- **Opt-in gated trading build (`canary-trading`):** order execution requires downloading the separate `canary-trading` binary and acts only through the gated CLI or paired app. Every order is pinned to one account, client ID and mode, consumes a draft-specific preview token, is journaled with its origin before send, and passes the risk policy's order limits, mandate gate and freeze. Pre-authorised policy lists ship empty and unarmed; shrinking or cancelling Canary's own protective stop when held shares drop below the stop is the only broker write that needs no such authority and no confirmation.
 - **Evidence honesty:** requires an IBKR Pro account with TWS API socket access (IBKR Lite has no TWS API) and follows the account's market-data subscriptions. Every figure carries its source and age; stale, delayed or missing values are labelled explicitly and never filled in with zero.
 
 ## 4. Where the reference is

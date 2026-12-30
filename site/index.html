@@ -206,7 +206,7 @@
         <h1 id="hero-title"><span class="hero-name">Canary</span> <span class="lead">Interactive Brokers (IBKR) MCP server, risk-desk CLI and Go TWS client.</span></h1>
         <p class="sub">Canary connects to your IBKR account on your own machine, reads your book and the market, checks your risk rules every minute and drafts the protection they call for. Claude, your scripts and the paired phone app all read the same figures.</p>
         <p class="sub why-not">IBKR’s own MCP connector gives an assistant your account data and can draft orders; in its separate Autonomous Trading mode, for eligible accounts, the assistant trades by itself with cash you set aside. Canary checks every position against your risk rules, marks each figure with its source and age, and lets the assistant stage a simple order in TWS that only you can send. <a href="docs/start/comparison.html">Compare the two</a>.</p>
-        <p class="sub">For Claude Desktop on macOS, <a href="#install">install the command line</a> and run <code>canary setup claude-desktop</code>. Without a terminal, or on Linux, download the extension below.</p>
+        <p class="sub why-not">On a Mac, <a href="#install">install</a>, then run <code>canary setup claude-desktop</code>, or:</p>
         <div class="hero-actions">
           <a class="button" href="https://github.com/osauer/canary/releases/latest/download/canary.mcpb">Download for Claude Desktop (<code>.mcpb</code>)</a>
           <a class="text-link" href="#install"><code>npx</code> &amp; CLI install<span class="arrow" aria-hidden="true">→</span></a>
@@ -224,7 +224,7 @@
         <p class="kicker">For Claude Desktop</p>
         <h2 id="aud-claude-title">Ask Claude about your IBKR account.</h2>
         <p>On macOS, <a href="#install">install the command line</a> and run <code>canary setup claude-desktop</code>, then quit Claude with Command-Q and reopen it. Claude then starts the Canary you installed and follows its updates.</p>
-        <p>Without a terminal, or on Linux, download <code>canary.mcpb</code>, open it with Claude Desktop, then quit and reopen Claude. This extension contains its own copy of Canary and does not update itself.</p>
+        <p>Without a terminal, or on Linux (where Claude Desktop is in beta, for Ubuntu and Debian), download <code>canary.mcpb</code>, open it with Claude Desktop, then quit and reopen Claude. This extension contains its own copy of Canary and does not update itself. It does not run in Claude Desktop on Windows.</p>
         <p>Then ask how your holdings did today, which risk rules need attention or what the market is doing. Claude can read your account and stage a simple order in TWS for you to send. It cannot send, change or cancel an order.</p>
         <p class="needs">Needs an IBKR Pro account, and IB Gateway or TWS (Interactive Brokers’ desktop software) running on the same machine with its API turned on.</p>
         <div class="audience-actions">
@@ -314,7 +314,7 @@
 # mcpServers entry:
 { "canary": { "command": "npx", "args": ["-y", "@osauer/canary-mcp"] } }
 
-# Command line (Homebrew or PGP-signed release installer)
+# Command line (Homebrew, or the PGP-signed installer, which needs gpg)
 brew install osauer/tap/canary
 # or: curl -fsSLO https://raw.githubusercontent.com/osauer/canary/main/install.sh
 #     less install.sh &amp;&amp; sh install.sh

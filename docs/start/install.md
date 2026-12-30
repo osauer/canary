@@ -1,13 +1,13 @@
 # Install and first run
 
-Updated: 2026-12-30 08:29 CET
+Updated: 2026-12-30 08:56 CET
 
 After this page Canary is installed, connected to your own IB Gateway or TWS session, and you can read `canary status`. `canary` is one binary: the terminal CLI, a local MCP server for AI assistants, and the background daemon that holds the broker connection. Nothing is hosted.
 
 ## Before you start
 
 - **IB Gateway 10.37 or newer, or TWS, running and logged in.** Paper and live both work.
-- **API socket access enabled** in that app, under Global Configuration → API → Settings. Without it the port accepts a connection and never answers.
+- **API socket access enabled** in that app, under Global Configuration → API → Settings. In TWS the setting is called `Enable ActiveX and Socket Clients`. Without it the port accepts a connection and never answers.
 - **An IBKR Pro account.** IBKR Lite has no TWS API access. The IBKR entity that holds the account does not matter; [Hong Kong and Singapore accounts](ibkr-hong-kong-singapore.md) covers base currency and exchange calendars.
 - **macOS or Linux, on arm64 or amd64.** There is no Windows build; on Windows, install inside WSL as on Linux.
 - **The same machine as the gateway.** Canary looks for the gateway on this machine only. For a gateway elsewhere, set `[gateway].host` in `~/.config/ibkr/config.toml`.
@@ -18,7 +18,7 @@ After this page Canary is installed, connected to your own IB Gateway or TWS ses
 | --- | --- | --- |
 | Shell installer | `curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh \| sh` | You want one GPG-verified binary in `~/.local/bin` for the terminal and every MCP host. |
 | Homebrew | `brew install osauer/tap/canary` | You manage macOS or Linux CLI binaries with Homebrew. Installs the standard binary (never `canary-trading`), verified by SHA-256. |
-| Claude Desktop extension | Open [`canary.mcpb`](https://github.com/osauer/canary/releases/latest/download/canary.mcpb) with Claude Desktop | You use only Claude Desktop and no terminal. It contains its own copy of Canary and does not update itself; see [how to update it](hosts.md#without-a-terminal). |
+| Claude Desktop extension | Open [`canary.mcpb`](https://github.com/osauer/canary/releases/latest/download/canary.mcpb) with Claude Desktop | You use only Claude Desktop and no terminal, or Claude Desktop on Linux (beta). It contains its own copy of Canary and does not update itself; see [how to update it](hosts.md#without-a-terminal). |
 | npx (MCP hosts) | `npx -y @osauer/canary-mcp` | You configure a stdio MCP host directly with Node 20 or newer. Downloads, Ed25519-verifies and caches the standard binary (never `canary-trading`) on macOS, Linux and WSL. |
 | Release tarball | Download `canary-vX.Y.Z-<os>-<arch>.tar.gz` from the [latest release](https://github.com/osauer/canary/releases/latest) and verify it against `SHA256SUMS` | You verify downloads by hand. |
 | Go source build | `go install github.com/osauer/canary/v5/cmd/canary@latest` | You want the CLI built from source. It is unsigned and cannot send orders. |
@@ -38,6 +38,8 @@ sh install.sh
 `canary --help` shows the commands your installed version has.
 
 ## Check it worked: `canary status`
+
+The Claude Desktop extension does not install the `canary` command. With it, ask Claude for Canary's status instead.
 
 ```sh
 canary status

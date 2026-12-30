@@ -75,9 +75,10 @@ func runSetup(args []string) int {
 }
 
 // claudeDesktopConfigPath returns the platform-specific path to
-// claude_desktop_config.json. macOS is the only supported target — Claude
-// Desktop ships for macOS and Windows; we don't support Windows (the
-// daemon uses Unix-only primitives), and there's no official Linux build.
+// claude_desktop_config.json. macOS is the only supported target. Claude
+// Desktop also ships for Windows, where Canary does not run (the daemon uses
+// Unix-only primitives), and as a beta for Ubuntu and Debian, which this
+// command does not write a config for.
 func claudeDesktopConfigPath() (string, error) {
 	switch runtime.GOOS {
 	case "darwin":

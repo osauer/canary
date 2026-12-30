@@ -1,6 +1,6 @@
 # Connect an MCP host
 
-Updated: 2026-12-30 08:29 CET
+Updated: 2026-12-30 08:56 CET
 
 After this page your AI assistant can call Canary's tools.
 [Install Canary](install.md) first, unless you use Claude Desktop
@@ -13,8 +13,8 @@ the single argument `mcp`, or the `npx` launcher shown below, which needs no
 install. A browser-based assistant cannot use it,
 because the host must run on the same machine as Canary.
 
-The MCP tools read. None of them places an order, in any build. One stages
-an order in TWS for you to transmit there.
+The MCP tools read your account. None of them sends an order, in any build. One
+stages an order in TWS for you to transmit there.
 [Gated orders and the trading build](../operate/orders.md) describes staging
 and the confirmed order path.
 
@@ -43,7 +43,8 @@ With IB Gateway or TWS [set up for API access](install.md#before-you-start),
 download [`canary.mcpb`](https://github.com/osauer/canary/releases/latest/download/canary.mcpb)
 and open it with Claude Desktop, which installs it as an extension. Then quit
 Claude Desktop and reopen it. This is also the route for Claude Desktop on
-Linux, where the setup command does not work.
+Linux, which is in beta for Ubuntu and Debian; the setup command does not work
+there. The extension does not run in Claude Desktop on Windows.
 
 The extension contains its own copy of Canary and does not update itself.
 `canary update` does not reach it either. To update, download `canary.mcpb`
@@ -123,11 +124,13 @@ research screens or order staging
 
 1. Look for the `canary_*` tools in the host's tool list. In Claude Code,
    `claude mcp list` shows the server state.
-2. Run `canary status` in a terminal. No `canary_*` tools at all is a host
-   configuration problem. Tools that are listed but fail while status shows
-   `OFFLINE` is a gateway problem; see [Troubleshooting](troubleshooting.md).
-3. On Claude Desktop, `~/Library/Logs/Claude/mcp-server-canary.log` shows a
-   wrong or relative `command` path as a spawn failure.
+2. Run `canary status` in a terminal, or, if you installed only the Claude
+   Desktop extension, ask Claude for Canary's status. No `canary_*` tools at all
+   is a host configuration problem. Tools that are listed but fail while status
+   shows `OFFLINE` is a gateway problem; see
+   [Troubleshooting](troubleshooting.md).
+3. On Claude Desktop for macOS, `~/Library/Logs/Claude/mcp-server-canary.log`
+   shows a wrong or relative `command` path as a spawn failure.
 
 After you update the binary, quit and relaunch the host. It keeps the old
 server process alive across chats, and `canary restart` does not replace it.
