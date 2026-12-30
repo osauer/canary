@@ -29,3 +29,32 @@ func TestFlagClosedOptionSessionUsesTheOfficialCalendar(t *testing.T) {
 		t.Fatal("regular open session must not flag options_closed")
 	}
 }
+
+// A worthless stock the broker offers to take over says how to hand it in; any
+// other zero-value stock still asks for the broker's records.
+func TestFlagZeroValueStocksSaysWhatTheHolderCanDo(t *testing.T) {
+	const (
+		handIn    = "The broker offers to buy the whole position for USD 1. To accept, place a closing order for the full quantity in TWS and sign the broker's worthless-securities agreement there. The sale cannot be undone."
+		reconcile = "Reconcile the holding with broker records before using it in risk or protection workflows."
+	)
+	for name, tc := range map[string]struct {
+		row  rpc.PositionView
+		want string
+	}{
+		"dollar-for-lot primary exchange": {rpc.PositionView{Symbol: "SYNZ", SecType: "STK", PrimaryExch: "DOLLR4LOT", Quantity: 100}, handIn},
+		"other primary exchange":          {rpc.PositionView{Symbol: "SYNY", SecType: "STK", PrimaryExch: "NYSE", Quantity: 100}, reconcile},
+		"no venue":                        {rpc.PositionView{Symbol: "SYNX", SecType: "STK", Quantity: 100}, reconcile},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rows := []rpc.PositionView{tc.row}
+			FlagZeroValueStocks(rows)
+			if len(rows[0].WarningDetails) != 1 {
+				t.Fatalf("warnings %+v, want one", rows[0].WarningDetails)
+			}
+			w := rows[0].WarningDetails[0]
+			if w.Code != "zero_value_stock_position" || w.Action != tc.want {
+				t.Fatalf("code %q action %q, want action %q", w.Code, w.Action, tc.want)
+			}
+		})
+	}
+}

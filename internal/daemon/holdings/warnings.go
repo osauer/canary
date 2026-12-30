@@ -64,11 +64,16 @@ func FlagOptionMarkOutsideBidAsk(options []rpc.PositionView) {
 	}
 }
 
+// dollarForLotVenue is the primary exchange IBKR reports for a worthless
+// stock it offers to take over for USD 1 ("Dollar for Lot").
+const dollarForLotVenue = "DOLLR4LOT"
+
 // FlagZeroValueStocks marks stock rows whose quote probe left them
 // with zero marks and no quote fields as stale, adding one
 // zero_value_stock_position data-quality warning. Numeric zeros are a
 // data-quality flag, not authority: the row stays visible as unresolved
-// exposure until a live quote or broker terminal evidence resolves it.
+// exposure until a live quote or broker terminal evidence resolves it. On
+// the Dollar for Lot venue the action says how to hand the position in.
 func FlagZeroValueStocks(stocks []rpc.PositionView) {
 	for i := range stocks {
 		p := &stocks[i]
@@ -78,6 +83,10 @@ func FlagZeroValueStocks(stocks []rpc.PositionView) {
 		if HasWarning(p.WarningDetails, bookdelta.ZeroValueStockCode) {
 			continue
 		}
+		action := "Reconcile the holding with broker records before using it in risk or protection workflows."
+		if strings.EqualFold(strings.TrimSpace(p.PrimaryExch), dollarForLotVenue) {
+			action = "The broker offers to buy the whole position for USD 1. To accept, place a closing order for the full quantity in TWS and sign the broker's worthless-securities agreement there. The sale cannot be undone."
+		}
 		p.Stale = true
 		p.StaleReason = "zero-value portfolio row; likely inactive or defunct"
 		p.WarningDetails = append(p.WarningDetails, rpc.DataWarning{
@@ -86,7 +95,7 @@ func FlagZeroValueStocks(stocks []rpc.PositionView) {
 			Severity: "data_quality",
 			Message:  "Held stock position has nonzero quantity but zero mark and zero market value.",
 			Impact:   "Unresolved exposure until a live quote or the broker's terminal non-reporting verdict resolves it; remains visible as account position truth.",
-			Action:   "Reconcile the holding with broker records before using it in risk or protection workflows.",
+			Action:   action,
 		})
 	}
 }
