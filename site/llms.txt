@@ -1,6 +1,6 @@
 # Canary — Interactive Brokers (IBKR) MCP Server, Risk-Desk CLI & Go TWS API
 
-Updated: 2026-12-29 20:24 CET. Current release: v5.1.2.
+Updated: 2026-12-30 08:41 CET. Current release: v5.1.2.
 
 ## 1. What it does
 
@@ -14,7 +14,8 @@ Local Go daemon, stdio MCP server (`canary mcp`), JSON CLI (`canary`), paired ap
 
 ## 2. How to install it
 
-- **Claude Desktop on macOS (one-click MCP Bundle):** download and open `https://github.com/osauer/canary/releases/latest/download/canary.mcpb`, then quit and relaunch Claude Desktop.
+- **Claude Desktop on macOS:** install the command line (below) and run `canary setup claude-desktop`, then quit Claude with Command-Q and reopen it. Claude then starts the Canary you installed and follows its updates.
+- **Claude Desktop without a terminal, or on Linux:** download `https://github.com/osauer/canary/releases/latest/download/canary.mcpb`, open it with Claude Desktop, then quit and reopen Claude. This extension contains its own copy of Canary and does not update itself: to update, download the file again, install it the same way and reopen Claude.
 - **CLI and stdio MCP binary (macOS & Linux, `arm64` / `amd64`, signed checksum verification, or Homebrew):**
   ```sh
   curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh
