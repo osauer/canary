@@ -237,8 +237,23 @@ func TestSimulatedTWSUnsentWithdrawalIsNeverCalledWithdrawn(t *testing.T) {
 	if b := brokerOrder(t, d.sim, placed.ReservedOrderID); b.Status != "Untransmitted" || d.cancels() != 0 {
 		t.Fatalf("%d cancels, the broker holds the entry %q", d.cancels(), b.Status)
 	}
-	if n := strings.Count(d.log.String(), "protected add: withdraw entry"); n != 1 {
-		t.Fatalf("the refused withdrawal is logged %d times, want once", n)
+	// Each reason is said once. A pass that runs before the restarted daemon has
+	// its session has a reason of its own.
+	reasons := map[string]int{}
+	for line := range strings.Lines(d.log.String()) {
+		if _, reason, ok := strings.Cut(line, "protected add: withdraw entry"); ok {
+			reasons[reason]++
+		}
+	}
+	said := false
+	for reason, n := range reasons {
+		said = said || strings.Contains(reason, "has not reported order ID")
+		if n != 1 {
+			t.Fatalf("one refusal is logged %d times, want once: %s", n, reason)
+		}
+	}
+	if !said {
+		t.Fatalf("the refused withdrawal is not logged:\n%s", d.log.String())
 	}
 }
 
