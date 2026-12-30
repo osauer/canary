@@ -606,6 +606,10 @@ type GammaZeroComputed struct {
 	GammaSign string `json:"gamma_sign,omitempty"`
 	// Profile is the full (spot, gex) sweep, sorted by scenario spot.
 	Profile []GammaProfilePoint `json:"profile,omitempty"`
+	// ProfilesUnavailable says why every profile of this result is absent
+	// when it had some: after a restart the store can hold a newer gamma
+	// result than the retained regime was built on. Empty otherwise.
+	ProfilesUnavailable string `json:"profiles_unavailable,omitempty"`
 	// ProfileMetrics retains exact local sign and detected crossings even
 	// on compact surfaces that omit the full scenario arrays.
 	ProfileMetrics     *GammaProfileMetrics `json:"profile_metrics,omitempty"`
@@ -963,6 +967,7 @@ func stripGammaComputedProfiles(c *GammaZeroComputed) {
 		return
 	}
 	c.Profile = nil
+	c.ProfilesUnavailable = ""
 	c.Profile0DTE = nil
 	c.Profile1to7 = nil
 	c.ProfileTerm = nil

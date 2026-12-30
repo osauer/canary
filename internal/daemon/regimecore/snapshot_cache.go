@@ -21,8 +21,9 @@ import (
 )
 
 // SnapshotStateKind is versioned in the authoritative key rather than
-// inside the document. The document bytes are exactly one complete
-// RegimeSnapshotResult with response-only AuthorityHealth removed.
+// inside the document. The document is one complete RegimeSnapshotResult with
+// response-only AuthorityHealth removed and its gamma curves named, not
+// repeated (gamma_curves.go).
 const SnapshotStateKind = "regime_snapshot.current.v1"
 
 var (
@@ -93,6 +94,10 @@ type SnapshotCacheOptions struct {
 	// failure into sequential fan-outs, and so this cache does not invent a
 	// market-evidence cadence of its own.
 	FailureRetryAfter time.Duration
+	// StoredGamma returns the gamma results the store holds, from which a
+	// start takes the curves of a retained snapshot. Without it they are
+	// served as unavailable.
+	StoredGamma func() []*rpc.GammaZeroComputed
 	// Now is optional and exists for deterministic tests.
 	Now func() time.Time
 }
@@ -226,7 +231,11 @@ func LoadSnapshotCache(
 	if err != nil {
 		return nil, fmt.Errorf("load authoritative regime snapshot: %w", err)
 	}
-	cache.raw = bytes.Clone(document.JSON)
+	whole, err := wholeSnapshotDocument(document.JSON, options.StoredGamma)
+	if err != nil {
+		return nil, fmt.Errorf("load authoritative regime snapshot: %w", err)
+	}
+	cache.raw = bytes.Clone(whole)
 	cache.revision = document.Revision
 	cache.lastSuccessAt = document.UpdatedAt.UTC()
 	cache.fingerprint = snapshot.Fingerprint
@@ -483,10 +492,14 @@ func (cache *SnapshotCache) runRefresh(job *regimeSnapshotRefresh, refresh Snaps
 		}
 	}
 
-	var raw []byte
+	// raw is the whole snapshot, which is served; stored is its document.
+	var raw, stored []byte
 	var fingerprint rpc.Fingerprint
 	if runErr == nil {
 		raw, fingerprint, runErr = EncodeSnapshotDocument(snapshot)
+		if runErr == nil {
+			stored, runErr = storedSnapshotDocument(raw)
+		}
 		if runErr != nil {
 			failureCode = rpc.RegimeAuthorityFailurePublishFailed
 		}
@@ -520,10 +533,10 @@ func (cache *SnapshotCache) runRefresh(job *regimeSnapshotRefresh, refresh Snaps
 			ScopeKey:           stateio.DaemonStateScope,
 			Kind:               SnapshotStateKind,
 			ExpectedRevision:   expectedRevision,
-			JSON:               raw,
+			JSON:               stored,
 			UpdatedAtNotBefore: updatedAtFloor,
 		}}}, project)
-		saved, committed, commitErr = cache.resolveSnapshotCommit(expectedRevision, raw, prepared, casErr)
+		saved, committed, commitErr = cache.resolveSnapshotCommit(expectedRevision, stored, prepared, casErr)
 		if commitErr != nil {
 			failureCode = rpc.RegimeAuthorityFailurePublishFailed
 			if errors.Is(commitErr, corestore.ErrRollback) {
@@ -555,7 +568,7 @@ func (cache *SnapshotCache) runRefresh(job *regimeSnapshotRefresh, refresh Snaps
 
 	if committed {
 		cache.mu.Lock()
-		cache.raw = bytes.Clone(saved.JSON)
+		cache.raw = raw
 		cache.revision = saved.Revision
 		// In production Now and corestore's commit clock are the same wall
 		// clock. Using the injected clock here makes the cache's age semantics
@@ -765,8 +778,8 @@ func (cache *SnapshotCache) refreshDueLocked(now time.Time) bool {
 	return !now.Before(cache.lastAttemptAt.Add(cache.failureRetryAfter))
 }
 
-// EncodeSnapshotDocument returns the document to store, without response-only
-// fields, and its fingerprint.
+// EncodeSnapshotDocument returns the whole snapshot as it is held and served,
+// without response-only fields, and its fingerprint.
 func EncodeSnapshotDocument(snapshot *rpc.RegimeSnapshotResult) ([]byte, rpc.Fingerprint, error) {
 	if snapshot == nil {
 		return nil, rpc.Fingerprint{}, errors.New("regime snapshot is nil")

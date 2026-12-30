@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/gammastore"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -76,6 +77,7 @@ func (s *Server) attachRegimeSnapshotAuthority(startupContext, daemonContext con
 		FreshFor:          freshFor,
 		RefreshTimeout:    regimeSnapshotRefreshTimeout,
 		FailureRetryAfter: regimeSnapshotFailureRetry,
+		StoredGamma:       s.storedGammaResults,
 	})
 	if err != nil {
 		return err
@@ -85,6 +87,24 @@ func (s *Server) attachRegimeSnapshotAuthority(startupContext, daemonContext con
 	}
 	s.regime.regimeSnapshots = cache
 	return nil
+}
+
+// storedGammaResults reads the last gamma result of every scope, whatever its
+// session. One that cannot be read is left out: the regime does not need it.
+func (s *Server) storedGammaResults() []*rpc.GammaZeroComputed {
+	store := gammastore.NewZeroStore(s.coreStore)
+	var results []*rpc.GammaZeroComputed
+	for _, scope := range []string{rpc.GammaZeroScopeCombined, rpc.GammaZeroScopeSPY, rpc.GammaZeroScopeSPX} {
+		result, err := store.LoadStale(scope)
+		if err != nil {
+			s.warnf("regime: the stored gamma result for %s could not be read; its curves are not shown: %v", scope, err)
+			continue
+		}
+		if result != nil {
+			results = append(results, result)
+		}
+	}
+	return results
 }
 
 // stopServerContextAndWait is the shutdown barrier for daemon-owned work: the
