@@ -510,6 +510,20 @@ func (s *Server) Fill(orderID int, shares, price float64) error {
 	return nil
 }
 
+// RejectWorking ends a working order the way FaultRejectAfterAck ends a new
+// one: error 201, then status Inactive with what it has filled.
+func (s *Server) RejectWorking(orderID int) error {
+	o, ok := s.order(orderID)
+	if !ok || !o.Working() {
+		return fmt.Errorf("twssim: order %d is not working", orderID)
+	}
+	s.setStatus(orderID, "Inactive")
+	o, _ = s.order(orderID)
+	s.failTo(o.ClientID, orderID, 201, "Order rejected - reason:twssim rejects this working order")
+	s.tell(o.ClientID, orderStatusFrame(o, 0))
+	return nil
+}
+
 // tellMaster reports a fill of another client's order, or a person's in TWS,
 // to the client that hears every execution (MasterClientID).
 func (s *Server) tellMaster(placedBy int, execs ...Execution) {

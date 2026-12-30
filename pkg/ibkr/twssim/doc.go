@@ -95,6 +95,8 @@
 //	every scripted Fault (reject 201/442, reject after ack, assumed
 //	  PreSubmitted, partial, silent, drop, error 110/103/200/354/10089,
 //	  and the cancel faults below)
+//	a working order rejected later, whole or partly filled  assumed
+//	  (RejectWorking): 201, then status Inactive
 //	an order whose price is off the contract's grid (the     observed (paper)
 //	  limit, the stop, a trail's starting stop; minTick in     for an option
 //	  the order's currency, the HKEX table for an SEHK line)  limit on WhatIf;

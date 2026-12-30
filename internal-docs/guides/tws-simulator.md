@@ -201,7 +201,7 @@ owner's reviewed policies.
 - Drive the daemon through its RPCs (`d.plan`, `d.preview`, `d.place`,
   `d.status`).
 - Script the broker with `d.sim.ArmFault`, `d.sim.ClearFaults`,
-  `d.sim.Fill`, `d.sim.EndDay`, `d.sim.ConfirmCancel` and
+  `d.sim.Fill`, `d.sim.RejectWorking`, `d.sim.EndDay`, `d.sim.ConfirmCancel` and
   `d.sim.BreakLink` / `d.sim.RestoreLink`.
 - `d.sim.HoldPortfolioRows(true)` makes the portfolio stream lag. A fill then
   reaches the daemon as its execution and order status, while the holdings

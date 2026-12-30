@@ -1127,6 +1127,9 @@ func openOrderFrame(o Order, in Instrument, account string, w *whatIf) []byte {
 	if o.AuxPrice != 0 {
 		order = order.double(10, o.AuxPrice)
 	}
+	if trailType(o.OrderType) && o.TrailingPercent != 0 {
+		order = order.double(22, o.TrailingPercent)
+	}
 	if trailType(o.OrderType) && o.TrailStopPrice != 0 {
 		// The stop where the trail stands now (workStops ratchets it).
 		order = order.double(23, o.TrailStopPrice)
