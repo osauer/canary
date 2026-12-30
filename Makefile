@@ -750,8 +750,9 @@ test-sim-scoped: ## Run the simulator tier when the change since local main touc
 		echo "test-sim-scoped: no order-path file changed since local main; the simulator tier did not run"; \
 	fi
 
-gate-lock-check: ## Two gates never overlap, and check and check-fast hold the lock for all their steps
+gate-lock-check: ## Two gates never overlap, check and check-fast hold the lock for all their steps, and a process a leg leaves running holds up no gate
 	@./scripts/with-gate-lock_test.sh
+	@./scripts/timed-leg_test.sh
 
 test-sim-scope-check: ## Every file that sends the broker an order, cancel, staging or WhatIf is in the simulator tier's scope
 	@./scripts/test-sim-scope.sh check

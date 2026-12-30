@@ -29,6 +29,21 @@ fi
 name=$1
 shift
 
+# make hands a leg its job-slot pipe, and make 3.81 (Apple's) ends only once
+# nobody else can write to that pipe: one process a leg left running held a
+# finished gate open for as long as it lived. So a leg gets no pipe, and no
+# MAKEFLAGS that name it, unless the leg is itself a make sharing the slots.
+case ${1##*/} in
+make | gmake | gnumake) ;;
+*)
+	for flag in ${MAKEFLAGS:-}; do
+		[[ $flag =~ ^--jobserver-(fds|auth)=([0-9]+),([0-9]+)$ ]] || continue
+		eval "exec ${BASH_REMATCH[2]}>&- ${BASH_REMATCH[3]}>&-"
+	done
+	unset MAKEFLAGS MFLAGS
+	;;
+esac
+
 start=$(date +%s)
 "$@"
 status=$?
