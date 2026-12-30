@@ -32,7 +32,7 @@ import (
 // superseded the moment that proposal blocks, disappears or changes revision,
 // submits exactly once, and never retries a possibly transmitted order. A
 // restart that proves a protective order unsent sends it once more
-// (proposal_automatic_restart.go).
+// (proposal_automatic_reconcile.go).
 // Transient refusals before submission intent was staged keep their record
 // and veto clock for a paced, fully revalidated retry. A submission refused
 // by trading.freeze alone, having sent nothing, is deferred until the freeze
@@ -174,7 +174,7 @@ type automaticSubmissionRecord struct {
 	// toward the bid since. Nil on every other record.
 	Step *automaticCutStep `json:"step,omitempty"`
 	// RetriedAt is when the one retry after a restart was on its way to the
-	// broker (proposal_automatic_restart.go). It is stored before the send, so
+	// broker (proposal_automatic_reconcile.go). It is stored before the send, so
 	// a record that has it is never retried again.
 	RetriedAt time.Time `json:"retried_at,omitzero"`
 	// retry marks a record of this process that waits to be sent that once.

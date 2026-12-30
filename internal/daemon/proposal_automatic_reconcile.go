@@ -5,15 +5,20 @@ package daemon
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/proposallog"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // runAutomaticCycle is one pass of the pre-authorised scheduler, run after
@@ -422,4 +427,170 @@ func (e *proposalEngine) automaticPendingNotices(scope stateio.BrokerScope) []al
 		out = append(out, notice)
 	}
 	return out
+}
+
+// A submission the daemon's stop cut off (docs/operate/protection.md, "After
+// a restart").
+//
+// The intent is stored before the broker call and the order journal stages the
+// attempt before the first byte, so after a restart the journal says what
+// became of the send. An order that reduces risk and is proven not sent is
+// sent once more, through submitAutomatic and every gate it has. Anything
+// else is settled without a send.
+//
+// The retry waits as a pending record, so a veto, a disarm, a hold and a
+// changed row meet it as they meet any other. It is stored as submitting: a
+// daemon that ends before the retry begins proves the first attempt unsent
+// again, and an earlier build settles it as failed. submitAutomatic stores
+// RetriedAt with the retry's own intent, before its send. A stop in between
+// loses the retry and never repeats it.
+
+const (
+	automaticRetryUnsent  = "not sent before the daemon restarted"
+	automaticRetryWaits   = automaticRetryUnsent + "; waits to be sent once more"
+	automaticRetrySending = automaticRetryUnsent + "; being sent once more"
+	automaticRetryPlaced  = automaticPlacedReason + "; it was " + automaticRetryUnsent + " and was sent once more"
+	automaticRetryEnded   = automaticRetryUnsent + ", and not sent again: "
+
+	// automaticHoldRetryEvidence holds the retry while the broker's side of
+	// the proof cannot be read.
+	automaticHoldRetryEvidence = automaticRetryUnsent + "; it is sent once more after the broker's open orders and today's executions show no trace of it, and they cannot be read right now"
+
+	automaticRetryDayEnded = "the day it was for has ended"
+	automaticRetryNoProof  = "the order journal does not prove that nothing was sent"
+)
+
+// stored is the record as daemon.db keeps it.
+func (r automaticSubmissionRecord) stored() automaticSubmissionRecord {
+	if r.retry && r.pending() {
+		r.State = rpc.TradeProposalAutomaticSubmitting
+	}
+	return r
+}
+
+// endRetry settles a record whose retry is not, or no longer, to be sent. It
+// is final for this key and revision.
+func (r *automaticSubmissionRecord) endRetry(now time.Time, why string) automaticSubmissionEvent {
+	r.State, r.Reason, r.ResolvedAt, r.FailureFinal, r.retry = rpc.TradeProposalAutomaticFailed, automaticRetryEnded+why, now, true, false
+	r.HeldAt, r.HoldReason = time.Time{}, ""
+	return automaticSubmissionEvent{At: now, Type: automaticEventFailed, Key: r.Key, Revision: r.Revision, Bucket: r.Bucket, State: r.State, AccountID: r.AccountID, AccountMode: r.AccountMode, OrderRef: r.OrderRef, Reason: r.Reason}
+}
+
+// automaticReducesRisk reports whether the record's order protects or reduces,
+// by the classes Canary gives its rows. A cash sweep and a buy that adds have
+// neither.
+func automaticReducesRisk(r automaticSubmissionRecord) bool {
+	row := rpc.TradeProposal{Bucket: r.EngineBucket, Action: r.Action}
+	class := deskExecutionClass(row)
+	return class == rpc.DeskClassProtect || class == rpc.DeskClassReduce || proposalrow.IsReduction(row)
+}
+
+// sameExecutionsDay reports whether the broker's executions of today, asked at
+// now, cover an order sent at sent.
+func sameExecutionsDay(sent, now time.Time) bool {
+	return sent.Local().Format(time.DateOnly) == now.Local().Format(time.DateOnly)
+}
+
+// retryStillProven checks the journal again right before the retry's intent
+// is stored.
+func (e *proposalEngine) retryStillProven(ctx context.Context, rec automaticSubmissionRecord) error {
+	rows, err := e.orderJournalRows(ctx)
+	if err != nil {
+		return fmt.Errorf("read the order journal for the first attempt: %w", err)
+	}
+	if _, unsent := orderbook.UnsentTryOf(rows, rec.PreviewTokenID); !unsent {
+		return errors.New(automaticRetryNoProof)
+	}
+	if !sameExecutionsDay(rec.SubmittingAt, e.clock()) {
+		return errors.New(automaticRetryDayEnded)
+	}
+	return nil
+}
+
+// retryEvidence puts the first attempt's proof to the broker before the
+// retry: its open orders and its executions of the day. hold says the retry
+// waits because one of them cannot be read; end says why it is over.
+func (e *proposalEngine) retryEvidence(ctx context.Context, rec automaticSubmissionRecord) (hold, end string) {
+	scope := e.currentScope()
+	if !brokerScopeConcrete(scope) || !sameBrokerScope(stateio.RecordScope(rec.Broker, rec.AccountID, rec.AccountMode), scope) {
+		return automaticHoldRetryEvidence, ""
+	}
+	readCtx, cancel := context.WithTimeout(ctx, automaticSettlingReadTimeout)
+	defer cancel()
+	open, openScope, err := e.server.brokerOpenOrderInventory(readCtx, true)
+	if err != nil || !sameBrokerScope(openScope, scope) {
+		return automaticHoldRetryEvidence, ""
+	}
+	executions, err := e.brokerDayExecutions(readCtx, scope.Account)
+	if err != nil {
+		return automaticHoldRetryEvidence, ""
+	}
+	// Read after the broker's answers, which are journaled as they come in.
+	rows, err := e.orderJournalRows(ctx)
+	if err != nil {
+		return automaticHoldRetryEvidence, ""
+	}
+	try, unsent := orderbook.UnsentTryOf(rows, rec.PreviewTokenID)
+	if !unsent {
+		return "", automaticRetryNoProof
+	}
+	return "", orderbook.BrokerDoubtsUnsent(rows, try, slices.Concat(open.Orders, executions))
+}
+
+// brokerDayExecutions is the broker's complete list of the account's
+// executions of the current day. An incomplete answer, or one from a session
+// that changed meanwhile, is an error, never an empty list.
+func (e *proposalEngine) brokerDayExecutions(ctx context.Context, account string) ([]ibkrlib.OrderLifecycleEvent, error) {
+	var snap ibkrlib.ExecutionsSnapshot
+	var err error
+	if e.executionsForTest != nil {
+		snap, err = e.executionsForTest(ctx)
+	} else {
+		authority, authorityErr := e.server.setupMarkoutBrokerAuthority()
+		if authorityErr != nil {
+			return nil, authorityErr
+		}
+		snap, err = authority.connector.FetchExecutions(ctx, account, automaticSettlingReadTimeout)
+		if err == nil && !e.server.orderPreviewBrokerAuthorityCurrent(authority) {
+			err = errors.New("the broker session changed during the read")
+		}
+	}
+	if err == nil && !snap.Complete {
+		err = errors.New("the broker did not finish the day's executions")
+	}
+	if err != nil {
+		return nil, err
+	}
+	return snap.Executions, nil
+}
+
+// endAutomaticRetry records that a waiting retry is over.
+func (e *proposalEngine) endAutomaticRetry(ctx context.Context, rec automaticSubmissionRecord, why string) {
+	now := e.clock()
+	err := e.automatic.update(ctx, func(records map[string]*automaticSubmissionRecord) []automaticSubmissionEvent {
+		r, ok := records[automaticRecordKey(rec.Key, rec.Revision)]
+		if !ok || !r.retry || !r.pending() {
+			return nil
+		}
+		return []automaticSubmissionEvent{r.endRetry(now, why)}
+	})
+	if err != nil && e.server != nil {
+		e.server.warnf("pre-authorised protection: end the retry of %s: %v", rec.Key, err)
+	}
+}
+
+// automaticRetryEnds is why a reconcile ends a waiting retry, "" while it
+// stands. reason is what would supersede any other waiting record. A row that
+// is only blocked, or missing from a set that could not be built, is waited
+// for: after a restart the first evidence comes in piece by piece.
+func (r *automaticReconcile) automaticRetryEnds(rec *automaticSubmissionRecord, reason string) string {
+	if !sameExecutionsDay(rec.SubmittingAt, r.now) {
+		return automaticRetryDayEnded
+	}
+	prop, served := r.present[rec.Key]
+	waits := len(r.snap.Blockers) > 0 || served && prop.Revision == rec.Revision && !proposalUnblocked(r.snap, prop)
+	if waits && r.disarmed == nil && rec.ArmedAt.Equal(r.armedAt) {
+		return ""
+	}
+	return reason
 }
