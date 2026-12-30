@@ -179,6 +179,12 @@ func (s *e2eStack) savesOf(t *testing.T, name string) (int64, bool) {
 
 // savesWhileStanding waits for the first save of a stored type, lets the book
 // stand still for a while and returns how often the type was saved in it.
+//
+// The test joins the parallel ones here, once its clock runs. Go resumes a
+// parallel test only after every serial test has ended, and then only a few
+// at a time; the book stands still through both, so the wait overlaps them
+// and does not add its whole length to the package. The stack is therefore
+// one from startE2EStack.
 func (s *e2eStack) savesWhileStanding(t *testing.T, name string, still time.Duration) int64 {
 	t.Helper()
 	var before int64
@@ -187,7 +193,9 @@ func (s *e2eStack) savesWhileStanding(t *testing.T, name string, still time.Dura
 		before = n
 		return ok && n > 0
 	})
-	time.Sleep(still)
+	since := time.Now()
+	t.Parallel()
+	time.Sleep(time.Until(since.Add(still)))
 	after, _ := s.savesOf(t, name)
 	return after - before
 }
@@ -197,7 +205,7 @@ func (s *e2eStack) savesWhileStanding(t *testing.T, name string, still time.Dura
 // save. An order placed afterwards is still reviewed and sent, on a current
 // snapshot.
 func TestStandingProposalsAreNotSavedAgain(t *testing.T) {
-	s := startE2E(t)
+	s := startE2EStack(t, e2eBinaries(t))
 	if n := s.savesWhileStanding(t, "trade_proposals_current", 65*time.Second); n != 0 {
 		t.Fatalf("with nothing moving the proposals were saved %d more times in 65 seconds", n)
 	}

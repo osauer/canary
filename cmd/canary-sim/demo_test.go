@@ -113,6 +113,7 @@ func (r *stackRecorder) requireRemoved(t *testing.T, from int, after string) {
 }
 
 func TestCanarySimTurnkeyDemoExecAndMCP(t *testing.T) {
+	t.Parallel()
 	canaryBin, simBin := buildTestCanaryBinaries(t)
 	rec := newStackRecorder(t, canaryBin)
 	env := isolatedTestEnv(t, rec.bin)

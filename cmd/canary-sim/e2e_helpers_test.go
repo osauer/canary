@@ -88,12 +88,18 @@ type e2eStack struct {
 	dir string
 }
 
-// startE2E starts canary-sim with the US stock session open and returns once
-// its daemon can size a stock add.
+// startE2E gives a test a stack of its own beside the other tests' stacks.
 func startE2E(t *testing.T) *e2eStack {
 	t.Helper()
 	bin := e2eBinaries(t)
 	t.Parallel()
+	return startE2EStack(t, bin)
+}
+
+// startE2EStack starts canary-sim with the US stock session open and returns
+// once its daemon can size a stock add.
+func startE2EStack(t *testing.T, bin string) *e2eStack {
+	t.Helper()
 	// A Unix socket path is limited to about 100 bytes: /tmp, not TempDir.
 	dir, err := os.MkdirTemp("/tmp", "canary-e2e-")
 	if err != nil {
