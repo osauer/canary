@@ -22,8 +22,13 @@ const repeatSaveEvery = 24 * time.Hour
 
 // intradaySaveEvery paces the saves of a followed intraday series, which gains
 // a bar every few minutes and is always saved whole. What waits is lost in a
-// crash, and the next read, which overlaps three days, brings it again.
-const intradaySaveEvery = 30 * time.Minute
+// crash, and the next read, which overlaps three days, brings it again. The
+// series is due for that read whether its stored copy is minutes old or hours.
+const intradaySaveEvery = 2 * time.Hour
+
+// quietAfter is how long after the last read of a series the bars that wait
+// are stored: no later read is coming to bring them again.
+const quietAfter = 30 * time.Minute
 
 // unsavedLimit bounds the series whose last read is remembered without being
 // stored: as many as the store keeps.
@@ -117,13 +122,13 @@ func (c *Cache) follows(key string, now time.Time) bool {
 }
 
 // saveQuiet stores the bars of series whose reads have ended: none for
-// intradaySaveEvery, or nobody follows the series any more.
+// quietAfter, or nobody follows the series any more.
 func (h Reader) saveQuiet(ctx context.Context) {
 	now := h.Clock()
 	h.Cache.mu.Lock()
 	var quiet []string
 	for key, last := range h.Cache.unsaved {
-		if last.bars != nil && (now.Sub(last.readAt) >= intradaySaveEvery || !h.Cache.follows(key, now)) {
+		if last.bars != nil && (now.Sub(last.readAt) >= quietAfter || !h.Cache.follows(key, now)) {
 			quiet = append(quiet, key)
 		}
 	}

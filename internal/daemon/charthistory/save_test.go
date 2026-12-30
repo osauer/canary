@@ -247,11 +247,11 @@ func (v *venue) nextBar(t *testing.T) {
 }
 
 // A followed intraday series gains a bar every five minutes. It is stored
-// about twice an hour, and every reader still gets the newest bar at once.
-func TestIntradayBarsAreStoredTwiceAnHour(t *testing.T) {
+// every two hours, and every reader still gets the newest bar at once.
+func TestIntradayBarsAreStoredEveryTwoHours(t *testing.T) {
 	v := openVenue(t, busyFuture, "1D", morning, morning.Add(-5*time.Minute))
 	storedAt := v.served(t).Cache.StoredAt
-	for i := 1; i <= 12; i++ {
+	for i := 1; i <= 48; i++ {
 		v.nextBar(t)
 		newest := v.bars[len(v.bars)-1].At
 		got := v.served(t)
@@ -266,7 +266,7 @@ func TestIntradayBarsAreStoredTwiceAnHour(t *testing.T) {
 		}
 	}
 	if saves := v.revision(t) - 1; saves != 2 {
-		t.Fatalf("twelve five-minute reads were stored %d times, want 2", saves)
+		t.Fatalf("48 five-minute reads were stored %d times, want 2", saves)
 	}
 }
 

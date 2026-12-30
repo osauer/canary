@@ -21,7 +21,7 @@ import (
 
 // The save pace of a followed intraday chart, from the broker's bars to the
 // database. A read that brings no new bar is not stored, however old the
-// stored copy; a new bar is stored once the copy is half an hour old; the next
+// stored copy; a new bar is stored once the copy is two hours old; the next
 // one is served at once and waits for its save; an orderly stop stores it.
 //
 // The broker's clock and the daemon's are one clock the scenario moves, so no
@@ -35,7 +35,7 @@ func TestSimulatedTWSChartBarsWaitForTheirSave(t *testing.T) {
 	clock := func() time.Time { return time.Now().Add(time.Duration(skew.Load())) }
 	sim := startSim(t, twssim.Options{Book: twssim.EuropeanBook(), Now: clock})
 	begin := clock()
-	reopen := begin.Add(40 * time.Minute).Truncate(bar).Add(bar)
+	reopen := begin.Add(130 * time.Minute).Truncate(bar).Add(bar)
 	marketcal.SimulateSessions(marketcal.MarketDEXetra,
 		marketcal.Window{Open: begin.Add(-time.Hour), Close: begin},
 		marketcal.Window{Open: reopen, Close: reopen.Add(time.Hour)})
@@ -101,16 +101,16 @@ func TestSimulatedTWSChartBarsWaitForTheirSave(t *testing.T) {
 	closing := begin.Add(-time.Nanosecond).Truncate(bar)
 	expect("the first read", d.srv.coreStore, closing, 1, closing)
 
-	refreshAt(begin.Add(31 * time.Minute))
+	refreshAt(begin.Add(121 * time.Minute))
 	expect("no new bar", d.srv.coreStore, closing, 1, closing)
 
 	refreshAt(reopen.Add(time.Minute))
-	expect("a new bar on a copy over half an hour old", d.srv.coreStore, reopen, 2, reopen)
+	expect("a new bar on a copy over two hours old", d.srv.coreStore, reopen, 2, reopen)
 
 	// A chart is read again once its last read is five minutes old, so the
 	// step is a minute longer than that.
 	refreshAt(reopen.Add(2*time.Minute + bar))
-	expect("a newer bar within half an hour", d.srv.coreStore, reopen.Add(bar), 2, reopen)
+	expect("a newer bar within two hours", d.srv.coreStore, reopen.Add(bar), 2, reopen)
 
 	stop()
 	core, err := corestore.Open(t.Context(), corestore.Options{Path: db})
