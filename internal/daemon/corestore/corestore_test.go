@@ -48,7 +48,7 @@ func TestOpenCreatesPrivateAuthoritativeSchema(t *testing.T) {
 	if got := info.Mode().Perm(); got != 0o600 {
 		t.Fatalf("database mode=%o want 600", got)
 	}
-	for pragma, want := range map[string]int64{"synchronous": 2, "foreign_keys": 1, "busy_timeout": 5000, "fullfsync": 1, "checkpoint_fullfsync": 1} {
+	for pragma, want := range map[string]int64{"synchronous": 2, "foreign_keys": 1, "busy_timeout": 5000, "fullfsync": 1, "checkpoint_fullfsync": 1, "wal_autocheckpoint": 8000} {
 		var got int64
 		if err := s.db.QueryRow("PRAGMA " + pragma).Scan(&got); err != nil {
 			t.Fatal(err)
@@ -724,5 +724,61 @@ func TestWALFileShrinksAfterLargeTransaction(t *testing.T) {
 	}
 	if got := walSize(); got > walSizeLimit {
 		t.Fatalf("WAL stayed at %d bytes after a reset, want at most %d", got, walSizeLimit)
+	}
+}
+
+// The log is copied back into the database only once it holds
+// walCheckpointPages pages, so just before that everything since the last copy
+// is in the log alone. A crash at that moment loses none of it.
+func TestACrashWithAFullLogLosesNothing(t *testing.T) {
+	s, path := openTestStore(t)
+	const docs, size = 28, 1 << 20
+	body := func(i int) []byte {
+		return fmt.Appendf(nil, `{"n":%d,"p":"%s"}`, i, strings.Repeat("y", size))
+	}
+	database, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range docs {
+		if _, err := s.CompareAndSwapStateDocument(t.Context(), StateDocumentCAS{ScopeKey: fmt.Sprintf("full/%d", i), Kind: "wal_probe.v1", JSON: body(i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	log, err := os.Stat(path + "-wal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if now.Size() != database.Size() || log.Size() < docs*size || log.Size() > walSizeLimit {
+		t.Fatalf("the log holds %d bytes and the database grew from %d to %d; want all %d MB in the log alone", log.Size(), database.Size(), now.Size(), docs)
+	}
+	head, err := s.AuthorityHead(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// What a killed process leaves: both files as they stand.
+	crashed := filepath.Join(privateTempDir(t), "daemon.db")
+	copyTestFile(t, path, crashed)
+	copyTestFile(t, path+"-wal", crashed+"-wal")
+
+	started := time.Now()
+	reopened, err := Open(t.Context(), Options{Path: crashed, MinimumHead: &head})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	t.Logf("opened with a log of %d MB in %s", log.Size()>>20, time.Since(started).Round(time.Millisecond))
+	if got, err := reopened.AuthorityHead(t.Context()); err != nil || got != head {
+		t.Fatalf("head %+v, %v; want %+v", got, err, head)
+	}
+	for i := range docs {
+		doc, ok, err := reopened.GetStateDocument(t.Context(), fmt.Sprintf("full/%d", i), "wal_probe.v1")
+		if err != nil || !ok || !bytes.Equal(doc.JSON, body(i)) {
+			t.Fatalf("document %d is lost or changed: %t, %v", i, ok, err)
+		}
 	}
 }

@@ -49,6 +49,16 @@ const defaultBusyTimeout = 5 * time.Second
 // every reset; it bounds disk only, never content.
 const walSizeLimit = 64 << 20
 
+// walCheckpointPages is how many pages the WAL holds before a commit copies
+// them back into the database. The copy writes each changed page once however
+// often it changed since the last one, so a longer log saves the repeated
+// copies of large documents that are saved again and again; SQLite's default
+// is 1,000. At 4 KiB a page the log grows to 33 MB between copies, half of
+// walSizeLimit, so an ordinary reset does not cut the file and grow it again.
+// The commit that reaches the limit waits for the copy, and a start after a
+// crash reads the log.
+const walCheckpointPages = 8000
+
 // Store is the daemon-owned authoritative handle. Its database handle is
 // intentionally private so all writes pass through typed transactions.
 type Store struct {
@@ -462,6 +472,7 @@ func sqliteDSN(path string, busy time.Duration, readOnly bool) string {
 			q.Add("_pragma", "checkpoint_fullfsync(ON)")
 		}
 		q.Add("_pragma", "journal_size_limit("+strconv.Itoa(walSizeLimit)+")")
+		q.Add("_pragma", "wal_autocheckpoint("+strconv.Itoa(walCheckpointPages)+")")
 		q.Add("_pragma", "foreign_keys(ON)")
 		q.Add("_pragma", "busy_timeout("+strconv.FormatInt(busy.Milliseconds(), 10)+")")
 		q.Set("_txlock", "immediate")
@@ -486,7 +497,7 @@ func verifyPragmas(ctx context.Context, db *sql.DB, busy time.Duration) error {
 	if strings.ToLower(locking) != "exclusive" {
 		return fmt.Errorf("verify locking mode: got %q, want exclusive", locking)
 	}
-	var synchronous, foreignKeys, busyMS, fullfsync, checkpointFullfsync, journalLimit int64
+	var synchronous, foreignKeys, busyMS, fullfsync, checkpointFullfsync, journalLimit, checkpointPages int64
 	wantSync, wantFullFsync := int64(2), int64(1)
 	if testFastSync.Load() {
 		wantSync, wantFullFsync = 0, 0
@@ -508,6 +519,9 @@ func verifyPragmas(ctx context.Context, db *sql.DB, busy time.Duration) error {
 	}
 	if err := db.QueryRowContext(ctx, `PRAGMA journal_size_limit`).Scan(&journalLimit); err != nil || journalLimit != walSizeLimit {
 		return fmt.Errorf("verify journal size limit: value=%d error=%w", journalLimit, err)
+	}
+	if err := db.QueryRowContext(ctx, `PRAGMA wal_autocheckpoint`).Scan(&checkpointPages); err != nil || checkpointPages != walCheckpointPages {
+		return fmt.Errorf("verify checkpoint interval: value=%d want=%d error=%w", checkpointPages, walCheckpointPages, err)
 	}
 	return nil
 }

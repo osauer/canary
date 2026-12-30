@@ -142,8 +142,10 @@ log (WAL).
   connection is unchanged. Either blocks broker writes with `outside_opener`
   until a restart, and the files are copied to
   `damaged/outside-opener-<time>/`.
-- SQLite checkpoints the WAL every 1,000 pages, and a `journal_size_limit` of
-  64 MiB truncates the file after each reset.
+- SQLite copies the WAL back into the database (a checkpoint) once it holds
+  8,000 pages, so `daemon.db-wal` stays at about 33 MB while the daemon runs.
+  One large transaction can make it longer; a `journal_size_limit` of 64 MiB
+  cuts it at the next reset. An orderly stop folds the log in and removes it.
 
 ### Startup gate
 
