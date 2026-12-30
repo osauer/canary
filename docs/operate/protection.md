@@ -296,6 +296,9 @@ applies to it.
 Two orders Canary placed never sell the same shares twice: a sale through
 Canary beside its own stop is linked to it in a broker one-cancels-all group,
 or the stop is shrunk first; if neither can be confirmed, the sale is refused.
+If the stop was shrunk or cancelled for a sale and that sale then fails, Canary
+does not put the stop back. The holding has less protection than before, and
+the error and the log say so: check it and place the stop again.
 
 What remains uncovered: while the daemon is not running, nothing follows a
 sale made by hand, and a hand sale beside a Canary stop can sell the line
