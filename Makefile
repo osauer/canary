@@ -321,8 +321,9 @@ test: ## Full gate: check + render + pkg, support, and daemon/integration tests 
 store-compat-check: ## Candidate starts on the previous build's store and the previous build on the candidate's (canary-sim, hermetic; STORE_COMPAT_PREVIOUS=<rev>, default the previous release)
 	$(LEG) store-compat go run ./internal/cmd/store-compat $(if $(STORE_COMPAT_PREVIOUS),-previous $(STORE_COMPAT_PREVIOUS))
 
-# Only a save above internal/cmd/store-compat/quiet-limits.txt fails; the rest is a report.
-work-compare: ## Compare what the previous release and the candidate save over one scripted day; fails when the candidate saves more than its limits while nothing happens (canary-sim, hermetic; WORK_COMPARE_PREVIOUS=<rev>, default the previous release)
+# Only a save above internal/cmd/store-compat/quiet-limits.txt fails and, on macOS,
+# a disk-write count above disk-budget.txt beside it; the rest is a report.
+work-compare: ## Compare what the previous release and the candidate save over one scripted day; fails when the candidate saves more than its limits while nothing happens or, on macOS, writes more to disk than its budget (canary-sim, hermetic; WORK_COMPARE_PREVIOUS=<rev>, default the previous release)
 	$(LEG) work-compare go run ./internal/cmd/store-compat -work $(if $(WORK_COMPARE_PREVIOUS),-previous $(WORK_COMPARE_PREVIOUS))
 
 # A gate that passes ends with one line naming the tree it proved, for the

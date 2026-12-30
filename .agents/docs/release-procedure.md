@@ -232,6 +232,14 @@ equal the target:
     or by changing the file with the reason in the same commit. The limits
     only go down otherwise: when it says that one can be lowered, lower it
     unless its comment says that the count varies.
+  - Once a budget is measured, it also blocks on macOS when the candidate writes more to disk than
+    `internal/cmd/store-compat/disk-budget.txt` allows, by the count macOS
+    keeps for the process, in the middle one of its three runs. The count is
+    read after the daemon has stopped, so it always holds the database's
+    closing checkpoint. Clear it by finding what writes more; a new budget is
+    measured as the file says, never picked. On other systems it says `not
+    judged`. Passing finds no waste in the script; it does not prove that a
+    live day stays within what macOS allows.
   - It also blocks when a run's quiet stretch holds no read of the followed
     chart, because no save would then show nothing. On a loaded machine, run
     it again.

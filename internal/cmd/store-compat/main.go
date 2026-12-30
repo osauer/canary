@@ -52,7 +52,8 @@
 //
 // With -work it runs no store check. It reports what the two builds save and
 // use over one scripted day instead (work.go), and fails when the candidate
-// saves more than quiet-limits.txt allows while nothing happens (limits.go):
+// saves more than quiet-limits.txt allows while nothing happens (limits.go) or
+// writes more to disk than disk-budget.txt allows (diskbudget.go):
 //
 //	go run ./internal/cmd/store-compat -work [-previous REV] [-candidate REV] [-busy 3m] [-quiet 4m30s] [-raw FILE]
 package main

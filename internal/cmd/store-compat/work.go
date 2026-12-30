@@ -44,8 +44,9 @@ import (
 // stopped store no longer says when a save happened.
 //
 // What moved between the two builds is a report. The candidate's quiet
-// stretch is also held to a limit per stored type (limits.go), and that
-// fails the run: waste both builds share shows in no comparison.
+// stretch is also held to a limit per stored type (limits.go), and what it
+// writes to disk over the whole script to a budget (diskbudget.go). Those fail
+// the run: waste both builds share shows in no comparison.
 //
 // What it does not show: work on an interval longer than the run (a daily
 // chart is read again after an hour), anything the simulator switches off (the public calendar and macro sources), and a
@@ -92,6 +93,12 @@ type workMeters struct {
 	databaseKB  int64
 	cpu         time.Duration
 	peakMemoryK int64
+	// disk is the bytes macOS charged to the process as written: after the
+	// start and the busy stretch, at the end of the quiet one, and when the
+	// process had ended. Only the last is judged (diskbudget.go); diskErr says
+	// why there is none.
+	disk    [3]int64
+	diskErr error
 }
 
 // workRuns is how often each build goes through the script. A stored type
@@ -148,6 +155,10 @@ func runWork(previous, candidate string, busy, quiet time.Duration, raw string, 
 	if err != nil {
 		return err
 	}
+	budget, err := parseDiskBudget(diskBudgetFile)
+	if err != nil {
+		return err
+	}
 	previous, err = previousRevision(previous, candidate)
 	if err != nil {
 		return err
@@ -196,10 +207,14 @@ func runWork(previous, candidate string, busy, quiet time.Duration, raw string, 
 		return err
 	}
 	if busy != workBusy || quiet != workQuiet {
-		fmt.Printf("work-compare: the limits of quiet-limits.txt count for %s busy and %s quiet; this run is not judged\n", workBusy, workQuiet)
+		fmt.Printf("work-compare: the limits of quiet-limits.txt and disk-budget.txt count for %s busy and %s quiet; this run is not judged\n", workBusy, workQuiet)
 		return nil
 	}
-	return checkQuiet(limits, meters[0][:], meters[1][:])
+	found, diskErr := judgeDisk(budget, meters[1][:], diskWritesCounted)
+	if diskErr == nil {
+		fmt.Println("work-compare:", found)
+	}
+	return errors.Join(checkQuiet(limits, meters[0][:], meters[1][:]), diskErr)
 }
 
 // writeRawWork keeps every run's counts in a file, for a reader who wants to
@@ -214,11 +229,12 @@ func writeRawWork(path string, meters [2][workRuns]workMeters) error {
 		Types   map[string]int64 `json:"types"`
 		Quiet   map[string]int64 `json:"quiet,omitempty"`
 		Charts  int              `json:"quiet_chart_reads"`
+		Disk    [3]int64         `json:"disk_written_bytes"`
 	}
 	var runs []run
 	for _, build := range meters {
 		for _, m := range build {
-			r := run{Build: m.label, Commits: m.commits, Types: map[string]int64{}, Quiet: m.quiet, Charts: m.chartReads}
+			r := run{Build: m.label, Commits: m.commits, Types: map[string]int64{}, Quiet: m.quiet, Charts: m.chartReads, Disk: m.disk}
 			for name, v := range m.types {
 				r.Types[name] = v[0]
 			}
@@ -247,18 +263,25 @@ func workRun(bin, stack string, busy, quiet time.Duration, slot *atomic.Pointer[
 	defer slot.Store(nil)
 	exited := make(chan struct{})
 	var waitErr error
-	go func() { waitErr = cmd.Wait(); close(exited) }()
-	stop := func() {
+	go func() {
+		// Before the process is reaped, or its counter is gone.
+		out.disk[2], out.diskErr = diskWritesAtExit(cmd.Process.Pid)
+		waitErr = cmd.Wait()
+		close(exited)
+	}()
+	stop := func() error {
 		_ = cmd.Process.Signal(syscall.SIGTERM)
 		select {
 		case <-exited:
+			return waitErr
 		case <-time.After(stopTimeout):
 			_ = cmd.Process.Kill()
 			<-exited
+			return fmt.Errorf("killed, because it did not stop within %s", stopTimeout)
 		}
 	}
 	fail := func(err error) error {
-		stop()
+		_ = stop()
 		return fmt.Errorf("%s: %w (%s)", out.label, err, lastLine(stderr.String()))
 	}
 	socket := filepath.Join(stack, "ibkr.sock")
@@ -309,6 +332,8 @@ func workRun(bin, stack string, busy, quiet time.Duration, slot *atomic.Pointer[
 	if err != nil {
 		return fail(err)
 	}
+	// A reading that fails here fails at the end too, where it counts.
+	out.disk[0], _, _ = diskWrites(cmd.Process.Pid)
 
 	// Quiet: the markets are closed, the price stands still and nobody asks.
 	if err := errors.Join(ctl("session", "us_equity", "closed"), ctl("session", "us_options", "closed"), ctl("feed", "SYNA", "corrected-frozen")); err != nil {
@@ -329,7 +354,12 @@ func workRun(bin, stack string, busy, quiet time.Duration, slot *atomic.Pointer[
 	}
 	out.quiet = quietWork(before, after)
 	quietTo := time.Now()
-	stop()
+	out.disk[1], _, _ = diskWrites(cmd.Process.Pid)
+	// A daemon that did not stop in order left its log where it was, so what
+	// it wrote is less than the script's work, and is not judged.
+	if err := stop(); err != nil {
+		out.diskErr = fmt.Errorf("a daemon did not stop in order: %w (%s)", err, lastLine(stderr.String()))
+	}
 	frames, err := os.Open(filepath.Join(stack, "twssim-frames.jsonl"))
 	if err != nil {
 		return err
@@ -547,8 +577,8 @@ func readStoredWork(path string, out *workMeters) error {
 
 // printWork sets the two builds' meters side by side, each as the range its
 // runs gave, and lists every stored type that moved, the largest move first.
-// Processor time and memory are printed and never marked: they vary with the
-// machine more than with the build.
+// Processor time, memory and the writes macOS counts are printed and never
+// marked: they vary with the machine, and the last has a budget of its own.
 func printWork(prev, cand []workMeters) {
 	span := func(runs []workMeters, of func(workMeters) int64) (lo, hi int64) {
 		lo, hi = of(runs[0]), of(runs[0])
@@ -589,13 +619,21 @@ func printWork(prev, cand []workMeters) {
 		_, text := moved(m.of)
 		fmt.Printf("work-compare:   %-44s %s\n", m.name, text)
 	}
-	for _, m := range []struct {
+	type meter struct {
 		name string
 		of   func(workMeters) int64
-	}{
+	}
+	unmarked := []meter{
 		{"processor time, ms (not marked)", func(m workMeters) int64 { return m.cpu.Milliseconds() }},
 		{"peak memory, MB (not marked)", func(m workMeters) int64 { return m.peakMemoryK / 1024 }},
-	} {
+	}
+	if diskWritesCounted {
+		unmarked = append(unmarked,
+			meter{"disk writes, start and busy, KB (not marked)", func(m workMeters) int64 { return m.disk[0] / 1000 }},
+			meter{"disk writes, quiet, KB (not marked)", func(m workMeters) int64 { return (m.disk[1] - m.disk[0]) / 1000 }},
+			meter{"disk writes, with the stop, KB (not marked)", func(m workMeters) int64 { return m.disk[2] / 1000 }})
+	}
+	for _, m := range unmarked {
 		pl, ph := span(prev, m.of)
 		cl, ch := span(cand, m.of)
 		fmt.Printf("work-compare:   %-44s %12s %12s\n", m.name, show(pl, ph), show(cl, ch))

@@ -1,0 +1,7 @@
+# What the candidate may write to disk in make work-compare's scripted day, in
+# MB as macOS counts it, from the start of canary-sim to the end of its process
+# after an orderly stop.
+#
+# "report" in place of the number: no budget has been measured yet. The figure
+# is printed and stops nothing.
+report
