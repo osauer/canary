@@ -868,31 +868,35 @@ func agedContentsOf(t *testing.T, core *corestore.Store, seq int64) agedContents
 	for _, day := range projection.EquityDays {
 		add("statement_equity_day", day.Day, day.EquityBaseText)
 	}
-	doc, ok, err := core.GetStateDocument(ctx, stateio.DaemonStateScope, alertshadow.EpisodeRegistryStateKind)
-	if err != nil || !ok {
-		t.Fatalf("no alert registry: %v", err)
+	// An alert stands in the registry or, once nobody has observed it for a
+	// week, among the settled ones. One that stood in both would count twice.
+	type agedAlert struct {
+		Key     string                `json:"occurrence_key"`
+		State   rpc.AlertEpisodeState `json:"state"`
+		Changed time.Time             `json:"state_changed_at"`
 	}
-	var registry struct {
+	var alerts struct {
 		Scopes []struct {
-			Episodes []json.RawMessage `json:"episodes"`
+			Episodes []agedAlert `json:"episodes"`
 		} `json:"scopes"`
+		Episodes []agedAlert `json:"episodes"`
 	}
-	if err := json.Unmarshal(doc.JSON, &registry); err != nil {
-		t.Fatal(err)
+	for _, kind := range []string{alertshadow.EpisodeRegistryStateKind, alertshadow.SettledEpisodesStateKind} {
+		doc, ok, err := core.GetStateDocument(ctx, stateio.DaemonStateScope, kind)
+		if err == nil && ok {
+			err = json.Unmarshal(doc.JSON, &alerts)
+		}
+		if err != nil || !ok && kind == alertshadow.EpisodeRegistryStateKind {
+			t.Fatalf("read %s: %t %v", kind, ok, err)
+		}
 	}
-	for _, scope := range registry.Scopes {
-		for _, raw := range scope.Episodes {
-			var episode struct {
-				Key     string                `json:"occurrence_key"`
-				State   rpc.AlertEpisodeState `json:"state"`
-				Changed time.Time             `json:"state_changed_at"`
-			}
-			if err := json.Unmarshal(raw, &episode); err != nil {
-				t.Fatal(err)
-			}
-			if time.Since(episode.Changed) > 24*time.Hour {
-				add("alert", episode.Key, episode.State, episode.Changed.Format(time.RFC3339Nano))
-			}
+	for _, scope := range alerts.Scopes {
+		alerts.Episodes = append(alerts.Episodes, scope.Episodes...)
+	}
+	slices.SortFunc(alerts.Episodes, func(a, b agedAlert) int { return strings.Compare(a.Key, b.Key) })
+	for _, alert := range alerts.Episodes {
+		if time.Since(alert.Changed) > 24*time.Hour {
+			add("alert", alert.Key, alert.State, alert.Changed.Format(time.RFC3339Nano))
 		}
 	}
 	out := agedContents{}

@@ -111,6 +111,7 @@ type EpisodeRegistry struct {
 	// document is the registry as it stands; the store may hold back what is
 	// new in it.
 	document alertEpisodeRegistryDocument
+	settled  settledEpisodes
 	// handedAt is the time the document was last handed to the store at.
 	handedAt      time.Time
 	inactiveLimit int
@@ -292,15 +293,7 @@ func (r *EpisodeRegistry) Apply(ctx context.Context, evaluation EpisodeEvaluatio
 		if err != nil {
 			return rpc.AlertCandidateSnapshot{}, err
 		}
-		documentJSON, err := json.Marshal(next)
-		if err != nil {
-			return rpc.AlertCandidateSnapshot{}, fmt.Errorf("encode alert episode registry: %w", err)
-		}
-		update := corestore.StateDocumentCAS{
-			ScopeKey: stateio.DaemonStateScope, Kind: EpisodeRegistryStateKind,
-			ExpectedRevision: r.revision, JSON: documentJSON,
-		}
-		saved, err := r.core.SaveStateDocument(ctx, evaluation.AsOf, update)
+		saved, err := r.save(ctx, evaluation.AsOf, next)
 		if errors.Is(err, corestore.ErrRevisionConflict) {
 			if reloadErr := r.reload(ctx); reloadErr != nil {
 				return rpc.AlertCandidateSnapshot{}, reloadErr
@@ -383,14 +376,7 @@ func (r *EpisodeRegistry) RecordInputDisposition(ctx context.Context, authorityS
 		if disposition == DispositionDuplicate {
 			saveAt = r.handedAt
 		}
-		raw, err := json.Marshal(next)
-		if err != nil {
-			return fmt.Errorf("encode alert episode registry disposition: %w", err)
-		}
-		saved, err := r.core.SaveStateDocument(ctx, saveAt, corestore.StateDocumentCAS{
-			ScopeKey: stateio.DaemonStateScope, Kind: EpisodeRegistryStateKind,
-			ExpectedRevision: r.revision, JSON: raw,
-		})
+		saved, err := r.save(ctx, saveAt, next)
 		if errors.Is(err, corestore.ErrRevisionConflict) {
 			if reloadErr := r.reload(ctx); reloadErr != nil {
 				return reloadErr
@@ -468,14 +454,7 @@ func (r *EpisodeRegistry) RecordApplyFailure(ctx context.Context, authorityScope
 		if err := validateAlertEpisodeRegistryDocument(next, r.inactiveLimit); err != nil {
 			return err
 		}
-		raw, err := json.Marshal(next)
-		if err != nil {
-			return fmt.Errorf("encode alert registry apply failure: %w", err)
-		}
-		saved, err := r.core.SaveStateDocument(ctx, time.Time{}, corestore.StateDocumentCAS{
-			ScopeKey: stateio.DaemonStateScope, Kind: EpisodeRegistryStateKind,
-			ExpectedRevision: r.revision, JSON: raw,
-		})
+		saved, err := r.save(ctx, time.Time{}, next)
 		if errors.Is(err, corestore.ErrRevisionConflict) {
 			if reloadErr := r.reload(ctx); reloadErr != nil {
 				return reloadErr
@@ -543,7 +522,7 @@ func (r *EpisodeRegistry) reload(ctx context.Context) error {
 		return fmt.Errorf("load alert episode registry: %w", err)
 	}
 	if !ok {
-		r.revision = 0
+		r.revision, r.settled = 0, settledEpisodes{}
 		r.document = alertEpisodeRegistryDocument{Version: alertEpisodeRegistryDocumentVersion, Scopes: []alertEpisodeRegistryScopeDocument{}}
 		return nil
 	}
@@ -551,10 +530,14 @@ func (r *EpisodeRegistry) reload(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("load alert episode registry revision %d: %w", doc.Revision, err)
 	}
+	settled, err := joinSettledEpisodes(ctx, r.core, &decoded, r.inactiveLimit)
+	if err != nil {
+		return fmt.Errorf("load the settled alerts: %w", err)
+	}
 	if err := validateAlertEpisodeRegistryDocument(decoded, r.inactiveLimit); err != nil {
 		return fmt.Errorf("load alert episode registry revision %d: %w", doc.Revision, err)
 	}
-	r.revision = doc.Revision
+	r.revision, r.settled = doc.Revision, settled
 	r.document, r.handedAt = decoded, doc.UpdatedAt
 	return nil
 }

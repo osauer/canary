@@ -204,6 +204,15 @@ var saveRules = map[string]saveRule{
 		"legacy_unscoped.migrated_at":          "when an older register was set aside, once",
 		"legacy_unscoped.document":             "that register as it was, never read again",
 	}},
+	// Alerts that recovered and that nobody has observed for a week. One in it no
+	// longer changes; the document does when an alert joins it, once a day at
+	// most, or comes back.
+	"alert_episodes_settled": {counts: map[string]string{
+		"episodes.*.evidence_as_of":          "the evidence the alert recovered on",
+		"episodes.*.state_changed_at":        "when the alert recovered",
+		"episodes.*.observed_at":             "when it was last observed, by which the oldest leave the register",
+		"episodes.*.last_source_observed_at": "an older observation of it is refused",
+	}},
 	"governance_nudges": {counts: map[string]string{
 		"shadow.occurred_at":               "when the episode began that a notice names",
 		"confirmed_coverage.coverage_from": "from when on new account flows are told",
