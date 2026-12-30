@@ -184,6 +184,67 @@ func TestSetupCoveragePersistsAndMergesAcrossRestart(t *testing.T) {
 	}
 }
 
+// An evaluation every half minute does not write the session every half minute.
+// A reader sees each at once, a stop writes them all, and the last ones before
+// the close are written as they come.
+func TestSetupCoverageIsWrittenEveryFiveMinutes(t *testing.T) {
+	ny := setupNY(t)
+	clock := &setupTestClock{t: time.Date(2026, 9, 30, 10, 17, 0, 0, ny)}
+	core := openSetupCoverageStore(t, filepath.Join(privateTestDir(t), "daemon.db"))
+	defer core.Close()
+	s := setupTestServer(newFakeSetupSource(), clock)
+	s.coreStore = core
+	stored := func() (saves int64, evaluations int) {
+		t.Helper()
+		doc, ok, err := core.LoadSetupCoverage(t.Context(), "2026-09-30")
+		if err != nil || !ok {
+			t.Fatalf("stored coverage: %t %v", ok, err)
+		}
+		var session struct {
+			Contracts []struct {
+				Evaluations int `json:"evaluations"`
+			} `json:"contracts"`
+		}
+		if err := json.Unmarshal(doc.JSON, &session); err != nil || len(session.Contracts) != 1 {
+			t.Fatalf("stored coverage %s: %v", doc.JSON, err)
+		}
+		return doc.Revision, session.Contracts[0].Evaluations
+	}
+	evaluate := func(at time.Time) {
+		t.Helper()
+		clock.set(at)
+		mustEvaluateSetup(t, s, "AAA", time.Time{})
+		waitForSetupCoverageFlush(t, s)
+	}
+	start := time.Date(2026, 9, 30, 10, 17, 0, 0, ny)
+	for i := range 20 { // to 10:26:30
+		evaluate(start.Add(time.Duration(i) * 30 * time.Second))
+		if got := coverageRow(t, readSetupCoverage(t, s, rpc.SetupCoverageParams{}), "AAA").Evaluations; got != i+1 {
+			t.Fatalf("a reader is shown %d of %d evaluations", got, i+1)
+		}
+	}
+	if saves, evaluations := stored(); saves != 2 || evaluations != 11 {
+		t.Fatalf("twenty evaluations in ten minutes were written %d times, the last with %d; want 2 and 11", saves, evaluations)
+	}
+	for i, at := range []time.Time{time.Date(2026, 9, 30, 15, 58, 0, 0, ny), time.Date(2026, 9, 30, 15, 58, 30, 0, ny)} {
+		evaluate(at)
+		if saves, evaluations := stored(); saves != int64(3+i) || evaluations != 21+i {
+			t.Fatalf("at %s: written %d times with %d evaluations, want %d and %d", at, saves, evaluations, 3+i, 21+i)
+		}
+	}
+	s2 := setupTestServer(newFakeSetupSource(), clock)
+	s2.coreStore = core
+	for i := range 3 { // a new daemon in another minute of the session
+		clock.set(start.Add(time.Hour + time.Duration(i)*30*time.Second))
+		mustEvaluateSetup(t, s2, "AAA", time.Time{})
+		waitForSetupCoverageFlush(t, s2)
+	}
+	s2.setups.setupCoverage.Drain(s2.setupCoverageStore(), s2.setupCoverageLog())
+	if _, evaluations := stored(); evaluations != 25 {
+		t.Fatalf("the stop left %d of 25 evaluations stored", evaluations)
+	}
+}
+
 // blockingSetupCoverageStore parks every read and write until released.
 type blockingSetupCoverageStore struct {
 	entered chan struct{}

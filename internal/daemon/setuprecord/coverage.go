@@ -32,6 +32,9 @@ const (
 	// coverageStateLimit bounds state keys per contract; further
 	// unavailable reasons count as unavailable:other.
 	coverageStateLimit = 24
+	// coverageSaveEvery paces the writes of a session. A crash loses the
+	// evaluations counted since the last one, up to this long.
+	coverageSaveEvery = 5 * time.Minute
 	// coverageWriteTimeout bounds one background read or write.
 	coverageWriteTimeout = 5 * time.Second
 	// coverageDrainTimeout bounds how long shutdown waits for coverage.
@@ -39,15 +42,18 @@ const (
 )
 
 // Coverage counts live setup evaluations per contract and
-// session. An evaluation only updates memory; one background flusher writes
-// changed sessions to daemon.db, merging a session's persisted document once
+// session. An evaluation only updates memory; every coverageSaveEvery, and at
+// each evaluation in the last minutes of a session, one background flusher
+// writes the changed sessions to daemon.db, merging a session's persisted document once
 // (after a restart) before its first write, so an evaluation never waits on
 // SQLite. A failed write leaves memory authoritative until the next
 // evaluation of that session marks it for writing again.
 type Coverage struct {
-	mu        sync.Mutex
-	sessions  map[string]*coverageSession
-	dirty     map[string]bool
+	mu       sync.Mutex
+	sessions map[string]*coverageSession
+	dirty    map[string]bool
+	// due says that the dirty sessions are to be written now.
+	due       bool
 	flushing  bool
 	flushDone chan struct{}
 	closed    bool
@@ -74,6 +80,16 @@ type coverageSession struct {
 	// loaded reports that the persisted document has been merged in; saved
 	// that memory has been written since it last changed.
 	loaded, saved bool
+	// writtenAt is the evaluation its last write was due at, zero before the
+	// first and after a failed one.
+	writtenAt time.Time
+}
+
+// writeDue reports whether an evaluation at at is to be written now. The last
+// ones of a session are: no later evaluation would bring them to the disk.
+func (sess *coverageSession) writeDue(at time.Time) bool {
+	since := at.Sub(sess.writtenAt)
+	return since < 0 || since >= coverageSaveEvery || !at.Add(coverageSaveEvery).Before(sess.Close)
 }
 
 // coverageRow is one contract's evaluations in a session. Slots lists
@@ -183,6 +199,10 @@ func (c *Coverage) record(ev Evaluation, persistent bool) bool {
 		return false
 	}
 	c.dirty[ev.Session.Date] = true
+	if !sess.writeDue(ev.At) {
+		return false
+	}
+	sess.writtenAt, c.due = ev.At, true
 	if c.flushing || c.closed {
 		return false
 	}
@@ -270,18 +290,19 @@ func decodeCoverage(doc corestore.StateDocument, date string) *coverageSession {
 	return &sess
 }
 
-// flush writes changed sessions until none are left.
+// flush writes the changed sessions until none is due.
 func (c *Coverage) flush(store CoverageStore, log CoverageLog) {
 	for {
 		c.mu.Lock()
-		dates := slices.Sorted(maps.Keys(c.dirty))
-		clear(c.dirty)
-		if len(dates) == 0 {
+		if !c.due {
 			c.flushing = false
 			close(c.flushDone)
 			c.mu.Unlock()
 			return
 		}
+		c.due = false
+		dates := slices.Sorted(maps.Keys(c.dirty))
+		clear(c.dirty)
 		c.mu.Unlock()
 		for _, date := range dates {
 			c.noteWrite(log, date, c.persist(store, date, coverageWriteTimeout))
@@ -354,6 +375,9 @@ func (c *Coverage) noteWrite(log CoverageLog, date string, err error) {
 	c.mu.Lock()
 	was := c.failing
 	c.failing = err != nil
+	if sess := c.sessions[date]; sess != nil && err != nil {
+		sess.writtenAt = time.Time{} // the next evaluation tries again
+	}
 	c.mu.Unlock()
 	switch {
 	case err != nil && !was:

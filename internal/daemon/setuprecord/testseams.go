@@ -38,11 +38,11 @@ func (p *Bars) HeldForTest() map[string]HeldRow {
 	return out
 }
 
-// IdleForTest reports that no write is running or owed.
+// IdleForTest reports that no write is running or due.
 func (c *Coverage) IdleForTest() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return !c.flushing && len(c.dirty) == 0
+	return !c.flushing && !c.due
 }
 
 // InMemoryForTest counts the sessions memory holds.
