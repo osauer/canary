@@ -1,6 +1,6 @@
 # Releases and support
 
-Updated: 2026-12-27 11:00 CET
+Updated: 2026-12-30 09:30 CET
 
 Every release publishes two binaries per platform under two names. One reads.
 The other can send orders to your broker. The difference is compiled in, not
@@ -65,9 +65,22 @@ The normal install paths land on the standard build:
 
 ## Verifying a download
 
-`install.sh` verifies the PGP signature. Current `canary update` binaries
-require the compact Ed25519 signature and never fall back to PGP; there is no
-override flag. The PGP path is the simplest check by hand.
+The signatures are on `SHA256SUMS`, the list of checksums, not on each file.
+The list covers every archive, standard and trading, and both `.mcpb` names, so
+a file whose SHA-256 matches a line of the signed list is the one that was
+released.
+
+| How you install | What is checked for you |
+|---|---|
+| `install.sh` | The PGP signature on `SHA256SUMS`, then the archive's SHA-256. |
+| `canary update`, current versions | The Ed25519 signature on `SHA256SUMS`, then the archive's SHA-256. It never falls back to PGP; there is no override flag. |
+| `npx -y @osauer/canary-mcp` | The Ed25519 signature on `SHA256SUMS`, then the archive's SHA-256. |
+| Homebrew | The archive's SHA-256, as written in the formula. Homebrew does not check the signature. |
+| `canary.mcpb`, or an archive you download | Nothing by Canary. Check it by hand, as below. |
+
+The PGP path is the simplest check by hand. The commands check an archive; for
+the Claude Desktop extension, download `canary.mcpb` in its place, from the
+same release.
 
 ```sh
 # 1. Import the signing key and print its fingerprint.
@@ -106,8 +119,12 @@ signatures, so an older binary that carries the PGP key can still update.
 The signatures defend against an attacker who takes over the GitHub account
 and swaps the tarball and `SHA256SUMS` together. They do not defend against
 theft of a signing private key, or against a compromised dependency at build
-time. The `.mcpb` container itself is not code-signed: treat bundle integrity
-as checksum-based unless `mcpb verify canary-vX.Y.Z.mcpb` succeeds. The
+time.
+
+The `.mcpb` file itself is not code-signed. It carries no signature that names
+its maker, and a Claude Desktop set up to require signed extensions rejects it.
+Treat its integrity as checksum-based unless `mcpb verify canary-vX.Y.Z.mcpb`
+succeeds. The
 [security policy](https://github.com/osauer/canary/blob/main/SECURITY.md#release-integrity-v100) has the full
 statement and the key rotation rule.
 
@@ -120,7 +137,7 @@ Releases follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   compatible.
 - **Major**: a breaking change to a published contract.
 
-One number versions the signed binaries, the MCP Bundle, the plugin, the app,
+One number versions the binaries, the MCP Bundle, the plugin, the app,
 the CLI and the MCP surface. From v3.38.0 it is also the version of the Go
 module: `github.com/osauer/canary/v3` for every v3 release from v3.38.0,
 `github.com/osauer/canary/v4` for every v4 release and

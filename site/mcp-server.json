@@ -1,7 +1,7 @@
 {
   "name": "canary",
   "title": "Canary MCP Server",
-  "description": "Canary's MCP source catalogue for Interactive Brokers, with no tool that sends an order: daily brief, portfolio and market evidence, broker reporting, reconciled FX contribution, earned stock-lending fees, indicative borrowing-rate and FINRA short-interest research, Edge review, rules, policy plausibility checks and action discovery. This catalogue follows main; new tools may precede the latest signed binary or MCP Bundle.",
+  "description": "Canary's MCP source catalogue for Interactive Brokers, with no tool that sends an order: daily brief, portfolio and market evidence, broker reporting, reconciled FX contribution, earned stock-lending fees, indicative borrowing-rate and FINRA short-interest research, Edge review, rules, policy plausibility checks and action discovery. This catalogue follows main; new tools may precede the latest released binary or MCP Bundle.",
   "homepage": "https://osauer.dev/canary/",
   "repository": "https://github.com/osauer/canary",
   "license": "MIT",

@@ -38,13 +38,15 @@ Debian), download
 [`canary.mcpb`](https://github.com/osauer/canary/releases/latest/download/canary.mcpb),
 open it with Claude Desktop, then quit and reopen Claude. This extension
 contains its own copy of Canary and does not update itself: to update, download
-the file again, install it the same way and reopen Claude. It does not run in
-Claude Desktop on Windows.
+the file again, install it the same way and reopen Claude. The file is not
+code-signed; you can [check it](docs/reference/releases.md#verifying-a-download)
+against the release's signed checksums. It does not run in Claude Desktop on
+Windows.
 
 **Cursor, Zed and other stdio MCP hosts.** With Node 20 or newer,
 [`@osauer/canary-mcp`](https://www.npmjs.com/package/@osauer/canary-mcp)
-downloads the standard read-only binary, verifies its Ed25519 release signature
-and caches it (macOS, Linux and Windows via WSL):
+downloads the standard read-only binary, checks it against the release's
+Ed25519-signed checksums and caches it (macOS, Linux and Windows via WSL):
 
 ```json
 {
@@ -65,7 +67,7 @@ set, or point an MCP host directly at `/ABSOLUTE/PATH/TO/canary` with
 
 ```sh
 brew install osauer/tap/canary
-# or without Homebrew (needs gpg to verify the PGP-signed release):
+# or without Homebrew (needs gpg to check the PGP-signed checksums):
 curl -fsSLO https://raw.githubusercontent.com/osauer/canary/main/install.sh
 less install.sh && sh install.sh
 
@@ -145,8 +147,8 @@ final send.
 An agent trades only through the gated CLI. The MCP server has no tool that
 sends, changes or cancels an order in any build; it can stage one in TWS for
 you to transmit there, within two caps in your risk policy. [Gated orders](docs/operate/orders.md) has
-the detail, and [SECURITY.md](SECURITY.md) covers the threat model and signed
-releases.
+the detail, and [SECURITY.md](SECURITY.md) covers the threat model and what the
+release signatures cover.
 
 ## Privacy
 

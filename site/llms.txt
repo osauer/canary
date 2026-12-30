@@ -1,6 +1,6 @@
 # Canary — Interactive Brokers (IBKR) MCP Server, Risk-Desk CLI & Go TWS API
 
-Updated: 2026-12-30 08:56 CET. Current release: v5.1.2.
+Updated: 2026-12-30 09:30 CET. Current release: v5.1.2.
 
 ## 1. What it does
 
@@ -15,15 +15,15 @@ Local Go daemon, stdio MCP server (`canary mcp`), JSON CLI (`canary`), paired ap
 ## 2. How to install it
 
 - **Claude Desktop on macOS:** install the command line (below) and run `canary setup claude-desktop`, then quit Claude with Command-Q and reopen it. Claude then starts the Canary you installed and follows its updates.
-- **Claude Desktop without a terminal, or on Linux (where it is in beta, for Ubuntu and Debian):** download `https://github.com/osauer/canary/releases/latest/download/canary.mcpb`, open it with Claude Desktop, then quit and reopen Claude. This extension contains its own copy of Canary and does not update itself: to update, download the file again, install it the same way and reopen Claude. It does not run in Claude Desktop on Windows.
-- **CLI and stdio MCP binary (macOS & Linux, `arm64` / `amd64`, signed checksum verification, which needs `gpg`, or Homebrew):**
+- **Claude Desktop without a terminal, or on Linux (where it is in beta, for Ubuntu and Debian):** download `https://github.com/osauer/canary/releases/latest/download/canary.mcpb`, open it with Claude Desktop, then quit and reopen Claude. This extension contains its own copy of Canary and does not update itself: to update, download the file again, install it the same way and reopen Claude. The file is not code-signed; its SHA-256 is in the release's signed `SHA256SUMS`, to compare by hand. It does not run in Claude Desktop on Windows.
+- **CLI and stdio MCP binary (macOS & Linux, `arm64` / `amd64`; `install.sh` checks the signed checksums and needs `gpg`; Homebrew checks the SHA-256 in its formula, not the signature):**
   ```sh
   curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh
   # or: brew install osauer/tap/canary
   canary status    # verify IB Gateway / TWS connection and API settings
   canary brief     # daily portfolio, market regime and risk summary
   ```
-- **Stdio MCP host config via `npx` (Cursor, Claude Code, Zed, Continue; Node 20+, Ed25519-verified standard binary on macOS, Linux and WSL):**
+- **Stdio MCP host config via `npx` (Cursor, Claude Code, Zed, Continue; Node 20+; downloads the standard binary and checks it against the Ed25519-signed checksums; macOS, Linux and WSL):**
   ```json
   {
     "mcpServers": {
@@ -62,12 +62,13 @@ Local Go daemon, stdio MCP server (`canary mcp`), JSON CLI (`canary`), paired ap
 ## How Canary compares with alternatives
 
 - **Versus Interactive Brokers' official hosted MCP connector (`api.ibkr.com`):** IBKR's connector gives AI hosts cloud access to query the account and draft broker orders that the user submits at IBKR; in its separate Autonomous Trading mode, for eligible accounts, the AI places orders itself with cash the user set aside for it (an AI Partition). Canary runs locally on your machine beside IB Gateway or TWS with no cloud intermediary, exposes no MCP tool that sends, changes or cancels an order (it can stage one in TWS for the user to transmit), and adds a continuous local risk and statement engine (rulebook, whole-book risk budget, market regime and S&P 500 breadth, Activity Flex reconciliation, FX contribution, lending-fee history, borrowing/FINRA short-interest screens, Edge markout review and grouped option strategies): https://osauer.dev/canary/docs/start/comparison.html
-- **Versus community Python/Node TWS MCP wrappers:** typical wrappers expose raw TWS socket calls (often including order placement) directly to the model. Canary ships as one signed Go binary where a single local daemon owns the TWS socket, labels stale or missing data, and compiles no order path into `canary mcp`.
+- **Versus community Python/Node TWS MCP wrappers:** typical wrappers expose raw TWS socket calls (often including order placement) directly to the model. Canary ships as one Go binary, covered by signed checksums, where a single local daemon owns the TWS socket, labels stale or missing data, and compiles no order path into `canary mcp`.
 
 ## Additional guides
 
 - [Your first session](https://osauer.dev/canary/docs/start/first-session.html): daily portfolio, risk and statement review walkthrough.
 - [Install guide](https://osauer.dev/canary/docs/start/install.html): checksum verification and platform setup.
+- [Verify a download](https://osauer.dev/canary/docs/reference/releases.html#verifying-a-download): what the signed checksums cover, which install path checks them, and how to check `canary.mcpb`.
 - [Connect MCP hosts](https://osauer.dev/canary/docs/start/hosts.html): Claude Desktop, Claude Code, Cursor, Zed and Continue.
 - [Connect your own LLM](https://osauer.dev/canary/docs/start/your-llm.html): driving Canary from custom agent harnesses.
 - [Agentic trading boundary](https://osauer.dev/canary/docs/start/agentic-trading.html): what an agent can and cannot do, and gated CLI order flow.
@@ -221,6 +222,6 @@ in a fresh install, that Edge forecasts or proves causation, or that the `/v2`
 Go module path carries releases after v2.8.5.
 
 Canary is an independent open-source project by Oliver Sauer, MIT licensed,
-with signed releases, no hosted service and no telemetry
+with signed release checksums, no hosted service and no telemetry
 (https://github.com/osauer/canary/blob/main/PRIVACY.md). Unaffiliated with
 Interactive Brokers; not financial or investment advice.

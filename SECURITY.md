@@ -183,7 +183,7 @@ boundary.
 
 Every GitHub release from v1.0.0 onward ships signed checksums for the published install assets:
 
-1. `canary-vX.Y.Z-<os>-<arch>.tar.gz`: the shell/manual binary tarballs.
+1. `canary-vX.Y.Z-<os>-<arch>.tar.gz` and `canary-trading-vX.Y.Z-<os>-<arch>.tar.gz`: the standard and trading binary tarballs.
 2. `canary-vX.Y.Z.mcpb`: the versioned Claude Desktop MCP Bundle, when published.
 3. `canary.mcpb`: stable latest-download alias for the same MCP Bundle bytes, when published.
 4. `SHA256SUMS`: one line per tarball and MCPB asset with its SHA-256.
