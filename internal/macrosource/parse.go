@@ -12,7 +12,9 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -43,8 +45,10 @@ func parseBEA(s Spec, b []byte, now time.Time) (Batch, error) {
 	}
 	out := Batch{}
 	seen := map[string]bool{}
-	for title, row := range rows {
-		for _, v := range row.Dates {
+	// In the order of the names: a map has another at every read, and the batch
+	// is compared with the retained one.
+	for _, title := range slices.Sorted(maps.Keys(rows)) {
+		for _, v := range rows[title].Dates {
 			at, err := time.Parse(time.RFC3339, v)
 			if err != nil {
 				return Batch{}, errors.New("BEA release time is invalid")

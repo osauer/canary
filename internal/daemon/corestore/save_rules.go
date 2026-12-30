@@ -396,7 +396,11 @@ var saveRules = map[string]saveRule{
 	// which reads every source again. A content network may give the same content
 	// another tag at every read; an older one costs the next start one full read at
 	// most. A failed read counts itself, so it is a change.
-	"macro_public_sources_v1": {every: time.Hour, times: []string{
+	//
+	// After a crash a source reads as of the last save, and so as stale, until the
+	// first read at the start. A source read hourly at most does not wait: its
+	// next attempt binds the start (Server.refreshMacroSource).
+	"macro_public_sources_v1": {every: 12 * time.Hour, times: []string{
 		"source.last_attempt",
 		"source.last_success",
 		"source.valid_until",

@@ -156,10 +156,17 @@ func (s *Server) refreshMacroSource(ctx context.Context, c *macroCache, spec mac
 		row.Source.WindowStart, row.Source.WindowEnd = batch.WindowStart, batch.WindowEnd
 		row.Failure = nil
 	}
-	// The save rule holds back another successful read of the same content.
+	// The save rule holds back another successful read of the same content. A
+	// source read hourly at most is saved at every read: it refuses callers that
+	// read more often, and a daemon that crashes at each start must still find
+	// its next attempt.
+	saveAt := at
+	if spec.Refresh >= time.Hour {
+		saveAt = time.Time{}
+	}
 	raw, encodeErr := json.Marshal(row)
 	if encodeErr == nil {
-		encodeErr = stateio.SaveMarketDocumentAt(ctx, s.coreStore, at, "public-macro:"+spec.ID, macroStateKind, raw)
+		encodeErr = stateio.SaveMarketDocumentAt(ctx, s.coreStore, saveAt, "public-macro:"+spec.ID, macroStateKind, raw)
 	}
 	if encodeErr != nil {
 		c.mu.Lock()

@@ -765,10 +765,11 @@ func TestMacroSaveFailureLogsOnceAndKeepsCadence(t *testing.T) {
 	}
 }
 
-// A source that publishes nothing new is saved once an hour, not on every read;
+// A source that publishes nothing new is saved twice a day, not on every read;
 // new content, a failure and the recovery from it are saved at once. What is
-// served always carries the latest read.
-func TestMacroUnchangedSourceIsSavedHourly(t *testing.T) {
+// served always carries the latest read. An orderly stop saves that read; after a
+// crash the older one is served as stale.
+func TestMacroUnchangedSourceIsSavedTwiceADay(t *testing.T) {
 	now := time.Date(2026, 9, 12, 12, 0, 0, 0, time.UTC)
 	s := &Server{coreStore: openMarketTestCoreStore(t), now: func() time.Time { return now }}
 	c := s.loadMacroSources()
@@ -808,12 +809,12 @@ func TestMacroUnchangedSourceIsSavedHourly(t *testing.T) {
 	}
 	first := read(0)
 	for range 11 {
-		if got := read(5 * time.Minute); got != first {
+		if got := read(time.Hour); got != first {
 			t.Fatalf("an unchanged read at %v was saved: revision %d after %d", now, got, first)
 		}
 	}
-	if got := read(5 * time.Minute); got != first+1 {
-		t.Fatalf("after an hour: revision %d, want %d", got, first+1)
+	if got := read(time.Hour); got != first+1 {
+		t.Fatalf("after twelve hours: revision %d, want %d", got, first+1)
 	}
 	day = 15
 	if got := read(5 * time.Minute); got != first+2 {
@@ -827,11 +828,34 @@ func TestMacroUnchangedSourceIsSavedHourly(t *testing.T) {
 	if got := read(5 * time.Minute); got != first+4 {
 		t.Fatalf("the recovery: revision %d, want %d", got, first+4)
 	}
-	// A start reads the saved copy and still saves an unchanged source hourly.
+	// A crash loses the unchanged reads since: the start serves the saved one, as
+	// stale, and the next read waits for its save again.
+	savedAt := now
+	read(5 * time.Hour)
+	served := func() rpc.MacroSource {
+		t.Helper()
+		for _, source := range s.handleMacroSnapshot().Sources {
+			if source.ID == spec.ID {
+				return source
+			}
+		}
+		t.Fatal("source not served")
+		return rpc.MacroSource{}
+	}
 	c = s.loadMacroSources()
-	c.client = client
+	s.storage.macro, c.client = c, client
+	if got := served(); !got.LastSuccess.Equal(savedAt) || !got.Stale {
+		t.Fatalf("after a crash: last success %s, stale %t; want the saved %s as stale", got.LastSuccess, got.Stale, savedAt)
+	}
 	if got := read(5 * time.Minute); got != first+4 {
 		t.Fatalf("an unchanged read after a restart: revision %d, want %d", got, first+4)
+	}
+	if err := s.coreStore.SaveHeldDocuments(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	s.storage.macro = s.loadMacroSources()
+	if got := served(); !got.LastSuccess.Equal(now) || got.Stale {
+		t.Fatalf("after an orderly stop: last success %s, stale %t; want the newest %s", got.LastSuccess, got.Stale, now)
 	}
 }
 

@@ -4,6 +4,8 @@
 package macrosource
 
 import (
+	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -142,5 +144,31 @@ func TestValidateBatchRejectsForgedSkippedCount(t *testing.T) {
 	events.SkippedItems = 1
 	if ValidateBatch(calendar, events, now) == nil {
 		t.Fatal("calendar restored a skipped-item count it cannot produce")
+	}
+}
+
+// The BEA calendar is an object by release name, which Go reads in another order
+// every time. The same content must parse to the same batch, or each full read
+// of it would pass for a change.
+func TestBEACalendarParsesTheSameContentToTheSameBatch(t *testing.T) {
+	now := time.Date(2026, 9, 12, 12, 0, 0, 0, time.UTC)
+	var body strings.Builder
+	body.WriteString(`{"file_last_updated":"synthetic"`)
+	for i := range 12 {
+		fmt.Fprintf(&body, `,"Synthetic release %02d":{"release_dates":["2026-10-%02dT12:30:00Z"]}`, i, i+1)
+	}
+	body.WriteString("}")
+	parse := func() Batch {
+		batch, err := Parse(sourceSpec(t, "bea-calendar"), []byte(body.String()), now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return batch
+	}
+	first := parse()
+	for range 10 {
+		if again := parse(); !reflect.DeepEqual(again, first) {
+			t.Fatal("the same calendar parsed to its events in another order")
+		}
 	}
 }
