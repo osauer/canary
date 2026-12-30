@@ -40,16 +40,18 @@ if [ ! -f "$manifest" ] || [ -L "$manifest" ]; then
 fi
 
 candidate=$(git -C "$repo_root" rev-parse --verify HEAD)
-# The index, not the working tree: other sessions edit a shared checkout. The
-# hosted proof is of the commit itself.
-if [ "$mode" = prove ]; then
-	tree=$(git -C "$repo_root" rev-parse --verify "$candidate^{tree}")
-else
-	tree=$(git -C "$repo_root" write-tree)
-fi
 test_root="$(mktemp -d "${TMPDIR:-/tmp}/canary-regression-spine.XXXXXX")"
 trap 'rm -rf "$test_root"' EXIT HUP INT TERM
 tree_index="$test_root/index"
+# The index, not the working tree: other sessions edit a shared checkout. It is
+# read from a copy, because write-tree locks the index it reads and a git
+# status beside it does too. The hosted proof is of the commit itself.
+if [ "$mode" = prove ]; then
+	tree=$(git -C "$repo_root" rev-parse --verify "$candidate^{tree}")
+else
+	cp "$(git -C "$repo_root" rev-parse --path-format=absolute --git-path index)" "$tree_index"
+	tree=$(GIT_INDEX_FILE="$tree_index" git -C "$repo_root" write-tree)
+fi
 GIT_INDEX_FILE="$tree_index" git -C "$repo_root" read-tree "$tree"
 
 # plant_defect ID PATCH unpacks the tree under test and applies the patch.
