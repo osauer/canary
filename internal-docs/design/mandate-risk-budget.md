@@ -179,8 +179,9 @@ for the owner's hand.
   `[mandate.reduction] cheap_leg_give_pct_of_loss` of the loss it removes.
 - **Stepping** (`mandate_cut_step.go`). A cut the scheduler placed that has
   not filled moves to the current bid after `unfilled_step_after_minutes`. It
-  steps at most `unfilled_steps` times, and never below its worst price. A step
-  is taken only when all of these hold:
+  steps at most `unfilled_steps` times, and never below its worst price. Those
+  bounds are recorded before the order is sent and hold across a restart. A cut
+  without them keeps its limit. A step is taken only when all of these hold:
   - the breach's row for the line is served and not held;
   - the session is past its opening offset;
   - there is a live two-sided quote;

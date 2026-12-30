@@ -44,7 +44,10 @@ import (
 // The write is the ordinary modify path with the daemon-preauthorised origin
 // and a grant that names the one order and its new limit
 // (automaticStepGrantCovers). Each step is recorded before the broker call,
-// so a restart or an uncertain send never repeats it.
+// so a restart or an uncertain send never repeats it. The bounds are recorded
+// before the order itself is sent, so a daemon that ends in between leaves
+// them; a placed cut without them takes no step, and none are worked out again
+// from a later mark or policy.
 
 const (
 	// automaticEventStepAttempted journals a step recorded before its broker
@@ -115,7 +118,13 @@ func (r automaticSubmissionRecord) stepDue(now time.Time, wait time.Duration, st
 	if r.Step.Count > 0 {
 		since = r.Step.At
 	}
-	return !now.Before(since.Add(wait)) && now.Sub(r.SubmittedAt) < mandateCutStepMaxAge
+	// A restart settles a record at its own time (recoverAutomaticAfterRestart),
+	// so the order's age runs from its send.
+	sent := r.SubmittedAt
+	if !r.SubmittingAt.IsZero() {
+		sent = r.SubmittingAt
+	}
+	return !now.Before(since.Add(wait)) && now.Sub(sent) < mandateCutStepMaxAge
 }
 
 // constitutionMandate is the [mandate] in force, or nil.
@@ -141,9 +150,8 @@ func (b automaticCutStep) bounded(contract rpc.ContractParams, fx float64) *rpc.
 	return out
 }
 
-// mandateCutStepBounds is the stepping state a mandate sale starts with at
-// placement, from the same bounds its price was given under. Nil for any
-// other row.
+// mandateCutStepBounds is the stepping state a mandate sale is sent with, from
+// the same bounds its price was given under. Nil for any other row.
 func (e *proposalEngine) mandateCutStepBounds(prop rpc.TradeProposal) *automaticCutStep {
 	if !strings.EqualFold(strings.TrimSpace(prop.Action), rpc.OrderActionSell) {
 		return nil

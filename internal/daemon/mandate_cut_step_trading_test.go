@@ -54,6 +54,14 @@ func (r *automaticTestRig) writeCutSteps(after, steps *int, give *float64) {
 // acknowledge it. The owner's numbers are written: 10 minutes, 2 steps.
 func newCutStepRig(t *testing.T) *cutStepRig {
 	t.Helper()
+	r := newUnplacedCutStepRig(t)
+	r.place(r.prop)
+	return r
+}
+
+// newUnplacedCutStepRig is newCutStepRig before the sale is placed.
+func newUnplacedCutStepRig(t *testing.T) *cutStepRig {
+	t.Helper()
 	r := &cutStepRig{automaticTestRig: newAutomaticTradingRig(t, automaticMandateAuthority), broker: &brokerCallLog{}, bid: 24.9, ask: 25.1}
 	r.writeCutSteps(new(10), new(2), nil)
 	r.quotes()
@@ -66,7 +74,7 @@ func newCutStepRig(t *testing.T) *cutStepRig {
 		r.broker.orders = append(r.broker.orders, *order)
 		return nil
 	}
-	r.place(r.mandateProposal(automaticTestStockRow(), 40, 1, 1))
+	r.prop = r.mandateProposal(automaticTestStockRow(), 40, 1, 1)
 	return r
 }
 

@@ -368,7 +368,7 @@ func (e *proposalEngine) submit(ctx context.Context, p rpc.TradeProposalSubmitPa
 		return rpc.TradeProposalSubmitResult{Proposal: prop, Blockers: blockers, AsOf: e.clock()}, nil
 	}
 	if opts.beforePlace != nil {
-		if err := opts.beforePlace(preview); err != nil {
+		if err := opts.beforePlace(prop, preview); err != nil {
 			blockers := []rpc.TradingBlocker{{Code: "submit_intent_not_persisted", Message: err.Error()}}
 			e.appendBlocked(prop, prop.Key, prop.Revision, blockers, err)
 			return rpc.TradeProposalSubmitResult{Proposal: prop, Preview: sanitizeProposalPreviewForProposal(preview, prop), PreviewTokenID: preview.PreviewTokenID, Blockers: blockers, AsOf: now}, nil

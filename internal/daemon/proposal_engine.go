@@ -147,9 +147,9 @@ type proposalEngine struct {
 // proposalSubmitOptions distinguishes the daemon's own pre-authorised and
 // queued submissions from a human or agent request. beforePlace runs after
 // the preview is minted and every pre-place gate has passed, immediately
-// before the broker call; an error refuses the write. placeRefused receives
-// the typed error of a refused place, which the result otherwise carries
-// only as blocker text. A queued send names its record, the row the executor
+// before the broker call, with the row being sent; an error refuses the write.
+// placeRefused receives the typed error of a refused place, which the result
+// otherwise carries only as blocker text. A queued send names its record, the row the executor
 // already revalidated by key (resolved), and the bound its limit is priced
 // inside.
 type proposalSubmitOptions struct {
@@ -157,7 +157,7 @@ type proposalSubmitOptions struct {
 	queued       *queuedAuthRecord
 	resolved     *rpc.TradeProposal
 	bounded      *rpc.OrderBoundedLimit
-	beforePlace  func(preview *rpc.OrderPreviewResult) error
+	beforePlace  func(prop rpc.TradeProposal, preview *rpc.OrderPreviewResult) error
 	placeRefused func(err error)
 	// desk is Desk's controller sending one row under the standing mandate
 	// (desk_execution_submit.go); deskEpisode the item's episode, which a

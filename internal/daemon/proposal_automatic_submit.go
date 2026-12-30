@@ -462,7 +462,7 @@ func (e *proposalEngine) submitAutomatic(ctx context.Context, rec automaticSubmi
 	}
 	staged := false
 	var placeErr error
-	res, err := e.submit(ctx, params, proposalSubmitOptions{automatic: true, placeRefused: func(err error) { placeErr = err }, beforePlace: func(preview *rpc.OrderPreviewResult) error {
+	res, err := e.submit(ctx, params, proposalSubmitOptions{automatic: true, placeRefused: func(err error) { placeErr = err }, beforePlace: func(prop rpc.TradeProposal, preview *rpc.OrderPreviewResult) error {
 		if rec.EngineBucket == rpc.TradeProposalBucketCashSweep && (rec.Quantity <= 0 || preview.Draft.Quantity > rec.Quantity) {
 			return errors.New("cash sweep quantity exceeds the amount in its automatic notice")
 		}
@@ -475,6 +475,9 @@ func (e *proposalEngine) submitAutomatic(ctx context.Context, rec automaticSubmi
 			r.SubmittingAt = e.clock()
 			r.PreviewTokenID = preview.PreviewTokenID
 			r.HeldAt, r.HoldReason = time.Time{}, ""
+			// Recorded before the send: a process that ends before the outcome
+			// is written leaves the order at the broker and its bounds here.
+			r.Step = e.mandateCutStepBounds(prop)
 			return []automaticSubmissionEvent{{At: r.SubmittingAt, Type: automaticEventSubmitting, Key: r.Key, Revision: r.Revision, Bucket: r.Bucket, State: r.State, AccountID: r.AccountID, AccountMode: r.AccountMode}}
 		})
 		if stageErr != nil {
@@ -501,7 +504,6 @@ func (e *proposalEngine) submitAutomatic(ctx context.Context, rec automaticSubmi
 			r.SubmittedAt = finish
 			r.OrderRef = res.OrderRef
 			r.Reason = automaticPlacedReason
-			r.Step = e.mandateCutStepBounds(res.Proposal)
 			return []automaticSubmissionEvent{{At: finish, Type: automaticEventSubmitted, Key: r.Key, Revision: r.Revision, Bucket: r.Bucket, State: r.State, AccountID: r.AccountID, AccountMode: r.AccountMode, OrderRef: r.OrderRef, Origin: rpc.OrderOriginDaemonPreAuthorised}}
 		case err == nil && !staged && mandateHeldRefusal(res.Blockers):
 			// The revalidated mandate row is held (its verdict cannot be

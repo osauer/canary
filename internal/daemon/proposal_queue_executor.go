@@ -775,7 +775,7 @@ func (e *proposalEngine) sendQueued(ctx context.Context, rec queuedAuthRecord, p
 		resolved:     &qs.prop,
 		bounded:      &rpc.OrderBoundedLimit{Concession: terms.Concession, WorstPrice: terms.WorstPrice, MaxSpreadPctOfMid: terms.MaxSpreadPctOfMid},
 		placeRefused: func(err error) { qs.placeErr = err },
-		beforePlace: func(preview *rpc.OrderPreviewResult) error {
+		beforePlace: func(_ rpc.TradeProposal, preview *rpc.OrderPreviewResult) error {
 			if err := qs.checkSignedTerms(preview); err != nil {
 				return err
 			}

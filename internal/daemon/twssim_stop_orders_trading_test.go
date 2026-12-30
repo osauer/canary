@@ -32,14 +32,24 @@ type stopDesk struct {
 
 func startStopDesk(t *testing.T) *stopDesk {
 	t.Helper()
+	return startStopDeskPolicies(t, twssim.Options{}, nil)
+}
+
+// startStopDeskPolicies is startStopDesk on opts, with the policy files in dir
+// changed by edit before the first start.
+func startStopDeskPolicies(t *testing.T, opts twssim.Options, edit func(dir string)) *stopDesk {
+	t.Helper()
 	requireSimTier(t)
-	sim := startSim(t, twssim.Options{})
+	sim := startSim(t, opts)
 	dir := shortTempDir(t)
 	for key, sub := range map[string]string{"XDG_STATE_HOME": "state", "XDG_CONFIG_HOME": "config", "XDG_CACHE_HOME": "cache", "XDG_DATA_HOME": "data", "HOME": "home"} {
 		t.Setenv(key, filepath.Join(dir, sub))
 	}
 	if err := WriteSimulatorPolicies(config.PolicyDir(), sim.Book().Base()); err != nil {
 		t.Fatal(err)
+	}
+	if edit != nil {
+		edit(config.PolicyDir())
 	}
 	d := &stopDesk{db: filepath.Join(dir, "daemon.db"), skew: &atomic.Int64{}}
 	d.start(t, sim)

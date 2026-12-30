@@ -265,7 +265,7 @@ func (e *proposalEngine) submitOwnerQueue(ctx context.Context, rec queuedAuthRec
 		}
 		accept = true
 	}
-	if err = opts.beforePlace(preview); err != nil {
+	if err = opts.beforePlace(prop, preview); err != nil {
 		return out, err
 	}
 	placed, err := e.server.proposalPlaceOrder(ctx, rpc.OrderPlaceParams{PreviewToken: preview.PreviewToken, AcceptAddWarnings: accept, Origin: rpc.OrderOriginDaemonOwnerQueued})
