@@ -176,7 +176,7 @@ Read today's US stock session against yesterday's: S&P 500 vs prior high/low wit
 
 ## `canary_status`
 
-Read daemon, gateway, storage, and source health, plus execution visibility and MCP client activation guidance. Execution visibility remains unproven until a fill from TWS or another API client is observed; executions.action gives configuration guidance. After an MCPB upgrade and host relaunch, check mcp_client.activation_required; run its restart_command yourself in a terminal only when provided, then recheck. Different or unverified daemon build capabilities require the matching installation. This tool never restarts anything. Each register strategy appears under `strategies` with its stage and its month's row as the proposal engine last served it, or why none stands. Use for connectivity or degraded-input diagnosis; use canary_brief for the desk decision surface.
+Read daemon, gateway, storage, and source health, plus execution visibility and MCP client activation guidance. Execution visibility remains unproven until a fill from TWS or another API client is observed; executions.action gives configuration guidance. After an MCPB upgrade and host relaunch, check mcp_client.activation_required; run its restart_command yourself in a terminal only when provided, then recheck. Different or unverified daemon build capabilities require the matching installation. When mcp_client.update_notice is present, pass it on to the user. This tool never restarts anything. Each register strategy appears under `strategies` with its stage and its month's row as the proposal engine last served it, or why none stands. Use for connectivity or degraded-input diagnosis; use canary_brief for the desk decision surface.
 
 *No parameters.*
 

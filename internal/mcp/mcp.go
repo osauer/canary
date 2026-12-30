@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -61,6 +62,8 @@ type Server struct {
 	conn    *dial.Conn
 	version string
 	profile Profile
+	// executable is this process's own binary, empty when unknown.
+	executable string
 
 	mu  sync.Mutex // serializes writes to out
 	out *bufio.Writer
@@ -82,10 +85,12 @@ type Server struct {
 // stdio uses SetContextDialer instead of a long-lived conn so an idle MCP
 // process does not keep the daemon alive.
 func NewServer(conn *dial.Conn, version string) *Server {
+	executable, _ := os.Executable()
 	return &Server{
-		conn:    conn,
-		version: version,
-		profile: ProfileFull,
+		conn:       conn,
+		version:    version,
+		profile:    ProfileFull,
+		executable: executable,
 	}
 }
 

@@ -94,6 +94,49 @@ func TestMCPActivationRequiresVerifiedUpgradeAndMatchingBuild(t *testing.T) {
 	}
 }
 
+// A bundle installed in Claude Desktop carries its own program and nothing
+// updates it, so status tells its user when the daemon has moved ahead.
+func TestMCPStatusTellsAnOutdatedExtensionToUpdate(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	bundled := filepath.Join(t.TempDir(), "Claude Extensions", "example.one", "server", "bin", "canary")
+	for _, tc := range []struct {
+		name, exe, client, daemon string
+		notice                    bool
+	}{
+		{"behind the daemon", bundled, "v5.0.1", "v5.1.2", true},
+		{"behind by a major version", bundled, "v4.9.0", "v5.1.2", true},
+		{"equal", bundled, "v5.1.2", "v5.1.2", false},
+		{"newer", bundled, "v5.1.2", "v5.0.1", false},
+		{"newer by a major version", bundled, "v5.1.2", "v4.9.0", false},
+		{"unknown version", bundled, "", "v5.1.2", false},
+		{"development build", bundled, "v5.0.1-dirty", "v5.1.2", false},
+		{"development daemon", bundled, "v5.0.1", "v5.1.2-4-gabcdef", false},
+		{"unnamed development daemon", bundled, "v5.0.1", "dev", false},
+		{"daemon ahead of any published release", bundled, "v5.0.1", "v5.1.0-rc.1", false},
+		{"installed binary", "/usr/local/bin/canary", "v5.0.1", "v5.1.2", false},
+		{"folder that only resembles it", "/opt/My Claude Extensions Old/canary", "v5.0.1", "v5.1.2", false},
+		{"unknown path", "", "v5.0.1", "v5.1.2", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			conn := activationSettingsConn(t, rpc.SettingsBool{})
+			raw, _ := json.Marshal(rpc.HealthResult{DaemonVersion: tc.daemon})
+			srv := &Server{version: tc.client, executable: tc.exe}
+			got := decodeActivation(t, srv.statusWithActivation(t.Context(), conn, raw)).UpdateNotice
+			if (got != "") != tc.notice {
+				t.Fatalf("notice = %q, want one: %v", got, tc.notice)
+			}
+			if !tc.notice {
+				return
+			}
+			for _, want := range []string{tc.client, tc.daemon, "https://github.com/osauer/canary/releases/latest/download/canary.mcpb", "quit Claude Desktop"} {
+				if !strings.Contains(got, want) {
+					t.Fatalf("notice %q lacks %q", got, want)
+				}
+			}
+		})
+	}
+}
+
 func TestMCPActivationCommandPinsScopeAndQuotesPaths(t *testing.T) {
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "bundle's binary")

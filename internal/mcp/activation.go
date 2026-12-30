@@ -6,9 +6,13 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+
+	"golang.org/x/mod/semver"
 
 	"github.com/osauer/canary/v5/internal/dial"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -21,6 +25,7 @@ type clientActivation struct {
 	ActivationRequired bool   `json:"activation_required"`
 	RestartCommand     string `json:"restart_command,omitempty"`
 	Guidance           string `json:"guidance,omitempty"`
+	UpdateNotice       string `json:"update_notice,omitempty"`
 }
 
 type reportingSetupGuidance struct {
@@ -31,7 +36,10 @@ type reportingSetupGuidance struct {
 	Guidance            string `json:"guidance"`
 }
 
-const reportingGuideURL = "https://osauer.dev/canary/docs/start/reporting.html"
+const (
+	reportingGuideURL  = "https://osauer.dev/canary/docs/start/reporting.html"
+	extensionBundleURL = "https://github.com/osauer/canary/releases/latest/download/canary.mcpb"
+)
 
 // Status keeps the daemon's observations intact and adds this MCP process's
 // version and explicit activation guidance. Reading never restarts a process.
@@ -61,12 +69,38 @@ func (s *Server) statusWithActivation(ctx context.Context, conn *dial.Conn, raw 
 			info.Guidance = "MCP and daemon versions differ. The embedded executable path is unavailable; restart from the updated matching installation and recheck canary_status."
 		}
 	}
+	info.UpdateNotice = extensionUpdateNotice(s.executable, s.version, health.DaemonVersion)
 	fields["mcp_client"], _ = json.Marshal(info)
 	out, err := json.Marshal(fields)
 	if err != nil {
 		return raw
 	}
 	return out
+}
+
+// extensionUpdateNotice says when this process is a Claude Desktop extension
+// (canary.mcpb) older than the daemon it talks to. Nothing updates such a copy
+// but its user. The daemon's version is the only yardstick: the release check
+// lives in the paired app's memory and in `canary update`, and a tool call
+// makes no network request of its own. An extension that started the daemon
+// itself therefore gets no notice. Versions that cannot be ordered, and a
+// daemon newer than anything published, give none either.
+func extensionUpdateNotice(executable, version, daemonVersion string) string {
+	if !slices.Contains(strings.Split(executable, string(filepath.Separator)), "Claude Extensions") {
+		return ""
+	}
+	compared := update.EvaluateAvailability(version, daemonVersion)
+	switch compared.State {
+	case update.AvailabilityAvailable, update.AvailabilityDifferentMajor:
+	default:
+		return ""
+	}
+	if update.IsDevelopmentBuild(daemonVersion) || semver.Prerelease(compared.LatestVersion) != "" ||
+		semver.Compare(compared.InstalledVersion, compared.LatestVersion) >= 0 {
+		return ""
+	}
+	return fmt.Sprintf("Tell the user: the Canary extension in Claude Desktop is version %s, older than the Canary %s running on this computer, and it does not update itself. To update it, download %s, open the file with Claude Desktop and install it, then quit Claude Desktop completely and reopen it.",
+		compared.InstalledVersion, compared.LatestVersion, extensionBundleURL)
 }
 
 func activationCommand(exe string, getenv func(string) string) string {

@@ -1,6 +1,6 @@
 # Updating
 
-Updated: 2026-12-27 11:00 CET
+Updated: 2026-12-30 08:29 CET
 
 After this page you can move Canary to a new release and make the running
 processes use it. A replaced binary does not change a process that is already
@@ -140,7 +140,10 @@ A bundle installed in Claude Desktop carries its own binary, which
 <https://github.com/osauer/canary/releases/latest/download/canary.mcpb>
 
 Quit Claude Desktop completely and reopen it. Then ask for `canary_status`
-and compare `mcp_client.version` with `daemon_version`. If
+and compare `mcp_client.version` with `daemon_version`. When the bundle is
+older than the daemon, the answer also carries `mcp_client.update_notice`,
+which says so and links the download. It cannot tell when the bundle started
+the daemon itself, because both are then the same version. If
 `mcp_client.activation_required` is true, run the `mcp_client.restart_command`
 it gives in your terminal and check again. The host never restarts the daemon
 for you. If the daemon is a trading build, no command is offered: update and
