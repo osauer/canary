@@ -134,6 +134,33 @@ func TestAChangedFigureIsWrittenAtOnce(t *testing.T) {
 	}
 }
 
+// A reader of the newest document sees the reading that waits, and never one
+// that a write past the pace has overtaken.
+func TestTheNewestDocumentIsTheOneThatWaits(t *testing.T) {
+	s, _ := openTestStore(t)
+	save := saver(t, s, savedReadings)
+	newest := func(revision int64, want []byte) {
+		t.Helper()
+		doc, ok, err := s.NewestStateDocument(t.Context(), savedScope, savedKind)
+		if err != nil || !ok || doc.Revision != revision || string(doc.JSON) != string(want) {
+			t.Fatalf("newest document: revision %d, %s, ok=%v err=%v; want revision %d, %s", doc.Revision, doc.JSON, ok, err, revision, want)
+		}
+	}
+	if _, ok, err := s.NewestStateDocument(t.Context(), savedScope, savedKind); ok || err != nil {
+		t.Fatalf("an empty store: ok=%v err=%v", ok, err)
+	}
+	start := time.Date(2026, 9, 24, 15, 0, 0, 0, time.UTC)
+	save(start, reading(start, 1))
+	newest(1, reading(start, 1))
+	later := start.Add(time.Minute)
+	save(later, reading(later, 1))
+	newest(1, reading(later, 1))
+	if _, err := s.CompareAndSwapStateDocument(t.Context(), StateDocumentCAS{ScopeKey: savedScope, Kind: savedKind, ExpectedRevision: 1, JSON: reading(later, 2)}); err != nil {
+		t.Fatal(err)
+	}
+	newest(2, reading(later, 2))
+}
+
 func TestAHeldDocumentIsWrittenAtTheStop(t *testing.T) {
 	s, _ := openTestStore(t)
 	save := saver(t, s, savedReadings)

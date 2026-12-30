@@ -269,3 +269,5 @@ has run. Without an IBKR Flex query configured (the statement report Edge
 reads; [reporting setup](../../docs/start/reporting.md)), the read is
 `unavailable` (`flex_configuration_required`). The worker runs after start,
 every two hours, and after every Edge rebuild pass (`kickScorecardRebuild`).
+A pass that finds the same scores moves only its times. The read shows them at
+once; the disk gets them under the kind's save rule or at an orderly stop.

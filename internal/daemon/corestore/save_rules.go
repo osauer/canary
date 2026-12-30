@@ -322,16 +322,24 @@ var saveRules = map[string]saveRule{
 		"sectors.*.fetched_at": "when the name was read, by which it is read again",
 		"sectors.*.retry_at":   "the name is not asked for before it",
 	}},
-	"scorecard_publication": {counts: map[string]string{
-		"updated_at":                              "saved with a new publication",
-		"result.as_of":                            "when the scorecard was made",
+	// The scores of past decisions, made anew every two hours and after each
+	// Edge pass, mostly from the same statements and closes. A reader is shown
+	// the times of the last pass, saved or not (NewestStateDocument). A close
+	// that moves a score, a name that fails or recovers and another answer to a
+	// failed read are changes of their own; when a name is asked for again is
+	// decided by scorecard_bars, never by the copy here. After a crash the times
+	// are up to the wait too old until the first pass, which runs at the start.
+	"scorecard_publication": {every: 12 * time.Hour, times: []string{
+		"updated_at",
+		"result.as_of",
+		"result.history.last_fetched_at",
+		"result.history.failures.*.failed_at",
+		"result.history.failures.*.retry_at",
+	}, counts: map[string]string{
 		"result.decisions.*.entry.session_day":    "the session the decision was made in",
 		"result.decisions.*.executed_at":          "when the owner traded",
 		"result.decisions.*.scores.*.horizon_day": "the day the decision is judged on",
 		"result.evidence_to":                      "the last day the statements cover",
-		"result.history.failures.*.failed_at":     "when a name's closes could not be read",
-		"result.history.failures.*.retry_at":      "the name is not asked for before it",
-		"result.history.last_fetched_at":          "when closes were last read",
 	}},
 	"breadth_spx.snapshot.current.v1": {counts: map[string]string{
 		"as_of":                           "the session the reading is of; a restart shows its age",

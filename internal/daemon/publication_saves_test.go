@@ -1,0 +1,135 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
+package daemon
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
+)
+
+// publicationServer is a server on the acceptance statements whose broker
+// answers every history request from closes, at a clock the test sets.
+func publicationServer(t *testing.T, now *time.Time) (s *Server, closes map[int64]float64) {
+	t.Helper()
+	const account = "UEDGEFIXTURE"
+	store, _, _ := projectEdgeAcceptanceFixture(t, "edge-acceptance-365.xml", account, *now)
+	port := 4001
+	closes = map[int64]float64{}
+	bars := func(conid int64) []ibkrlib.HistoricalBar {
+		out := []ibkrlib.HistoricalBar{}
+		for i := range 400 {
+			day := now.AddDate(0, 0, i-400)
+			out = append(out, ibkrlib.HistoricalBar{Date: day.Format("20060102"), Close: 100 + closes[conid] + float64(i%17)})
+		}
+		return out
+	}
+	s = &Server{
+		cfg:       &config.Resolved{Gateway: config.Gateway{Account: account, Port: &port}, Flex: config.Flex{Enabled: true, QueryID: "424242"}},
+		coreStore: store, now: func() time.Time { return *now },
+		testSeams: serverTestSeams{
+			edgeFetchBarsFn: func(_ context.Context, contract ibkrlib.Contract, _ int) ([]ibkrlib.HistoricalBar, error) {
+				return bars(int64(contract.ConID)), nil
+			},
+			edgeFetchMarketBarsFn: func(context.Context, string, int) ([]ibkrlib.HistoricalBar, error) { return bars(0), nil },
+		},
+	}
+	if err := s.saveEdgeFlexAcquisition(t.Context(), edgeFlexAcquisition{
+		ScopeFingerprint: edgeScopeFingerprint(s.currentBrokerStateScope()), QueryFingerprint: flexstatements.QueryFingerprint("424242"),
+		SchemaBasis: edgeFlexSchemaBasis, LastFullRevalidation: *now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return s, closes
+}
+
+// checkPublicationSaves runs pass over the same evidence and then over a
+// changed one. It counts the saves of kind and reads, at each, the time the
+// reader is shown.
+func checkPublicationSaves(t *testing.T, s *Server, now *time.Time, kind string, pass func(), change func(), shown func() time.Time, storedTime func(raw []byte) time.Time) {
+	t.Helper()
+	stored := func() (int64, time.Time) {
+		t.Helper()
+		doc, ok, err := s.coreStore.GetStateDocument(t.Context(), stateio.DaemonStateScope, kind)
+		if err != nil || !ok {
+			t.Fatalf("stored %s: ok=%v err=%v", kind, ok, err)
+		}
+		return doc.Revision, storedTime(doc.JSON)
+	}
+	pass()
+	first, _ := stored()
+	for range 3 {
+		*now = now.Add(2 * time.Hour)
+		pass()
+		if got := shown(); !got.Equal(*now) {
+			t.Fatalf("a pass at %s that found the same is shown as of %s", *now, got)
+		}
+	}
+	if revision, _ := stored(); revision != first {
+		t.Fatalf("three passes that found the same saved %s %d times", kind, revision-first)
+	}
+	change()
+	*now = now.Add(time.Hour)
+	pass()
+	revision, at := stored()
+	if revision != first+1 || !at.Equal(*now) {
+		t.Fatalf("a changed figure left %s at revision %d of %s, want %d of %s", kind, revision, at, first+1, *now)
+	}
+	*now = now.Add(time.Hour)
+	pass()
+	if err := s.coreStore.SaveHeldDocuments(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, at := stored(); !at.Equal(*now) {
+		t.Fatalf("the stop left %s as of %s, want %s", kind, at, *now)
+	}
+	if got := shown(); !got.Equal(*now) {
+		t.Fatalf("after the stop's save the reader is shown %s, want %s", got, *now)
+	}
+}
+
+// A pass over the same statements and closes finds the same scores. It does
+// not save them again, and the reader still sees when they were last made.
+func TestScorecardPassThatFindsTheSameIsNotSaved(t *testing.T) {
+	now := time.Date(2026, time.August, 24, 8, 0, 0, 0, time.UTC)
+	s, _ := publicationServer(t, &now)
+	checkPublicationSaves(t, s, &now, scorecardPublicationStateKind,
+		func() {
+			if err := s.rebuildScorecard(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		},
+		func() {
+			cache, err := s.loadScorecardBarCache(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			cache.Market.Bars = slices.Clone(cache.Market.Bars[1:])
+			if err := s.saveScorecardBarCache(t.Context(), cache); err != nil {
+				t.Fatal(err)
+			}
+		},
+		func() time.Time {
+			result, err := s.handleScorecardRead(t.Context(), &rpc.Request{Params: []byte(`{}`)})
+			if err != nil || len(result.Decisions) == 0 {
+				t.Fatalf("scorecard read: %+v, %v", result, err)
+			}
+			return result.AsOf
+		},
+		func(raw []byte) time.Time {
+			var p scorecardPublication
+			if err := json.Unmarshal(raw, &p); err != nil {
+				t.Fatal(err)
+			}
+			return p.Result.AsOf
+		})
+}

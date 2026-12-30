@@ -47,7 +47,8 @@ type pacedDocument struct {
 //
 // It returns the stored document. Its Revision is the one to expect at the next
 // save, whether or not this one wrote. While update is held, JSON is nil: the
-// store still has the older reading, and so does every reader of it.
+// store still has the older reading, and so does every reader of it but
+// NewestStateDocument.
 //
 // ExpectedRevision is checked on every call, as by CompareAndSwapStateDocument.
 // at is the caller's present, which paces the saves; a zero at writes a held
@@ -120,6 +121,33 @@ func (s *Store) saveUnder(ctx context.Context, rule saveRule, at time.Time, upda
 	}
 	s.rememberLocked(key, &pacedDocument{revision: saved.Revision, says: says, at: at})
 	return saved, nil
+}
+
+// NewestStateDocument is GetStateDocument for a reader that shows when a paced
+// document was last read: while a newer reading waits for its pace, its JSON is
+// that reading's. The rest is of the stored document. It waits for a paced save
+// that is being written; a reader that needs only what no pace holds back uses
+// GetStateDocument.
+func (s *Store) NewestStateDocument(ctx context.Context, scopeKey, kind string) (StateDocument, bool, error) {
+	var held []byte
+	var revision int64
+	s.savesMu.Lock()
+	if p := s.paced[documentKey{scopeKey, kind}]; p != nil {
+		held, revision = p.held, p.revision
+	}
+	s.savesMu.Unlock()
+	if held != nil {
+		stored, _, ok, err := s.stateDocumentHeader(ctx, scopeKey, kind)
+		if err != nil {
+			return StateDocument{}, false, err
+		}
+		// Another revision was written past the pace, and is the newer one.
+		if ok && stored.Revision == revision {
+			stored.JSON = bytes.Clone(held)
+			return stored, true, nil
+		}
+	}
+	return s.GetStateDocument(ctx, scopeKey, kind)
 }
 
 // pacedLocked is what the store remembers of the stored document, read from it

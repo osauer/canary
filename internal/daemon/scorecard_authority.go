@@ -257,7 +257,7 @@ func (s *Server) saveScorecardBarCache(ctx context.Context, cache decisioncloses
 }
 
 func (s *Server) loadScorecardPublication(ctx context.Context) (scorecardPublication, bool, error) {
-	doc, ok, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, scorecardPublicationStateKind)
+	doc, ok, err := s.coreStore.NewestStateDocument(ctx, stateio.DaemonStateScope, scorecardPublicationStateKind)
 	if err != nil || !ok {
 		return scorecardPublication{}, ok, err
 	}
