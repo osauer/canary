@@ -49,5 +49,5 @@ func (s *Server) fetchWSHEarningsProvider(ctx context.Context, sym string) (earn
 	if s == nil {
 		return earnings.TransportFailureResult(rpc.SourceFailureGatewayUnavailable, rpc.SourceFailureStageWSHMetadata, true, now), earnings.ErrWSHGatewayUnavailable
 	}
-	return earnings.FetchWSH(ctx, sym, now, s.gatewayConnector())
+	return earnings.FetchWSH(ctx, sym, now, s.gatewayConnector(), s.infof)
 }

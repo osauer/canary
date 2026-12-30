@@ -52,6 +52,10 @@ var lifecyclePrefixes = []string{
 	// (worklist.Summary). It exists for a reader who never asks for the list,
 	// so it must not depend on the level.
 	"saved to disk, daily summary",
+	// daemon: the counts behind one Wall Street Horizon answer, once per name
+	// and day. An answer that yields no date is stored as a settled verdict and
+	// warns of nothing, so this line is the only sign of what it was read from.
+	"earnings provider ibkr_wsh answer",
 }
 
 func lifecycleMessage(msg string) bool {

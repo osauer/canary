@@ -40,6 +40,7 @@ func TestLifecycleMarkersSurviveWarnFloor(t *testing.T) {
 	l.Info("Connected to IB Gateway at 127.0.0.1:4002")
 	l.Info("Lost the IB Gateway session: EOF; reconnecting")
 	l.Info("reconciliation fx quote EUR/USD: available")
+	l.Info("earnings provider ibkr_wsh answer status=no_date_published readable=true events=0")
 	l.Info("canary app serving", "listen", "0.0.0.0:8765")
 	l.Info("Shutting down server.", "reason", "terminated")
 	l.Warn("something actionable")
@@ -50,7 +51,7 @@ func TestLifecycleMarkersSurviveWarnFloor(t *testing.T) {
 			t.Errorf("sub-floor line %q reached the log:\n%s", absent, out)
 		}
 	}
-	for _, present := range []string{"canary daemon serving", "Connected to IB Gateway", "Lost the IB Gateway session", "canary app serving", "Shutting down server.", "reconciliation fx quote", "something actionable"} {
+	for _, present := range []string{"canary daemon serving", "Connected to IB Gateway", "Lost the IB Gateway session", "canary app serving", "Shutting down server.", "reconciliation fx quote", "ibkr_wsh answer", "something actionable"} {
 		if !strings.Contains(out, present) {
 			t.Errorf("line %q missing from the log:\n%s", present, out)
 		}

@@ -120,7 +120,10 @@ func sanitizedEarningsIdentityError(err error) error {
 	return ErrIdentityRequestFailed
 }
 
-func FetchWSH(ctx context.Context, sym string, now time.Time, client wshEarningsClient) (ProviderFetchResult, error) {
+// FetchWSH asks WSH for sym's next earnings date. Each answer writes one line
+// to logf with the verdict and the counts behind it, never the symbol or any
+// event content; a request without an answer writes none here.
+func FetchWSH(ctx context.Context, sym string, now time.Time, client wshEarningsClient, logf func(format string, args ...any)) (ProviderFetchResult, error) {
 	now = now.UTC()
 	if client == nil {
 		return TransportFailureResult(rpc.SourceFailureGatewayUnavailable, rpc.SourceFailureStageWSHMetadata, true, now), ErrWSHGatewayUnavailable
@@ -135,7 +138,11 @@ func FetchWSH(ctx context.Context, sym string, now time.Time, client wshEarnings
 		result := classifyWSHEarningsError(err, now)
 		return result, sanitizedWSHEarningsError(err)
 	}
-	return parseWSHEarningsPayload([]byte(raw), now)
+	result, err := parseWSHEarningsPayload([]byte(raw), now)
+	if logf != nil {
+		logf("earnings provider ibkr_wsh answer status=%s %s", result.Status, measureWSHAnswer([]byte(raw), now))
+	}
+	return result, err
 }
 
 func classifyWSHEarningsError(err error, now time.Time) ProviderFetchResult {
@@ -249,6 +256,7 @@ type wshEarningsEvent struct {
 	Date      string
 	TimeOfDay string
 	Estimated bool
+	Confirmed bool // WSH names the date confirmed; false also when it says nothing
 }
 
 // parseWSHEarningsPayload accepts the two WSH callback envelopes observed at
@@ -415,7 +423,7 @@ func decodeWSHEarningsEvent(raw json.RawMessage) (wshEarningsEvent, error) {
 		return wshEarningsEvent{}, err
 	}
 
-	estimated := false
+	estimated, confirmed := false, false
 	if rawEstimated, ok := eventFields["estimated"]; ok {
 		if err := json.Unmarshal(rawEstimated, &estimated); err != nil {
 			return wshEarningsEvent{}, errors.New("WSH estimated field is not boolean")
@@ -426,13 +434,14 @@ func decodeWSHEarningsEvent(raw json.RawMessage) (wshEarningsEvent, error) {
 	} else if ok && status != "" {
 		switch strings.ToUpper(strings.TrimSpace(status)) {
 		case "CONFIRMED":
+			confirmed = true
 		case "UNCONFIRMED", "INFERRED":
 			estimated = true
 		default:
 			return wshEarningsEvent{}, errors.New("WSH earnings status changed")
 		}
 	}
-	return wshEarningsEvent{Date: date, TimeOfDay: timeOfDay, Estimated: estimated}, nil
+	return wshEarningsEvent{Date: date, TimeOfDay: timeOfDay, Estimated: estimated, Confirmed: confirmed}, nil
 }
 
 func optionalWSHString(fields map[string]json.RawMessage, key string) (string, bool, error) {

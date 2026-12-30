@@ -190,7 +190,7 @@ func TestWSHProviderAndIdentityContracts(t *testing.T) {
 		}
 	}
 
-	got, err := FetchWSH(t.Context(), "SYNTH", now, wshContractClient{payload: `[{"earnings_date":"20260810"}]`})
+	got, err := FetchWSH(t.Context(), "SYNTH", now, wshContractClient{payload: `[{"earnings_date":"20260810"}]`}, nil)
 	if err != nil || got.Status != rpc.EarningsStatusDate {
 		t.Fatalf("WSH provider result = %+v, err=%v", got, err)
 	}
@@ -219,7 +219,7 @@ func TestEarningsOutcomeLineNamesTheWSHFailure(t *testing.T) {
 			cache := newStoredCache(t, func(format string, args ...any) { lines = append(lines, fmt.Sprintf(format, args...)) }, nil)
 			cache.SetFetchURL(srv.URL + "/api/analyst/%s/earnings-date")
 			if err := cache.SetSecondaryProvider(WSHProvider, func(ctx context.Context, sym string) (ProviderFetchResult, error) {
-				return FetchWSH(ctx, sym, cache.clock(), wshContractClient{err: tc.err})
+				return FetchWSH(ctx, sym, cache.clock(), wshContractClient{err: tc.err}, nil)
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -229,4 +229,44 @@ func TestEarningsOutcomeLineNamesTheWSHFailure(t *testing.T) {
 			}
 		})
 	}
+}
+
+// An empty answer and one that lists only past events settle on the same
+// status, so each answer logs the counts that tell them apart. The line names
+// no symbol, date or event content, and counting never changes the verdict.
+func TestEachWSHAnswerLogsItsCountsAndNoContent(t *testing.T) {
+	now := time.Date(2026, 8, 9, 12, 0, 0, 0, time.UTC)
+	for name, tc := range map[string]struct {
+		payload, status, counts string
+	}{
+		"empty": {`[]`, rpc.EarningsStatusNoDatePublished,
+			"readable=true events=0 earnings=0 other_type=0 untyped=0 unparsed=0 past=0 upcoming=0 confirmed=0 projected=0 unstated=0"},
+		"only past": {`{"events":[{"event_type":"wshe_ed","data":{"earnings_date":"20260508"}},{"event_type":"wshe_ed","data":{"earnings_date":"20260206"}}]}`, rpc.EarningsStatusNoDatePublished,
+			"readable=true events=2 earnings=2 other_type=0 untyped=0 unparsed=0 past=2 upcoming=0 confirmed=0 projected=0 unstated=0"},
+		"upcoming": {`[{"event_type":"wshe_ed","data":{"earnings_date":"20260810","wshe_earnings_date_status":"CONFIRMED"}},
+			{"event_type":"wshe_ed","data":{"earnings_date":"20261109","wshe_earnings_date_status":"UNCONFIRMED"}},
+			{"event_type":"wshe_ed","data":{"earnings_date":"20270208","wshe_earnings_date_status":"INFERRED"}},
+			{"date":"20270510"}]`, rpc.EarningsStatusDate,
+			"readable=true events=4 earnings=3 other_type=0 untyped=1 unparsed=0 past=0 upcoming=4 confirmed=1 projected=2 unstated=1"},
+		"unreadable events": {`[7,{"event_type":"wshe_bod","date":"20260810"},{"event_type":"wshe_ed","date":"Aug 10"},{"event_type":"wshe_ed","date":"20260810"}]`, rpc.EarningsStatusFormatChange,
+			"readable=true events=4 earnings=2 other_type=1 untyped=0 unparsed=2 past=0 upcoming=1 confirmed=0 projected=0 unstated=1"},
+		"unknown envelope": {`{"data":[{"earnings_date":"20260810"}]}`, rpc.EarningsStatusFormatChange,
+			"readable=false events=0 earnings=0 other_type=0 untyped=0 unparsed=0 past=0 upcoming=0 confirmed=0 projected=0 unstated=0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var lines []string
+			logf := func(format string, args ...any) { lines = append(lines, fmt.Sprintf(format, args...)) }
+			got, _ := FetchWSH(t.Context(), "SYNTH", now, wshContractClient{payload: tc.payload}, logf)
+			if got.Status != tc.status {
+				t.Fatalf("status = %s, want %s", got.Status, tc.status)
+			}
+			// The exact line: anything more could be event content.
+			if want := "earnings provider ibkr_wsh answer status=" + tc.status + " " + tc.counts; len(lines) != 1 || lines[0] != want {
+				t.Fatalf("log = %q\nwant one line %q", lines, want)
+			}
+		})
+	}
+	FetchWSH(t.Context(), "SYNTH", now, wshContractClient{err: errors.New("synthetic")}, func(string, ...any) {
+		t.Error("a request without an answer logged an answer")
+	})
 }
