@@ -487,18 +487,24 @@ func quietWork(before, after map[string]int64) map[string]int64 {
 
 // commitNumber reads the store's commit counter from the watermark file the
 // daemon keeps beside it; the store itself is locked while the daemon runs.
+// Newer builds keep two records in the file and write them in turn, so the
+// higher number counts.
 func commitNumber(head string) (int64, error) {
 	raw, err := os.ReadFile(head)
 	if err != nil {
 		return 0, fmt.Errorf("read the commit counter: %w", err)
 	}
-	var file struct {
+	type record struct {
 		Head struct{ HeadGeneration int64 } `json:"head"`
+	}
+	var file struct {
+		record
+		Second record `json:"second"`
 	}
 	if err := json.Unmarshal(raw, &file); err != nil {
 		return 0, fmt.Errorf("read the commit counter: %w", err)
 	}
-	return file.Head.HeadGeneration, nil
+	return max(file.Head.HeadGeneration, file.Second.Head.HeadGeneration), nil
 }
 
 // readStoredWork counts what a stopped store holds per type: a document

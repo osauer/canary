@@ -52,6 +52,15 @@ func (s *Server) openCoreStore(ctx context.Context) error {
 		lock.Release()
 		return fmt.Errorf("load daemon authority watermark: %w", err)
 	}
+	if minimum != nil && !corestore.TestFastSyncEnabled() {
+		// Commits change the watermark in place and sync only the file. A
+		// process killed right after it had replaced the file may have left the
+		// new name unsynced.
+		if err := stateio.SyncPrivateDirectory(filepath.Dir(s.storage.coreStorePath)); err != nil {
+			lock.Release()
+			return fmt.Errorf("sync daemon authority directory: %w", err)
+		}
+	}
 	_, statErr := os.Lstat(s.storage.coreStorePath)
 	existed := statErr == nil
 	if statErr != nil && !errors.Is(statErr, fs.ErrNotExist) {

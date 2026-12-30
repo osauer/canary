@@ -1,6 +1,6 @@
 # Storage
 
-Updated: 2026-12-27 11:00 CET
+Updated: 2026-12-30 08:51 CET
 
 The daemon keeps its durable state in one local SQLite file, `daemon.db`,
 through a pure-Go driver inside the `canary` binary. After a restart the
@@ -82,6 +82,15 @@ Rules a change must respect:
    records the newest accepted counter, before publishing the new value in
    memory and over RPC.
 
+`daemon.db.head` holds two records, each with a checksum. Step 4 overwrites the
+older one in place, so a write cut short by a power loss leaves the other whole.
+The start uses the newest whole record: the commit being saved, or the one
+before it. The file is one JSON value whose `head` field is the first record.
+Canary 5.1.2 and older read only that field, which is at most one commit
+behind, and replace the file with a single record that this build takes over.
+They refuse a file with a damaged record until this build has started once and
+written both again.
+
 If step 4 fails, the commit stands but the store marks itself unhealthy and
 withholds the new value. Every later write stays blocked while a background
 check, under the writer lock, re-verifies structure, foreign keys and payload
@@ -143,7 +152,7 @@ connects to the broker. The check covers file types and modes, the application
 ID and schema version, the checksummed migration ledger, the exact table,
 index and trigger inventory, `quick_check`, foreign keys, the `daemon.db.head`
 counter, and digests of selected payload columns. A database with no
-`daemon.db.head` does not start.
+`daemon.db.head`, or with one that has no whole record, does not start.
 
 A machine clock set back does not stop the start for stored currency rates,
 borrow fees and earnings dates. An entry dated after now is dropped, the log
@@ -189,10 +198,11 @@ still has the last word.
 
 ### Recover from a failed startup check
 
-A damaged or rolled-back `daemon.db`, a missing `daemon.db.head` watermark, or
-a preview signer key that does not match the database's authority generation
-stops the daemon before it serves its socket. Order-safety state (consumed
-preview tokens, order-ID floors, open order chains) must never roll back.
+A damaged or rolled-back `daemon.db`, a missing or unreadable `daemon.db.head`
+watermark, or a preview signer key that does not match the database's authority
+generation stops the daemon before it serves its socket. Order-safety state
+(consumed preview tokens, order-ID floors, open order chains) must never roll
+back.
 
 A saved Flex report that no longer reads does not stop the daemon. It starts
 without that report and names the file in `canary status`; reconciliation,
@@ -246,12 +256,38 @@ Steps:
    `ls -la ~/.local/state/ibkr ~/.local/state/ibkr/backups ~/.local/state/ibkr/legacy-sealed`
 5. If the check names a transient cause (a full disk, wrong file permissions,
    another process holding the lock), fix that cause and run `canary restart`.
-6. Otherwise restoring is a deliberate offline decision, not a routine step: a
+6. If the check says that both records of the authority watermark are
+   unreadable, or that the watermark is invalid or cannot be decoded, follow the
+   next section.
+7. Otherwise restoring is a deliberate offline decision, not a routine step: a
    backup is older than the watermark, which refuses it by design, and the
    preview signer, broker open orders and order-ID floors must agree with the
    restored head before writes resume. Canary has no restore command; keep
    the preserved copy and reconcile against the broker before replacing
    anything.
+
+### Replace an unreadable `daemon.db.head`
+
+The file is there, but holds no record that can be trusted. The database may be sound, but nothing proves that it holds the
+newest commit, and an older one could have forgotten an order that was sent.
+Settle that yourself, with the daemon stopped and the copy from step 3 above in
+`$d`:
+
+1. Write down what the database itself says:
+   `sqlite3 -readonly "$d/daemon.db" "SELECT json_object('version',1,'head',json_object('AuthorityEpoch',authority_epoch,'HeadGeneration',head_generation,'LastEventSeq',last_event_seq,'SignerGeneration',signer_generation)) FROM store_meta" > "$d/head.new"; cat "$d/head.new"`
+2. Look at what is left of the damaged file:
+   `LC_ALL=C tr -cd '[:graph:]' < "$d/daemon.db.head"; echo`
+   If a `HeadGeneration` you can still read there is higher than the one in
+   step 1, stop: the database is older than its watermark, and the last step of
+   the list above applies.
+3. Compare the newest order events with the orders and trades in TWS or IB
+   Gateway:
+   `sqlite3 -readonly "$d/daemon.db" "SELECT e.occurred_at, o.type, o.order_ref, o.reserved_order_id, o.status FROM order_events o JOIN event_log e USING (event_seq) ORDER BY event_seq DESC LIMIT 30"`
+   If the broker has an order from Canary that the database lacks, stop, as in
+   step 2. Times are in UTC.
+4. Only when both agree, accept the database as it is:
+   `install -m 600 "$d/head.new" ~/.local/state/ibkr/daemon.db.head`, then
+   `canary restart`.
 
 ## Current limits
 

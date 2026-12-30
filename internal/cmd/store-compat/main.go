@@ -8,7 +8,7 @@
 // It builds canary-sim (the real daemon against the TWS simulator, in one
 // directory of its own, no gateway and no public site) from the previous
 // build (the nearest v* tag, or -previous) and from the candidate (the
-// working tree, or -candidate), and runs three phases on one state
+// working tree, or -candidate), and runs four phases on one state
 // directory:
 //
 //  1. the previous build writes the store and publishes the regime;
@@ -16,9 +16,11 @@
 //     published a snapshot of its own, which the gate reads off the stopped
 //     store as an advanced revision of regime_snapshot.current.v1;
 //  3. the previous build starts on the store the candidate wrote and serves
-//     the regime again.
+//     the regime again;
+//  4. the candidate starts once more on what the previous build left, the
+//     watermark beside the store included.
 //
-// A schema bump has no phase 3 on the upgraded store: the previous build
+// A schema bump has no phase 3 or 4 on the upgraded store: the previous build
 // refuses a newer schema, so the upgrade is one-way. The gate proves the way
 // back that is left instead: the previous build refuses cleanly, and it
 // starts and serves on the backup the upgrade took. An upgrade that removed
@@ -248,8 +250,24 @@ func run(previous, candidate string, keep bool) error {
 		fmt.Printf("store-compat: OK, ONE-WAY: schema v%d -> v%d has %s\n", prevSchema, candSchema, proven)
 		return nil
 	}
+	head := filepath.Join(stack, filepath.FromSlash(storePath)+".head")
+	left, err := commitNumber(head)
+	if err != nil {
+		return err
+	}
 	if _, err := phase(prevBin, stack, book, "previous starts on the candidate's store (rollback)", false, false); err != nil {
 		return fmt.Errorf("rollback: %s on the store %s wrote: %w", previous, candLabel, err)
+	}
+	handed, err := commitNumber(head)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("store-compat: the watermark went from commit %d, by the candidate, to %d, by the previous build\n", left, handed)
+	if handed < left {
+		return fmt.Errorf("the previous build (%s) took the watermark back", previous)
+	}
+	if _, err := phase(candBin, stack, book, "candidate starts again after the rollback", false, false); err != nil {
+		return fmt.Errorf("candidate (%s) on the store %s left after the rollback: %w", candLabel, previous, err)
 	}
 	fmt.Println("store-compat: OK")
 	return nil
