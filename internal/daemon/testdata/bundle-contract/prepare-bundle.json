@@ -1,7 +1,7 @@
 {
   "accepted": true,
   "bundle_id": "currency_leveling-bundle:d3dea6a8de0b612f",
-  "revision": "927c77fb7be5fd7cd871dbd81e8e4612",
+  "revision": "2c832435105fbf7cc6caa26bdbacf9d6",
   "bundle_ref": "canarypb1.sLCwsLCwsLCwsLCwsLCwsA.srKysrKysrKysrKysrKysg",
   "expires_at": "2026-05-28T08:55:00Z",
   "legs": [
@@ -9,7 +9,7 @@
       "accepted": true,
       "proposal": {
         "key": "currency_leveling:4d80cd1444744be4",
-        "revision": "sha256:18258e4c766950426cfb9077e5351b3e5b42f702050d16e4412c6709ec90fe2e",
+        "revision": "sha256:603b756417f0c4c6b33c43d4c10bb5819ccfeaaeb972d8ec4f3f6ba6ac4df9aa",
         "state": "generated",
         "bucket": "currency_leveling",
         "rank": 1,
@@ -168,7 +168,7 @@
       "accepted": true,
       "proposal": {
         "key": "currency_leveling:14b769cd67fdded3",
-        "revision": "sha256:18258e4c766950426cfb9077e5351b3e5b42f702050d16e4412c6709ec90fe2e",
+        "revision": "sha256:603b756417f0c4c6b33c43d4c10bb5819ccfeaaeb972d8ec4f3f6ba6ac4df9aa",
         "state": "generated",
         "bucket": "currency_leveling",
         "rank": 2,
@@ -326,13 +326,13 @@
   ],
   "as_of": "2026-05-28T08:45:00Z",
   "preparation_id": "sLCwsLCwsLCwsLCwsLCwsA",
-  "terms": "{\"account_id\":\"DU1234567\",\"account_mode\":\"paper\",\"base_currency\":\"EUR\",\"bundle_id\":\"currency_leveling-bundle:d3dea6a8de0b612f\",\"cash\":-14000,\"cash_base\":-11965.81,\"client_id\":31,\"cost_base\":5.84,\"currency\":\"USD\",\"cushion\":292.5,\"cushion_base\":250,\"endpoint\":\"127.0.0.1:4002\",\"expires_at\":\"2026-05-28T08:55:00Z\",\"funding_short\":false,\"held_to_cap\":false,\"kind\":\"canary.leveling_bundle\",\"lands_at_least\":106.21,\"legs\":[{\"action\":\"BUY\",\"allotment\":5766.35,\"ask\":0.7988,\"bid\":0.7987,\"con_id\":12087792,\"cost_base\":2.94,\"currency\":\"USD\",\"draft_fingerprint\":\"d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1\",\"exchange\":\"IDEALPRO\",\"funding_currency\":\"CHF\",\"funding_rate\":0,\"funding_rate_bound\":false,\"funding_rate_through\":\"2026-10-05\",\"keeps_at_least\":263.09,\"key\":\"currency_leveling:4d80cd1444744be4\",\"leg\":1,\"limit_price\":0.7989,\"max_slippage_bp\":2,\"order_ref\":\"canary-synthetic-order-1\",\"order_type\":\"LMT\",\"pair\":\"USD.CHF\",\"pays\":{\"amount\":5736.91,\"bound\":\"at_most\",\"currency\":\"CHF\"},\"preparation_id\":\"oaGhoaGhoaGhoaGhoaGhoQ\",\"preview_token_id\":\"wcHBwcHBwcHBwcHBwcHBwQ\",\"quantity\":7181,\"quote_at\":\"2026-05-28T08:45:00Z\",\"receives\":{\"amount\":7181,\"bound\":\"exact\",\"currency\":\"USD\"},\"revision\":\"sha256:18258e4c766950426cfb9077e5351b3e5b42f702050d16e4412c6709ec90fe2e\",\"saving_base\":25.72,\"target\":-6706.47,\"tif\":\"DAY\"},{\"action\":\"SELL\",\"allotment\":5983.22,\"ask\":1.17005,\"bid\":1.16995,\"con_id\":12087793,\"cost_base\":2.9,\"currency\":\"USD\",\"draft_fingerprint\":\"d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2\",\"exchange\":\"IDEALPRO\",\"funding_currency\":\"EUR\",\"funding_rate\":0.014,\"funding_rate_bound\":false,\"funding_rate_through\":\"2026-10-05\",\"keeps_at_least\":54080,\"key\":\"currency_leveling:14b769cd67fdded3\",\"leg\":2,\"limit_price\":1.1698,\"max_slippage_bp\":2,\"order_ref\":\"canary-synthetic-order-2\",\"order_type\":\"LMT\",\"pair\":\"EUR.USD\",\"pays\":{\"amount\":5920,\"bound\":\"exact\",\"currency\":\"EUR\"},\"preparation_id\":\"oqKioqKioqKioqKioqKiog\",\"preview_token_id\":\"wsLCwsLCwsLCwsLCwsLCwg\",\"quantity\":5920,\"quote_at\":\"2026-05-28T08:45:00Z\",\"receives\":{\"amount\":6925.21,\"bound\":\"at_least\",\"currency\":\"USD\"},\"revision\":\"sha256:18258e4c766950426cfb9077e5351b3e5b42f702050d16e4412c6709ec90fe2e\",\"saving_base\":18,\"target\":-7001.03,\"tif\":\"DAY\"}],\"loan_rate\":0.051,\"loan_rate_bound\":false,\"loan_rate_through\":\"2026-10-05\",\"order_cap_base\":50000,\"payback_days\":30,\"preparation_id\":\"sLCwsLCwsLCwsLCwsLCwsA\",\"revision\":\"927c77fb7be5fd7cd871dbd81e8e4612\",\"saving_base\":43.72,\"trigger_base\":10000,\"version\":1}",
-  "terms_digest": "sha256:ef2a9b75d1d3cfdc850c397b37c0837399a5684991448cc95ee6c7ba17d30f61",
+  "terms": "{\"account_id\":\"DU1234567\",\"account_mode\":\"paper\",\"base_currency\":\"EUR\",\"bundle_id\":\"currency_leveling-bundle:d3dea6a8de0b612f\",\"cash\":-14000,\"cash_base\":-11965.81,\"client_id\":31,\"cost_base\":5.84,\"currency\":\"USD\",\"cushion\":292.5,\"cushion_base\":250,\"endpoint\":\"127.0.0.1:4002\",\"expires_at\":\"2026-05-28T08:55:00Z\",\"funding_short\":false,\"held_to_cap\":false,\"kind\":\"canary.leveling_bundle\",\"lands_at_least\":106.21,\"legs\":[{\"action\":\"BUY\",\"allotment\":5766.35,\"ask\":0.7988,\"bid\":0.7987,\"con_id\":12087792,\"cost_base\":2.94,\"currency\":\"USD\",\"draft_fingerprint\":\"d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1\",\"exchange\":\"IDEALPRO\",\"funding_currency\":\"CHF\",\"funding_rate\":0,\"funding_rate_bound\":false,\"funding_rate_through\":\"2026-10-05\",\"keeps_at_least\":263.09,\"key\":\"currency_leveling:4d80cd1444744be4\",\"leg\":1,\"limit_price\":0.7989,\"max_slippage_bp\":2,\"order_ref\":\"canary-synthetic-order-1\",\"order_type\":\"LMT\",\"pair\":\"USD.CHF\",\"pays\":{\"amount\":5736.91,\"bound\":\"at_most\",\"currency\":\"CHF\"},\"preparation_id\":\"oaGhoaGhoaGhoaGhoaGhoQ\",\"preview_token_id\":\"wcHBwcHBwcHBwcHBwcHBwQ\",\"quantity\":7181,\"quote_at\":\"2026-05-28T08:45:00Z\",\"receives\":{\"amount\":7181,\"bound\":\"exact\",\"currency\":\"USD\"},\"revision\":\"sha256:603b756417f0c4c6b33c43d4c10bb5819ccfeaaeb972d8ec4f3f6ba6ac4df9aa\",\"saving_base\":25.72,\"target\":-6706.47,\"tif\":\"DAY\"},{\"action\":\"SELL\",\"allotment\":5983.22,\"ask\":1.17005,\"bid\":1.16995,\"con_id\":12087793,\"cost_base\":2.9,\"currency\":\"USD\",\"draft_fingerprint\":\"d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2\",\"exchange\":\"IDEALPRO\",\"funding_currency\":\"EUR\",\"funding_rate\":0.014,\"funding_rate_bound\":false,\"funding_rate_through\":\"2026-10-05\",\"keeps_at_least\":54080,\"key\":\"currency_leveling:14b769cd67fdded3\",\"leg\":2,\"limit_price\":1.1698,\"max_slippage_bp\":2,\"order_ref\":\"canary-synthetic-order-2\",\"order_type\":\"LMT\",\"pair\":\"EUR.USD\",\"pays\":{\"amount\":5920,\"bound\":\"exact\",\"currency\":\"EUR\"},\"preparation_id\":\"oqKioqKioqKioqKioqKiog\",\"preview_token_id\":\"wsLCwsLCwsLCwsLCwsLCwg\",\"quantity\":5920,\"quote_at\":\"2026-05-28T08:45:00Z\",\"receives\":{\"amount\":6925.21,\"bound\":\"at_least\",\"currency\":\"USD\"},\"revision\":\"sha256:603b756417f0c4c6b33c43d4c10bb5819ccfeaaeb972d8ec4f3f6ba6ac4df9aa\",\"saving_base\":18,\"target\":-7001.03,\"tif\":\"DAY\"}],\"loan_rate\":0.051,\"loan_rate_bound\":false,\"loan_rate_through\":\"2026-10-05\",\"order_cap_base\":50000,\"payback_days\":30,\"preparation_id\":\"sLCwsLCwsLCwsLCwsLCwsA\",\"revision\":\"2c832435105fbf7cc6caa26bdbacf9d6\",\"saving_base\":43.72,\"trigger_base\":10000,\"version\":1}",
+  "terms_digest": "sha256:7655a27ed11b38988fdafd8be1c155fe10118481943e9b3e8aaa7e7e1d2b68c5",
   "preparations": [
     {
       "id": "oaGhoaGhoaGhoaGhoaGhoQ",
       "key": "currency_leveling:4d80cd1444744be4",
-      "revision": "sha256:18258e4c766950426cfb9077e5351b3e5b42f702050d16e4412c6709ec90fe2e",
+      "revision": "sha256:603b756417f0c4c6b33c43d4c10bb5819ccfeaaeb972d8ec4f3f6ba6ac4df9aa",
       "draft_fingerprint": "d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
       "expires_at": "2026-05-28T08:55:00Z",
       "state": "prepared",
@@ -341,7 +341,7 @@
     {
       "id": "oqKioqKioqKioqKioqKiog",
       "key": "currency_leveling:14b769cd67fdded3",
-      "revision": "sha256:18258e4c766950426cfb9077e5351b3e5b42f702050d16e4412c6709ec90fe2e",
+      "revision": "sha256:603b756417f0c4c6b33c43d4c10bb5819ccfeaaeb972d8ec4f3f6ba6ac4df9aa",
       "draft_fingerprint": "d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
       "expires_at": "2026-05-28T08:55:00Z",
       "state": "prepared",

@@ -1,8 +1,8 @@
 {
   "bundle_id": "currency_leveling-bundle:d3dea6a8de0b612f",
-  "revision": "927c77fb7be5fd7cd871dbd81e8e4612",
+  "revision": "2c832435105fbf7cc6caa26bdbacf9d6",
   "preparation_id": "sLCwsLCwsLCwsLCwsLCwsA",
-  "terms_digest": "sha256:ef2a9b75d1d3cfdc850c397b37c0837399a5684991448cc95ee6c7ba17d30f61",
+  "terms_digest": "sha256:7655a27ed11b38988fdafd8be1c155fe10118481943e9b3e8aaa7e7e1d2b68c5",
   "expires_at": "2026-05-28T08:55:00Z",
   "outcome": "sent",
   "sent": 2,
@@ -16,7 +16,7 @@
       "preparation": {
         "id": "oaGhoaGhoaGhoaGhoaGhoQ",
         "key": "currency_leveling:4d80cd1444744be4",
-        "revision": "sha256:18258e4c766950426cfb9077e5351b3e5b42f702050d16e4412c6709ec90fe2e",
+        "revision": "sha256:603b756417f0c4c6b33c43d4c10bb5819ccfeaaeb972d8ec4f3f6ba6ac4df9aa",
         "draft_fingerprint": "d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
         "expires_at": "2026-05-28T08:55:00Z",
         "state": "consumed",
@@ -183,7 +183,7 @@
       "preparation": {
         "id": "oqKioqKioqKioqKioqKiog",
         "key": "currency_leveling:14b769cd67fdded3",
-        "revision": "sha256:18258e4c766950426cfb9077e5351b3e5b42f702050d16e4412c6709ec90fe2e",
+        "revision": "sha256:603b756417f0c4c6b33c43d4c10bb5819ccfeaaeb972d8ec4f3f6ba6ac4df9aa",
         "draft_fingerprint": "d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
         "expires_at": "2026-05-28T08:55:00Z",
         "state": "consumed",

@@ -171,7 +171,7 @@ func TestLegacyPolicyRevisionReuseRequiresExactScopedEvidence(t *testing.T) {
 	sources := rpc.TradeProposalSourceFingerprints{Rulebook: &legacyRulebook, EffectiveRulebook: rpc.Fingerprint{Version: rpc.EffectivePolicyFingerprintVersion, Key: rulebook.EffectiveFingerprintKey()}}
 	legacySources := sources
 	legacySources.EffectiveRulebook = rpc.Fingerprint{}
-	legacy := proposalrow.ListRevision(status.Fingerprint, legacySources, scope, rows)
+	legacy := proposalrow.RankedListRevision(status.Fingerprint, legacySources, scope, rows)
 	old := rpc.TradeProposalSnapshot{Kind: rpc.TradeProposalSnapshotKind, Revision: legacy, AccountID: scope.Account, AccountMode: scope.Mode, PolicyID: policy.PolicyID, PolicyVersion: policy.PolicyVersion, PolicyFingerprint: status.Fingerprint}
 	if got, _ := proposalPolicyRevision(old, status, sources, scope, rows); got != legacy {
 		t.Fatal("exact legacy proof did not preserve identity")

@@ -29,12 +29,17 @@ func proposalPolicyRevision(previous rpc.TradeProposalSnapshot, status rpc.Prote
 	effective := proposalrow.ListRevision(status.EffectiveFingerprint, sources, scope, rows)
 	legacySources := sources
 	legacySources.EffectiveRulebook = rpc.Fingerprint{}
-	legacy := proposalrow.ListRevision(status.Fingerprint, legacySources, scope, rows)
+	legacy := proposalrow.RankedListRevision(status.Fingerprint, legacySources, scope, rows)
 	scoped := previous.Kind == rpc.TradeProposalSnapshotKind && sameBrokerScope(stateio.RecordScope(previous.Broker, previous.AccountID, previous.AccountMode), scope) && previous.PolicyID == status.PolicyID
 	current := scoped && policyfiles.SameEffective(previous.EffectivePolicyFingerprint, status.EffectiveFingerprint)
 	exactLegacy := scoped && previous.EffectivePolicyFingerprint.Key == "" && previous.PolicyVersion == status.PolicyVersion && previous.PolicyFingerprint.Key != "" && previous.PolicyFingerprint == status.Fingerprint
-	revision := retainedPolicyRevision(effective, legacy, previous.Revision, previous.EffectiveRevision, current, exactLegacy)
-	if scoped && previous.Revision != "" && previous.EffectiveRevision != effective && revision != previous.Revision &&
+	previousEffective := previous.EffectiveRevision
+	if current && previousEffective != effective && previousEffective == proposalrow.RankedListRevision(status.EffectiveFingerprint, sources, scope, previous.Proposals) {
+		// An older build bound the ranking too. Its rows, by key, are compared.
+		previousEffective = proposalrow.ListRevision(status.EffectiveFingerprint, sources, scope, previous.Proposals)
+	}
+	revision := retainedPolicyRevision(effective, legacy, previous.Revision, previousEffective, current, exactLegacy)
+	if scoped && previous.Revision != "" && previousEffective != effective && revision != previous.Revision &&
 		(hasCashSweepProposal(previous.Proposals) || hasCashSweepProposal(rows)) {
 		// A sweep may disappear after filling, then recur with the same bill
 		// and capped units. Chain semantic transitions to the persisted prior

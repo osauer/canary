@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -60,8 +61,17 @@ func (p RevisionBasis) Hash() string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-// ListRevision binds a whole list of rows.
+// ListRevision binds a whole list of rows, whatever their order: that is the
+// ranking, which follows market prices and changes no order's terms.
 func ListRevision(policy rpc.Fingerprint, sources rpc.TradeProposalSourceFingerprints, scope stateio.BrokerScope, proposals []rpc.TradeProposal) string {
+	byKey := slices.Clone(proposals)
+	slices.SortStableFunc(byKey, func(a, b rpc.TradeProposal) int { return strings.Compare(a.Key, b.Key) })
+	return RankedListRevision(policy, sources, scope, byKey)
+}
+
+// RankedListRevision binds the rows in the order given, as ListRevision did up
+// to v5.1.2. It only recognises a list such a build stored.
+func RankedListRevision(policy rpc.Fingerprint, sources rpc.TradeProposalSourceFingerprints, scope stateio.BrokerScope, proposals []rpc.TradeProposal) string {
 	projection := NewRevisionBasis(policy, sources, scope)
 	for _, p := range proposals {
 		projection.Proposal = append(projection.Proposal, RevisionTerms(p)...)

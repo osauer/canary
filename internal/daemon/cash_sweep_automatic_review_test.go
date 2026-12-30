@@ -5,10 +5,12 @@ package daemon
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -57,9 +59,12 @@ func TestCashSweepSameOrderReappearingAfterATerminalRecordGetsANewWindow(t *test
 	rig.engine.reconcileAutomatic(context.Background())
 	if err := rig.engine.automatic.update(context.Background(), func(records map[string]*automaticSubmissionRecord) []automaticSubmissionEvent {
 		records[automaticRecordKey(row.Key, revision)].State = rpc.TradeProposalAutomaticSubmitted
-		return nil
+		return []automaticSubmissionEvent{{Type: automaticEventSubmitted, Key: row.Key, Revision: revision}} // without one nothing is saved
 	}); err != nil {
 		t.Fatal(err)
+	}
+	if got := rig.record(row.Key, revision).State; got != rpc.TradeProposalAutomaticSubmitted {
+		t.Fatalf("the first order's record is %s", got)
 	}
 	// The order disappears after filling; later cash arrives and the same
 	// bill and capped whole-unit quantity become eligible again.
@@ -118,5 +123,48 @@ func TestCashSweepSourceOutageCannotManufactureANewEpisode(t *testing.T) {
 	rig.cycle()
 	if rig.revalidations != 0 {
 		t.Fatal("source recovery reused the superseded window and attempted an order")
+	}
+}
+
+// The order of a list is its ranking, which follows market prices. Two rows
+// that change places are the same orders: a sweep keeps its notice and window,
+// and one the owner vetoed stays vetoed. A list an older build stored, whose
+// revision bound the ranking, keeps its identity too.
+func TestCashSweepKeepsItsRecordWhenOtherRowsChangePlaces(t *testing.T) {
+	for _, vetoed := range []bool{false, true} {
+		for _, older := range []bool{false, true} {
+			t.Run(fmt.Sprintf("vetoed %t, stored by an older build %t", vetoed, older), func(t *testing.T) {
+				rig := newAutomaticTestRig(t, `pre_authorised = ["cash_sweep"]`)
+				first, second := rig.thetaProposal(), rig.stopProposal()
+				if first.Key < second.Key {
+					first, second = second, first
+				}
+				// An earlier, other sweep: this one's revision is chained to it.
+				rig.install(first, second, reviewSweepRow(t, rig.now, 60000))
+				sweep := reviewSweepRow(t, rig.now, 10000)
+				revision := rig.install(first, second, sweep)
+				rig.engine.reconcileAutomatic(t.Context())
+				if vetoed {
+					if res, err := rig.engine.Veto(t.Context(), rpc.TradeProposalVetoParams{Key: sweep.Key, Revision: revision, Origin: rpc.OrderOriginHumanTTY}); err != nil || !res.Accepted {
+						t.Fatalf("veto: %+v %v", res, err)
+					}
+				}
+				want := rig.record(sweep.Key, revision)
+				if older {
+					_, status := rig.server.policies.protectionPolicies.Active()
+					rig.engine.mu.Lock()
+					rig.engine.snapshot.EffectiveRevision = proposalrow.RankedListRevision(status.EffectiveFingerprint, rpc.TradeProposalSourceFingerprints{}, rig.scope, rig.engine.snapshot.Proposals)
+					rig.engine.mu.Unlock()
+				}
+				rig.advance(5 * time.Minute)
+				if next := rig.install(second, first, sweep); next != revision {
+					t.Errorf("two rows changed places and the sweep became a new order")
+				}
+				rig.engine.reconcileAutomatic(t.Context())
+				if got := rig.record(sweep.Key, revision); got.State != want.State || !got.CreatedAt.Equal(want.CreatedAt) {
+					t.Errorf("the sweep's record is %s since %s, want %s since %s", got.State, got.CreatedAt, want.State, want.CreatedAt)
+				}
+			})
+		}
 	}
 }
