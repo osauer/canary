@@ -360,8 +360,8 @@ var saveRules = map[string]saveRule{
 	// ones leave each night. They wait: the contract store serves them from
 	// memory, and a crash costs one contract request for each expiry listed since
 	// the last save, or one for a listing resolved alone. An order's contract is
-	// asked of IBKR afresh. A stock's or an index's contract is
-	// saved at once, so a start does not go back to one IBKR has replaced.
+	// asked of IBKR afresh. A stock's or an index's contract is saved at once,
+	// so a start does not go back to one IBKR has replaced.
 	"contract_cache.current.v3": {every: 24 * time.Hour, times: []string{
 		"as_of",
 		"options",
@@ -460,10 +460,10 @@ type saveRule struct {
 	// everyCall, when set, is why every save writes, unchanged bytes included.
 	everyCall string
 	// times are the fields that say only when something was read, or that it
-	// was read once more, and the parts a source gives again when asked. A path is field names joined by dots; "*" stands for
-	// every entry of a map or list, and a path to a part takes the whole part.
-	// All a path does not name counts as a change, a field added later
-	// included.
+	// was read once more, and the parts a source gives again when asked. A path
+	// is field names joined by dots; "*" stands for every entry of a map or
+	// list, and a path to a part takes the whole part. All a path does not name
+	// counts as a change, a field added later included.
 	times []string
 	// counts are the other times: the fields where a new time alone is saved,
 	// each with why. A path stands for one time, never for all below it.

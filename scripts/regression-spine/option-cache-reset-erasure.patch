@@ -1,8 +1,8 @@
 diff --git a/pkg/ibkr/contract_store.go b/pkg/ibkr/contract_store.go
 --- a/pkg/ibkr/contract_store.go
 +++ b/pkg/ibkr/contract_store.go
-@@ -306,7 +306,7 @@ func (s *ContractStore) SaveRetainingOptions(contracts map[string]ContractDetail
- 		}
+@@ -357,7 +357,7 @@ func (s *ContractStore) SaveRetainingOptions(contracts map[string]ContractDetail
+ 		retained = previous.Options
  	}
  	merged := make(map[string]ContractDetailsLite, len(retained)+len(options))
 -	maps.Copy(merged, retained)
