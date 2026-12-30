@@ -33,6 +33,7 @@ func (s *Server) startMarketTapeCollection(ctx context.Context) {
 		for {
 			now := time.Now()
 			if markettape.CollectionDue(lastAttempt, now) {
+				s.awaitPendingDial(ctx)
 				if s.collectMarketTape(ctx, func(ctx context.Context) (*rpc.MarketTapeResult, error) {
 					// Refresh the fixed benchmark/basket histories on the paced lane,
 					// without registering all-day interactive chart interest.
@@ -48,6 +49,24 @@ func (s *Server) startMarketTapeCollection(ctx context.Context) {
 			}
 		}
 	})
+}
+
+// awaitPendingDial waits while a connect is under way and has no session yet.
+// Collection starts before the daemon's first connect: a pass that overtakes
+// it reads nothing, or only the legs whose reads came late enough, and a
+// session's first record is permanent. With no connect under way, or once it
+// has failed, it returns, so an outage still shows as a failed collection.
+// It reads the session's state without starting a reconnect.
+func (s *Server) awaitPendingDial(ctx context.Context) {
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	for s.gatewayDialPending() && !s.gatewaySessionReady() {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 func (s *Server) collectMarketTape(ctx context.Context, read func(context.Context) (*rpc.MarketTapeResult, error)) bool {

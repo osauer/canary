@@ -194,3 +194,70 @@ func TestMarketTapeCollectorBoundsRequestsAndKeepsFailureVisible(t *testing.T) {
 		t.Fatal("successful storage failed to clear failure")
 	}
 }
+
+// The collector starts before the first connect, so its first pass raced the
+// handshake: a read that came too early failed, and depending on the
+// milliseconds the archive got nothing until the next pass ten minutes later,
+// or first records that hold only the reads that came late enough. A record's
+// first version is never replaced.
+func TestMarketTapeFirstPassWaitsForThePendingConnect(t *testing.T) {
+	for _, connects := range []bool{true, false} {
+		t.Run(fmt.Sprintf("connects=%t", connects), func(t *testing.T) {
+			var reads, early atomic.Int32
+			now, fetch := tapeBrokerFixture(t, &reads)
+			var connected atomic.Bool
+			s := &Server{coreStore: newStateStore(t), now: func() time.Time { return now }}
+			s.testSeams.marketHistoryFetchForTest = func(ctx context.Context, p rpc.MarketHistoryParams, days int, at time.Time) (*rpc.MarketHistoryResult, error) {
+				if s.gatewayDialPending() {
+					early.Add(1)
+				}
+				if !connected.Load() {
+					return nil, ibkrlib.ErrIBKRUnavailable
+				}
+				return fetch(ctx, p, days, at)
+			}
+			dial := func(pending bool) {
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				s.gateway.connectInFlight = pending
+			}
+			dial(true)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer func() { cancel(); s.marketCaches.marketLoopWG.Wait() }()
+			s.startMarketTapeCollection(ctx)
+			// Long enough for a pass that does not wait to have failed.
+			time.Sleep(300 * time.Millisecond)
+			if s.marketCaches.marketTapeArchiveFailed.Load() || s.marketCaches.marketTapeCollecting.Load() {
+				t.Error("the archive reads as failed or busy while the first connect is still under way")
+			}
+			connected.Store(connects)
+			dial(false)
+
+			stored := func() int {
+				got, err := markettape.ReadHistory(t.Context(), s.coreStore, rpc.MarketTapeParams{History: true, Sessions: 60}, now)
+				if err != nil {
+					t.Fatal(err)
+				}
+				n := 0
+				for _, row := range got.History.Rows {
+					if row.First != nil && row.First.Session.SPX != nil && row.First.Session.QQQ != nil && row.First.Session.SPY != nil && row.First.Session.VIX != nil {
+						n++
+					}
+				}
+				return n
+			}
+			settled := func() bool { return s.marketCaches.marketTapeArchiveFailed.Load() }
+			if connects {
+				settled = func() bool { return stored() == 60 }
+			}
+			for deadline := time.Now().Add(10 * time.Second); !settled(); time.Sleep(20 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatalf("after the connect ended: %d of 60 sessions have a full first record, failure shown %t", stored(), s.marketCaches.marketTapeArchiveFailed.Load())
+				}
+			}
+			if n := early.Load(); n > 0 {
+				t.Errorf("%d reads were sent before the connect ended", n)
+			}
+		})
+	}
+}
