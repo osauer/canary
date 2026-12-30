@@ -1,6 +1,6 @@
 # Protection and risk reduction
 
-Updated: 2026-12-06 11:15 CET
+Updated: 2026-12-30 09:26 CET
 
 After this page you can read Canary's proposals to close or reduce a position,
 place one, cut a holding or the whole book by a percentage, and decide whether
@@ -15,10 +15,12 @@ the daemon may place a bounded set of protective orders itself.
   policy file, and only while a standing authority you signed on a paired
   device stands ([Pre-authorised buckets](#pre-authorised-buckets)).
   Installing or updating Canary enables neither.
-- Two more things leave without a fresh instruction: an order you signed in
-  advance ([Queued authorisations](#queued-authorisations)), and Canary
+- Three more things leave without a fresh instruction: an order you signed in
+  advance ([Queued authorisations](#queued-authorisations)), Canary
   shrinking or cancelling a stop it placed itself
-  ([Protective stop exemption and guard](#protective-stop-exemption-and-guard)).
+  ([Protective stop exemption and guard](#protective-stop-exemption-and-guard)),
+  and Canary cancelling a buy when IBKR refused the stop attached to it and
+  never confirmed the buy.
 
 For an exit Canary does not model, use TWS.
 

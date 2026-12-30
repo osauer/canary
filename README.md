@@ -7,19 +7,23 @@
 [![Canary MCP server](https://glama.ai/mcp/servers/osauer/canary/badges/score.svg)](https://glama.ai/mcp/servers/osauer/canary)
 [![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/canary-mcp)
 
-**Local, read-only Interactive Brokers (IBKR) MCP server, risk-desk CLI, paired
-phone app and Go TWS API library (`pkg/ibkr`). Connect Claude Desktop, Claude
-Code, Cursor or Zed to IB Gateway or TWS on your own machine — with grouped
-option-strategy exposure, continuous risk-limit checks, Flex statement
-reconciliation, and no MCP tool that can transmit, modify or cancel an order.**
+**Local Interactive Brokers (IBKR) MCP server, risk-desk CLI, paired phone app
+and Go TWS API library (`pkg/ibkr`). Canary reads your account and sends only
+orders you authorise. Connect Claude Desktop, Claude Code, Cursor or Zed to IB
+Gateway or TWS on your own machine — with grouped option-strategy exposure,
+continuous risk-limit checks, Flex statement reconciliation, and no MCP tool
+that can transmit, modify or cancel an order.**
 
 Canary runs locally beside IB Gateway or TWS as a background daemon, an MCP
 server and a `--json` CLI. Every reading attaches its data source and age
 (`null` when unavailable, never `0`), groups multi-leg option strategies by
 underlying, checks positions against limits you set, and reconciles IBKR
 Activity Flex statements (including FX attribution, cash rates and post-trade
-Canary Edge review). The optional separate trading binary places only CLI orders
-you explicitly authorise.
+Canary Edge review). The standard download cannot send an order. The separate
+trading binary sends an order you place, or an agent places on your
+instruction, or one covered by an authority you set up yourself. On its own it
+only shrinks or cancels a stop it placed, or cancels a buy whose attached stop
+IBKR refused ([Safety](#safety)).
 
 **[Handbook](https://osauer.dev/canary/docs/)** · [Install](docs/start/install.md) · [MCP hosts](docs/start/hosts.md) · [MCP tools](docs/reference/mcp-tools.md) · [Canary vs IBKR MCP](docs/start/comparison.md) · [First session](docs/start/first-session.md) · [Broker reporting](docs/start/reporting.md) · [CLI reference](docs/reference/cli.md) · [Go TWS API library](docs/internals/go-client.md) · [`llms.txt`](https://osauer.dev/canary/llms.txt) · [Troubleshooting](docs/start/troubleshooting.md)
 
@@ -134,9 +138,12 @@ The trading binary is a separate download. It sends an order you confirmed.
 It sends an order without a per-order confirmation only under an authority you set up
 yourself: a category you listed in your policy file, or an order you signed
 in advance, and in both cases only after you confirmed that authority on a
-paired device. The policy lists ship empty and nothing ships armed. It also
-shrinks or cancels a stop it placed itself when the position falls below the
-stop.
+paired device. The policy lists ship empty and nothing ships armed. On its
+own it makes two kinds of change to orders already placed, and neither can buy
+or sell more. It shrinks or cancels a stop it placed itself when the position
+falls below the stop, or when another Canary sale needs those shares. It
+cancels a buy when IBKR refused the stop attached to it and never confirmed
+the buy.
 
 Every order is pinned to one account, client ID and mode. It consumes a
 preview token for that exact draft, is journaled with its origin before it is
@@ -144,10 +151,12 @@ sent, and passes the risk policy's order limits, the mandate gate and the
 freeze. The daemon checks every order at preview, at admission and at the
 final send.
 
-An agent trades only through the gated CLI. The MCP server has no tool that
-sends, changes or cancels an order in any build; it can stage one in TWS for
-you to transmit there, within two caps in your risk policy. [Gated orders](docs/operate/orders.md) has
-the detail, and [SECURITY.md](SECURITY.md) covers the threat model and what the
+An agent trades only through the gated CLI. Canary checks its orders against
+your limits but cannot check that you asked for them, so give shell access only
+to an agent you trust. The MCP server has no tool that sends, changes or
+cancels an order in any build; it can stage one in TWS for you to transmit
+there, within two caps in your risk policy.
+[Gated orders](docs/operate/orders.md) has the detail, and [SECURITY.md](SECURITY.md) covers the threat model and what the
 release signatures cover.
 
 ## Privacy

@@ -1,6 +1,6 @@
 # Gated orders and the trading build
 
-Updated: 2026-12-16 07:01 CET
+Updated: 2026-12-30 09:26 CET
 
 After this page you know what Canary can send to IBKR, what it refuses, and
 what each order needs from you before it leaves.
@@ -24,10 +24,12 @@ Three rules hold in every build:
 - An order goes out on your instruction for that exact transaction. The
   exceptions are ones you set up yourself: a bucket you pre-authorised in a
   policy file while a standing authority you signed on a paired device
-  stands, a queued authorisation you signed, and Canary shrinking or
-  cancelling a stop it placed itself
-  ([Protection](protection.md#pre-authorised-buckets)). An alert, plan,
-  proposal, preview, earlier instruction or "ready" status is never authority
+  stands, and a queued authorisation you signed
+  ([Protection](protection.md#pre-authorised-buckets)). Two changes to orders
+  already placed need no instruction: Canary shrinks or cancels a stop it
+  placed itself, and it cancels a buy when IBKR refused the stop attached to
+  it and never confirmed the buy. An alert, plan, proposal, preview,
+  earlier instruction or "ready" status is never authority
   for a new order.
 - The MCP server has no tool that previews for submission, places, modifies,
   cancels or exercises, and no configuration adds one. One tool stages an
@@ -323,7 +325,7 @@ ID` show an `origin` for each order placed through Canary:
 | `daemon-preauthorised` | Canary, for a row you pre-authorised, after its veto window |
 | `daemon-owner-queued` | Canary, for a queued authorisation you signed |
 | `desk-automatic` | Canary, for a proposal row under a standing automatic authority you gave |
-| `daemon-protective-guard` | Canary, shrinking or cancelling one of its own stops |
+| `daemon-protective-guard` | Canary, shrinking or cancelling one of its own stops, or cancelling a buy whose attached stop IBKR refused |
 
 An order with no origin was not placed through Canary. `canary orders open`
 lists such orders, for example ones entered by hand in TWS, under `untracked`.
