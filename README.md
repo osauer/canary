@@ -28,9 +28,15 @@ you explicitly authorise.
 Requires IB Gateway 10.37 or newer, or TWS, with API socket access enabled; an
 IBKR Pro account (paper or live); and macOS, Linux, or Windows via WSL.
 
-**Claude Desktop (macOS and Linux).** Download
+**Claude Desktop.** On macOS, install the [command line](#command-line) and run
+`canary setup claude-desktop`, then quit Claude with Command-Q and reopen it.
+Claude then starts the Canary you installed and follows its updates.
+
+Without a terminal, or on Linux, download
 [`canary.mcpb`](https://github.com/osauer/canary/releases/latest/download/canary.mcpb),
-open it with Claude Desktop, then quit and relaunch Claude.
+open it with Claude Desktop, then quit and reopen Claude. This extension
+contains its own copy of Canary and does not update itself: to update, download
+the file again, install it the same way and reopen Claude.
 
 **Cursor, Zed and other stdio MCP hosts.** With Node 20 or newer,
 [`@osauer/canary-mcp`](https://www.npmjs.com/package/@osauer/canary-mcp)
@@ -52,7 +58,7 @@ Pass `"--profile", "desk"` in `args` for the focused 14-tool daily read-only
 set, or point an MCP host directly at `/ABSOLUTE/PATH/TO/canary` with
 `"args": ["mcp"]` without Node (see [MCP hosts](docs/start/hosts.md)).
 
-**Command line and Claude Code.**
+<a id="command-line"></a>**Command line and Claude Code.**
 
 ```sh
 brew install osauer/tap/canary
@@ -65,8 +71,9 @@ canary brief     # what changed and what needs attention
 ```
 
 For Claude Code, run `claude plugin marketplace add osauer/canary` then
-`claude plugin install canary@canary`. See the [install guide](docs/start/install.md)
-for manual signature checks.
+`claude plugin install canary@canary`. The plugin serves Claude Code and Cowork,
+not chat in Claude Desktop. See the [install guide](docs/start/install.md) for
+manual signature checks.
 
 **First questions to ask Claude or Cursor:**
 - *"Group my IBKR option positions by underlying, check net exposure against my risk limits, and flag any missing or stale market data."*

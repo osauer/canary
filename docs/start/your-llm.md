@@ -1,6 +1,6 @@
 # Connect your Interactive Brokers account to the LLM you already use
 
-Updated: 2026-12-15 21:59 CET
+Updated: 2026-12-30 08:29 CET
 
 After this page you can ask the AI assistant you already use about your own positions. Canary has no model of its own. It runs a small MCP server on your machine, and any MCP host on that machine can start it with whichever model the host uses.
 
@@ -11,9 +11,11 @@ After this page you can ask the AI assistant you already use about your own posi
 
 ## Claude Desktop and Claude Code
 
-**Claude Desktop.** Open [`canary.mcpb`](https://github.com/osauer/canary/releases/latest/download/canary.mcpb) with Claude Desktop. See [Connect an MCP host](hosts.md#claude-desktop).
+**Claude Desktop.** On macOS, run `canary setup claude-desktop`, then quit Claude Desktop with Command-Q and reopen it. It starts the Canary you installed, so it follows your updates.
 
-**Claude Code.** The plugin does not carry the `canary` binary, so install that too.
+Without a terminal, or on Linux, open [`canary.mcpb`](https://github.com/osauer/canary/releases/latest/download/canary.mcpb) with Claude Desktop instead. This extension contains its own copy of Canary, so you need not install the `canary` command, only meet the [gateway requirements](install.md#before-you-start). It does not update itself; [Connect an MCP host](hosts.md#without-a-terminal) says how to update it.
+
+**Claude Code.** The plugin serves Claude Code and Cowork, not chat in Claude Desktop. It does not carry the `canary` binary, so install that too.
 
 ```sh
 claude plugin marketplace add osauer/canary

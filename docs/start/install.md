@@ -1,6 +1,6 @@
 # Install and first run
 
-Updated: 2026-12-17 09:00 CET
+Updated: 2026-12-30 08:29 CET
 
 After this page Canary is installed, connected to your own IB Gateway or TWS session, and you can read `canary status`. `canary` is one binary: the terminal CLI, a local MCP server for AI assistants, and the background daemon that holds the broker connection. Nothing is hosted.
 
@@ -16,12 +16,14 @@ After this page Canary is installed, connected to your own IB Gateway or TWS ses
 
 | Path | How | Use it when |
 | --- | --- | --- |
-| Claude Desktop bundle | Open [`canary.mcpb`](https://github.com/osauer/canary/releases/latest/download/canary.mcpb) with Claude Desktop | Claude Desktop is your only host. The bundle carries its own binary; see [Connect an MCP host](hosts.md#claude-desktop). |
 | Shell installer | `curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh \| sh` | You want one GPG-verified binary in `~/.local/bin` for the terminal and every MCP host. |
 | Homebrew | `brew install osauer/tap/canary` | You manage macOS or Linux CLI binaries with Homebrew. Installs the standard binary (never `canary-trading`), verified by SHA-256. |
+| Claude Desktop extension | Open [`canary.mcpb`](https://github.com/osauer/canary/releases/latest/download/canary.mcpb) with Claude Desktop | You use only Claude Desktop and no terminal. It contains its own copy of Canary and does not update itself; see [how to update it](hosts.md#without-a-terminal). |
 | npx (MCP hosts) | `npx -y @osauer/canary-mcp` | You configure a stdio MCP host directly with Node 20 or newer. Downloads, Ed25519-verifies and caches the standard binary (never `canary-trading`) on macOS, Linux and WSL. |
 | Release tarball | Download `canary-vX.Y.Z-<os>-<arch>.tar.gz` from the [latest release](https://github.com/osauer/canary/releases/latest) and verify it against `SHA256SUMS` | You verify downloads by hand. |
 | Go source build | `go install github.com/osauer/canary/v5/cmd/canary@latest` | You want the CLI built from source. It is unsigned and cannot send orders. |
+
+**For Claude Desktop on macOS,** install with the shell installer or Homebrew, then run `canary setup claude-desktop`. Claude Desktop then starts the Canary you installed, and an update to it covers Claude Desktop too. [Connect an MCP host](hosts.md#claude-desktop) has the steps.
 
 The shell installer needs `gpg`. It downloads the release and its signature, checks the signature against the release key with fingerprint `D98426D48FED85EFA33904694D922A4F922B7D7D`, checks the SHA-256 checksum, and stops on any mismatch. It installs to `~/.local/bin`, or to `CANARY_INSTALL_DIR` when you set it, and adds that directory to your shell's `PATH` if it is missing. Open a new terminal afterwards.
 

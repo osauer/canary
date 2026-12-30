@@ -1,9 +1,10 @@
 # Connect an MCP host
 
-Updated: 2026-12-17 09:23 CET
+Updated: 2026-12-30 08:29 CET
 
 After this page your AI assistant can call Canary's tools.
-[Install Canary](install.md) first.
+[Install Canary](install.md) first, unless you use Claude Desktop
+[without a terminal](#without-a-terminal).
 
 `canary mcp` is a local server that the assistant's host program starts as a
 child process and talks to over stdin and stdout. It opens no network port.
@@ -24,9 +25,7 @@ do through these tools.
 
 ## Claude Desktop
 
-Either open the bundle
-[`canary.mcpb`](https://github.com/osauer/canary/releases/latest/download/canary.mcpb)
-with Claude Desktop, or, on macOS, register the binary you already installed:
+On macOS, if you have [installed the `canary` command](install.md), run:
 
 ```sh
 canary setup claude-desktop
@@ -35,10 +34,25 @@ canary setup claude-desktop
 The command adds a `canary` entry to Claude Desktop's configuration file,
 keeps a backup of the old file, and changes nothing if that file is not valid
 JSON. Then quit Claude Desktop with Command-Q and reopen it; closing the
-window is not enough.
+window is not enough. Claude Desktop now starts the Canary you installed, so
+updating that also updates what Claude uses the next time you reopen it.
 
-The bundle carries its own binary. Update it by reinstalling the bundle, not
-with `canary update`.
+### Without a terminal
+
+With IB Gateway or TWS [set up for API access](install.md#before-you-start),
+download [`canary.mcpb`](https://github.com/osauer/canary/releases/latest/download/canary.mcpb)
+and open it with Claude Desktop, which installs it as an extension. Then quit
+Claude Desktop and reopen it. This is also the route for Claude Desktop on
+Linux, where the setup command does not work.
+
+The extension contains its own copy of Canary and does not update itself.
+`canary update` does not reach it either. To update, download `canary.mcpb`
+again, open it with Claude Desktop, install it, then quit and reopen Claude
+Desktop.
+
+Use one route, not both: with both, Claude Desktop runs two copies of Canary.
+If you move to the setup command, remove the extension in Claude Desktop's
+settings, under Extensions.
 
 ## Claude Code
 
@@ -47,8 +61,9 @@ claude plugin marketplace add osauer/canary
 claude plugin install canary@canary
 ```
 
-The plugin does not contain the binary. It runs the first `canary` it finds
-in `CANARY_BIN`, the plugin's own `bin/`, `PATH`, `~/.local/bin`,
+The plugin serves Claude Code and Cowork, not chat in Claude Desktop.
+It does not contain the binary. It runs the first `canary` it finds
+in `CANARY_BIN`, `PATH`, `~/.local/bin`,
 `/opt/homebrew/bin` or `/usr/local/bin`. A plugin that installs cleanly and
 shows no working tools usually means none of these exists. Plugin and binary
 update separately.
