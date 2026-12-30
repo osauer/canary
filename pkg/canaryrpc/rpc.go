@@ -507,4 +507,16 @@ type OrderDraft struct {
 	// Allowance carries an allowance-limit draft's allowance and the touch
 	// its limit was priced from; nil otherwise.
 	Allowance *OrderAllowanceLimit `json:"allowance,omitempty"`
+	// BuyBack is set by the daemon on a staged option buy it found to buy
+	// back a staged sale of the same contract; nil otherwise.
+	BuyBack *StagedBuyBack `json:"buy_back,omitempty"`
+}
+
+// StagedBuyBack is what a staged option buy replaces: the staged sale, the
+// contracts that sale filled and how many of them could still be bought back
+// when the order was reviewed.
+type StagedBuyBack struct {
+	SaleRef string  `json:"sale_ref"`
+	Sold    float64 `json:"sold"`
+	Left    float64 `json:"left"`
 }

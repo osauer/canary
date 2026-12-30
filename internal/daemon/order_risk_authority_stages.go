@@ -196,6 +196,9 @@ func (s *Server) bindRiskNotionalAndLimits(ctx context.Context, ra *riskAuthorit
 			connector: ra.binding.connector, connectorEpoch: ra.binding.connectorEpoch, session: ra.binding.session,
 		}
 	}
+	if err := s.admitBuyBack(ctx, ra); err != nil {
+		return err
+	}
 	var err error
 	ra.currentNotional, err = s.captureOrderNotionalAuthority(ctx, fxAuthority, signedNotional.QuoteNotional, ra.draft.Contract.Currency, ra.current.BaseCurrency, orderFXQuoteBudget)
 	if err != nil {
@@ -206,10 +209,11 @@ func (s *Server) bindRiskNotionalAndLimits(ctx context.Context, ra *riskAuthorit
 		bindNotional = ra.currentNotional
 	}
 	ra.deltaEvidence = s.captureDeltaReductionEvidence(ctx, ra.status, ra.draft, ra.current.Impact, ra.limits, bindNotional)
-	if err := validateOrderRiskAuthority(ra.limits, ra.draft, ra.current.Impact, signedNotional, ra.current.BaseCurrency, ra.exitInventory, ra.deltaEvidence); err != nil {
+	limits := s.buyBackOrderCaps(ra.limits, bindNotional.BaseNotional, ra.draft, ra.current.Impact, ra.payload.Scope == rpc.OrderTokenScopeStage)
+	if err := validateOrderRiskAuthority(limits, ra.draft, ra.current.Impact, signedNotional, ra.current.BaseCurrency, ra.exitInventory, ra.deltaEvidence); err != nil {
 		return fmt.Errorf("%w: signed preview risk authority is invalid: %v", ErrTradingDisabled, err)
 	}
-	if err := validateOrderRiskAuthority(ra.limits, ra.draft, ra.current.Impact, ra.currentNotional, ra.current.BaseCurrency, ra.exitInventory, ra.deltaEvidence); err != nil {
+	if err := validateOrderRiskAuthority(limits, ra.draft, ra.current.Impact, ra.currentNotional, ra.current.BaseCurrency, ra.exitInventory, ra.deltaEvidence); err != nil {
 		return fmt.Errorf("%w: current trading controls reject the order: %v", ErrTradingDisabled, err)
 	}
 	return nil

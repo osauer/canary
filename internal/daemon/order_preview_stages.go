@@ -87,6 +87,9 @@ func (s *Server) previewTokenScope(pv *orderPreviewRun) error {
 		pv.scope = rpc.OrderTokenScopeModify
 		pv.replaceView = view
 	}
+	if strings.TrimSpace(pv.p.BuyBackOf) != "" && !pv.p.Stage {
+		return errBadRequest("only a staged order can replace a staged sale")
+	}
 	if pv.p.Stage {
 		if pv.scope != rpc.OrderTokenScopePlace {
 			return errBadRequest("a staged order is always a new order; change an existing one in TWS")
@@ -464,7 +467,8 @@ func (s *Server) previewDraft(pv *orderPreviewRun) error {
 
 // previewRiskGates applies Canary's own limits, all before the broker is
 // asked: the notional in base currency must be known, a hand-placed order
-// must not leave a short uncovered, the order limits in force must admit the
+// must not leave a short uncovered, a buy that names a staged sale must buy
+// it back, the order limits in force must admit the
 // order (with their documented exemptions), the mandate's premium limits
 // must be readable and hold, the drawdown brake must not refuse it, and the
 // mandate budget must not refuse it. The first that fails wins. The brake's
@@ -484,6 +488,9 @@ func (s *Server) previewRiskGates(ctx context.Context, pv *orderPreviewRun) erro
 	if err := s.uncoveredShortRefusal(ctx, pv.status, pv.draft, pv.position, pv.p.HandPlaced, replaceTarget); err != nil {
 		return err
 	}
+	if err := s.previewBuyBack(ctx, pv); err != nil {
+		return err
+	}
 	mandateDraft := pv.draft
 	if pv.scope == rpc.OrderTokenScopeModify {
 		mandateDraft.OrderRef = pv.replaceView.OrderRef
@@ -497,7 +504,7 @@ func (s *Server) previewRiskGates(ctx context.Context, pv *orderPreviewRun) erro
 // single-order and strategy-group previews.
 func (s *Server) evaluatePreviewRiskAndMandateGates(ctx context.Context, status rpc.TradingStatus, draft, mandateDraft rpc.OrderDraft, position rpc.OrderPositionImpact, baseCurrency string, limits risk.OrderLimitsInForce, notionalAuthority orderNotionalAuthority, exitInventory protectiveExitInventory, staging bool) ([]rpc.DataWarning, *rpc.DataWarning, error) {
 	deltaEvidence := s.captureDeltaReductionEvidence(ctx, status, draft, position, limits, notionalAuthority)
-	if err := validateOrderRiskAuthority(limits, draft, position, notionalAuthority, baseCurrency, exitInventory, deltaEvidence); err != nil {
+	if err := validateOrderRiskAuthority(s.buyBackOrderCaps(limits, notionalAuthority.BaseNotional, draft, position, staging), draft, position, notionalAuthority, baseCurrency, exitInventory, deltaEvidence); err != nil {
 		return nil, nil, refusePreview(errBadRequest(err.Error()), orderRiskLimitBlocker(limits, err))
 	}
 	// Read broker inventory and correlated fill quantities outside the wire lock.

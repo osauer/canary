@@ -575,7 +575,13 @@ func (wg *brokerWireGuardRun) checkBoundRisk() error {
 		return positionAuthorityError(current, wg.binding.riskPortfolioAccount, wg.binding.riskPosition, wg.binding.riskBaseCurrency, wg.binding.riskBaseCurrencyProvenance,
 			fmt.Errorf("%w: portfolio risk authority changed after admission; preview again", ErrTradingDisabled))
 	}
-	if err := validateOrderRiskAuthority(wg.limits, wg.binding.riskDraft, current.Impact, wg.binding.riskNotional, current.BaseCurrency, wg.binding.riskProtectiveExit, wg.binding.riskDeltaReduction); err != nil {
+	if buyBack := wg.binding.riskDraft.BuyBack; buyBack != nil {
+		if _, err := s.judgeStagedBuyBack(buyBack.SaleRef, wg.binding.riskDraft, current.Impact); err != nil {
+			return buyBackLapsedError(wg.binding.riskDraft, err)
+		}
+	}
+	limits := s.buyBackOrderCaps(wg.limits, wg.binding.riskNotional.BaseNotional, wg.binding.riskDraft, current.Impact, wg.binding.stage)
+	if err := validateOrderRiskAuthority(limits, wg.binding.riskDraft, current.Impact, wg.binding.riskNotional, current.BaseCurrency, wg.binding.riskProtectiveExit, wg.binding.riskDeltaReduction); err != nil {
 		return fmt.Errorf("%w: current trading controls reject the order: %v", ErrTradingDisabled, err)
 	}
 	if wg.binding.indexHedge != nil {

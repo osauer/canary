@@ -935,7 +935,7 @@ func TestStagingRecordOptionFieldsAreAdditive(t *testing.T) {
 	}
 	// A stock record carries its contract ID and commission bound (both
 	// counted by stock-entry admission), none of the option fields.
-	for _, key := range []string{"sec_type", "expiry", "strike", "right", "trading_class", "local_symbol", "multiplier"} {
+	for _, key := range []string{"sec_type", "expiry", "strike", "right", "trading_class", "local_symbol", "multiplier", "position_before", "buy_back_of"} {
 		if strings.Contains(string(stock), `"`+key+`"`) {
 			t.Fatalf("a stock record carries %s: %s", key, stock)
 		}

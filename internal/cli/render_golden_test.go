@@ -410,6 +410,11 @@ func renderGoldenCases() []renderGoldenCase {
 			rpc.MethodOrderPreview: goldenStagingOptionReview(), rpc.MethodOrderStage: goldenStagedOption()}},
 		{name: "staging_order_option_review", argv: []string{"staging", "order", "sell", "SYNTHB", "2", "--limit", "2.35", "--expiry", "2030-01-18", "--strike", "100", "--right", "C", "--review"}, conn: goldenConn{
 			rpc.MethodOrderPreview: goldenStagingOptionSellReview()}},
+		{name: "staging_order_option_sold", argv: []string{"staging", "order", "sell", "SYNTHB", "2", "--limit", "2.35", "--expiry", "2030-01-18", "--strike", "100", "--right", "C"}, conn: goldenConn{
+			rpc.MethodOrderPreview: goldenStagingOptionSellReview(), rpc.MethodOrderStage: goldenStagedSale()}},
+		{name: "staging_order_buy_back", argv: []string{"staging", "order", "buy", "SYNTHB", "2", "--limit", "2.35", "--expiry", "2030-01-18", "--strike", "100", "--right", "C", "--replaces", "canary-SYNTHB-sale"}, conn: goldenConn{
+			rpc.MethodOrderPreview: goldenStagingBuyBackReview(), rpc.MethodOrderStage: goldenStagedOption()}},
+		{name: "staging_status_option_sale", argv: []string{"staging"}, conn: goldenConn{rpc.MethodStagingStatus: goldenStagingSale()}},
 		{name: "chains_recorded", argv: []string{"chains", "recorded"}, conn: goldenConn{rpc.MethodChainsRecorded: goldenChainsRecorded()}},
 		{name: "chains_recorded_off", argv: []string{"chains", "recorded"}, conn: goldenConn{rpc.MethodChainsRecorded: goldenChainsOff()}},
 		{name: "chains_recorded_csv", argv: []string{"chains", "recorded", "--date", "2026-10-14", "--csv"}, conn: goldenChainsCSV()},
@@ -1782,6 +1787,26 @@ func goldenStagingOptionSellReview() rpc.OrderPreviewResult {
 	res.Draft.Action = rpc.OrderActionSell
 	res.Position = rpc.OrderPositionImpact{Before: 2, After: 0, Effect: rpc.OrderPositionEffectClose}
 	return res
+}
+
+func goldenStagedSale() rpc.OrderStageResult {
+	res := goldenStagedOption()
+	res.Order.Action, res.Order.OrderRef = rpc.OrderActionSell, "canary-SYNTHB-sale"
+	return res
+}
+
+func goldenStagingBuyBackReview() rpc.OrderPreviewResult {
+	res := goldenStagingOptionReview()
+	res.Draft.BuyBack = &rpc.StagedBuyBack{SaleRef: "canary-SYNTHB-sale", Sold: 2, Left: 2}
+	return res
+}
+
+func goldenStagingSale() rpc.StagingStatus {
+	st := goldenStaging(true)
+	sale := goldenStagedOptionRecord(time.Hour, rpc.StagedOrderFilled, "Filled")
+	sale.Action, sale.OrderRef = rpc.OrderActionSell, "canary-SYNTHB-sale"
+	st.Orders = append(st.Orders[:2:2], sale)
+	return st
 }
 
 func goldenStagedOption() rpc.OrderStageResult {

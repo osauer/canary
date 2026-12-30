@@ -213,6 +213,10 @@ type OrderPreviewParams struct {
 	// Stage asks for a review of an order to stage untransmitted in TWS. The
 	// token it mints has the stage scope and cannot place an order.
 	Stage bool `json:"stage,omitempty"`
+	// BuyBackOf names the staged sale (its order_ref) whose filled contracts
+	// this staged option buy buys back. The daemon checks the claim itself;
+	// it is refused without Stage.
+	BuyBackOf string `json:"buy_back_of,omitempty"`
 	// HandPlaced is daemon-internal: the order.preview handler sets it for an
 	// order the owner places by hand, which is never allowed to take the
 	// cover from a short option. The
@@ -247,6 +251,9 @@ type OrderPreviewParams struct {
 	// conversion.
 	FX *OrderFXTerms `json:"-"`
 }
+
+// StagedBuyBack is [canaryrpc.StagedBuyBack].
+type StagedBuyBack = canaryrpc.StagedBuyBack
 
 // OrderAllowanceLimit is [canaryrpc.OrderAllowanceLimit].
 type OrderAllowanceLimit = canaryrpc.OrderAllowanceLimit
@@ -480,11 +487,17 @@ type StagedOrder struct {
 	// FeeUpper is the broker's commission bound from the review's WhatIf,
 	// in the order's currency; absent when the broker gave none. A waiting
 	// buy commits it with its cost (stock-entry admission).
-	FeeUpper *float64  `json:"fee_upper,omitempty"`
-	TIF      string    `json:"tif"`
-	Origin   string    `json:"origin,omitempty"`
-	StagedAt time.Time `json:"staged_at"`
-	State    string    `json:"state"`
+	FeeUpper *float64 `json:"fee_upper,omitempty"`
+	// PositionBefore is the position in the contract when a sale of an option
+	// was admitted, and BuyBackOf the reference of the sale an option buy
+	// buys back. Both are additive; a sale without PositionBefore supports no
+	// buy-back.
+	PositionBefore *float64  `json:"position_before,omitempty"`
+	BuyBackOf      string    `json:"buy_back_of,omitempty"`
+	TIF            string    `json:"tif"`
+	Origin         string    `json:"origin,omitempty"`
+	StagedAt       time.Time `json:"staged_at"`
+	State          string    `json:"state"`
 	// BrokerStatus is the broker's last status for the order once a person
 	// has transmitted it; empty while it waits.
 	BrokerStatus string    `json:"broker_status,omitempty"`

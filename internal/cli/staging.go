@@ -112,6 +112,7 @@ func runStagingOrder(ctx context.Context, env *Env, args []string) int {
 	strike := fs.Float64("strike", 0, "option strike")
 	right := fs.String("right", "", "option right: C (call) or P (put)")
 	class := fs.String("class", "", "option trading class, where the underlying lists more than one (e.g. SPXW)")
+	replaces := fs.String("replaces", "", "option buy only: the reference of the staged sale, filled today, whose contracts this buys back")
 	if err := fs.Parse(args); err != nil {
 		return parseExit(err)
 	}
@@ -153,9 +154,13 @@ func runStagingOrder(ctx context.Context, env *Env, args []string) int {
 	case *class != "":
 		return fail(env, "staging order: --class applies to an option; give --expiry, --strike and --right with it")
 	}
+	if strings.TrimSpace(*replaces) != "" && (contract.SecType != "OPT" || !strings.EqualFold(rest[0], rpc.OrderActionBuy)) {
+		return fail(env, "staging order: --replaces applies to buying back an option contract; give buy with --expiry, --strike and --right")
+	}
 	var review rpc.OrderPreviewResult
 	if err := rpc.Call(ctx, env.Conn, api.OrderPreview, rpc.OrderPreviewParams{
 		Stage:      true,
+		BuyBackOf:  strings.TrimSpace(*replaces),
 		Action:     rest[0],
 		Contract:   contract,
 		Quantity:   qty,
@@ -166,6 +171,10 @@ func runStagingOrder(ctx context.Context, env *Env, args []string) int {
 		TimeoutMs:  int(timeout.Milliseconds()),
 	}, &review); err != nil {
 		return fail(env, "staging order: %v", err)
+	}
+	if strings.TrimSpace(*replaces) != "" && review.Draft.BuyBack == nil {
+		// A daemon that does not know buy-backs would stage an ordinary buy.
+		return fail(env, "staging order: the running daemon does not support --replaces; restart Canary. Nothing was staged")
 	}
 	stageable := review.SubmitEligible && review.PreviewTokenScope == rpc.OrderTokenScopeStage
 	var staged *rpc.OrderStageResult
@@ -227,6 +236,12 @@ func stagedDraftOption(d rpc.OrderDraft) (rpc.StagedOrder, bool) {
 		LocalSymbol: c.LocalSymbol, ConID: c.ConID, Multiplier: mult, Quantity: d.Quantity, LimitPrice: d.LimitPrice, Currency: c.Currency}, true
 }
 
+// optionSale is a staged order a later buy can name with --replaces, so its
+// reference is shown.
+func optionSale(o rpc.StagedOrder) bool {
+	return o.IsOption() && strings.EqualFold(o.Action, rpc.OrderActionSell)
+}
+
 func renderStagingOrderText(env *Env, review *rpc.OrderPreviewResult, staged *rpc.OrderStageResult, reviewOnly bool) {
 	out := env.Stdout
 	fmt.Fprintln(out)
@@ -257,6 +272,12 @@ func renderStagingOrderText(env *Env, review *rpc.OrderPreviewResult, staged *rp
 		statusRow(env, out, "Account", fmt.Sprintf("%s (%s)", review.Account, review.Mode))
 		statusRow(env, out, "Total premium", fmt.Sprintf("%s (%d x %s x %d)", risk.FormatOrderMoney(float64(opt.Quantity)*opt.LimitPrice*float64(opt.Multiplier), opt.Currency),
 			opt.Quantity, risk.FormatOrderMoney(opt.LimitPrice, opt.Currency), opt.Multiplier))
+		if b := review.Draft.BuyBack; b != nil {
+			statusRow(env, out, "Buys back", fmt.Sprintf("%d of the %g sold by %s; the drawdown brake and the order caps do not apply", opt.Quantity, b.Sold, b.SaleRef))
+		}
+		if staged != nil && staged.Staged && optionSale(staged.Order) {
+			statusRow(env, out, "Reference", staged.Order.OrderRef+" (to buy the contracts back today: --replaces)")
+		}
 	} else {
 		statusRow(env, out, "Order", fmt.Sprintf("%s %d %s at limit %s, day order", review.Draft.Action, review.Draft.Quantity,
 			review.Draft.Contract.Symbol, risk.FormatOrderMoney(review.Draft.LimitPrice, review.Draft.Contract.Currency)))
@@ -342,6 +363,9 @@ func renderStagingStatusText(env *Env, st *rpc.StagingStatus) {
 			}
 			fmt.Fprintf(out, "  %s  %s %d %s limit %s  %s\n", o.StagedAt.Local().Format("2006-01-02 15:04"), o.Action, o.Quantity, o.ContractLabel(),
 				risk.FormatOrderMoney(o.LimitPrice, o.Currency), state)
+			if optionSale(o) && o.OrderRef != "" {
+				fmt.Fprintf(out, "    reference %s\n", o.OrderRef)
+			}
 		}
 	}
 	fmt.Fprintln(out)

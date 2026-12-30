@@ -157,7 +157,7 @@ func TestStagingToolsReachOnlyStaging(t *testing.T) {
 	}
 
 	var calls []string
-	wantSecType := "STK"
+	wantSecType, oldDaemon := "STK", false
 	var asked rpc.OrderPreviewParams
 	answer := func(out, result any) error {
 		raw, err := json.Marshal(result)
@@ -180,7 +180,11 @@ func TestStagingToolsReachOnlyStaging(t *testing.T) {
 				t.Fatalf("review asked for = %+v, want a plain staging review of a %s", p, wantSecType)
 			}
 			asked = p
-			draft := rpc.OrderDraft{Action: "BUY", Quantity: p.Quantity, LimitPrice: *p.LimitPrice, Contract: p.Contract}
+			var buyBack *rpc.StagedBuyBack
+			if p.BuyBackOf != "" && !oldDaemon {
+				buyBack = &rpc.StagedBuyBack{SaleRef: p.BuyBackOf, Sold: 3, Left: 2}
+			}
+			draft := rpc.OrderDraft{BuyBack: buyBack, Action: "BUY", Quantity: p.Quantity, LimitPrice: *p.LimitPrice, Contract: p.Contract}
 			if p.Contract.SecType == "OPT" {
 				draft.Contract.ConID, draft.Contract.Multiplier, draft.Contract.TradingClass, draft.Contract.LocalSymbol = 9001, 100, "SYNTHB", "SYNTHB 300118C00100000"
 			}
@@ -239,6 +243,30 @@ func TestStagingToolsReachOnlyStaging(t *testing.T) {
 	if out.Staged || o == nil || o.Underlying != "SYNTHB" || o.Expiry != "2030-01-18" || o.Strike != 100 || o.Right != "C" || o.Multiplier != 100 ||
 		o.TradingClass != "SYNTHB" || o.LocalSymbol == "" || out.Review.Contract.ConID != 9001 || o.TotalPremium != 470 || out.Review.PositionEffect != "opens" {
 		t.Fatalf("option review answer = %s", raw)
+	}
+	// A buy-back names the sale it replaces; a sale or a stock cannot.
+	back := opt
+	back.Replaces = " canary-sale "
+	raw, err = stageOrder(t.Context(), daemon, back)
+	out = stageOrderResult{}
+	if err != nil || asked.BuyBackOf != "canary-sale" || json.Unmarshal(raw, &out) != nil {
+		t.Fatalf("buy-back: %v, asked %+v", err, asked)
+	}
+	if b := out.Review.BuyBack; b == nil || b.SaleOrderRef != "canary-sale" || b.SaleFilled != 3 || b.Available != 2 {
+		t.Fatalf("the answer does not say what is bought back: %s", raw)
+	}
+	// A daemon that ignores the sale reference must not stage a plain buy.
+	oldDaemon, calls, back.ReviewOnly = true, nil, false
+	if _, err := stageOrder(t.Context(), daemon, back); err == nil || !slices.Equal(calls, []string{rpc.MethodOrderPreview}) {
+		t.Fatalf("a daemon without buy-backs: err %v, calls %v", err, calls)
+	}
+	oldDaemon, calls = false, nil
+	backSale, backStock := back, stageOrderArgs{Action: "buy", Symbol: "synthb", Quantity: 1, LimitPrice: 100, Replaces: "canary-sale"}
+	backSale.Action = "sell"
+	for _, bad := range []stageOrderArgs{backSale, backStock} {
+		if _, err := stageOrder(t.Context(), daemon, bad); err == nil || len(calls) != 0 {
+			t.Fatalf("replaces on %+v: err %v, calls %v", bad, err, calls)
+		}
 	}
 	// YYYYMMDD and P are read too; a partial option is refused before any
 	// daemon call, and so are option terms on a stock.

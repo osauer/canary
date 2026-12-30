@@ -14,9 +14,10 @@ switch and the account tie").
 
 An assistant (an AI model working through Canary's MCP tools or CLI) may
 stage option orders. Each order is for one option contract, a limit order
-for the day, a buy or a sell. Every existing gate applies unchanged, and a
-sale that opens a short (sell-to-open) is allowed only where the policy
-allows it. Spreads and rolls are planned, not built.
+for the day, a buy or a sell. Every existing gate applies unchanged, except
+to a buy that restores what a staged sale sold the same day (below, "What a
+buy-back is exempt from"). A sale that opens a short (sell-to-open) is
+allowed only where the policy allows it. Spreads and rolls are planned, not built.
 
 A few rules hold throughout:
 
@@ -64,6 +65,14 @@ code is in `pkg/ibkr/stage_order.go`, `internal/daemon/order_staging.go`,
   contract ID, `YYYYMMDD` expiry, strike, right and multiplier. The sender
   checks the same on the contract it is handed. It still refuses any combo
   leg, and a limit that is not positive.
+- **A buy-back of a staged sale.** An option buy may name the staged sale it
+  replaces: `--replaces ORDER_REF`, or `replaces` on the MCP tool. It buys
+  back, on the same trading day, contracts that sale sold, for example to
+  realise a loss and stay invested. Canary never starts one itself. It is
+  for staging only: a review for a placed order that names a sale is
+  refused, and so is a sale or a stock order that does. The conditions and
+  what the order is then exempt from are below ("What a buy-back is exempt
+  from").
 - **Tick size.** An explicit limit is rounded to four decimals
   (`previewLimitPrice`). It is never checked against the contract's price
   increment, for a staged option as for a placed one. Canary needs no rule
@@ -98,6 +107,61 @@ code is in `pkg/ibkr/stage_order.go`, `internal/daemon/order_staging.go`,
 
   Without a `[mandate]` there are no premium limits, for a placed option buy
   as for a staged one.
+- **What a buy-back is exempt from.** Sale and buy-back together leave the
+  position as it was, so a buy that qualifies passes three checks that would
+  judge it as a fresh addition: the drawdown brake (`riskPolicyBrakeFor`),
+  and `max_option_contracts` and the notional cap in force
+  (`buyBackOrderCaps`). Nothing else is waived. The mandate's holds and
+  premium limits, the check that positions agree with fills, the freeze, the
+  account and client pins, the WhatIf, the staging caps and one waiting order
+  per underlying all apply.
+  `riskAddingOrder` still counts it as adding risk, because the mandate's
+  gates ask it too.
+
+  What bounds a buy-back is the quantity the named sale filled, once; the
+  broker's WhatIf; and the person's Transmit, beside the mandate's premium
+  limits where a `[mandate]` is active. The worst case is a limit price far
+  above the market: with the notional cap waived, no limit of Canary's own
+  bounds the price of a buy-back without a `[mandate]`. The review states the
+  total premium, and the person sees the limit in TWS before transmitting.
+
+  The request gives the sale's reference and nothing else.
+  `judgeStagedBuyBack` derives the rest, at the review, at admission and in
+  the wire guard. All of these must hold:
+  - The reference names a staged sale of an option, recorded for this
+    account and mode, staged on the same US trading date.
+  - The buy is for the same contract ID.
+  - The sale has ended: it neither waits nor works.
+  - Its filled quantity is established. It is the sum of the executions the
+    order journal holds under the reference, and the broker's cumulative
+    count must equal it. The record's state `filled` is not evidence of a
+    quantity: the broker reports a sale reduced in TWS as filled too.
+  - The position is the position before the sale, less what it filled, plus
+    what earlier buy-backs of it filled. The broker's own positions report,
+    asked for at the review and at admission, agrees.
+  - No other buy of the contract works at the broker or waits staged. A
+    combination on the name whose legs are unknown counts as one.
+  - The quantity is at most what the sale filled less what earlier buy-backs
+    of it took. An earlier one the broker reported cancelled or refused took
+    what it filled. Any other took its whole quantity, one a person cleared
+    with `staging.clear` included.
+
+  Every input fails closed. When one is missing, unreadable or does not
+  agree, the order is refused with the reason, at the review (blocker
+  `buy_back_refused`), at admission and at the wire. It is never judged as
+  an ordinary addition instead, even where every other limit would admit
+  it: that could leave a larger position than before the sale, and nobody is
+  there to acknowledge a warning. A buy without a sale reference is
+  unaffected. Canary judges nothing after the line is written: what the
+  person transmits later works as staged.
+
+  Two consequences: after a buy-back of part of a sale, a sale of the same
+  contract staged later moves the position, and the first sale can be
+  replaced again only once that later one has been bought back. And with a
+  `[mandate]`, premium at risk counts a held option at the higher of the
+  price paid and today's value. A buy-back at a lower price resets the price
+  paid, so the premium limits then count less for the position than before
+  the sale.
 - **Its own token scope.** A review asked with `stage` mints a token of
   scope `stage`. No placing path accepts it, and a placing token cannot
   stage. One review stages once; a replay is refused.
@@ -397,6 +461,10 @@ would trip both.
 - **Fields.** Every record carries the contract ID (`con_id`) and the
   broker's commission bound from the review's WhatIf (`fee_upper`). The
   bound is in the order's currency, and absent when the broker gave none.
+  A sale of an option also records the position held before it
+  (`position_before`), and a buy-back the reference of its sale
+  (`buy_back_of`). A sale staged by a build without `position_before` cannot
+  be bought back this way.
   An option's record also carries `sec_type`, `expiry`, `strike`, `right`,
   `trading_class`, `local_symbol` and `multiplier`, all absent for a stock.
   These fields are additive under version 1: the loader is `json.Unmarshal`
@@ -424,7 +492,8 @@ would trip both.
 
 - **CLI.** The commands are `canary staging [status]`,
   `canary staging on|off|clear` and
-  `canary staging order buy|sell SYMBOL QTY --limit PRICE [--expiry YYYY-MM-DD --strike K --right C|P [--class CLASS]] [--review]`.
+  `canary staging order buy|sell SYMBOL QTY --limit PRICE [--expiry YYYY-MM-DD --strike K --right C|P [--class CLASS] [--replaces ORDER_REF]] [--review]`.
+  A staged option sale shows its reference, in the answer and in the status.
   A staged or reviewed option shows the contract and the total premium. The
   status names each staged option's contract. On, off, clear and order are
   confirm-class in the catalogue: an agent asks the user before running
@@ -435,7 +504,9 @@ would trip both.
   assistant, and the origin is `agent`. An option is given as `symbol` (the
   underlying), `expiry` (YYYY-MM-DD or YYYYMMDD), `strike`, `right` (C, P,
   call, put), and optional `trading_class` and `multiplier`. These are the
-  fields `canary_chains_live` returns. Expiry, strike and right come all
+  fields `canary_chains_live` returns. `replaces` names the staged sale a buy
+  buys back; `review.buy_back` in the answer confirms it with the sale's
+  reference, what it filled and what could still be bought back. Expiry, strike and right come all
   three or none, checked before any daemon call. The answer echoes the
   resolved contract, `position_effect` (opens, closes) and the total
   premium. `canary_staging` takes status, on and off. With
@@ -457,11 +528,16 @@ would trip both.
   simulated daemon always runs with a `[trading]` table, so no scenario
   covers the default configuration. The account tie at first use is proven
   by unit tests up to the sender seam.
-- proof pending: first live staged order, first live staged option, and the
-  account tie at first use on real TWS.
+- proof pending: first live staged order, first live staged option, first
+  live buy-back of a staged sale, and the account tie at first use on real
+  TWS.
 
 ## Open
 
+- Premium at risk after a buy-back uses the new price paid (above). Keeping
+  the sold lot's price would need a stored price per contract that every
+  reader of the measure consults, because the price paid is the broker's
+  average cost and Canary stores none.
 - The exit inventories do not read the staging record (see "Contract"
   above).
 - P3, seen on paper TWS: a large option chain's first read can time out

@@ -527,8 +527,10 @@ const capitalNotDeclaredCode = "capital_not_declared"
 // block tier refuses every risk-adding order, and so does stale capital
 // evidence, because the brake cannot be shown released (decision 7: hard fails
 // closed). Reduce and close intents, policy-classified hedge entries (long put
-// on the rulebook hedge index list) and bill purchases pass; cancels never
-// reach it. A warn tier keeps its advisory preview cause. Without a policy
+// on the rulebook hedge index list) and bill purchases pass, and so does a
+// staged buy of the option contracts a staged sale sold the same day
+// (judgeStagedBuyBack), which this check alone exempts while riskAddingOrder
+// still counts it as adding risk; cancels never reach it. A warn tier keeps its advisory preview cause. Without a policy
 // manager or capital store there is no brake (synthetic servers); without an
 // accepted policy the order limits already refuse every order. Cheap by
 // construction: in-memory policy plus persisted equity, never an account
@@ -543,6 +545,9 @@ func (s *Server) riskPolicyBrakeFor(draft rpc.OrderDraft, position rpc.OrderPosi
 	}
 	if !s.riskAddingOrder(draft, position) {
 		return nil, nil // a close, a reduce or a hedge entry stays available under a drawdown breach
+	}
+	if s.stagedBuyBackHolds(draft, position, stage) {
+		return nil, nil // it restores the position a staged sale reduced the same day
 	}
 	now := time.Now().UTC()
 	if s.now != nil {

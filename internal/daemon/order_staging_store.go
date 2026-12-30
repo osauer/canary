@@ -309,7 +309,7 @@ func (s *Server) noteStagedOrderLifecycle(ev ibkrlib.OrderLifecycleEvent, accoun
 			if refusal {
 				// The broker's own text is untrusted prose; the code says
 				// enough to look it up in TWS.
-				d.Orders[i].BrokerStatus = fmt.Sprintf("refused by the broker (code %d)", ev.ErrorCode)
+				d.Orders[i].BrokerStatus = fmt.Sprintf(orderbook.StagedOrderRefusedPrefix+" (code %d)", ev.ErrorCode)
 			}
 			d.Orders[i].SeenAt = now
 		}

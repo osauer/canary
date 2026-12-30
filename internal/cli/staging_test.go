@@ -46,6 +46,7 @@ func TestStagingOrderOptionFlags(t *testing.T) {
 		"right neither C or P": {"--expiry", "2030-01-18", "--strike", "100", "--right", "X"},
 		"negative strike":      {"--expiry", "2030-01-18", "--strike", "-5", "--right", "C"},
 		"class on a stock":     {"--class", "SYNTHB"},
+		"replaces on a stock":  {"--replaces", "canary-sale"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			conn := &stagingCalls{}
@@ -68,5 +69,15 @@ func TestStagingOrderOptionFlags(t *testing.T) {
 	Run(t.Context(), env, "staging", append(append([]string{}, base...), "--expiry", "2030-01-18", "--strike", "100", "--right", "put"))
 	if len(conn.methods) != 2 || conn.methods[0] != rpc.MethodOrderPreview || conn.methods[1] != "OPT 20300118 P" {
 		t.Fatalf("calls for a full option = %v", conn.methods)
+	}
+}
+
+// A daemon that ignores the sale reference must not stage a plain buy.
+func TestStagingBuyBackNeedsADaemonThatKnowsIt(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	env := &Env{Stdout: &stdout, Stderr: &stderr, Conn: goldenConn{rpc.MethodOrderPreview: goldenStagingOptionReview(), rpc.MethodOrderStage: goldenStagedOption()}}
+	code := Run(t.Context(), env, "staging", []string{"order", "buy", "SYNTHB", "2", "--limit", "2.35", "--expiry", "2030-01-18", "--strike", "100", "--right", "C", "--replaces", "canary-sale"})
+	if code == 0 || !strings.Contains(stderr.String(), "Nothing was staged") {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
 	}
 }

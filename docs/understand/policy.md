@@ -201,6 +201,10 @@ How the cap is applied:
 - An order that reduces delta. It also passes the option contract cap, so a
   tight cap never blocks an exit that takes risk off.
 
+Buying back the option contracts a staged sale sold the same day passes both
+the option contract cap and the order cap. It is bounded by what that sale
+filled ([Staged orders](../operate/orders.md#staged-orders)).
+
 An order reduces delta when it only closes or shrinks a position you hold and
 lowers the absolute net delta of both its underlying and your book. The book
 is measured without its index-put protection, unless the order sells that

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -14,6 +15,8 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/discover"
+	"github.com/osauer/canary/v5/internal/marketcal"
+	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -196,7 +199,9 @@ func (s *Server) pinStagingAccount(ctx context.Context, origin string, repin boo
 // and for the book, which count the premium of every staged option buy still
 // waiting (addStagedOptionPremium), the sell-to-open permission (off by
 // default), the cover rule, the broker's WhatIf, the two staging caps, one
-// waiting order per underlying and the person's Transmit in TWS.
+// waiting order per underlying and the person's Transmit in TWS. A buy that
+// restores what a staged sale of the same contract sold passes the two
+// order caps and the drawdown brake, and nothing else (judgeStagedBuyBack).
 
 // stagedSecType reports whether staging supports a security type, as a
 // request names it ("" is a stock).
@@ -231,6 +236,8 @@ func validateStageOrderRequest(p rpc.OrderPreviewParams) error {
 		return errBadRequest("only a plain limit order for a stock, an ETF or one option contract can be staged")
 	case option && (strings.TrimSpace(p.Contract.Expiry) == "" || p.Contract.Strike <= 0 || strings.TrimSpace(p.Contract.Right) == ""):
 		return errBadRequest("a staged option names its expiry, strike and right")
+	case strings.TrimSpace(p.BuyBackOf) != "" && (!option || !strings.EqualFold(strings.TrimSpace(p.Action), rpc.OrderActionBuy)):
+		return errBadRequest("only a buy of one option contract can replace a staged sale")
 	}
 	return nil
 }
@@ -388,6 +395,13 @@ func (s *Server) stageReserveSlot(ctx context.Context, st *orderStageRun) error 
 		st.record.FeeUpper = new(fee)
 	}
 	st.record.OrderRef, st.record.ClientID, st.record.Account, st.record.Mode, st.record.Endpoint = st.draft.OrderRef, st.status.ClientID, st.status.Account, st.status.Mode, st.status.Endpoint
+	if st.record.IsOption() && strings.EqualFold(st.draft.Action, rpc.OrderActionSell) {
+		// What a later buy-back of this sale restores (judgeStagedBuyBack).
+		st.record.PositionBefore = new(st.binding.riskPosition.Before)
+	}
+	if st.draft.BuyBack != nil {
+		st.record.BuyBackOf = st.draft.BuyBack.SaleRef
+	}
 	st.record.Origin, st.record.StagedAt, st.record.State = normalizedWriteOrigin(st.p.Origin), st.now, rpc.StagedOrderWaiting
 	if strings.TrimSpace(st.record.OrderRef) == "" {
 		return fmt.Errorf("%w: the reviewed order carries no reference", errStagingRefused)
@@ -810,4 +824,207 @@ func (s *Server) clearStagedWaiting(ctx context.Context, p rpc.StagingClearParam
 	}
 	s.infof("waiting staged orders cleared by %s", p.Origin)
 	return s.stagingStatusView(), nil
+}
+
+// A staged buy-back: a sale of a held option was staged, it filled, and the
+// same contract is bought again the same day (to realise a loss and stay
+// invested). Sale and buy-back together leave the position as it was, so the
+// buy is not judged as a fresh addition by three checks: the drawdown brake
+// (riskPolicyBrakeFor), and the option contract cap and the notional cap of
+// one order (buyBackOrderCaps). What bounds it instead is the quantity the
+// named sale filled, the broker's WhatIf and the person's Transmit.
+// Every other check judges it as the buy it is, the mandate's holds and
+// premium limits among them: riskAddingOrder does not know buy-backs.
+//
+// The request supplies one thing, the sale's order reference. The rest is
+// read from Canary's own staging record, the order journal and the broker's
+// open orders, at the review, at admission and at the last check before the
+// frame. Every input fails closed: one that is missing, unreadable or in
+// disagreement refuses the order. A buy that names a sale is never judged as
+// an ordinary addition, which could leave a larger position than before.
+
+// buyBackRefusedCode is the blocker of a review that names a sale the buy
+// does not qualify to replace.
+const buyBackRefusedCode = "buy_back_refused"
+
+// judgeStagedBuyBack decides whether draft, with position read now, buys back
+// what the staged sale saleRef sold. A nil error says it does; otherwise the
+// error is the reason in plain words. It asks the broker nothing and is
+// served from memory, so the wire guard may call it: the open orders are the
+// kept all-client inventory, which is refused when it is not current.
+func (s *Server) judgeStagedBuyBack(saleRef string, draft rpc.OrderDraft, position rpc.OrderPositionImpact) (rpc.StagedBuyBack, error) {
+	none := rpc.StagedBuyBack{}
+	if s == nil || s.orders.orderStaging == nil || s.orders.orderStaging.unreadableRefusal() != nil {
+		return none, errors.New("the record of staged orders cannot be read")
+	}
+	if draft.StrategyGroup != nil || !strings.EqualFold(draft.Action, rpc.OrderActionBuy) || !strings.EqualFold(draft.Contract.SecType, "OPT") || draft.Contract.ConID <= 0 || draft.Quantity <= 0 {
+		return none, errors.New("only a buy of one exact option contract can replace a sale")
+	}
+	scope := s.currentBrokerStateScope()
+	if !brokerScopeConcrete(scope) {
+		return none, errors.New("the account is not known")
+	}
+	orders := s.orders.orderStaging.snapshot().Orders
+	var sale *rpc.StagedOrder
+	for i := range orders {
+		if orders[i].OrderRef == saleRef && buyBackRecordInScope(orders[i], scope) {
+			sale = &orders[i]
+		}
+	}
+	switch {
+	case sale == nil:
+		return none, errors.New("no order staged on this account carries that reference")
+	case !strings.EqualFold(sale.Action, rpc.OrderActionSell) || !sale.IsOption():
+		return none, errors.New("the order it names is not a sale of an option")
+	case sale.ConID <= 0 || sale.ConID != draft.Contract.ConID:
+		return none, fmt.Errorf("the sale was of another contract (%s); only the same strike, expiry and right can be bought back", sale.ContractLabel())
+	case sale.StagedAt.IsZero() || !marketcal.USEquityTradeDate(sale.StagedAt).Equal(marketcal.USEquityTradeDate(s.orderNow())):
+		return none, errors.New("the sale was staged on another trading day")
+	case sale.PositionBefore == nil || !positiveFinite(*sale.PositionBefore):
+		return none, errors.New("the position held before the sale was not recorded")
+	}
+	snapshot, journal, rows, err := s.currentMandateCommitments()
+	if err != nil {
+		return none, errors.New("the broker's open orders or the order journal cannot be read now")
+	}
+	if (sale.State != rpc.StagedOrderFilled && sale.State != rpc.StagedOrderEnded) || stagedOrderListedRefs(snapshot.Orders, journal.views)[sale.OrderRef] {
+		return none, errors.New("the sale has not finished: it still waits in TWS or works at the broker")
+	}
+	sold, err := orderbook.StagedOrderFills(rows, *sale)
+	if err != nil {
+		return none, fmt.Errorf("the quantity the sale filled is not established: %w", err)
+	}
+	if sold <= 0 {
+		return none, errors.New("no fill of the sale is recorded")
+	}
+	if sold > *sale.PositionBefore+1e-9 {
+		return none, errors.New("the sale sold more than was held")
+	}
+
+	// Another buy of the contract would restore the position a second time.
+	working := protectiveExitInventoryFromSnapshot(snapshot, journal, scope, draft, orderPreviewReplaceTarget{}).OtherWorkingSameSide
+	if math.IsNaN(working) || working != 0 {
+		return none, errors.New("another buy of this contract is working at the broker, or that cannot be ruled out")
+	}
+	waiting, err := s.waitingStagedOrders(scope, draft.OrderRef, nil)
+	if err != nil {
+		return none, err
+	}
+	for _, o := range waiting {
+		if o.ConID == draft.Contract.ConID && strings.EqualFold(o.Action, rpc.OrderActionBuy) {
+			return none, errors.New("another staged buy of this contract waits in TWS")
+		}
+	}
+
+	// What earlier buy-backs of this sale took. One the broker reported dead
+	// took what it filled. Any other took its whole quantity: Canary cannot
+	// see a line that a person says was deleted in TWS.
+	used, rebought := 0.0, 0.0
+	for _, o := range orders {
+		if o.BuyBackOf != sale.OrderRef || o.OrderRef == draft.OrderRef || !buyBackRecordInScope(o, scope) {
+			continue
+		}
+		filled, err := orderbook.StagedOrderFills(rows, o)
+		if err != nil {
+			return none, fmt.Errorf("the quantity an earlier buy-back of this sale filled is not established: %w", err)
+		}
+		rebought += filled
+		if orderbook.StagedOrderReportedDead(o) {
+			used += filled
+		} else {
+			used += max(float64(o.Quantity), filled)
+		}
+	}
+	expected := *sale.PositionBefore - sold + rebought
+	if math.IsNaN(position.Before) || math.Abs(position.Before-expected) > 1e-9 || math.Abs(position.After-position.Before-float64(draft.Quantity)) > 1e-9 {
+		return none, fmt.Errorf("the position is %g and should be %g after the sale, so something else changed it or it has not caught up", position.Before, expected)
+	}
+	left := sold - used
+	if float64(draft.Quantity) > left+1e-9 {
+		return none, fmt.Errorf("the sale filled %g, %g of it can still be bought back and the order is for %d", sold, max(0, left), draft.Quantity)
+	}
+	return rpc.StagedBuyBack{SaleRef: sale.OrderRef, Sold: sold, Left: left}, nil
+}
+
+// buyBackRecordInScope is stricter than the staging caps' account match: a
+// record that does not name this account and mode is not this book's.
+func buyBackRecordInScope(o rpc.StagedOrder, scope stateio.BrokerScope) bool {
+	return strings.TrimSpace(o.Account) != "" && brokerScopedAccountMatches(o.Account, scope) && strings.EqualFold(o.Mode, scope.Mode)
+}
+
+// confirmStagedBuyBack is judgeStagedBuyBack after asking the broker for what
+// it reads: the open orders of every client and a positions report that must
+// agree with the position shown. The returned binding names the order reports
+// known at that read; the wire guard refuses when one came since.
+func (s *Server) confirmStagedBuyBack(ctx context.Context, saleRef string, draft rpc.OrderDraft, position rpc.OrderPositionImpact) (rpc.StagedBuyBack, *protectionOrderSnapshotBinding, error) {
+	if _, _, err := s.brokerOpenOrderInventory(ctx, false); err != nil {
+		return rpc.StagedBuyBack{}, nil, errors.New("the broker's open orders cannot be read now")
+	}
+	binding, unconfirmed := s.ensureOrderFillCoherence(ctx, []reduceHeldPosition{{contract: draft.Contract, quantity: position.Before}}, 0, rpc.OrderActionBuy)
+	buyBack, err := s.judgeStagedBuyBack(saleRef, draft, position)
+	if err != nil {
+		return rpc.StagedBuyBack{}, nil, err
+	}
+	if unconfirmed != nil {
+		return rpc.StagedBuyBack{}, nil, errors.New("the broker's own positions report does not confirm the position yet")
+	}
+	return buyBack, &binding, nil
+}
+
+// stagedBuyBackHolds reports a staged draft whose review found it buys back a
+// staged sale, and that this still holds now.
+func (s *Server) stagedBuyBackHolds(draft rpc.OrderDraft, position rpc.OrderPositionImpact, stage bool) bool {
+	if !stage || draft.BuyBack == nil {
+		return false
+	}
+	_, err := s.judgeStagedBuyBack(draft.BuyBack.SaleRef, draft, position)
+	return err == nil
+}
+
+// buyBackOrderCaps is limits with the option contract cap and the notional
+// cap raised to the order's own quantity and notional for a buy-back that
+// holds; the quantity is bounded by what the sale filled. No other limit
+// changes, and incomplete limits still refuse.
+func (s *Server) buyBackOrderCaps(limits risk.OrderLimitsInForce, notionalBase float64, draft rpc.OrderDraft, position rpc.OrderPositionImpact, stage bool) risk.OrderLimitsInForce {
+	if (draft.Quantity > limits.MaxOptionContracts || notionalBase > limits.CapBase) && s.stagedBuyBackHolds(draft, position, stage) {
+		limits.MaxOptionContracts = max(limits.MaxOptionContracts, draft.Quantity)
+		limits.CapBase = max(limits.CapBase, notionalBase)
+	}
+	return limits
+}
+
+// previewBuyBack marks the draft of a review that names a staged sale as its
+// buy-back. One that does not qualify is refused whatever the other limits
+// would allow: the caller asked to restore a position, not to add to it.
+func (s *Server) previewBuyBack(ctx context.Context, pv *orderPreviewRun) error {
+	saleRef := strings.TrimSpace(pv.p.BuyBackOf)
+	if saleRef == "" {
+		return nil
+	}
+	buyBack, _, err := s.confirmStagedBuyBack(ctx, saleRef, pv.draft, pv.position)
+	if err != nil {
+		return refusePreviewCode(buyBackRefusedCode, errBadRequest(fmt.Sprintf("this order is not a buy-back of %s: %v", saleRef, err)))
+	}
+	pv.draft.BuyBack = &buyBack
+	return nil
+}
+
+// admitBuyBack confirms again, at admission, a buy-back the review found.
+func (s *Server) admitBuyBack(ctx context.Context, ra *riskAuthorityBindRun) error {
+	if ra.draft.BuyBack == nil {
+		return nil
+	}
+	if ra.payload.Scope != rpc.OrderTokenScopeStage {
+		return fmt.Errorf("%w: only a staged order can buy back a staged sale", ErrTradingDisabled)
+	}
+	_, binding, err := s.confirmStagedBuyBack(ctx, ra.draft.BuyBack.SaleRef, ra.draft, ra.current.Impact)
+	if err != nil {
+		return buyBackLapsedError(ra.draft, err)
+	}
+	ra.binding.reduceFillEvidence = binding
+	return nil
+}
+
+func buyBackLapsedError(draft rpc.OrderDraft, err error) error {
+	return fmt.Errorf("%w: this order was reviewed as a buy-back of %s and no longer is one: %v; review it again", ErrTradingDisabled, draft.BuyBack.SaleRef, err)
 }

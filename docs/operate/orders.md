@@ -53,6 +53,7 @@ terminal does.
 canary staging order buy SAP 10 --limit 180 --market de --review   # the review only
 canary staging order buy SAP 10 --limit 180 --market de            # review, then stage
 canary staging order buy AAPL 1 --limit 2.35 --expiry 2027-01-15 --strike 250 --right C --review   # one call option, the review only
+canary staging order buy AAPL 1 --limit 2.35 --expiry 2027-01-15 --strike 250 --right C --replaces ORDER_REF   # buy back what a staged sale sold today
 canary staging                                                     # what is staged, and the caps
 canary staging clear                                               # you deleted the waiting lines in TWS
 ```
@@ -74,6 +75,18 @@ An assistant does the same with `canary_staging_order`.
   `risk-policy.toml` allows it (`allow_option_sell_to_open` under
   `[order_limits]`, off unless you turn it on). A
   sale of an option you hold, which closes it, is staged.
+- **You can sell an option and buy the same contract back on the same day**,
+  for example to realise a loss and stay invested. Stage the sale, transmit
+  it in TWS and wait until it fills. Then stage the buy with
+  `--replaces` and the sale's reference, which `canary staging` shows. Canary
+  checks that the contract is the same, how many contracts the sale really
+  filled, and that nothing else changed the position. The buy then passes the
+  drawdown brake, the option contract cap and the order cap, because it only
+  restores what you held. Those caps then do not catch a limit price typed
+  too high: read the total premium in the review, and the limit in TWS before
+  you transmit. Every other check applies. Each sold contract can be replaced
+  once. If the order does not qualify, Canary refuses it and says why. It
+  never stages it as an ordinary buy instead.
 - **TWS only, with `Read-Only API` off.** IB Gateway has no order window to
   transmit from, so Canary refuses to stage through it. It never stages
   through OpenD. In TWS, untick Global Configuration → API → Settings →

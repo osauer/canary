@@ -82,8 +82,12 @@ Other documents cite these by number.
    - Warn is advisory and clears itself.
    - Block is a hard gate. When the block tier is latched or breached, it
      refuses every risk-adding order at preview, at admission and at the final
-     wire guard, with the blocker `drawdown_brake`. Reductions, closes, cancels
-     and hedge-classified entries stay exempt.
+     wire guard, with the blocker `drawdown_brake`. Exempt are reductions,
+     closes, cancels, hedge-classified entries, and a staged buy-back of the
+     same option contract that a staged sale sold the same day
+     ([order-staging.md](order-staging.md), "What a buy-back is exempt
+     from"). The buy-back exemption fails closed: when any input it needs is
+     unavailable, the order is refused.
    - `block_enforcement` accepts only `hard` or absent. `shadow` and
      `advisory` are refused.
    - While a `[mandate]` is active, the peak is the mandate's confirmed
@@ -181,7 +185,14 @@ These are exempt from the cap in force:
   ([cash-sweep.md](cash-sweep.md));
 - the index hedge future that passes its own rule
   ([index-hedge.md](index-hedge.md));
-- a delta-reducing exit (below).
+- a delta-reducing exit (below);
+- a staged buy-back of the option contracts a staged sale sold the same day.
+  The filled quantity of the sale it names, the broker's WhatIf and the
+  person's Transmit bound it instead
+  ([order-staging.md](order-staging.md), "What a buy-back is exempt from").
+
+Two orders are exempt from `max_option_contracts`: a delta-reducing exit, and
+that same buy-back.
 
 The exception path is an override of the floor:
 
