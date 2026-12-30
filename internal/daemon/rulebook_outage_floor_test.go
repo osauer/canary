@@ -21,7 +21,7 @@ import (
 )
 
 // outageFloorRig publishes regime snapshots the way the daemon does: the
-// snapshot cache commits each one to the store and the projections follow.
+// snapshot cache commits each one to the store together with its projections.
 type outageFloorRig struct {
 	*Server
 	t         *testing.T
@@ -57,14 +57,17 @@ func (r *outageFloorRig) restart() {
 func (r *outageFloorRig) publish(snapshot *rpc.RegimeSnapshotResult) {
 	r.t.Helper()
 	cache := r.regime.regimeSnapshots
+	previous, _ := cache.Held()
 	cache.InvalidateForDependencyPublication()
-	started := cache.StartRefreshAhead(func(context.Context) (*rpc.RegimeSnapshotResult, bool, regimecore.SnapshotAfterPublishFunc, error) {
-		return snapshot, true, func(ctx context.Context, publication regimecore.SnapshotPublication) error {
-			r.published = append(r.published, publication)
-			return r.commitRegimeSnapshotProjections(ctx, snapshot, nil, publication)
+	started := cache.StartRefreshAhead(func(context.Context) (*rpc.RegimeSnapshotResult, bool, regimecore.SnapshotPrepareFunc, error) {
+		return snapshot, true, func(ctx context.Context) (regimecore.SnapshotProjections, error) {
+			return r.prepareRegimeProjections(ctx, snapshot, nil)
 		}, nil
 	}, time.Second)
 	cache.Wait()
+	if publication, _, err := cache.Publication(); err == nil && publication.Revision > previous {
+		r.published = append(r.published, publication)
+	}
 	view, err := cache.Current()
 	if pending, _ := cache.ProjectionFailure(); !started || err != nil || pending || view.Revision != int64(len(r.published)) {
 		r.t.Fatalf("publication %d: started=%v revision=%d projections pending=%v health=%+v err=%v",

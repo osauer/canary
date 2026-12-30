@@ -61,11 +61,9 @@ func (s *Server) installEarningsTerminalStore() {
 	s.earningsState.earningsTerminal = earnings.NewTerminalStore(path)
 }
 
-// installStreakStore builds the regime-streak store and the decision journal;
-// Start attaches daemon.db to both.
+// installStreakStore builds the regime-streak store; Start attaches daemon.db.
 func (s *Server) installStreakStore() {
 	s.regime.streaks = regimecore.NewStreakStore()
-	s.regime.regimeDecisions = &regimecore.DecisionJournal{}
 }
 
 func (s *Server) installOrderJournalStore() {

@@ -4,11 +4,8 @@
 package regimecore
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"sync"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
@@ -20,32 +17,10 @@ import (
 // DecisionEventType is the type of a regime decision in the event log.
 const DecisionEventType = "regime_decision"
 
-// DecisionJournal appends one typed SQLite event per decision-relevant
-// snapshot. It is the forward-collection corpus for threshold calibration.
-// Which snapshots are due is decided by the projection that calls it: a new
-// semantic fingerprint, with an hourly heartbeat for time-in-state data.
-type DecisionJournal struct {
-	mu   sync.Mutex
-	core *corestore.Store
-}
-
-// Attach makes core the journal's authority, in place of any before it.
-func (j *DecisionJournal) Attach(core *corestore.Store) {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	j.core = core
-}
-
-// AttachIfDetached gives a journal without an authority this one. A journal
-// that has one keeps it.
-func (j *DecisionJournal) AttachIfDetached(core *corestore.Store) {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	if j.core == nil {
-		j.core = core
-	}
-}
-
+// decisionHeartbeat is how long an unchanged regime goes without a decision
+// event. A new semantic fingerprint records one at once; the hourly one is
+// time-in-state data. The events are the forward-collection corpus for
+// threshold calibration.
 const decisionHeartbeat = time.Hour
 
 // decisionLineVersion advances whenever the replay payload's rendered
@@ -113,32 +88,22 @@ type DecisionIndicator struct {
 	ThresholdsLabel string   `json:"thresholds_label,omitempty"`
 }
 
-// appendPublicationContext journals the decision of one authoritative
-// publication. Publications reach this writer only after the durable projection
-// marker selected the recorded disposition. They use a revision-stable event
-// key; equal-fingerprint skips are represented by that marker and never enter
-// this append path.
-func (j *DecisionJournal) appendPublicationContext(ctx context.Context, res *rpc.RegimeSnapshotResult, publication SnapshotPublication) error {
-	if j == nil || res == nil {
-		return nil
-	}
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	if j.core == nil {
-		return errors.New("regime decision authority is not attached")
-	}
+// decisionEvent is the event of one authoritative publication whose decision
+// is recorded, under a revision-stable key. A publication that skips its
+// decision has none; the projection marker says so.
+func decisionEvent(res *rpc.RegimeSnapshotResult, publication SnapshotPublication) (corestore.EventInput, error) {
 	publication.PublishedAt = publication.PublishedAt.UTC()
 	if err := ValidateSnapshotPublication(publication); err != nil {
-		return err
+		return corestore.EventInput{}, err
 	}
 	if res.Fingerprint != publication.Fingerprint {
-		return fmt.Errorf("regime decision snapshot fingerprint does not match publication revision %d", publication.Revision)
+		return corestore.EventInput{}, fmt.Errorf("regime decision snapshot fingerprint does not match publication revision %d", publication.Revision)
 	}
 	now := publication.PublishedAt
 	line := BuildDecisionLine(now, res, publication)
 	b, err := json.Marshal(line)
 	if err != nil {
-		return err
+		return corestore.EventInput{}, err
 	}
 	indicators := make([]corestore.RegimeIndicatorProjection, 0, len(line.Indicators))
 	for _, indicator := range StreakIndicators {
@@ -168,12 +133,11 @@ func (j *DecisionJournal) appendPublicationContext(ctx context.Context, res *rpc
 			Verdict: line.Verdict, Fingerprint: line.Fingerprint, Indicators: indicators,
 		}
 	}
-	_, err = j.core.AppendEvents(ctx, []corestore.EventInput{{
+	return corestore.EventInput{
 		ScopeKey: stateio.DaemonStateScope, EventKey: key, Type: DecisionEventType,
 		Action: stateio.CoreEventActionRecord, Origin: stateio.CoreEventOriginDaemon,
 		OccurredAt: now, PayloadJSON: b, Projection: projection,
-	}})
-	return err
+	}, nil
 }
 
 // BuildDecisionLine renders the decision a publication records.

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/regimequality"
 	"github.com/osauer/canary/v5/internal/regime"
@@ -70,6 +71,10 @@ func (s *Server) repairRegimeSnapshotProjections(ctx context.Context) error {
 	if !pending {
 		return nil
 	}
+	// A blocked store may hold a commit that nothing has vouched for yet.
+	if !s.coreStore.Health().Ready {
+		return fmt.Errorf("repair regime snapshot projection revision %d: %w", revision, corestore.ErrBlocked)
+	}
 	if err := s.reconcileRegimeSnapshotProjections(ctx, s.regime.regimeSnapshots); err != nil {
 		return fmt.Errorf("repair regime snapshot projection revision %d: %w", revision, err)
 	}
@@ -80,7 +85,7 @@ func (s *Server) repairRegimeSnapshotProjections(ctx context.Context) error {
 // classified semantics. It is the only path allowed to tick streaks, latch
 // rulebook state, journal a decision, or update status quality, and it does so
 // only after all eight workers returned before the acquisition deadline.
-func (s *Server) acquireRegimeSnapshot(ctx context.Context) (*rpc.RegimeSnapshotResult, bool, regimecore.SnapshotAfterPublishFunc, error) {
+func (s *Server) acquireRegimeSnapshot(ctx context.Context) (*rpc.RegimeSnapshotResult, bool, regimecore.SnapshotPrepareFunc, error) {
 	reads := s.brokerReads()
 	if reads == nil {
 		return nil, false, nil, s.sessionUnavailableError()
@@ -147,10 +152,10 @@ func (s *Server) acquireRegimeSnapshot(ctx context.Context) (*rpc.RegimeSnapshot
 	res.Summary.Label = res.Composite.Verdict
 	res.Posture = regime.BuildPosture(res)
 	res.Fingerprint = rpc.BuildRegimeFingerprint(res)
-	afterPublish := func(publishContext context.Context, publication regimecore.SnapshotPublication) error {
-		return s.commitRegimeSnapshotProjections(publishContext, res, evaluatedStreaks, publication)
+	prepare := func(publishContext context.Context) (regimecore.SnapshotProjections, error) {
+		return s.prepareRegimeProjections(publishContext, res, evaluatedStreaks)
 	}
-	return res, true, afterPublish, nil
+	return res, true, prepare, nil
 }
 
 // regimeContentionMessage produces the partial-envelope ErrorMessage

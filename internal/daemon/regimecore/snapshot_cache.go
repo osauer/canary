@@ -38,32 +38,43 @@ var (
 // faulting adapter without introducing a second persistence authority.
 type SnapshotStateStore interface {
 	GetStateDocument(context.Context, string, string) (corestore.StateDocument, bool, error)
-	SaveStateDocument(context.Context, time.Time, corestore.StateDocumentCAS) (corestore.StateDocument, error)
+	SaveStateDocuments(context.Context, corestore.StateCommit, func([]corestore.StateDocument) (corestore.StateCommit, error)) ([]corestore.StateDocument, error)
 }
 
-// SnapshotAfterPublishFunc commits volatile daemon-side state that was
-// staged while composing a candidate (for example streak state, status
-// quality, the rule-stage latch, and decision journals). It runs exactly once,
-// after SQLite and the in-memory last-good have both accepted the candidate,
-// and before cold joiners are released. It never runs on an incomplete or
-// failed refresh.
+// SnapshotPublication is the identity of one committed snapshot: its revision,
+// its commit time and its fingerprint.
 type SnapshotPublication struct {
 	Revision    int64
 	PublishedAt time.Time
 	Fingerprint rpc.Fingerprint
 }
 
-// SnapshotAfterPublishFunc commits evidence that depends on a publication,
-// after daemon.db has accepted it.
-type SnapshotAfterPublishFunc func(context.Context, SnapshotPublication) error
+// SnapshotProjections derives from one candidate what is committed with it:
+// the streaks, the rule-stage latch, the decision and the receipt.
+type SnapshotProjections interface {
+	// Project returns what lands in the commit of the publication. It runs
+	// within that commit, so it calls neither the store nor anything that
+	// waits for it. An error stops the publication: nothing is written and the
+	// last good snapshot stays.
+	Project(SnapshotPublication) (corestore.StateCommit, error)
+	// Install makes the committed projections what the daemon reads. It runs
+	// once, after the commit and before the new snapshot is served. After an
+	// error, or when the commit cannot vouch for itself, the snapshot is held
+	// back until a repair has read the projections from the store.
+	Install(context.Context, SnapshotPublication) error
+}
+
+// SnapshotPrepareFunc reads what the projections of a candidate are judged on,
+// just before its commit. It never runs for an incomplete or failed refresh.
+type SnapshotPrepareFunc func(context.Context) (SnapshotProjections, error)
 
 // SnapshotRefreshFunc acquires and fully composes one candidate regime
 // snapshot. Complete reports orchestration completeness, not whether every
 // upstream row is healthy: a completed fan-out may truthfully contain typed
 // error or unavailable rows. The cache never publishes when Complete is false.
-// The optional afterPublish closure is the only safe place to commit staged
-// daemon-side evidence that must not get ahead of daemon.db authority.
-type SnapshotRefreshFunc func(context.Context) (*rpc.RegimeSnapshotResult, bool, SnapshotAfterPublishFunc, error)
+// The optional prepare closure is the only place to commit staged daemon-side
+// evidence, which must not get ahead of the snapshot.
+type SnapshotRefreshFunc func(context.Context) (*rpc.RegimeSnapshotResult, bool, SnapshotPrepareFunc, error)
 
 // SnapshotCacheOptions are the settings a SnapshotCache cannot choose for
 // itself.
@@ -146,9 +157,9 @@ type SnapshotCache struct {
 	// authoritative until a complete replacement commits.
 	dependencyRefreshPending bool
 
-	// projectionPending means the snapshot CAS committed but at least one
-	// derived projector or the final projection receipt did not. It blocks a
-	// newer market refresh until the daemon repairs that exact revision.
+	// projectionPending means the snapshot and its projections are stored but
+	// the daemon does not yet read them. It blocks a newer market refresh until
+	// the daemon repairs that exact revision.
 	projectionPending  bool
 	projectionRevision int64
 }
@@ -450,7 +461,7 @@ func (cache *SnapshotCache) runRefresh(job *regimeSnapshotRefresh, refresh Snaps
 	refreshContext, cancel := context.WithTimeout(cache.daemonContext, cache.refreshTimeout)
 	defer cancel()
 
-	snapshot, complete, afterPublish, err := refresh(refreshContext)
+	snapshot, complete, prepare, err := refresh(refreshContext)
 	runErr = err
 	failureCode = rpc.RegimeAuthorityFailureNone
 	if runErr != nil {
@@ -481,6 +492,16 @@ func (cache *SnapshotCache) runRefresh(job *regimeSnapshotRefresh, refresh Snaps
 		}
 	}
 
+	var projections SnapshotProjections
+	if runErr == nil && prepare != nil {
+		if projections, runErr = prepare(refreshContext); runErr != nil {
+			failureCode = rpc.RegimeAuthorityFailurePublishFailed
+		}
+	}
+
+	publicationOf := func(document corestore.StateDocument) SnapshotPublication {
+		return SnapshotPublication{Revision: document.Revision, PublishedAt: document.UpdatedAt.UTC(), Fingerprint: fingerprint}
+	}
 	var saved corestore.StateDocument
 	committed := false
 	var commitErr error
@@ -489,13 +510,19 @@ func (cache *SnapshotCache) runRefresh(job *regimeSnapshotRefresh, refresh Snaps
 		expectedRevision := cache.revision
 		updatedAtFloor := cache.lastSuccessAt
 		cache.mu.Unlock()
-		prepared, casErr := cache.store.SaveStateDocument(refreshContext, cache.now(), corestore.StateDocumentCAS{
+		var project func([]corestore.StateDocument) (corestore.StateCommit, error)
+		if projections != nil {
+			project = func(documents []corestore.StateDocument) (corestore.StateCommit, error) {
+				return projections.Project(publicationOf(documents[0]))
+			}
+		}
+		prepared, casErr := cache.store.SaveStateDocuments(refreshContext, corestore.StateCommit{Documents: []corestore.StateDocumentCAS{{
 			ScopeKey:           stateio.DaemonStateScope,
 			Kind:               SnapshotStateKind,
 			ExpectedRevision:   expectedRevision,
 			JSON:               raw,
 			UpdatedAtNotBefore: updatedAtFloor,
-		})
+		}}}, project)
 		saved, committed, commitErr = cache.resolveSnapshotCommit(expectedRevision, raw, prepared, casErr)
 		if commitErr != nil {
 			failureCode = rpc.RegimeAuthorityFailurePublishFailed
@@ -508,17 +535,16 @@ func (cache *SnapshotCache) runRefresh(job *regimeSnapshotRefresh, refresh Snaps
 		}
 	}
 
-	// The callback runs after authoritative CAS but before in-memory promotion,
-	// so a warm observer cannot see a snapshot whose staged streak/latch/journal
-	// commit has not run. If it panics or overruns the refresh context, promote
-	// the already-committed SQLite bytes anyway to keep the in-process CAS
-	// revision aligned, but retain publish_failed health and release cold joiners
-	// with a typed unavailable error.
+	// The projections are installed after the commit but before in-memory
+	// promotion, so a warm observer cannot see a snapshot whose streaks and rule
+	// stage the daemon does not read yet. If that panics or overruns the refresh
+	// context, promote the already-committed SQLite bytes anyway to keep the
+	// in-process CAS revision aligned, but retain publish_failed health and
+	// release cold joiners with a typed unavailable error. A commit that could
+	// not vouch for itself installs nothing: the repair reads what is stored.
 	var projectionErr error
-	if committed && afterPublish != nil {
-		projectionErr = invokeRegimeSnapshotAfterPublish(refreshContext, SnapshotPublication{
-			Revision: saved.Revision, PublishedAt: saved.UpdatedAt.UTC(), Fingerprint: fingerprint,
-		}, afterPublish)
+	if committed && commitErr == nil && projections != nil {
+		projectionErr = installSnapshotProjections(refreshContext, publicationOf(saved), projections)
 		if projectionErr != nil {
 			failureCode = rpc.RegimeAuthorityFailurePublishFailed
 		}
@@ -559,15 +585,15 @@ func (cache *SnapshotCache) runRefresh(job *regimeSnapshotRefresh, refresh Snaps
 func (cache *SnapshotCache) resolveSnapshotCommit(
 	expectedRevision int64,
 	raw []byte,
-	prepared corestore.StateDocument,
+	prepared []corestore.StateDocument,
 	casErr error,
 ) (corestore.StateDocument, bool, error) {
 	exact := func(document corestore.StateDocument) bool {
 		return document.ScopeKey == stateio.DaemonStateScope && document.Kind == SnapshotStateKind &&
 			document.Revision == expectedRevision+1 && !document.UpdatedAt.IsZero() && bytes.Equal(document.JSON, raw)
 	}
-	if casErr == nil && exact(prepared) {
-		return prepared, true, nil
+	if casErr == nil && len(prepared) > 0 && exact(prepared[0]) {
+		return prepared[0], true, nil
 	}
 	cause := casErr
 	if cause == nil {
@@ -622,16 +648,16 @@ func (cache *SnapshotCache) MarkProjectionRepaired(revision int64) error {
 	return nil
 }
 
-func invokeRegimeSnapshotAfterPublish(ctx context.Context, publication SnapshotPublication, afterPublish SnapshotAfterPublishFunc) (err error) {
+func installSnapshotProjections(ctx context.Context, publication SnapshotPublication, projections SnapshotProjections) (err error) {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return ctxErr
 	}
 	defer func() {
 		if recover() != nil {
-			err = errors.New("regime snapshot after-publish callback panicked")
+			err = errors.New("installing the regime snapshot projections panicked")
 		}
 	}()
-	if err := afterPublish(ctx, publication); err != nil {
+	if err := projections.Install(ctx, publication); err != nil {
 		return err
 	}
 	return ctx.Err()

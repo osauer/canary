@@ -119,10 +119,50 @@ func (s *StreakStore) EntryForTest(key string) (StreakEntry, bool) {
 // SeedDecisionForTest stores the decision projection of a publication as a
 // run of the daemon leaves it: the event when it was recorded, and the marker.
 func SeedDecisionForTest(ctx context.Context, core *corestore.Store, snapshot *rpc.RegimeSnapshotResult, publication SnapshotPublication, disposition string) error {
+	marker, err := decisionProjectionDocument(0, publication, disposition)
+	if err != nil {
+		return err
+	}
+	commit := corestore.StateCommit{Documents: []corestore.StateDocumentCAS{marker}}
 	if disposition == DecisionEventRecorded {
-		if err := (&DecisionJournal{core: core}).appendPublicationContext(ctx, snapshot, publication); err != nil {
+		event, err := decisionEvent(snapshot, publication)
+		if err != nil {
 			return err
 		}
+		commit.Events = append(commit.Events, event)
 	}
-	return persistDecisionProjectionState(ctx, core, corestore.StateDocument{}, false, publication, disposition)
+	_, err = core.SaveStateDocuments(ctx, commit, nil)
+	return err
+}
+
+// RecordProjectionReceiptForTest stores the receipt of a publication alone.
+func RecordProjectionReceiptForTest(ctx context.Context, core *corestore.Store, publication SnapshotPublication, disposition string) error {
+	receipt, revision, err := loadProjectionReceipt(ctx, core)
+	if err != nil {
+		return err
+	}
+	var commit corestore.StateCommit
+	if err := (StoredProjections{receipt: receipt, receiptRevision: revision}).ProjectReceipt(publication, disposition, &commit); err != nil {
+		return err
+	}
+	_, err = core.SaveStateDocuments(ctx, commit, nil)
+	return err
+}
+
+// SettleProjectionForTest commits and installs the streaks of one publication
+// alone.
+func (s *StreakStore) SettleProjectionForTest(ctx context.Context, evaluated *StreakStore, snapshot *rpc.RegimeSnapshotResult, plan StreakProjectionPlan) error {
+	projection, err := s.PrepareProjection(ctx, evaluated)
+	if err != nil {
+		return err
+	}
+	var commit corestore.StateCommit
+	if err := projection.Project(snapshot, plan, &commit); err != nil {
+		return err
+	}
+	if _, err := s.authority.SaveStateDocuments(ctx, commit, nil); err != nil {
+		return err
+	}
+	projection.Install()
+	return nil
 }

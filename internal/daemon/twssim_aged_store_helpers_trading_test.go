@@ -636,7 +636,7 @@ func (a *agedStore) publishLastRegime(core *corestore.Store, snapshot *rpc.Regim
 	save(stateKindRulesRegimeStage, stage.Revision, state)
 	if err := errors.Join(
 		regimecore.SeedDecisionForTest(ctx, core, snapshot, publication, regimecore.DecisionEventRecorded),
-		regimecore.RecordProjectionReceipt(ctx, core, publication, regimecore.DecisionEventRecorded)); err != nil {
+		regimecore.RecordProjectionReceiptForTest(ctx, core, publication, regimecore.DecisionEventRecorded)); err != nil {
 		t.Fatal(err)
 	}
 }

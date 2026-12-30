@@ -326,7 +326,7 @@ func TestRegimeStreakProjectionSurvivesNotDueFreezeAcrossRestart(t *testing.T) {
 	if snapshot.VIXTermStructure.Streak == nil {
 		t.Fatal("vix_term served no streak; the frozen row cannot be reconciled")
 	}
-	if err := streaks.CommitRegimeEvaluation(t.Context(), evaluated, plan); err != nil {
+	if err := streaks.SettleProjectionForTest(t.Context(), evaluated, snapshot, plan); err != nil {
 		t.Fatalf("commit regime evaluation: %v", err)
 	}
 
@@ -334,7 +334,7 @@ func TestRegimeStreakProjectionSurvivesNotDueFreezeAcrossRestart(t *testing.T) {
 	if err := restarted.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
-	if err := restarted.ReconcileRegimeProjection(t.Context(), snapshot, plan); err != nil {
+	if err := restarted.SettleProjectionForTest(t.Context(), nil, snapshot, plan); err != nil {
 		t.Fatalf("startup reconcile after a not_due freeze: %v", err)
 	}
 	got, _ := restarted.EntryForTest(regimecore.StreakKeyVIXTerm)
@@ -354,7 +354,7 @@ func TestRegimeStreakProjectionSurvivesNotDueFreezeAcrossRestart(t *testing.T) {
 		map[string]regimecore.StreakEntry{regimecore.StreakKeyVIXTerm: prior})
 	// A fresh row never keeps the frozen value: start replaces a stored
 	// value it measures differently and leaves the rest of the streak alone.
-	if err := stale.ReconcileRegimeProjection(t.Context(), fresh, regimecore.StreakProjectionPlan{Publication: freshPublication}); err != nil {
+	if err := stale.SettleProjectionForTest(t.Context(), nil, fresh, regimecore.StreakProjectionPlan{Publication: freshPublication}); err != nil {
 		t.Fatalf("fresh row with a stale stored value: %v", err)
 	}
 	replaced, _ := stale.EntryForTest(regimecore.StreakKeyVIXTerm)

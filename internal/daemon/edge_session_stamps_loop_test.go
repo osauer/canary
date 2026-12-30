@@ -37,12 +37,22 @@ func stampLoopSnapshot(t *testing.T, at, stage string) *rpc.RegimeSnapshotResult
 type stampLoopFeed struct {
 	mu   sync.Mutex
 	next *rpc.RegimeSnapshotResult
-	// failProjections makes the next snapshot commit and then fail the
-	// projections Regime derives from it.
+	// failProjections makes the next snapshot commit and then fail to install
+	// the projections Regime derives from it.
 	failProjections bool
 }
 
-func (f *stampLoopFeed) refresh(context.Context) (*rpc.RegimeSnapshotResult, bool, regimecore.SnapshotAfterPublishFunc, error) {
+type uninstalledProjections struct{}
+
+func (uninstalledProjections) Project(regimecore.SnapshotPublication) (corestore.StateCommit, error) {
+	return corestore.StateCommit{}, nil
+}
+
+func (uninstalledProjections) Install(context.Context, regimecore.SnapshotPublication) error {
+	return errors.New("projection failed")
+}
+
+func (f *stampLoopFeed) refresh(context.Context) (*rpc.RegimeSnapshotResult, bool, regimecore.SnapshotPrepareFunc, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.next == nil {
@@ -52,7 +62,7 @@ func (f *stampLoopFeed) refresh(context.Context) (*rpc.RegimeSnapshotResult, boo
 	f.next = nil
 	if f.failProjections {
 		f.failProjections = false
-		return snapshot, true, func(context.Context, regimecore.SnapshotPublication) error { return errors.New("projection failed") }, nil
+		return snapshot, true, func(context.Context) (regimecore.SnapshotProjections, error) { return uninstalledProjections{}, nil }, nil
 	}
 	return snapshot, true, nil, nil
 }

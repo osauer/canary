@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -58,7 +59,7 @@ type pacedDocument struct {
 func (s *Store) SaveStateDocument(ctx context.Context, at time.Time, update StateDocumentCAS) (StateDocument, error) {
 	rule, ok := saveRules[update.Kind]
 	if !ok {
-		return StateDocument{}, fmt.Errorf("corestore: state kind %q has no save rule; declare one in internal/daemon/corestore/save_rules.go", update.Kind)
+		return StateDocument{}, errNoSaveRule(update.Kind)
 	}
 	return s.saveUnder(ctx, rule, at, update)
 }
@@ -121,6 +122,131 @@ func (s *Store) saveUnder(ctx context.Context, rule saveRule, at time.Time, upda
 	}
 	s.rememberLocked(key, &pacedDocument{revision: saved.Revision, says: says, at: at})
 	return saved, nil
+}
+
+// StateCommit is what reaches the disk in one commit: documents, each under
+// its own expected revision, and events.
+type StateCommit struct {
+	Documents []StateDocumentCAS
+	Events    []EventInput
+}
+
+func (c StateCommit) validate() error {
+	for _, update := range c.Documents {
+		if err := validateStateCAS(update); err != nil {
+			return err
+		}
+		rule, ok := saveRules[update.Kind]
+		if !ok {
+			return errNoSaveRule(update.Kind)
+		}
+		if rule.every != 0 {
+			return fmt.Errorf("corestore: state kind %q has a pace; it cannot be saved together with others", update.Kind)
+		}
+	}
+	for _, event := range c.Events {
+		if err := validateEventInput(event); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// SaveStateDocuments saves the documents of commit and its events in one
+// commit, all or none, and returns the documents in the given order. Each is
+// held to what SaveStateDocument holds it to: a conflict on any one of them, a
+// proven lost write included, saves none. A document whose bytes are stored
+// already stays as it is, unless every call of its kind writes. A kind with a
+// pace is refused: what waits and what must land together exclude each other.
+//
+// derive, when set, adds what depends on the revisions and the commit time of
+// those documents. It runs within the commit, so it must not call the Store,
+// which serves one transaction at a time, nor take a lock under which the Store
+// is called. Its error saves nothing.
+func (s *Store) SaveStateDocuments(ctx context.Context, commit StateCommit, derive func([]StateDocument) (StateCommit, error)) ([]StateDocument, error) {
+	if err := commit.validate(); err != nil {
+		return nil, err
+	}
+	var saved []StateDocument
+	err := s.stateMutation(ctx, func(tx *sql.Tx, now time.Time) (written bool, lastEventSeq int64, err error) {
+		write := func(part StateCommit) error {
+			for _, update := range part.Documents {
+				doc, stored, err := storedAlreadyTx(ctx, tx, update)
+				if err == nil && !stored {
+					doc, err = compareAndSwapStateTx(ctx, tx, update, now)
+					written = true
+				}
+				if err != nil {
+					return err
+				}
+				saved = append(saved, doc)
+			}
+			if len(part.Events) == 0 {
+				return nil
+			}
+			receipts, err := appendEventsTx(ctx, tx, part.Events, now)
+			if err != nil {
+				return err
+			}
+			written, lastEventSeq = true, receipts[len(receipts)-1].EventSeq
+			return nil
+		}
+		if err := write(commit); err != nil {
+			return false, 0, err
+		}
+		if derive != nil {
+			derived, err := deriveCommit(derive, slices.Clone(saved))
+			if err == nil {
+				err = derived.validate()
+			}
+			if err == nil {
+				err = write(derived)
+			}
+			if err != nil {
+				return false, 0, err
+			}
+		}
+		return written, lastEventSeq, nil
+	})
+	return saved, err
+}
+
+// deriveCommit turns a panic of derive into an error: it would leave the
+// transaction open, and with it the store's only connection.
+func deriveCommit(derive func([]StateDocument) (StateCommit, error), saved []StateDocument) (commit StateCommit, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("corestore: deriving a commit panicked: %v", r)
+		}
+	}()
+	return derive(saved)
+}
+
+// storedAlreadyTx reports whether the very bytes of update are stored at the
+// revision it expects and its kind has no need to write them again.
+func storedAlreadyTx(ctx context.Context, tx *sql.Tx, update StateDocumentCAS) (StateDocument, bool, error) {
+	if saveRules[update.Kind].everyCall != "" || update.ExpectedHead != nil || !update.UpdatedAtNotBefore.IsZero() {
+		return StateDocument{}, false, nil
+	}
+	digest := sha256.Sum256(update.JSON)
+	var updated string
+	err := tx.QueryRowContext(ctx, `SELECT updated_at FROM state_documents WHERE scope_key=? AND kind=? AND revision=? AND document_sha256=?`,
+		update.ScopeKey, update.Kind, update.ExpectedRevision, digest[:]).Scan(&updated)
+	if errors.Is(err, sql.ErrNoRows) {
+		return StateDocument{}, false, nil
+	}
+	if err != nil {
+		return StateDocument{}, false, fmt.Errorf("compare state document: %w", err)
+	}
+	doc := StateDocument{ScopeKey: update.ScopeKey, Kind: update.Kind, Revision: update.ExpectedRevision, JSON: bytes.Clone(update.JSON)}
+	if doc.UpdatedAt, err = parseTime(updated); err != nil {
+		return StateDocument{}, false, fmt.Errorf("decode state timestamp: %w", err)
+	}
+	return doc, true, nil
+}
+
+func errNoSaveRule(kind string) error {
+	return fmt.Errorf("corestore: state kind %q has no save rule; declare one in internal/daemon/corestore/save_rules.go", kind)
 }
 
 // NewestStateDocument is GetStateDocument for a reader that shows when a paced

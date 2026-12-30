@@ -204,18 +204,9 @@ func (s *StreakStore) saveLockedContextPublication(ctx context.Context, publicat
 	} else {
 		publication = SnapshotPublication{}
 	}
-	file := streakStoreFile{
-		Version:             streakStoreVersion,
-		AsOf:                now,
-		SnapshotRevision:    publication.Revision,
-		SnapshotPublishedAt: publication.PublishedAt,
-		SnapshotFingerprint: publication.Fingerprint,
-		Notes:               streakStoreNotes,
-		Entries:             s.entries,
-	}
-	payload, err := json.Marshal(file)
+	payload, err := encodeStreaks(s.entries, now, publication)
 	if err != nil {
-		return fmt.Errorf("encode streak state: %w", err)
+		return err
 	}
 	metadata, err := json.Marshal(struct {
 		Version             int             `json:"version"`
@@ -246,6 +237,24 @@ func (s *StreakStore) saveLockedContextPublication(ctx context.Context, publicat
 	s.stateExists = true
 	s.loadErr = nil
 	return nil
+}
+
+// encodeStreaks is the stored document of entries counted at asOf on
+// publication.
+func encodeStreaks(entries map[string]StreakEntry, asOf time.Time, publication SnapshotPublication) ([]byte, error) {
+	payload, err := json.Marshal(streakStoreFile{
+		Version:             streakStoreVersion,
+		AsOf:                asOf,
+		SnapshotRevision:    publication.Revision,
+		SnapshotPublishedAt: publication.PublishedAt,
+		SnapshotFingerprint: publication.Fingerprint,
+		Notes:               streakStoreNotes,
+		Entries:             entries,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("encode streak state: %w", err)
+	}
+	return payload, nil
 }
 
 // Tick advances the streak counter for indicatorKey using the supplied

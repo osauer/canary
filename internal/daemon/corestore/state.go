@@ -109,19 +109,29 @@ func (s *Store) CompareAndSwapStateDocument(ctx context.Context, update StateDoc
 		return StateDocument{}, err
 	}
 	var saved StateDocument
-	err := s.criticalMutation(ctx, func(tx *sql.Tx) error {
-		now := time.Now().UTC()
+	err := s.stateMutation(ctx, func(tx *sql.Tx, now time.Time) (bool, int64, error) {
 		var err error
 		saved, err = compareAndSwapStateTx(ctx, tx, update, now)
-		if err != nil {
+		return true, 0, err
+	})
+	return saved, err
+}
+
+// stateMutation runs write in one commit at one time and advances the authority
+// head once when it says it wrote something. lastEventSeq is the last event it
+// appended, zero for none.
+func (s *Store) stateMutation(ctx context.Context, write func(tx *sql.Tx, now time.Time) (written bool, lastEventSeq int64, err error)) error {
+	return s.criticalMutation(ctx, func(tx *sql.Tx) error {
+		now := time.Now().UTC()
+		written, lastEventSeq, err := write(tx, now)
+		if err != nil || !written {
 			return err
 		}
-		if _, err := advanceHeadTx(ctx, tx, 0, now); err != nil {
+		if _, err := advanceHeadTx(ctx, tx, lastEventSeq, now); err != nil {
 			return fmt.Errorf("advance authority head: %w", err)
 		}
 		return nil
 	})
-	return saved, err
 }
 
 func compareAndSwapStateTx(ctx context.Context, tx *sql.Tx, update StateDocumentCAS, now time.Time) (StateDocument, error) {

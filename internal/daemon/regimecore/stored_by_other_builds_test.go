@@ -49,7 +49,7 @@ func TestRegimeStartsOnAStoreWrittenBeforeClosesOnly(t *testing.T) {
 	if err := restarted.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
-	if err := restarted.ReconcileRegimeProjection(t.Context(), snapshot, StreakProjectionPlan{Publication: publication}); err != nil {
+	if err := restarted.SettleProjectionForTest(t.Context(), nil, snapshot, StreakProjectionPlan{Publication: publication}); err != nil {
 		t.Fatalf("start-up reconcile on the previous build's streak: %v", err)
 	}
 	got, _ := restarted.EntryForTest(StreakKeyHYGSPY)
@@ -98,7 +98,7 @@ func TestStartReplacesAStreakValueALaterBuildMeasuredDifferently(t *testing.T) {
 	if err := restarted.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
-	if err := restarted.ReconcileRegimeProjection(t.Context(), snapshot, plan); err != nil {
+	if err := restarted.SettleProjectionForTest(t.Context(), nil, snapshot, plan); err != nil {
 		t.Fatalf("start on a later build's streak: %v", err)
 	}
 	want := stored
@@ -108,7 +108,7 @@ func TestStartReplacesAStreakValueALaterBuildMeasuredDifferently(t *testing.T) {
 	if err := again.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
-	if err := again.ReconcileRegimeProjection(t.Context(), snapshot, plan); err != nil {
+	if err := again.SettleProjectionForTest(t.Context(), nil, snapshot, plan); err != nil {
 		t.Fatalf("second start: %v", err)
 	}
 	got, _ := again.EntryForTest(StreakKeyHYGSPY)
@@ -122,7 +122,7 @@ func TestStartReplacesAStreakValueALaterBuildMeasuredDifferently(t *testing.T) {
 	unlatched.EligibleLatched = false
 	damaged := seedStreakProjection(t, openProjectionStore(t), publication,
 		map[string]StreakEntry{StreakKeyHYGSPY: unlatched})
-	err := damaged.ReconcileRegimeProjection(t.Context(), snapshot, plan)
+	err := damaged.SettleProjectionForTest(t.Context(), nil, snapshot, plan)
 	if err == nil || !strings.Contains(err.Error(), "content mismatch") {
 		t.Fatalf("stored streak without its latch err=%v, want a content mismatch", err)
 	}

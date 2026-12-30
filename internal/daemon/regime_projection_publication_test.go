@@ -50,7 +50,7 @@ func (r *regimePublicationRig) publish(stage string, pause time.Duration) error 
 	r.revision++
 	r.at = r.at.Add(pause)
 	snapshot := r.snapshot(stage)
-	return r.commitRegimeSnapshotProjections(r.t.Context(), snapshot, nil, regimecore.SnapshotPublication{
+	return r.settleRegimeProjections(r.t.Context(), snapshot, regimecore.SnapshotPublication{
 		Revision: r.revision, PublishedAt: r.at, Fingerprint: snapshot.Fingerprint,
 	})
 }
@@ -109,12 +109,17 @@ func TestRegimePublicationRecordsChangesAndHeartbeats(t *testing.T) {
 
 	// A start checks the whole journal and agrees with the last disposition.
 	snapshot := r.snapshot(rpc.LifecycleEarlyWarning)
-	plan, err := regimecore.PrepareProjectionPlan(t.Context(), r.coreStore, regimecore.SnapshotPublication{Revision: r.revision, PublishedAt: r.at, Fingerprint: snapshot.Fingerprint})
+	stored, err := regimecore.ReadProjections(t.Context(), r.coreStore)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := r.reconcileRegimeDecisionProjection(t.Context(), snapshot, plan); err != nil || got != regimecore.DecisionEventSkippedUnchanged {
-		t.Fatalf("the start check reads disposition %q: %v", got, err)
+	plan, err := stored.Plan(regimecore.SnapshotPublication{Revision: r.revision, PublishedAt: r.at, Fingerprint: snapshot.Fingerprint})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var missing corestore.StateCommit
+	if got, err := stored.ProjectDecision(snapshot, plan, true, &missing); err != nil || got != regimecore.DecisionEventSkippedUnchanged || len(missing.Documents)+len(missing.Events) != 0 {
+		t.Fatalf("the start check reads disposition %q and would write %+v: %v", got, missing, err)
 	}
 }
 

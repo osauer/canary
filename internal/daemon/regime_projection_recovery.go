@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
@@ -17,10 +16,12 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-// reconcileRegimeSnapshotProjections repairs the narrow crash window between
-// the authoritative snapshot CAS and its derived projector commits. It runs
-// before the RPC socket is published. Replays are idempotent and the receipt is
-// advanced only after every projector succeeds.
+// reconcileRegimeSnapshotProjections settles the stored snapshot with the
+// projections stored beside it. A publication commits them together, so a start
+// finds them complete; a build that committed them one after the other can have
+// stopped in between, and what is missing then is added in one commit. It runs
+// before the RPC socket is published and judges only what is stored: what a
+// commit without a certain outcome left in memory is read again.
 func (s *Server) reconcileRegimeSnapshotProjections(ctx context.Context, cache *regimecore.SnapshotCache) error {
 	publication, snapshot, err := cache.Publication()
 	if err != nil {
@@ -36,57 +37,101 @@ func (s *Server) reconcileRegimeSnapshotProjections(ctx context.Context, cache *
 		}
 		return nil
 	}
-	plan, err := regimecore.PrepareProjectionPlan(ctx, s.coreStore, publication)
-	if err != nil {
-		return err
-	}
 	streaks, err := s.regimeProjectionStreakStore()
 	if err != nil {
 		return err
 	}
-	if err := streaks.ReconcileRegimeProjection(ctx, snapshot, plan.StreakPlan()); err != nil {
+	if err := streaks.UseCoreStore(s.coreStore); err != nil {
 		return err
 	}
-	return s.settleRegimeProjections(ctx, snapshot, plan, publication)
+	return s.settleRegimeProjections(ctx, snapshot, publication)
 }
 
-// commitRegimeSnapshotProjections is the normal after-publish barrier. The
-// rule-stage candidate is durable before the decision disposition and receipt,
-// but cannot become the in-memory rulebook latch until both have committed.
-func (s *Server) commitRegimeSnapshotProjections(ctx context.Context, snapshot *rpc.RegimeSnapshotResult, evaluated *regimecore.StreakStore, publication regimecore.SnapshotPublication) error {
-	plan, err := regimecore.PrepareProjectionPlan(ctx, s.coreStore, publication)
+// settleRegimeProjections commits what the stored projections lack of a
+// publication and lets the daemon read them.
+func (s *Server) settleRegimeProjections(ctx context.Context, snapshot *rpc.RegimeSnapshotResult, publication regimecore.SnapshotPublication) error {
+	projections, err := s.prepareRegimeProjections(ctx, snapshot, nil)
 	if err != nil {
 		return err
 	}
-	streaks, err := s.regimeProjectionStreakStore()
+	missing, err := projections.Project(publication)
 	if err != nil {
 		return err
 	}
-	if evaluated != nil {
-		if err := streaks.CommitRegimeEvaluation(ctx, evaluated, plan.StreakPlan()); err != nil {
-			return err
+	if len(missing.Documents) > 0 || len(missing.Events) > 0 {
+		if _, err := s.coreStore.SaveStateDocuments(ctx, missing, nil); err != nil {
+			return fmt.Errorf("save regime projections: %w", err)
 		}
-	} else if err := streaks.ReconcileRegimeProjection(ctx, snapshot, plan.StreakPlan()); err != nil {
-		return err
 	}
-	return s.settleRegimeProjections(ctx, snapshot, plan, publication)
+	return projections.Install(ctx, publication)
 }
 
-// settleRegimeProjections makes the rule stage durable, then the decision and
-// the receipt, and only then lets rules read the stage. A failure stops before
-// the next step, so the receipt never claims a projection that is missing.
-func (s *Server) settleRegimeProjections(ctx context.Context, snapshot *rpc.RegimeSnapshotResult, plan regimecore.ProjectionPlan, publication regimecore.SnapshotPublication) error {
-	if err := s.reconcileRulesRegimeStageProjection(ctx, snapshot, plan); err != nil {
-		return err
-	}
-	decisionEvent, err := s.reconcileRegimeDecisionProjection(ctx, snapshot, plan)
+// regimeProjections derives the streaks, the rule stage, the decision and the
+// receipt of one publication from what was stored before it. What it needs is
+// read when it is prepared: the store cannot be read within the commit.
+type regimeProjections struct {
+	server   *Server
+	snapshot *rpc.RegimeSnapshotResult
+	streaks  *regimecore.StreakProjection
+	stored   regimecore.StoredProjections
+	// stage is the stored rule-stage latch at stageRevision, zero without one.
+	stage          rulesRegimeStageState
+	stageRevision  int64
+	journalEnabled bool
+}
+
+// prepareRegimeProjections reads what the projections of a snapshot are judged
+// on. evaluated carries the streaks its acquisition counted, nil when they are
+// to be read back from the snapshot.
+func (s *Server) prepareRegimeProjections(ctx context.Context, snapshot *rpc.RegimeSnapshotResult, evaluated *regimecore.StreakStore) (*regimeProjections, error) {
+	streaks, err := s.regimeProjectionStreakStore()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if err := regimecore.RecordProjectionReceipt(ctx, s.coreStore, publication, decisionEvent); err != nil {
-		return err
+	if snapshot == nil {
+		return nil, errors.New("regime projection snapshot is unavailable")
 	}
-	return s.publishRulesRegimeStageProjection(ctx, publication)
+	p := &regimeProjections{server: s, snapshot: snapshot, journalEnabled: s.regimeJournalEnabled()}
+	if p.streaks, err = streaks.PrepareProjection(ctx, evaluated); err != nil {
+		return nil, err
+	}
+	if p.stored, err = regimecore.ReadProjections(ctx, s.coreStore); err != nil {
+		return nil, err
+	}
+	if p.stage, p.stageRevision, err = s.storedRulesRegimeStage(ctx); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// Project derives every projection, the receipt last: it stands for all.
+func (p *regimeProjections) Project(publication regimecore.SnapshotPublication) (corestore.StateCommit, error) {
+	var commit corestore.StateCommit
+	plan, err := p.stored.Plan(publication)
+	if err != nil {
+		return corestore.StateCommit{}, err
+	}
+	if err := p.streaks.Project(p.snapshot, plan.StreakPlan(), &commit); err != nil {
+		return corestore.StateCommit{}, err
+	}
+	if err := p.projectRulesRegimeStage(plan, &commit); err != nil {
+		return corestore.StateCommit{}, err
+	}
+	decision, err := p.stored.ProjectDecision(p.snapshot, plan, p.journalEnabled, &commit)
+	if err != nil {
+		return corestore.StateCommit{}, err
+	}
+	if err := p.stored.ProjectReceipt(publication, decision, &commit); err != nil {
+		return corestore.StateCommit{}, err
+	}
+	return commit, nil
+}
+
+// Install lets the daemon read the committed streaks and the rules the
+// committed stage.
+func (p *regimeProjections) Install(ctx context.Context, publication regimecore.SnapshotPublication) error {
+	p.streaks.Install()
+	return p.server.publishRulesRegimeStageProjection(ctx, publication)
 }
 
 func (s *Server) regimeProjectionStreakStore() (*regimecore.StreakStore, error) {
@@ -103,72 +148,56 @@ func (s *Server) regimeProjectionStreakStore() (*regimecore.StreakStore, error) 
 	return s.regime.streaks, nil
 }
 
-func (s *Server) reconcileRulesRegimeStageProjection(ctx context.Context, snapshot *rpc.RegimeSnapshotResult, plan regimecore.ProjectionPlan) error {
-	return s.projectRulesRegimeStageExact(ctx, snapshot, plan.Publication, plan)
-}
-
-func (s *Server) projectRulesRegimeStageExact(ctx context.Context, snapshot *rpc.RegimeSnapshotResult, publication regimecore.SnapshotPublication, plan regimecore.ProjectionPlan) error {
-	if s == nil || s.coreStore == nil {
-		return errors.New("rules regime stage SQLite authority is unavailable")
-	}
-	if snapshot == nil {
-		return errors.New("rules regime stage snapshot is unavailable")
-	}
-	if !regimecore.ExactSnapshotPublication(publication, plan.Publication) {
-		return errors.New("rules regime stage projection plan does not match publication")
-	}
+// storedRulesRegimeStage is the stored rule-stage latch and its revision, zero
+// without one.
+func (s *Server) storedRulesRegimeStage(ctx context.Context) (rulesRegimeStageState, int64, error) {
 	doc, ok, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, stateKindRulesRegimeStage)
 	if err != nil {
-		return fmt.Errorf("read rules regime stage projection: %w", err)
+		return rulesRegimeStageState{}, 0, fmt.Errorf("read rules regime stage projection: %w", err)
 	}
-	state := rulesRegimeStageState{Version: rulesRegimeStageStateVer}
-	if ok {
-		state, err = decodeRulesRegimeStageState(doc.JSON)
-		if err != nil {
-			return fmt.Errorf("decode rules regime stage projection: %w", err)
-		}
+	if !ok {
+		return rulesRegimeStageState{Version: rulesRegimeStageStateVer}, 0, nil
 	}
-	position, err := rulesRegimeProjectionPosition(state, ok, plan)
+	state, err := decodeRulesRegimeStageState(doc.JSON)
+	if err != nil {
+		return rulesRegimeStageState{}, 0, fmt.Errorf("decode rules regime stage projection: %w", err)
+	}
+	return state, doc.Revision, nil
+}
+
+func (p *regimeProjections) projectRulesRegimeStage(plan regimecore.ProjectionPlan, commit *corestore.StateCommit) error {
+	state, publication := p.stage, plan.Publication
+	position, err := rulesRegimeProjectionPosition(state, p.stageRevision > 0, plan)
 	if err != nil {
 		return err
 	}
+	base := state.withoutProjectionHistory()
 	if position == regimecore.ProjectionCurrent {
 		if !state.previousPresent {
 			return fmt.Errorf("rules regime stage projection revision %d is missing its publication barrier predecessor", publication.Revision)
 		}
-		base := state.previousState()
+		base = state.previousState()
 		if plan.Previous != nil && !regimecore.ExactSnapshotPublication(base.publication, *plan.Previous) {
 			return fmt.Errorf("rules regime stage projection predecessor diverges from receipted revision %d", plan.Previous.Revision)
 		}
-		if !equalRulesRegimeStageState(state, latchedRulesRegimeStageState(base, snapshot, publication)) {
+		if !equalRulesRegimeStageState(state, latchedRulesRegimeStageState(base, p.snapshot, publication)) {
 			return fmt.Errorf("rules regime stage projection content mismatch at snapshot revision %d", publication.Revision)
 		}
-		// A build without the outage floor left its latch below it. Raise it
-		// now, on a receipted publication too: it only tightens, and a next
-		// publication that merely holds would never apply it.
-		expected := projectedRulesRegimeStageState(base, snapshot, publication)
-		if equalRulesRegimeStageState(state, expected) {
-			return nil
-		}
-		return s.writeRulesRegimeStageProjection(ctx, expected, doc.Revision)
 	}
-
-	// Without a document, doc.Revision is zero: the write creates it.
-	expected := projectedRulesRegimeStageState(state.withoutProjectionHistory(), snapshot, publication)
-	return s.writeRulesRegimeStageProjection(ctx, expected, doc.Revision)
-}
-
-func (s *Server) writeRulesRegimeStageProjection(ctx context.Context, state rulesRegimeStageState, expectedRevision int64) error {
-	raw, err := json.Marshal(state)
+	// A build without the outage floor left its latch below it. Raise it now,
+	// on a receipted publication too: it only tightens, and a next publication
+	// that merely holds would never apply it.
+	expected := projectedRulesRegimeStageState(base, p.snapshot, publication)
+	if position == regimecore.ProjectionCurrent && equalRulesRegimeStageState(state, expected) {
+		return nil
+	}
+	raw, err := json.Marshal(expected)
 	if err != nil {
 		return fmt.Errorf("encode rules regime stage projection: %w", err)
 	}
-	if _, err := s.coreStore.SaveStateDocument(ctx, time.Time{}, corestore.StateDocumentCAS{
-		ScopeKey: stateio.DaemonStateScope, Kind: stateKindRulesRegimeStage,
-		ExpectedRevision: expectedRevision, JSON: raw,
-	}); err != nil {
-		return fmt.Errorf("write rules regime stage projection: %w", err)
-	}
+	commit.Documents = append(commit.Documents, corestore.StateDocumentCAS{
+		ScopeKey: stateio.DaemonStateScope, Kind: stateKindRulesRegimeStage, ExpectedRevision: p.stageRevision, JSON: raw,
+	})
 	return nil
 }
 
@@ -245,16 +274,9 @@ func (s *Server) publishRulesRegimeStageProjection(ctx context.Context, publicat
 		!regimecore.ExactSnapshotPublication(regimecore.PublicationOfReceipt(receipt), publication) {
 		return fmt.Errorf("refuse to publish unreceipted rules regime stage revision %d", publication.Revision)
 	}
-	doc, ok, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, stateKindRulesRegimeStage)
-	if err != nil || !ok {
-		if err != nil {
-			return fmt.Errorf("load receipted rules regime stage projection: %w", err)
-		}
-		return errors.New("load receipted rules regime stage projection: state is missing")
-	}
-	state, err := decodeRulesRegimeStageState(doc.JSON)
+	state, _, err := s.storedRulesRegimeStage(ctx)
 	if err != nil {
-		return fmt.Errorf("decode receipted rules regime stage projection: %w", err)
+		return err
 	}
 	if !regimecore.ExactSnapshotPublication(state.publication, publication) {
 		return fmt.Errorf("rules regime stage projection does not match receipted snapshot revision %d", publication.Revision)
@@ -266,15 +288,4 @@ func (s *Server) publishRulesRegimeStageProjection(ctx context.Context, publicat
 
 func (s *Server) regimeJournalEnabled() bool {
 	return settingsdoc.RegimeJournalEnabled(s.policies.platformSettings.snapshot())
-}
-
-func (s *Server) reconcileRegimeDecisionProjection(ctx context.Context, snapshot *rpc.RegimeSnapshotResult, plan regimecore.ProjectionPlan) (string, error) {
-	if s == nil || s.coreStore == nil || snapshot == nil {
-		return "", errors.New("regime decision projection authority is unavailable")
-	}
-	if s.regime.regimeDecisions == nil {
-		s.regime.regimeDecisions = &regimecore.DecisionJournal{}
-	}
-	s.regime.regimeDecisions.AttachIfDetached(s.coreStore)
-	return regimecore.ReconcileDecisions(ctx, s.coreStore, s.regime.regimeDecisions, snapshot, plan, s.regimeJournalEnabled())
 }

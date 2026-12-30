@@ -109,16 +109,12 @@ func (s *Server) bindAuthoritativeDaemonState(ctx context.Context, core *coresto
 }
 
 func (s *Server) bindDecisionStores(ctx context.Context, core *corestore.Store) error {
-	if s.regime.regimeDecisions == nil {
-		s.regime.regimeDecisions = &regimecore.DecisionJournal{}
-	}
 	if s.regime.stressDecisions == nil {
 		s.regime.stressDecisions = &stressDecisionJournal{}
 	}
 	if s.engines.proposalOutcomes == nil {
 		s.installProposalOutcomeStore()
 	}
-	s.regime.regimeDecisions.Attach(core)
 	s.regime.stressDecisions.core = core
 	if err := s.engines.proposalOutcomes.BindCore(core); err != nil {
 		return fmt.Errorf("load proposal outcomes from SQLite: %w", err)

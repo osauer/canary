@@ -10,6 +10,7 @@ import (
 	"maps"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -78,95 +79,105 @@ func (s *StreakStore) CloneForRegimeEvaluation() *StreakStore {
 	}
 }
 
-// CommitRegimeEvaluation publishes one already-classified evaluator after the
-// enclosing regime snapshot has committed as last-good.
-func (s *StreakStore) CommitRegimeEvaluation(ctx context.Context, evaluated *StreakStore, plan StreakProjectionPlan) error {
-	if s == nil || evaluated == nil {
-		return nil
-	}
-	publication := plan.Publication
-	evaluated.mu.Lock()
-	entries := cloneStreakEntries(evaluated.entries)
-	evaluated.mu.Unlock()
-
-	s.mu.Lock()
-	s.loadLocked()
-	position, err := s.regimeProjectionPosition(plan)
-	if err != nil {
-		s.mu.Unlock()
-		return err
-	}
-	if position == ProjectionCurrent {
-		if !maps.Equal(s.entries, entries) {
-			s.mu.Unlock()
-			return fmt.Errorf("regime streak projection content mismatch at snapshot revision %d", publication.Revision)
-		}
-		s.mu.Unlock()
-		return nil
-	}
-	beforeEntries := cloneStreakEntries(s.entries)
-	beforeAsOf := s.asOf
-	beforePublication := s.publication
-	beforeExists := s.stateExists
-	s.entries = entries
-	s.loaded = true
-	err = s.saveLockedContextPublication(ctx, publication)
-	if err != nil {
-		s.entries = beforeEntries
-		s.asOf = beforeAsOf
-		s.publication = beforePublication
-		s.stateExists = beforeExists
-	}
-	s.mu.Unlock()
-	if err != nil {
-		return fmt.Errorf("commit regime streak projection: %w", err)
-	}
-	return nil
+// heldStreaks is what a StreakStore holds, copied out of its lock.
+type heldStreaks struct {
+	entries     map[string]StreakEntry
+	publication SnapshotPublication
+	stateExists bool
+	loadErr     error
+	// revision is the stored document's, zero without one.
+	revision int64
 }
 
-// ReconcileRegimeProjection repairs or validates StreakStore against an
-// authoritative snapshot revision during startup recovery.
-func (s *StreakStore) ReconcileRegimeProjection(ctx context.Context, snapshot *rpc.RegimeSnapshotResult, plan StreakProjectionPlan) error {
-	if s == nil || snapshot == nil {
-		return nil
+// StreakProjection derives the streaks of one publication from what the store
+// held when it was prepared, without its lock: the commit that asks for it
+// holds the database, which a reader of the streaks may wait for under that
+// lock.
+type StreakProjection struct {
+	store *StreakStore
+	held  heldStreaks
+	// evaluated is what the acquisition classified, nil when the streaks are
+	// read back from the snapshot.
+	evaluated map[string]StreakEntry
+	// projected are the streaks to install, nil when those held stand.
+	projected   map[string]StreakEntry
+	publication SnapshotPublication
+}
+
+// PrepareProjection reads what the streaks of the next publication are derived
+// from. evaluated is nil when they are to be read back from the snapshot.
+func (s *StreakStore) PrepareProjection(ctx context.Context, evaluated *StreakStore) (*StreakProjection, error) {
+	projection := &StreakProjection{store: s}
+	if evaluated != nil {
+		evaluated.mu.Lock()
+		projection.evaluated = cloneStreakEntries(evaluated.entries)
+		evaluated.mu.Unlock()
 	}
-	publication := plan.Publication
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.loadLocked()
-	position, err := s.regimeProjectionPosition(plan)
+	if s.authority == nil {
+		return nil, errors.New("regime streak authority is not attached")
+	}
+	revision, _, _, err := s.authority.StateDocumentDigest(ctx, streakAuthorityScope, streakStateKind)
+	if err != nil {
+		return nil, fmt.Errorf("read regime streak revision: %w", err)
+	}
+	projection.held = heldStreaks{
+		entries: cloneStreakEntries(s.entries), publication: s.publication,
+		stateExists: s.stateExists, loadErr: s.loadErr, revision: revision,
+	}
+	return projection, nil
+}
+
+// Project adds the streaks of the plan's publication to commit, or nothing
+// when they are stored already. Stored streaks of the same publication that
+// say anything else than the snapshot are refused, but for a last value read
+// back from it.
+func (p *StreakProjection) Project(snapshot *rpc.RegimeSnapshotResult, plan StreakProjectionPlan, commit *corestore.StateCommit) error {
+	publication := plan.Publication
+	position, err := p.held.position(plan)
 	if err != nil {
 		return err
 	}
-	beforeEntries := cloneStreakEntries(s.entries)
-	beforeAsOf := s.asOf
-	beforePublication := s.publication
-	beforeExists := s.stateExists
-	next, err := projectedRegimeStreakEntries(s.entries, snapshot, publication)
-	if err != nil {
-		return err
+	next := p.evaluated
+	if next == nil {
+		if next, err = projectedRegimeStreakEntries(p.held.entries, snapshot, publication); err != nil {
+			return err
+		}
 	}
 	if position == ProjectionCurrent {
-		if maps.Equal(s.entries, next) {
+		if maps.Equal(p.held.entries, next) {
 			return nil
 		}
-		if !streakEntriesDifferOnlyInLastValue(s.entries, next) {
+		if p.evaluated != nil || !streakEntriesDifferOnlyInLastValue(p.held.entries, next) {
 			return fmt.Errorf("regime streak projection content mismatch at snapshot revision %d", publication.Revision)
 		}
 	}
-	s.entries = next
-	s.loaded = true
-	if err := s.saveLockedContextPublication(ctx, publication); err != nil {
-		s.entries = beforeEntries
-		s.asOf = beforeAsOf
-		s.publication = beforePublication
-		s.stateExists = beforeExists
-		return fmt.Errorf("repair regime streak projection: %w", err)
+	publication.PublishedAt = publication.PublishedAt.UTC()
+	payload, err := encodeStreaks(next, publication.PublishedAt, publication)
+	if err != nil {
+		return err
 	}
+	p.projected, p.publication = next, publication
+	commit.Documents = append(commit.Documents, corestore.StateDocumentCAS{
+		ScopeKey: streakAuthorityScope, Kind: streakStateKind, ExpectedRevision: p.held.revision, JSON: payload,
+	})
 	return nil
 }
 
-func (s *StreakStore) regimeProjectionPosition(plan StreakProjectionPlan) (ProjectionPosition, error) {
+// Install makes the committed streaks the ones the store holds.
+func (p *StreakProjection) Install() {
+	if p.projected == nil {
+		return
+	}
+	p.store.mu.Lock()
+	defer p.store.mu.Unlock()
+	p.store.entries, p.store.asOf = p.projected, p.publication.PublishedAt
+	p.store.publication, p.store.stateExists = p.publication, true
+}
+
+func (s heldStreaks) position(plan StreakProjectionPlan) (ProjectionPosition, error) {
 	if s.loadErr != nil {
 		return 0, s.loadErr
 	}

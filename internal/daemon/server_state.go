@@ -216,10 +216,6 @@ type regimeRuntime struct {
 	// on band transitions.
 	streaks *regimecore.StreakStore
 
-	// regimeDecisions appends typed regime lifecycle events to daemon.db for
-	// threshold calibration.
-	regimeDecisions *regimecore.DecisionJournal
-
 	// stressDecisions is the daemon.db-backed portfolio-stress evidence corpus
 	// written by the five-minute evaluator.
 	stressDecisions *stressDecisionJournal
