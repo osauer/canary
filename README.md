@@ -22,8 +22,7 @@ Activity Flex statements (including FX attribution, cash rates and post-trade
 Canary Edge review). The standard download cannot send an order. The separate
 trading binary sends an order you place, or an agent places on your
 instruction, or one covered by an authority you set up yourself. On its own it
-only shrinks or cancels a stop it placed, or cancels a buy whose attached stop
-IBKR refused ([Safety](#safety)).
+only shrinks or cancels orders it placed earlier ([Safety](#safety)).
 
 **[Handbook](https://osauer.dev/canary/docs/)** · [Install](docs/start/install.md) · [MCP hosts](docs/start/hosts.md) · [MCP tools](docs/reference/mcp-tools.md) · [Canary vs IBKR MCP](docs/start/comparison.md) · [First session](docs/start/first-session.md) · [Broker reporting](docs/start/reporting.md) · [CLI reference](docs/reference/cli.md) · [Go TWS API library](docs/internals/go-client.md) · [`llms.txt`](https://osauer.dev/canary/llms.txt) · [Troubleshooting](docs/start/troubleshooting.md)
 
@@ -49,8 +48,8 @@ Windows.
 
 **Cursor, Zed and other stdio MCP hosts.** With Node 20 or newer,
 [`@osauer/canary-mcp`](https://www.npmjs.com/package/@osauer/canary-mcp)
-downloads the standard read-only binary, checks it against the release's
-Ed25519-signed checksums and caches it (macOS, Linux and Windows via WSL):
+downloads the standard binary, checks it against the release's Ed25519-signed
+checksums and caches it (macOS, Linux and Windows via WSL):
 
 ```json
 {
@@ -104,8 +103,7 @@ arguments and the `/v5` Go module path — see
 
 ## Canary vs IBKR's official MCP connector
 
-Both let an AI assistant read your Interactive Brokers account, and you can use
-both side by side.
+Both let an AI assistant read your account, and you can use them side by side.
 
 | | IBKR's official connector | Canary |
 |---|---|---|
@@ -115,16 +113,15 @@ both side by side.
 | Evidence & statements | Live balances, positions, quotes, orders | Adds source & age on every figure (`null` ≠ `0`), grouped option strategies, Flex reconciliation, FX, lending fees, Edge, regime & breadth |
 | Surfaces | Browser, phone & remote MCP clients | Same local figures across MCP, `--json` CLI, paired phone app & Go client |
 
-Full 3-way comparison (including community Python/Node wrappers):
-[Canary vs IBKR's official MCP connector and community wrappers](docs/start/comparison.md).
+[Full comparison, including community Python and Node wrappers](docs/start/comparison.md).
 
 **Broker statements & phone app.** Live positions, balances and rules read IB
 Gateway directly. Statement reconciliation, FX attribution, cash rates and
-Canary Edge read an IBKR Activity Flex Query: run `canary setup reporting` (or
-ask Claude to set up Canary broker reporting) to open a local setup page on
-`127.0.0.1` that validates and saves your Query ID and token privately on your
-machine ([Set up broker reporting](docs/start/reporting.md)). For the paired
-phone app, run `canary app`, then `canary app pair`, and scan the QR code.
+Canary Edge read an IBKR Activity Flex Query: run `canary setup reporting`, or
+ask Claude to set up Canary broker reporting. A local page on `127.0.0.1` checks
+your Query ID and token and saves them privately on your machine
+([guide](docs/start/reporting.md)). For the paired phone app, run `canary app`,
+then `canary app pair`, and scan the QR code.
 
 ## Safety
 
@@ -134,30 +131,30 @@ stock, an ETF or a single option contract in TWS, where the order waits until
 you press Transmit. The installer, the updater, the `npx` launcher and the
 Claude Desktop extension never install the trading binary.
 
-The trading binary is a separate download. It sends an order you confirmed.
-It sends an order without a per-order confirmation only under an authority you set up
-yourself: a category you listed in your policy file, or an order you signed
-in advance, and in both cases only after you confirmed that authority on a
-paired device. The policy lists ship empty and nothing ships armed. On its
-own it makes two kinds of change to orders already placed, and neither can buy
-or sell more. It shrinks or cancels a stop it placed itself when the position
-falls below the stop, or when another Canary sale needs those shares. It
-cancels a buy when IBKR refused the stop attached to it and never confirmed
-the buy.
+The trading binary is a separate download. It sends an order you confirm, or
+one an agent places for you. Otherwise it sends only under an authority you set
+up yourself and confirm on a paired device: for a category you listed in your
+policy file, a strategy you set live, or an order you signed in advance.
+Only Canary Desk, a private project, can take that confirmation; without it,
+none of these is sent. The policy lists ship empty and nothing ships armed.
 
-Every order is pinned to one account, client ID and mode. It consumes a
-preview token for that exact draft, is journaled with its origin before it is
-sent, and passes the risk policy's order limits, the mandate gate and the
-freeze. The daemon checks every order at preview, at admission and at the
-final send.
+On its own the trading binary makes two kinds of change to orders already
+placed, and neither can buy or sell more. It shrinks or cancels a stop it
+placed when the position falls below the stop, or when another Canary sale
+needs those shares. It cancels a buy when IBKR refused the stop attached to it
+and never confirmed the buy.
+
+Every order is pinned to one account, client ID and mode. It uses up a preview
+token for that exact draft, is journaled with its origin before it is sent, and
+passes the risk policy's order limits, the mandate gate (your loss limit for
+the whole book) and the freeze (your switch that stops new orders).
 
 An agent trades only through the gated CLI. Canary checks its orders against
 your limits but cannot check that you asked for them, so give shell access only
-to an agent you trust. The MCP server has no tool that sends, changes or
-cancels an order in any build; it can stage one in TWS for you to transmit
-there, within two caps in your risk policy.
-[Gated orders](docs/operate/orders.md) has the detail, and [SECURITY.md](SECURITY.md) covers the threat model and what the
-release signatures cover.
+to an agent you trust. No MCP tool sends, changes or cancels an order in any
+build, and two caps in your risk policy bound how many one can stage.
+[Gated orders](docs/operate/orders.md) has the detail; [SECURITY.md](SECURITY.md)
+covers the threat model and the release signatures.
 
 ## Privacy
 
@@ -182,8 +179,7 @@ ETFs only; no order paths) via local OpenD; verify figures against your broker
 
 ## Project and legal
 
-[Releases and support](docs/reference/releases.md) ·
-[Contributing](.github/CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
+[Releases and support](docs/reference/releases.md) · [Contributing](.github/CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
 Canary is an independent third-party client for Interactive Brokers' publicly
 documented TWS API. It is not built, endorsed, sponsored, or supported by
@@ -195,6 +191,5 @@ public client under the Apache License 2.0, as
 [its notice](pkg/futu/internal/pb/proto/NOTICE) sets out. Nothing here is
 investment advice.
 
-Maintained as MIT-licensed open-source software by [Oliver Sauer](https://osauer.dev/).
+Maintained as [MIT-licensed](LICENSE) open-source software by [Oliver Sauer](https://osauer.dev/).
 Bug reports and questions are welcome in [GitHub Issues](https://github.com/osauer/canary/issues).
-See [LICENSE](LICENSE).

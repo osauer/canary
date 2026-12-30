@@ -1,20 +1,22 @@
 # Protection and risk reduction
 
-Updated: 2026-12-30 09:26 CET
+Updated: 2026-12-30 09:34 CET
 
 After this page you can read Canary's proposals to close or reduce a position,
 place one, cut a holding or the whole book by a percentage, and decide whether
 the daemon may place a bounded set of protective orders itself.
 
 - Proposals are advice. The standard `canary` binary cannot place an order
-  and stages none for a proposal: every submit is refused with `trading_disabled` before anything is
-  sent. Placing needs the [trading build](orders.md).
+  and stages none for a proposal: every submit is refused with
+  `trading_disabled` before anything is sent. Placing needs the [trading build](orders.md).
 - In a trading build, an order goes out only for the exact proposal and
   revision you name, after its own fresh preview.
-- The daemon places an order on its own only for a bucket you listed in the
-  policy file, and only while a standing authority you signed on a paired
-  device stands ([Pre-authorised buckets](#pre-authorised-buckets)).
-  Installing or updating Canary enables neither.
+- The daemon places an order on its own only for a bucket (a category of
+  proposal, such as trailing stops) you listed in the policy file, and only
+  while a standing authority you signed on a paired device stands
+  ([Pre-authorised buckets](#pre-authorised-buckets)). The wider authority,
+  Fully armed, also covers the buys of a strategy you set live. Installing or
+  updating Canary enables none of this.
 - Three more things leave without a fresh instruction: an order you signed in
   advance ([Queued authorisations](#queued-authorisations)), Canary
   shrinking or cancelling a stop it placed itself

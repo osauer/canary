@@ -1,6 +1,6 @@
 # Releases and support
 
-Updated: 2026-12-30 09:30 CET
+Updated: 2026-12-30 09:34 CET
 
 Every release publishes two binaries per platform under two names. One reads.
 The other can send orders to your broker. The difference is compiled in, not
@@ -39,7 +39,8 @@ and plugin formats.
 **Standard build.** Broker-write handlers are not compiled in. Order, proposal
 and opportunity reads work, and so do previews: a preview runs the broker
 WhatIf, which creates no order, and mints a token this build cannot submit.
-Every order action is refused before anything is sent.
+Every action that would place, change, cancel or exercise an order is refused
+before anything is sent.
 
 **Trading build.** This binary can place, modify, cancel or exercise the
 orders listed in [Gated orders](../operate/orders.md), each after its checks
@@ -65,7 +66,9 @@ The normal install paths land on the standard build:
 
 ## Verifying a download
 
-The signatures are on `SHA256SUMS`, the list of checksums, not on each file.
+A checksum is a short code computed from a file; change the file and the code
+changes. The signatures are on `SHA256SUMS`, the list of checksums, not on each
+file, and show that the list came from the holder of Canary's signing key.
 The list covers every archive, standard and trading, and both `.mcpb` names, so
 a file whose SHA-256 matches a line of the signed list is the one that was
 released.
@@ -123,8 +126,8 @@ time.
 
 The `.mcpb` file itself is not code-signed. It carries no signature that names
 its maker, and a Claude Desktop set up to require signed extensions rejects it.
-Treat its integrity as checksum-based unless `mcpb verify canary-vX.Y.Z.mcpb`
-succeeds. The
+Check it against the signed list, as above, unless
+`mcpb verify canary-vX.Y.Z.mcpb` succeeds. The
 [security policy](https://github.com/osauer/canary/blob/main/SECURITY.md#release-integrity-v100) has the full
 statement and the key rotation rule.
 

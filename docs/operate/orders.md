@@ -1,6 +1,6 @@
 # Gated orders and the trading build
 
-Updated: 2026-12-30 09:26 CET
+Updated: 2026-12-30 09:34 CET
 
 After this page you know what Canary can send to IBKR, what it refuses, and
 what each order needs from you before it leaves.
@@ -16,21 +16,24 @@ binary, which the installer and updater never select on their own. Download
 [Verifying a download](../reference/releases.md#verifying-a-download), and put
 its `canary` in place of the installed one.
 
-Three rules hold in every build:
+Four rules hold in every build:
 
 - A preview never transmits. `canary order preview` asks IBKR to evaluate the
   order (a WhatIf) and returns a signed token for that exact draft. The token
   is valid for 10 minutes and for one use. It is not permission to send.
 - An order goes out on your instruction for that exact transaction. The
-  exceptions are ones you set up yourself: a bucket you pre-authorised in a
-  policy file while a standing authority you signed on a paired device
-  stands, and a queued authorisation you signed
+  exceptions are ones you set up yourself: a bucket (a category of proposed
+  order) you pre-authorised in a policy file, or a strategy you set live,
+  while a standing authority you signed on a paired device stands; and a queued
+  authorisation you signed
   ([Protection](protection.md#pre-authorised-buckets)). Two changes to orders
   already placed need no instruction: Canary shrinks or cancels a stop it
   placed itself, and it cancels a buy when IBKR refused the stop attached to
-  it and never confirmed the buy. An alert, plan, proposal, preview,
-  earlier instruction or "ready" status is never authority
-  for a new order.
+  it and never confirmed the buy. An alert, plan, proposal, preview, earlier
+  instruction or "ready" status is never authority for a new order.
+- An agent with shell access can run the same order commands. Canary checks
+  its orders against your limits but
+  [cannot check that you asked for them](../start/agentic-trading.md#what-it-takes-to-send-an-order).
 - The MCP server has no tool that previews for submission, places, modifies,
   cancels or exercises, and no configuration adds one. One tool stages an
   order in TWS for you to transmit, and one switches staging on or off.
@@ -324,7 +327,7 @@ ID` show an `origin` for each order placed through Canary:
 | `agent` | An agent session running the CLI on your instruction |
 | `daemon-preauthorised` | Canary, for a row you pre-authorised, after its veto window |
 | `daemon-owner-queued` | Canary, for a queued authorisation you signed |
-| `desk-automatic` | Canary, for a proposal row under a standing automatic authority you gave |
+| `desk-automatic` | Canary, for a proposal row Canary Desk picked under a standing automatic authority you gave |
 | `daemon-protective-guard` | Canary, shrinking or cancelling one of its own stops, or cancelling a buy whose attached stop IBKR refused |
 
 An order with no origin was not placed through Canary. `canary orders open`
