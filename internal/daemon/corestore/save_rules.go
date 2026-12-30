@@ -79,6 +79,10 @@ var saveRules = map[string]saveRule{
 		"trading.order_limits.override_expires_at":        "when a raised order cap ends",
 		"status.trading.order_limits.override_expires_at": "when a raised order cap ends",
 	}},
+	// The proposal engine refreshes twice a minute and holds a refresh back
+	// itself: what must not wait is a short list among a great many measured
+	// figures (proposallog.ProposalsDigest).
+	"trade_proposals_current": {everyCall: "the proposal engine saves only a refresh that is due"},
 	// What IBKR permits the account, by class of instrument. The daemon checks
 	// at each start by a clock it does not store, and the order of two answers
 	// about one class rests on this one.

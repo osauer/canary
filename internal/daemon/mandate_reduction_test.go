@@ -469,6 +469,36 @@ func TestMandateReductionStartsOnConfirmedVerdicts(t *testing.T) {
 	}
 }
 
+// A standing batch whose verdict is too old is held, and the reason tells the
+// verdict's age, so it reads differently at every minute. The words alone are
+// no reason to store the proposals again: the batch is held either way.
+func TestAHeldBatchIsNotStoredForTheAgeOfItsVerdict(t *testing.T) {
+	pos := mandateReductionBook(mandateReductionStock("SYNA", 9001, 3000, 100), mandateReductionStock("SYNB", 9002, 500, 80))
+	in := mandateReductionFixture(t, pos, 1.1, 1e7, mandateReductionOverReadings)
+	in.Previous, _ = mandateReductionRun(t, in, pos)
+	if len(in.Previous) == 0 {
+		t.Fatal("the test needs a standing batch")
+	}
+	held := func(age time.Duration) (rpc.TradeProposalSnapshot, string) {
+		in.EvaluatedAt = mandateTestNow.Add(-age)
+		rows, st := mandateReductionRun(t, in, pos)
+		if !st.Held || len(rows) != len(in.Previous) {
+			t.Fatalf("a verdict %s old: held %v, %d rows", age, st.Held, len(rows))
+		}
+		return rpc.TradeProposalSnapshot{Proposals: rows, MandateReduction: st}, st.HoldReason
+	}
+	first, firstWhy := held(7 * time.Minute)
+	second, secondWhy := held(8 * time.Minute)
+	if firstWhy == secondWhy {
+		t.Fatalf("the test needs a reason that moves with the clock: %q", firstWhy)
+	}
+	a, _ := proposallog.ProposalsDigest(first)
+	b, _ := proposallog.ProposalsDigest(second)
+	if a != b {
+		t.Fatalf("the proposals are stored again because %q became %q", firstWhy, secondWhy)
+	}
+}
+
 // Unknown never sizes: without a standing batch nothing is proposed; a
 // standing batch is held, unsent, with its key, size and effect (so its
 // revision and veto window stand), and preview and submit refuse it. A stale

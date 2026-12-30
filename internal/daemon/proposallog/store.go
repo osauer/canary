@@ -55,12 +55,12 @@ func validateCleanOpportunityDocument(doc corestore.StateDocument, exists bool) 
 	return nil
 }
 
-func writeCleanAuthorityDocument(ctx context.Context, core *corestore.Store, kind string, value any) error {
+func writeCleanAuthorityDocument(ctx context.Context, core *corestore.Store, now time.Time, kind string, value any) error {
 	raw, err := json.Marshal(value)
 	if err != nil {
 		return err
 	}
-	if _, err := core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
+	if _, err := core.SaveStateDocument(ctx, now, corestore.StateDocumentCAS{
 		ScopeKey: stateio.DaemonStateScope,
 		Kind:     kind,
 		JSON:     raw,
@@ -187,12 +187,12 @@ func InitializeEmpty(ctx context.Context, core *corestore.Store, now time.Time) 
 		return fmt.Errorf("clean opportunity authority already has %d events", len(events))
 	}
 	if !proposalExists {
-		if err := writeCleanAuthorityDocument(ctx, core, proposalStateKind, EmptyProposals(now)); err != nil {
+		if err := writeCleanAuthorityDocument(ctx, core, now, proposalStateKind, EmptyProposals(now)); err != nil {
 			return err
 		}
 	}
 	if !opportunityExists {
-		if err := writeCleanAuthorityDocument(ctx, core, opportunityStateKind, EmptyOpportunities(now)); err != nil {
+		if err := writeCleanAuthorityDocument(ctx, core, now, opportunityStateKind, EmptyOpportunities(now)); err != nil {
 			return err
 		}
 	}
@@ -257,6 +257,9 @@ func (s *Opportunities) BindCore(ctx context.Context, core *corestore.Store) (rp
 	return snap, events, nil
 }
 
+// SaveCurrentWithEvents stores the proposals, and in the same transaction the
+// events that must land with them. Every call writes: the engine holds back a
+// refresh that is not due before it comes here (ProposalsDigest).
 func (s *Proposals) SaveCurrentWithEvents(ctx context.Context, snap rpc.TradeProposalSnapshot, events []Event) error {
 	// LoadedFromState describes this process's adapter cache, not the durable
 	// proposal document. It is restored only after a successful attach.
@@ -290,7 +293,7 @@ func (s *Proposals) SaveCurrentWithEvents(ctx context.Context, snap rpc.TradePro
 	update := corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: proposalStateKind, ExpectedRevision: s.revision, JSON: raw}
 	var saved corestore.StateDocument
 	if len(inputs) == 0 {
-		saved, err = s.core.CompareAndSwapStateDocument(ctx, update)
+		saved, err = s.core.SaveStateDocument(ctx, snap.AsOf, update)
 	} else {
 		saved, _, err = s.core.CompareAndSwapStateDocumentWithEvents(ctx, update, inputs)
 	}

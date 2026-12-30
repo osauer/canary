@@ -11,8 +11,9 @@ import (
 )
 
 // The digest decides whether a refreshed snapshot is saved again. A refresh
-// that moved only clocks and re-measured figures leaves it standing; a
-// changed row, list, mandate state or blocker changes it.
+// that moved only clocks, re-measured figures, the count of verdicts that read
+// the same and the words of a hold leaves it standing; a changed row, list,
+// mandate state or blocker changes it.
 func TestProposalsDigestCoversWhatARestartCarriesForward(t *testing.T) {
 	at := time.Date(2026, 9, 7, 14, 0, 0, 0, time.UTC)
 	projected := 91.5
@@ -51,9 +52,12 @@ func TestProposalsDigestCoversWhatARestartCarriesForward(t *testing.T) {
 	later.MandateReduction.VerdictAt, later.MandateReduction.VerdictFingerprint = later.AsOf, "v2"
 	later.MandateReduction.LossBase, later.MandateReduction.RiskAnnualBase, later.MandateReduction.ProjectedRiskAnnualBase = 1199, 99.9, &reprojected
 	later.MandateReduction.Plan[0].LossBase, later.MandateReduction.Plan[0].ContributionPct = 599, 39.9
+	later.MandateReduction.ConsecutiveOver = 3
+	later.MandateReduction.HoldReason = "the verdict is 7m old; the batch trusts one up to 5m0s"
 	later.Proposals[0].Reason = "cut 599 of the loss measure"
 	m := later.Proposals[0].Mandate
 	m.VerdictAt, m.VerdictFingerprint, m.LossBase, m.RiskAnnualBase = later.AsOf, "v2", 1199, 99.9
+	m.HoldReason = later.MandateReduction.HoldReason
 	if digest(later) != standing {
 		t.Fatal("a refresh that moved only clocks and re-measured figures changed the digest: it would be saved again")
 	}
@@ -81,7 +85,7 @@ func TestProposalsDigestCoversWhatARestartCarriesForward(t *testing.T) {
 			s.Proposals = append(s.Proposals, rpc.TradeProposal{Key: "k2", Revision: "row-9"})
 		},
 		"the mandate's state":      func(s *rpc.TradeProposalSnapshot) { s.MandateReduction.State = "held" },
-		"the mandate's streak":     func(s *rpc.TradeProposalSnapshot) { s.MandateReduction.ConsecutiveOver = 3 },
+		"the batch held":           func(s *rpc.TradeProposalSnapshot) { s.MandateReduction.Held = true },
 		"the mandate's episode":    func(s *rpc.TradeProposalSnapshot) { s.MandateReduction.Episode = "" },
 		"the mandate status gone":  func(s *rpc.TradeProposalSnapshot) { s.MandateReduction = nil },
 		"a blocker":                func(s *rpc.TradeProposalSnapshot) { s.Blockers = []rpc.TradingBlocker{{Code: "positions_pending"}} },

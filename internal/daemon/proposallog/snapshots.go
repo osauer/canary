@@ -55,6 +55,12 @@ const ProposalsIdlePersistInterval = 5 * time.Minute
 // crash would continue from an older value, and a trail would sell later than
 // it should. A daemon that stops in order saves the last served snapshot
 // whole, so only a crash meets the interval at all.
+//
+// Two fields are left out though they are no figures: how many verdicts in a
+// row read over, which rises for as long as a breach stands, and why a cut is
+// held, a text that can tell the verdict's clock or age. A start counts the
+// verdicts and words the hold anew. That a batch began, and that a cut is held,
+// is covered.
 func ProposalsDigest(snap rpc.TradeProposalSnapshot) ([sha256.Size]byte, bool) {
 	type trail struct {
 		HighWater, Cost *float64
@@ -62,9 +68,9 @@ func ProposalsDigest(snap rpc.TradeProposalSnapshot) ([sha256.Size]byte, bool) {
 		Role            string
 	}
 	type cut struct {
-		Rank, BatchRows, Units, Lot                                int
-		Phase, Session, Episode, Sleeve, VerdictStatus, HoldReason string
-		Held                                                       bool
+		Rank, BatchRows, Units, Lot                    int
+		Phase, Session, Episode, Sleeve, VerdictStatus string
+		Held                                           bool
 	}
 	type row struct {
 		Key, Revision, State, Bucket, CoveredBy string
@@ -77,9 +83,9 @@ func ProposalsDigest(snap rpc.TradeProposalSnapshot) ([sha256.Size]byte, bool) {
 	}
 	type source struct{ Source, Status, RefreshState string }
 	type mandate struct {
-		State, VerdictStatus, Episode, HoldReason string
-		ConsecutiveOver, Rows, Withdrawn          int
-		Held, TargetReached                       bool
+		State, VerdictStatus, Episode string
+		Rows, Withdrawn               int
+		Held, TargetReached           bool
 	}
 	codes := func(blockers []rpc.TradingBlocker) (out []string) {
 		for _, b := range blockers {
@@ -109,7 +115,7 @@ func ProposalsDigest(snap rpc.TradeProposalSnapshot) ([sha256.Size]byte, bool) {
 			ConID: p.Contract.ConID, Quantity: p.Quantity, PositionQuantity: p.PositionQuantity, Blockers: codes(p.Blockers)}
 		if m := p.Mandate; m != nil {
 			r.Cut = &cut{Rank: m.Rank, BatchRows: m.BatchRows, Units: m.Units, Lot: m.Lot, Phase: m.Phase, Session: m.Session,
-				Episode: m.Episode, Sleeve: m.Sleeve, VerdictStatus: m.VerdictStatus, Held: m.Held, HoldReason: m.HoldReason}
+				Episode: m.Episode, Sleeve: m.Sleeve, VerdictStatus: m.VerdictStatus, Held: m.Held}
 		}
 		if x := p.OptionExit; x != nil {
 			r.Exit = &trail{HighWater: x.HighWaterPerShare, Cost: x.CostBasisPremium, Role: x.EconomicRole}
@@ -125,8 +131,8 @@ func ProposalsDigest(snap rpc.TradeProposalSnapshot) ([sha256.Size]byte, bool) {
 		}
 	}
 	if m := snap.MandateReduction; m != nil {
-		kept.Mandate = &mandate{State: m.State, VerdictStatus: m.VerdictStatus, Episode: m.Episode, HoldReason: m.HoldReason,
-			ConsecutiveOver: m.ConsecutiveOver, Rows: m.Rows, Withdrawn: m.Withdrawn, Held: m.Held, TargetReached: m.TargetReached}
+		kept.Mandate = &mandate{State: m.State, VerdictStatus: m.VerdictStatus, Episode: m.Episode,
+			Rows: m.Rows, Withdrawn: m.Withdrawn, Held: m.Held, TargetReached: m.TargetReached}
 	}
 	return contentDigest(kept)
 }

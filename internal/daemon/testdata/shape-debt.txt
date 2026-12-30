@@ -80,7 +80,7 @@ rulefacts/names.go 1
 [write]
 
 [save]
-internal/daemon/proposallog/store.go 3
+internal/daemon/proposallog/store.go 1
 
 [forward]
 
@@ -93,8 +93,8 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 23954
-methods of Server and functions that take it 1736
+lines that need nothing of Server 23961
+methods of Server and functions that take it 1739
 
 [accepted]
 goroutine: account_authority.go 1 # one account read at the broker, on a deadline of its own; shutdown must not wait for the broker
