@@ -217,7 +217,7 @@ var saveRules = map[string]saveRule{
 	}},
 	"market_tape.archive.v1": {counts: map[string]string{
 		"started_at":     "when collection began",
-		"last_stored_at": "saved with a new capture only",
+		"last_stored_at": "when a collection pass was last stored, which the history shows",
 	}},
 	"borrow_fee_tws.current.v1": {counts: map[string]string{
 		"last_attempts.*.attempted_at": "when TWS was asked; a second request too soon is a pacing violation",
