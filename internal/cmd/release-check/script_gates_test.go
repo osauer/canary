@@ -155,8 +155,10 @@ func TestCanaryMCPLauncherScript(t *testing.T) {
 	if got, err := runLauncher(overrideBin); err != nil || got != "CANARY_BIN:mcp" {
 		t.Fatalf("CANARY_BIN precedence = (%q, %v), want CANARY_BIN:mcp", got, err)
 	}
-	if got, err := runLauncher(""); err != nil || got != "bundled-canary:mcp" {
-		t.Fatalf("bundled precedence = (%q, %v), want bundled-canary:mcp", got, err)
+	// The plugin ships no program of its own, and a bin/ folder would stop
+	// Chat and Cowork from installing it: a binary there is never run.
+	if got, err := runLauncher(""); err != nil || got != "path-canary:mcp" {
+		t.Fatalf("a binary in the plugin folder = (%q, %v), want path-canary:mcp", got, err)
 	}
 	_ = os.Remove(bundledBin)
 	if got, err := runLauncher(""); err != nil || got != "path-canary:mcp" {

@@ -10,10 +10,6 @@ if [[ -n "${CANARY_BIN:-}" ]]; then
 	candidate_paths+=("$CANARY_BIN")
 fi
 
-if [[ -n "${CLAUDE_PLUGIN_ROOT:-}" ]]; then
-	candidate_paths+=("$CLAUDE_PLUGIN_ROOT/bin/canary")
-fi
-
 if command -v canary >/dev/null 2>&1; then
 	candidate_paths+=("$(command -v canary)")
 fi

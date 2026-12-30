@@ -1,8 +1,8 @@
-# Canary for Claude Code
+# Canary for Claude Code and Cowork
 
 Canary is an open-source program that runs on your own computer and watches
 the risk in an Interactive Brokers account. This plugin connects Claude Code
-to it. Claude can read a daily brief, whether markets are calm or stressed,
+and Cowork to it. Claude can read a daily brief, whether markets are calm or stressed,
 how the portfolio would fare in a sell-off, the account, positions, option
 chains, the user's own trading rules and order history.
 
@@ -20,13 +20,26 @@ those commands unless the user has turned trading on in that build.
   Without them, Claude can still draft a Canary bug report
   (`canary_feedback`).
 
+## Install
+
+In Claude Code:
+
+```
+/plugin install canary --marketplace osauer/canary
+```
+
+The plugin's tools load in Claude Code, and in Cowork when the session runs
+on your own computer. Chat in the Claude desktop app does not load a plugin's
+local tools; connect it with `canary setup claude-desktop` instead, as the
+guide at https://osauer.dev/canary/docs/start/hosts.html describes.
+
 ## What the plugin runs
 
 Paths below are given from the repository root; in an installed plugin the
 same files sit directly in the plugin's folder.
 
 - An MCP server: `claude-plugin/scripts/canary-mcp.sh` finds the installed `canary`
-  program (`CANARY_BIN`, then `bin/canary` in the plugin's folder, then
+  program (`CANARY_BIN`, then
   `PATH`, then `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`) and
   starts `canary mcp`. Its tools start the local Canary daemon if it is not
   running; on macOS a launchd agent keeps the daemon running. The plugin
@@ -49,7 +62,7 @@ same files sit directly in the plugin's folder.
 ## What it sends and where
 
 Canary needs no account with its maintainer and sends no telemetry. Tool
-results, including balances, positions and orders, go to Claude Code and so
+results, including balances, positions and orders, go to Claude and so
 to Anthropic as part of the conversation.
 
 The local daemon talks to IB Gateway or TWS and fetches public data: earnings
