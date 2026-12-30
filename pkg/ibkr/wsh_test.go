@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -238,7 +239,7 @@ func TestValidWSHExactStockIdentityRequiresConIDTypeAndSymbol(t *testing.T) {
 func TestWSHRequestEncodersFollowServerVersionGates(t *testing.T) {
 	conn, out := newReadyWireTestConnection(t)
 	ctx := t.Context()
-	request := wshEventRequest{conID: 4242, limit: wshRequestLimit, eventTag: "wshe_ed"}
+	request := wshEventRequest{conID: 4242, startDate: "20261103", limit: 10, eventTag: "wshe_ed"}
 
 	conn.serverVersion = minServerVerWSHCalendar - 1
 	wshKind(t, conn.sendWSHMetaDataRequest(ctx, 7), WSHErrorUnsupportedProtocol, "metadata")
@@ -298,7 +299,7 @@ func TestWSHRequestEncodersFollowServerVersionGates(t *testing.T) {
 	if n := wireFieldCount(dated); n != 10 {
 		t.Fatalf("server %d frame has %d fields, want 10: %q", minServerVerWSHEventFilterDates, n, dated)
 	}
-	assertFields(t, dated, []fieldAssertion{{1, "9", "reqId"}, {2, "2147483647", "unset conId in filter mode"}, {7, "", "startDate"}, {8, "", "endDate"}, {9, "10", "totalLimit"}})
+	assertFields(t, dated, []fieldAssertion{{1, "9", "reqId"}, {2, "2147483647", "unset conId in filter mode"}, {7, "20261103", "startDate"}, {8, "", "endDate"}, {9, "10", "totalLimit"}})
 	if !strings.Contains(dated[3], `"wshe_ed":"true"`) {
 		t.Fatalf("event tag missing from filter: %q", dated[3])
 	}
@@ -839,4 +840,55 @@ func TestWSHGateSerializesReadersAndHonoursTheWaitersContext(t *testing.T) {
 	}
 	var none *Connector
 	none.resetWSHMetadataReadiness()
+}
+
+// TWS answers an event request oldest first and stops at the limit. The
+// request must therefore start at today's New York date: without a start date
+// a company with more past reports than the limit never shows its next one.
+func TestFetchWSHEarningsReachesTheNextDateBehindALongHistory(t *testing.T) {
+	event := func(date string) string {
+		return fmt.Sprintf(`{"event_type":"wshe_ed","data":{"earnings_date":%q}}`, date)
+	}
+	// 21:30 in New York on 3 November, already 4 November in UTC. The company
+	// reports on the 3rd and again in February.
+	now := time.Date(2026, 11, 4, 2, 30, 0, 0, time.UTC)
+	var dates []string
+	for i := range 34 {
+		dates = append(dates, time.Date(2018, 5, 3, 0, 0, 0, 0, time.UTC).AddDate(0, 3*i, 0).Format("20060102"))
+	}
+	dates = append(dates, "20261103", "20270204")
+
+	f := newWSHFixture(t)
+	f.c.wshNow = func() time.Time { return now }
+	done := fetchEarningsAsync(f, "SYNX")
+	metaID := f.answerMetadata(t, 0, wshJSONBody(wshMetadataJSON))
+	eventID := waitForHandlerReqIDAfter(t, f.conn, msgWSHEventData, metaID)
+	var request []string
+	for deadline := time.Now().Add(5 * time.Second); request == nil; time.Sleep(time.Millisecond) {
+		if frames := outboundFramesByID(t, f.conn, f.out, reqWSHEventData); len(frames) > 0 {
+			request = frames[0]
+		} else if time.Now().After(deadline) {
+			t.Fatal("no event request reached the wire")
+		}
+	}
+	limit, err := strconv.Atoi(request[9])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var answer []string
+	for _, date := range dates {
+		if date >= request[7] && len(answer) < limit {
+			answer = append(answer, event(date))
+		}
+	}
+	f.conn.processMessage(append(twsGatewayFrame(msgWSHEventData, strconv.Itoa(eventID)), wshJSONBody("["+strings.Join(answer, ",")+"]")...))
+	r := awaitEarnings(t, done)
+	if r.err != nil {
+		t.Fatal(r.err)
+	}
+	for _, want := range []string{"20261103", "20270204"} {
+		if !strings.Contains(r.json, want) {
+			t.Errorf("start date %q and limit %d leave out %s", request[7], limit, want)
+		}
+	}
 }

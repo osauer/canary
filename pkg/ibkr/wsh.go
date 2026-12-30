@@ -18,7 +18,11 @@ const (
 	minServerVerWSHCalendar         = 161
 	minServerVerWSHEventFilters     = 171
 	minServerVerWSHEventFilterDates = 173
-	wshRequestLimit                 = 10
+	// wshRequestLimit is how many events one request asks for. TWS answers
+	// oldest first and stops there. A request with a start date needs only the
+	// next few; a server before minServerVerWSHEventFilterDates takes no start
+	// date and must fit a company's whole history, four events a year.
+	wshRequestLimit = 100
 	// wshUnsetConID is the conId of an event request that carries a filter.
 	// IBKR's own clients set their unset integer there (WshEventData.h) and
 	// send it as digits, not as an empty field.
@@ -288,7 +292,7 @@ func (c *Connector) fetchWSHEarnings(ctx context.Context, symbol string, exactCo
 	}
 
 	for attempt := range 2 {
-		request := wshEventRequest{conID: eventConID, limit: wshRequestLimit, eventTag: eventTag}
+		request := wshEventRequest{conID: eventConID, startDate: nyDateString(now), limit: wshRequestLimit, eventTag: eventTag}
 		events, err := fetchWSHJSON(ctx, conn, wshPhase{
 			operation:  "event_data",
 			responseID: msgWSHEventData,
@@ -492,9 +496,10 @@ func boundedWSHResolveTimeout(ctx context.Context, fallback time.Duration) time.
 }
 
 type wshEventRequest struct {
-	conID    int
-	limit    int
-	eventTag string
+	conID     int
+	startDate string // first event day wanted, YYYYMMDD; events of that day are included
+	limit     int
+	eventTag  string
 }
 
 type wshPhase struct {
@@ -624,9 +629,7 @@ func (c *Connection) sendWSHEventDataRequest(ctx context.Context, reqID int, req
 		false,
 	}
 	if serverVersion >= minServerVerWSHEventFilterDates {
-		// Filter mode and conId/date mode are mutually exclusive. The conId is
-		// inside the allowlisted watchlist filter, so date bounds stay empty.
-		fields = append(fields, "", "", request.limit)
+		fields = append(fields, request.startDate, "", request.limit)
 	}
 	return c.sendMessageWithTypeContext(ctx, c.encodeMsg(fields...), RequestTypeGeneral)
 }
