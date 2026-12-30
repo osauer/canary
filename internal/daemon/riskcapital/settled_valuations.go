@@ -17,14 +17,16 @@ import (
 // The capital state is saved each minute the account value moves, and nearly
 // all of it is the daily valuations, which no longer change once their day is
 // over. The days its statements have left behind are therefore stored in a
-// document of their own. Only the backtest replay reads those; what an order
-// is judged on, and each day the next statement can be compared with, stays in
-// the capital document. A day stands in one of the two, and both are written in
-// one commit when a day moves, so a crash cannot lose one or set them apart.
+// document of their own. The backtest replay reads those, and so does the
+// comparison with a statement whose newest equity is that old. What an order
+// is judged on stays in the capital document. A day stands in one of the two,
+// and both are written in one commit when a day moves, so a crash cannot lose
+// one or set them apart.
 //
 // A build that knows only the capital document reads every fact of it as
-// before and misses the settled days in its replay. It leaves this document
-// alone, and the next build that knows it finds them again.
+// before and misses the settled days: its replay compares fewer, and a
+// statement that names one does not extend the reconciliation clock. It leaves
+// this document alone, and the next build that knows it finds them again.
 
 const (
 	settledValuationsKind = "risk_capital_valuations"
