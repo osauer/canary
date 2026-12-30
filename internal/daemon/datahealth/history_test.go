@@ -13,9 +13,6 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-// successPersistEvery is the wait in the save rule of the diagnostics.
-const successPersistEvery = time.Hour
-
 // A receipt clock that moves on every check is not a transition: alone it is
 // persisted at most every successPersistEvery, while a state change
 // is persisted on the next check. Before 2026-12 the whole diagnostics
