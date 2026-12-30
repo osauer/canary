@@ -135,3 +135,56 @@ func TestPushDeliveryProofDiscardsCorruptDocumentWithoutBlockingStart(t *testing
 		t.Fatalf("the next report must replace a discarded proof: %+v, %v", res, err)
 	}
 }
+
+// A report that says only that the app is still there waits for the disk: the
+// status has it at once, a changed fact is stored at once, and an orderly stop
+// stores the last report.
+func TestARepeatedPushDeliveryReportWaitsForTheDisk(t *testing.T) {
+	path := alertRegistryTestPath(t)
+	core := openAlertRegistryTestStore(t, path)
+	var authority pushDeliveryProofAuthority
+	if err := authority.bindCore(t.Context(), core); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 9, 26, 7, 0, 0, 0, time.UTC)
+	proof := testPushDeliveryProof(at)
+	report := func() int64 {
+		t.Helper()
+		proof.ReportedAt = at
+		if res, err := authority.record(t.Context(), proof, at); err != nil || !res.Accepted {
+			t.Fatalf("report at %v: %+v, %v", at, res, err)
+		}
+		if got := authority.current(); !got.ReceivedAt.Equal(at) || !got.Proof.ReportedAt.Equal(at) {
+			t.Fatalf("the status has the report of %v, want %v", got.ReceivedAt, at)
+		}
+		doc, _, err := core.GetStateDocument(t.Context(), stateio.DaemonStateScope, pushDeliveryProofStateKind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return doc.Revision
+	}
+	for i, want := range []int64{1, 1, 2, 2, 3} {
+		if got := report(); got != want {
+			t.Fatalf("report %d: revision %d, want %d", i, got, want)
+		}
+		at = at.Add(5 * time.Minute)
+	}
+	proof.Witnessed, proof.LastOpened = false, nil
+	if got := report(); got != 4 {
+		t.Fatalf("a changed fact: revision %d, want 4", got)
+	}
+	at = at.Add(5 * time.Minute)
+	if got := report(); got != 4 {
+		t.Fatalf("the last report: revision %d, want 4", got)
+	}
+	if err := core.SaveHeldDocuments(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var reloaded pushDeliveryProofAuthority
+	if err := reloaded.bindCore(t.Context(), core); err != nil {
+		t.Fatal(err)
+	}
+	if got := reloaded.current(); got == nil || !got.ReceivedAt.Equal(at) {
+		t.Fatalf("after an orderly stop the store has %+v, want the report of %v", got, at)
+	}
+}

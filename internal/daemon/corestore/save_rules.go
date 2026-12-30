@@ -91,9 +91,15 @@ var saveRules = map[string]saveRule{
 	"mandate_status": {counts: map[string]string{
 		"since": "how long the verdict has read as it does",
 	}},
-	// The app reports at each send and receipt, and between them so that the
-	// newest report shows the app is still there.
-	"push_delivery_proof": {counts: map[string]string{
+	// The app reports at each send and receipt, and every five minutes between
+	// them so that the newest report shows the app is still there. Such a report
+	// brings only its two times. The status is served from memory. After a crash
+	// the app reads as last seen up to the wait earlier, until its next report,
+	// and not as silent, which the status says after a quarter of an hour.
+	"push_delivery_proof": {every: 10 * time.Minute, times: []string{
+		"status.proof.reported_at",
+		"status.received_at",
+	}, counts: map[string]string{
 		"status.proof.intake_rejected_since":    "since when alerts are refused",
 		"status.proof.last_alert_sent_at":       "when an alert was last sent",
 		"status.proof.last_diagnostic_sent_at":  "when a test notice was last sent",
@@ -106,10 +112,8 @@ var saveRules = map[string]saveRule{
 		"status.proof.recent.*.displayed_at":    "when the notice was shown",
 		"status.proof.recent.*.opened_at":       "when the notice was opened",
 		"status.proof.recent.*.sent_at":         "when the notice was sent",
-		"status.proof.reported_at":              "which of two reports is the newer, and that the app is still there",
 		"status.proof.silent_since":             "since when no alert can have reached a phone",
 		"status.proof.subscription_expired_at":  "when a phone's subscription ended",
-		"status.received_at":                    "when the app last spoke, which the status shows",
 	}},
 	"policy_dir_adoption": {counts: map[string]string{
 		"*.at": "when an old policy file was settled, once for each file",
