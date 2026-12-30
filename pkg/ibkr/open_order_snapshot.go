@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 )
@@ -72,7 +73,22 @@ func (col *openOrderSnapshotCollector) add(ev OrderLifecycleEvent) {
 	if col.closed {
 		return
 	}
+	// The gateway also sends an order's report when it changes, which may be
+	// while the list is under way: one order is listed once, as last reported.
+	if i := slices.IndexFunc(col.orders, func(o OrderLifecycleEvent) bool { return sameOpenOrder(o, ev) }); i >= 0 {
+		col.orders[i] = ev
+		return
+	}
 	col.orders = append(col.orders, ev)
+}
+
+// sameOpenOrder reports two reports of one order: the broker's permanent ID
+// decides, and the client's own order ID only when a report lacks it.
+func sameOpenOrder(a, b OrderLifecycleEvent) bool {
+	if a.PermID > 0 && b.PermID > 0 {
+		return a.PermID == b.PermID
+	}
+	return a.OrderID > 0 && a.OrderID == b.OrderID && a.ClientIDPresent && b.ClientIDPresent && a.ClientID == b.ClientID
 }
 
 func (col *openOrderSnapshotCollector) finish(generation uint64) {

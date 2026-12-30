@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -265,5 +266,56 @@ func TestPoisonClearsTheSessionsCompletion(t *testing.T) {
 	}
 	if at := c.OpenOrderSnapshotCompletedAt(); !at.IsZero() {
 		t.Fatalf("a poisoned generation still reports a completion at %s", at)
+	}
+}
+
+// An order that changes while the list of open orders is under way is
+// reported twice on the socket; the snapshot lists it once, as last reported.
+// Orders the reports cannot prove to be one stay apart.
+func TestSnapshotListsAnOrderReportedTwiceOnce(t *testing.T) {
+	report := func(client, order, perm int, limit float64) OrderLifecycleEvent {
+		return OrderLifecycleEvent{ClientID: client, ClientIDPresent: true, OrderID: order, PermID: perm, LimitPrice: limit}
+	}
+	col := &openOrderSnapshotCollector{end: make(chan struct{})}
+	for _, ev := range []OrderLifecycleEvent{
+		report(15, 7, 0, 1), report(15, 7, 900, 2), report(15, 7, 900, 3), // one order
+		report(16, 7, 901, 4),                      // another client's
+		report(0, 0, 902, 5), report(0, 0, 903, 6), // placed by hand
+		{LimitPrice: 7}, {LimitPrice: 8}, // no identity at all
+	} {
+		col.add(ev)
+	}
+	col.finish(1)
+	orders, _ := col.snapshot()
+	var limits []float64
+	for _, o := range orders {
+		limits = append(limits, o.LimitPrice)
+	}
+	if want := []float64{3, 4, 5, 6, 7, 8}; !slices.Equal(limits, want) {
+		t.Fatalf("orders listed at %v, want %v", limits, want)
+	}
+}
+
+// The same on the wire: the broker answers with the order, reports a change
+// of it before the end of the list.
+func TestSnapshotOnTheWireListsAChangedOrderOnce(t *testing.T) {
+	c := readyBrokerEvidenceTestConnector(t)
+	conn := c.conn
+	setServerVersionReady(conn, maxClientVersion)
+	c.ensureHandlersRegistered(conn)
+	c.openOrderSnapshotTimeout = 2 * time.Second
+	report := func(perm, bound int, limit float64) {
+		conn.processMessage(twsGatewayOpenOrder(twsGatewayOrder{PermID: perm, Bound: bound, Symbol: "SYNX", Action: "BUY", Quantity: 100, LimitPrice: limit, Status: "Submitted"}, 0))
+	}
+	c.requestAllOpenOrders = func() error {
+		report(31, 7, 150)
+		report(32, 8, 90)
+		report(31, 7, 151)
+		conn.processMessage(conn.encodeMsg(msgOpenOrderEnd, "1"))
+		return nil
+	}
+	got, err := c.SnapshotOpenOrders(t.Context())
+	if err != nil || !got.Complete || len(got.Orders) != 2 || got.Orders[0].PermID != 31 || got.Orders[0].LimitPrice != 151 || got.Orders[1].PermID != 32 {
+		t.Fatalf("snapshot = %+v, %v", got, err)
 	}
 }
