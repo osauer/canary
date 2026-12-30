@@ -14,7 +14,7 @@ import (
 )
 
 // A receipt clock that moves on every check is not a transition: alone it is
-// persisted at most every successPersistEvery, while a state change
+// persisted at most as often as its save rule says, while a state change
 // is persisted on the next check. Before 2026-12 the whole diagnostics
 // document was rewritten every 30 s for a moved last_success.
 func TestDataHealthReceiptClockAloneIsPersistedOnTheSlowerClock(t *testing.T) {
