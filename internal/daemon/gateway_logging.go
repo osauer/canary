@@ -16,7 +16,8 @@ import (
 //
 //   - The daemon owns one in-memory connection incident. The first
 //     observation warns, later details log at debug, and a completed
-//     connection closes it with a warning.
+//     connection closes it with a warning. A lost session leaves one line
+//     outside the logging schedule too (logGatewaySessionLost).
 //   - A dependent symptom (a history, proposal, opportunity, gamma or breadth
 //     refresh failing only because the gateway is unavailable) may join an
 //     open incident and can never open one. Independent defects keep their
@@ -60,11 +61,34 @@ func (s *Server) logGatewaySessionNotStarted(detail string) {
 	s.logGatewayFailure(detail)
 }
 
-func (s *Server) logGatewayFailure(detail string) {
+// logGatewaySessionLost reports a set-up session that ended, once per loss.
+// Inside the logging schedule it is the incident's first warning. Whenever
+// that warning is not written, the loss gets a line of its own that shows at
+// every log level (internal/loglevel): "Connected to IB Gateway" always shows,
+// and a reader must not see reconnections with no loss before them.
+func (s *Server) logGatewaySessionLost(cause error) {
+	detail, reason := "IBKR API session lost", "no cause reported"
+	if cause != nil {
+		reason = cause.Error()
+		detail += ": " + reason
+	}
+	s.reportGatewayFailure(detail, "Lost the IB Gateway session: "+reason+"; reconnecting")
+}
+
+func (s *Server) logGatewayFailure(detail string) { s.reportGatewayFailure(detail, "") }
+
+// reportGatewayFailure counts one observation of the connection incident and
+// logs it. lossLine, when set, is written exactly when the incident warning is
+// not, in place of the incident's quieter forms.
+func (s *Server) reportGatewayFailure(detail, lossLine string) {
 	now := s.gatewayLogClock()
 	required := s.gateway.gatewaySessionNotStarted.Load() || s.gatewayLogRequired(now, now)
 	warn, count, age := s.gateway.gatewayLog.ObserveAttention(now, required)
 	if s.logger == nil {
+		return
+	}
+	if lossLine != "" && !(warn && required) {
+		s.logger.Infof("%s", lossLine)
 		return
 	}
 	if warn {

@@ -82,7 +82,8 @@ func TestRegimeSeriesCacheFlagsBehindCadenceWrite(t *testing.T) {
 	if err != nil || len(points) != 2 {
 		t.Fatalf("fetch: len %d err %v, want the short series accepted", len(points), err)
 	}
-	if len(warned) != 1 || !strings.Contains(warned[0], "behind a business-daily publication cadence") {
+	if len(warned) != 1 || !strings.Contains(warned[0], "behind a business-daily publication cadence") ||
+		!strings.Contains(warned[0], "may have printed no rate since") {
 		t.Fatalf("behind-cadence write not flagged, got %v", warned)
 	}
 }

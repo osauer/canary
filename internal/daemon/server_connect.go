@@ -1090,18 +1090,15 @@ func (s *Server) reconnectFlow(ctx context.Context) {
 	}
 	// A set-up session that ended is the incident this daemon owns: one line
 	// with the cause opens it here, and postConnectSetup's recovery line
-	// closes it; both follow the duty schedule. The wire layer logs the loss
+	// closes it. The duty schedule sets their level, but the loss always
+	// shows (logGatewaySessionLost). The wire layer logs the loss
 	// at debug (ManagedConnectionLogging). A backend failover is announced by
 	// the connector (1100), and a session the answer-path supervisor dropped
 	// was announced there. The wire layer no longer warns three times per
 	// client, off duty included, without an incident line.
 	if old != nil && !old.IsReady() && s.gateway.postConnectSetupDone.Load() {
 		if cause := old.SessionLossCause(); !errors.Is(cause, errAnswerPathRedial) {
-			detail := "IBKR API session lost"
-			if cause != nil {
-				detail += ": " + cause.Error()
-			}
-			s.logGatewayUnavailable(detail)
+			s.logGatewaySessionLost(cause)
 		}
 	}
 	s.withConnectorEvidencePublication(old, nil, func() {

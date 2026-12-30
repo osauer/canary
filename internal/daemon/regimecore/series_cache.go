@@ -357,7 +357,7 @@ func (c *SeriesCache) Put(seriesID string, points []SeriesPoint, fetchedAt time.
 		}
 	}
 	if lag := fetchedAt.Sub(candidate.Date); lag > regimeSeriesMaxObservationLag {
-		c.warn("official series %s: fetched series ends %s, %.0f days behind a business-daily publication cadence; serving it, but the upstream is late or truncated",
+		c.warn("official series %s: fetched series ends %s, %.0f days behind a business-daily publication cadence; serving it. The publisher may have printed no rate since, or the file is late or incomplete",
 			seriesID, candidate.Date.Format("2006-01-02"), lag.Hours()/24)
 	}
 	entry := regimeSeriesCacheEntry{

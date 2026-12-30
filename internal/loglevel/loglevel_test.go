@@ -38,6 +38,7 @@ func TestLifecycleMarkersSurviveWarnFloor(t *testing.T) {
 	l.Debug("noise")
 	l.Info("canary daemon serving v3.17.0 (build d59b6bf3) on /tmp/canary.sock")
 	l.Info("Connected to IB Gateway at 127.0.0.1:4002")
+	l.Info("Lost the IB Gateway session: EOF; reconnecting")
 	l.Info("reconciliation fx quote EUR/USD: available")
 	l.Info("canary app serving", "listen", "0.0.0.0:8765")
 	l.Info("Shutting down server.", "reason", "terminated")
@@ -49,9 +50,22 @@ func TestLifecycleMarkersSurviveWarnFloor(t *testing.T) {
 			t.Errorf("sub-floor line %q reached the log:\n%s", absent, out)
 		}
 	}
-	for _, present := range []string{"canary daemon serving", "Connected to IB Gateway", "canary app serving", "Shutting down server.", "reconciliation fx quote", "something actionable"} {
+	for _, present := range []string{"canary daemon serving", "Connected to IB Gateway", "Lost the IB Gateway session", "canary app serving", "Shutting down server.", "reconciliation fx quote", "something actionable"} {
 		if !strings.Contains(out, present) {
 			t.Errorf("line %q missing from the log:\n%s", present, out)
 		}
+	}
+}
+
+// A lost broker session shows at the error level too, whichever of its two
+// lines reports it; the incident's later reminders keep to the level.
+func TestSessionLossSurvivesErrorFloor(t *testing.T) {
+	var buf bytes.Buffer
+	l := slog.New(NewTextHandler(&buf, slog.LevelError))
+	l.Info("Lost the IB Gateway session: EOF; reconnecting")
+	l.Warn("Gateway unavailable: IBKR API session lost: EOF (observations=1, duration=0s)")
+	l.Warn("Gateway unavailable: no process running (observations=9, duration=15m0s)")
+	if out := buf.String(); strings.Count(out, "\n") != 2 || strings.Contains(out, "no process running") {
+		t.Fatalf("want the two loss lines alone, got:\n%s", out)
 	}
 }

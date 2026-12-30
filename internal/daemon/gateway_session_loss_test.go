@@ -318,6 +318,9 @@ func TestLostSessionOpensOneIncidentOnDuty(t *testing.T) {
 	if len(warns) != 2 || !strings.Contains(warns[0], "Gateway unavailable: IBKR API session lost: EOF") || !strings.Contains(warns[1], "Gateway connection recovered") {
 		t.Fatalf("want one incident warning and one recovery warning, got %d:\n%s", len(warns), strings.Join(warns, "\n"))
 	}
+	if strings.Contains(logged, "Lost the IB Gateway session") {
+		t.Fatalf("the incident warning already names the loss; it is said twice:\n%s", logged)
+	}
 	if errs := logLinesAt(logged, "ERROR"); len(errs) != 0 {
 		t.Fatalf("session loss logged errors:\n%s", strings.Join(errs, "\n"))
 	}
@@ -346,7 +349,7 @@ func TestLostSessionOffDutyLogsInfoOnly(t *testing.T) {
 	infos := logLinesAt(logged, "INFO")
 	opened, recovered := 0, 0
 	for _, line := range infos {
-		if strings.Contains(line, "Gateway unavailable: IBKR API session lost") {
+		if strings.Contains(line, "Lost the IB Gateway session: EOF; reconnecting") {
 			opened++
 		}
 		if strings.Contains(line, "Gateway connection recovered") {
@@ -355,6 +358,37 @@ func TestLostSessionOffDutyLogsInfoOnly(t *testing.T) {
 	}
 	if opened != 1 || recovered != 1 {
 		t.Fatalf("want one INFO incident and one INFO recovery, got %d and %d:\n%s", opened, recovered, logged)
+	}
+}
+
+// The log always shows "Connected to IB Gateway", so at the default level it
+// must also show the loss before it, off duty included: one line for the loss,
+// none for the reconnect attempts that fail while the Gateway is away, and a
+// new line for the next loss.
+func TestLostSessionOffDutyIsShownOnceAtTheDefaultLevel(t *testing.T) {
+	f := startFakeTWS(t)
+	s, _ := sessionLossServer(t, f, "2026-10-07T21:45:00.172Z")
+	out := &lockedBuffer{}
+	s.logger = NewLogger(out, "warn")
+	for loss := 1; loss <= 2; loss++ {
+		old := s.gatewayConnectorForTest()
+		f.rejecting.Store(true)
+		f.drop()
+		waitSessionLost(t, old)
+		for range 3 {
+			s.reconnectFlow(t.Context())
+		}
+		f.rejecting.Store(false)
+		reconnectForTest(t, s)
+
+		logged := settledLog(out, 0)
+		lost, connected := strings.Count(logged, "Lost the IB Gateway session: EOF; reconnecting"), strings.Count(logged, "Connected to IB Gateway")
+		if lost != loss || connected != loss {
+			t.Fatalf("after loss %d: %d loss lines and %d connected lines:\n%s", loss, lost, connected, logged)
+		}
+		if warns := logLinesAt(logged, "WARN"); len(warns) != 0 {
+			t.Fatalf("off-duty loss warned:\n%s", strings.Join(warns, "\n"))
+		}
 	}
 }
 

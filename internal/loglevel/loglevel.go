@@ -41,6 +41,10 @@ var lifecyclePrefixes = []string{
 	"Connected to IB Gateway", // daemon: broker session established
 	"canary app serving",      // app host: process start
 	"Shutting down server.",   // app host (HyperServe): clean stop
+	// daemon: broker session lost, once per loss. The second form is the
+	// incident warning that names the loss inside the logging schedule.
+	"Lost the IB Gateway session",
+	"Gateway unavailable: IBKR API session lost",
 	// daemon: the reconcile clock's FX evidence changed state, once per change.
 	// Not a process event, but nothing else says why that clock stopped.
 	"reconciliation fx quote",
