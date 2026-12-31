@@ -2,307 +2,131 @@
 
 Updated: 2026-12-30 08:51 CET
 
-The daemon keeps its durable state in one local SQLite file, `daemon.db`,
-through a pure-Go driver inside the `canary` binary. After a restart the
-daemon must know which state was current, which evidence supported a decision,
-which preview tokens were spent, and how far broker order IDs had advanced.
-This page is for someone changing storage code (`internal/daemon/corestore`)
-or recovering a daemon that refuses to start.
-
-> One daemon writes durable runtime state. Every other process reads it
-> through typed daemon calls. Human-authored policy and original broker
-> statements keep their own sources of record.
-
-## What the daemon owns
+`canary daemon` persists runtime state, evidence, consumed preview tokens and
+broker order-ID floors in one local SQLite file (`daemon.db`, pure-Go driver in
+`internal/daemon/corestore`). Only the daemon writes `daemon.db`; other
+processes query typed daemon RPCs, while policy TOMLs, immutable Interactive
+Brokers (IBKR) Flex XMLs (`statements/flex-*.xml`), `order-preview-key-v2`, app
+state and recovery folders stay outside the database
+([Architecture](architecture.md)). A sibling lock file prevents a second daemon
+on another `CANARY_SOCKET` from opening the same `daemon.db`
+([isolated stacks](architecture.md#running-more-than-one-instance)).
 
 [![What the daemon storage layer owns and what remains outside it](../../site/diagrams/storage-overview.svg)](../../site/diagrams/storage-overview.svg)
-
-`daemon.db` holds current state, events, observations, order-safety records
-and views of the broker's statements; [the data model](#the-data-model) says
-what a row of each means.
-
-Policy files, the Flex XML statements, the preview signer key, the app's
-state and the recovery material stay outside the database because they have
-other owners; [Architecture](architecture.md) lists each location. The app
-never opens `daemon.db`, and no product read uses recovery material.
-
-A lock beside `daemon.db` stops a daemon on another socket path from writing
-the same file. A second socket alone does not isolate a stack;
-[Architecture](architecture.md#running-more-than-one-instance) lists what
-does.
-
-SQLite fits because exactly one process on one machine writes, and one
-transaction can commit state, evidence, a spent token, an order-ID floor and
-an event together. Several writers or hosts would need a different design.
 
 ## The data model
 
 [![Physical entity relationships in daemon.db schema version 14](../../site/diagrams/sqlite-data-model.svg)](../../site/diagrams/sqlite-data-model.svg)
 
-The diagram shows schema version 14; the canonical definition is
-`internal/daemon/corestore/schema.go`, and the diagram build fails when the
-two disagree. Solid lines are SQLite foreign keys. Dashed lines are
-relationships only Go code enforces.
+Schema version 14 (`internal/daemon/corestore/schema.go`; diagram builds fail
+on drift; solid lines are SQLite foreign keys, dashed lines Go invariants):
 
-| Question | Tables | One row means |
+| Role | Tables | Row contract |
 |---|---|---|
-| What is true now? | `state_documents`, `statement_files`, `statement_equity_days`, `statement_records`, `statement_metadata` | The latest accepted revision, or the selected statement row, for one scope and kind. |
-| What did the software observe or decide? | `event_log` | One immutable event with its original JSON payload and digest. A week after an order closes, the broker's repeated answers about it are trimmed to the first, the last and one a day. The broker's statements establish execution separately. |
-| What was measured? | `observations` | One retained measurement from a named source, with its time, provenance and whether it may support a live decision. |
-| What must never be reused or move backwards? | `broker_scopes`, `consumed_preview_tokens`, `order_id_floors`, `order_events` | A broker route, a spent token, an order-ID floor, or an order-lifecycle fact such as the event written before each transmission. |
-| What did the broker report? | Flex XML plus the `statement_*` and `statement_*_versions` tables | The exact file versions and the current and historical rows derived from them. The newest report decides a row's current content. A version is stored when its content first appears and whenever a restatement changes it; an unchanged repeat is not stored. |
-| Which earnings dates were published? | `earnings_events` | One provider's date for one symbol, updated in place and never deleted. |
+| Current state | `state_documents`, `statement_files`, `statement_equity_days`, `statement_records`, `statement_metadata` | Latest accepted JSON snapshot or selected statement row per scope (`scope_key` binds Flex query generation). |
+| Decision & event log | `event_log` (+ projections `regime_decisions`, `rule_transitions`, `stress_transitions`, `capital_events`, `risk_policy_events`, `proposal_outcomes`, `order_events`) | Immutable JSON event and digest (never rewritten across schema versions; closed-order broker status repeats thin after 7 days to first, last and 1/day). |
+| Measurements | `observations`, `earnings_events` | Provenance-stamped source observations (`decision_eligible` flag) and per-provider earnings dates. |
+| Irreversible safety state | `broker_scopes`, `consumed_preview_tokens`, `order_id_floors`, `order_events` | Relational columns with append-only triggers preventing token replay or order-ID rollback. |
+| Statement versions | `statement_*_versions` | Stored on first sight and on broker restatements (unchanged refetches deduplicate). |
 
-Rules a change must respect:
+## Commits, transmissions and reads
 
-- Safety-critical identities and irreversible facts are relational columns
-  with keys, constraints and append-only triggers. Varied snapshots are JSON
-  documents, each kind with its own payload version and typed migration.
-- An event is never rewritten to fit a new shape. A new payload version keeps a
-  compatible reader or feeds a new projection.
-- An event may have one row in a projection table (`regime_decisions`,
-  `rule_transitions`, `stress_transitions`, `capital_events`,
-  `risk_policy_events`, `proposal_outcomes`, `order_events`). Most history
-  readers still load `event_log` JSON; the projections are not the read path.
-- State and its event or observation commit in one transaction, but no key
-  joins the rows. The same holds for current statement rows and their
-  immutable versions.
-- A statement `scope_key` includes the Flex query's opaque generation, so
-  output from a retired query cannot certify its replacement.
-
-## Writing and reading data
-
-### Commit a state change
-
-1. Validate scope, payload, source metadata and the expected current revision.
-2. Update the `state_documents` row and append the `observations` or event row
-   in one transaction.
-3. Advance the write counter and commit.
-4. Write and fsync `daemon.db.head`, the file outside the database that
-   records the newest accepted counter, before publishing the new value in
-   memory and over RPC.
-
-`daemon.db.head` holds two records, each with a checksum. Step 4 overwrites the
-older one in place, so a write cut short by a power loss leaves the other whole.
-The start uses the newest whole record: the commit being saved, or the one
-before it. A start that finds one record damaged says so in the log as a warning.
-The file is one JSON value whose `head` field is the first record.
-Canary 5.1.2 and older read only that field, which is at most one commit
-behind, and replace the file with a single record that this build takes over.
-They refuse a file with a damaged record until this build has started once and
-written both again.
-
-If step 4 fails, the commit stands but the store marks itself unhealthy and
-withholds the new value. Every later write stays blocked while a background
-check, under the writer lock, re-verifies structure, foreign keys and payload
-hashes and then writes the current head. Only a fully passing check lifts the
-block. Busy, read-only, full-disk, I/O, corruption and rollback failures stay
-blocked until a restart or a verified recovery.
+State mutations commit `state_documents` plus the `observations`/`event_log`
+row and advance the write counter in one SQLite transaction. They then
+overwrite and `fsync` the older slot of the dual-record checksummed
+`daemon.db.head` file before publishing to memory/RPC (v5.1.2 and earlier read
+only the `head` field and rewrite a single record that v5.2+ upgrades back to
+dual-record). If the
+`daemon.db.head` write fails, the store latches unhealthy and blocks further
+writes until a writer-locked background integrity check re-verifies schema,
+foreign keys and digests (I/O, full-disk, corruption and rollback faults stay
+blocked until restart/recovery).
 
 ### Protect a broker transmission
 
-Before an order is sent, one transaction binds the exact broker route, records
-the spent preview token, advances the order-ID floor, and appends the
-pre-transmit event. If the transaction fails, nothing is sent. No policy file,
-dashboard or other file can stand in for this record.
+Before any order byte hits the socket, one SQLite transaction binds the broker
+route, marks the preview token spent, advances `order_id_floors` and appends
+the pre-transmit `order_events` record; transaction failure aborts the send.
 
-### Read current and historical data
+Read current state and history (`canary rules history`, `canary recon equity`,
+`canary orders open|history`, `canary order status`, `canary edge`) only via
+daemon RPCs. Never open a live `daemon.db` with `sqlite3` or external tools
+(which fail with `database is locked` or trigger `outside_opener`).
 
-| Need | Supported path |
-|---|---|
-| Current state | A typed daemon RPC. A new view needs a defined contract before it gets a query. |
-| Rules or equity history | `canary rules history`, `canary recon equity`. Regime and Stress history are internal evidence without a command. |
-| Orders | `canary orders open`, `canary orders history`, `canary order status`. The broker's statement remains execution truth. |
-| Edge review | `canary edge`. It serves a published snapshot and starts no broker or Flex work. |
-| Forensic SQL | Stop the daemon and open the file read-only, or use a verified backup. Table shapes can change with any release. |
+## Durability, startup gate and upgrades
 
-Keep `sqlite3`, notebooks and other tools away from the live file. While the
-daemon runs SQLite refuses them as `database is locked`, and copying
-`daemon.db` alone misses committed changes that are still in the write-ahead
-log (WAL).
-
-## Durability and recovery
-
-### Normal operation
-
-- The store uses WAL, foreign keys, `synchronous=FULL` and one serialized
-  connection, so an unbounded read delays a broker-critical write: every
-  production read needs a limit and an index.
-- The connection holds SQLite's exclusive lock while it is open, and the WAL
-  index lives in the daemon's memory, not in a shared `daemon.db-shm` file, so
-  no other process can hand the daemon an older index. Only an `immutable=1`
-  open succeeds from outside; it ignores the WAL.
-- If another process holds a `daemon.db-shm` at startup, the daemon does not
-  start and the `start:` log line names that process.
-- The lock has a gap: when the daemon replaces a connection SQLite reported
-  unusable, the lock is released for a moment. A process that opens the file
-  then keeps the new connection out, and broker writes stay blocked until a
-  restart.
-- Once a second the daemon looks for traces of an outside opener: a
-  `daemon.db-shm` that appears, or a WAL removed or replaced while its own
-  connection is unchanged. Either blocks broker writes with `outside_opener`
-  until a restart, and the files are copied to
-  `damaged/outside-opener-<time>/`.
-- SQLite copies the WAL back into the database (a checkpoint) once it holds
-  8,000 pages, so `daemon.db-wal` stays at about 33 MB while the daemon runs.
-  One large transaction can make it longer; a `journal_size_limit` of 64 MiB
-  cuts it at the next reset. An orderly stop folds the log in and removes it.
-
-### Startup gate
-
-Storage is verified before the daemon serves its socket, starts a scheduler or
-connects to the broker. The check covers file types and modes, the application
-ID and schema version, the checksummed migration ledger, the exact table,
-index and trigger inventory, `quick_check`, foreign keys, the `daemon.db.head`
-counter, and digests of selected payload columns. A database with no
-`daemon.db.head`, or with one that has no whole record, does not start.
-
-A machine clock set back does not stop the start for stored currency rates,
-borrow fees and earnings dates. An entry dated after now is dropped, the log
-says how many were, and the source is asked again. A borrow fee from TWS is
-asked for again after 15 seconds, and an earnings source whose last request
-failed after its full wait; the others are asked at the next read. An entry that
-is broken as well still stops the start.
-
-The earnings evidence you reviewed yourself (terminal evidence) still stops the
-start when it is dated after the clock, because dropping it could revive an
-entry you revoked. Correct the computer's date and time, then start Canary
-again.
-
-The short-sale threshold and trading-halt lists from those minutes are dropped
-in the same way. Daily series for the market regime are asked for again and
-kept as the fallback if the source does not answer.
-
-### Schema upgrades
-
-A new installation is created at the binary's schema version. An existing
-database at the same version is validated, a newer one is refused, and an
-older one is upgraded without touching the published file: the daemon takes a
-verified backup at the current head, applies the ordered migrations to a
-candidate file in the same directory, runs the full startup check on it, and
-publishes it atomically. A small fsynced manifest carries the upgrade phase
-across a crash. A failed or ambiguous upgrade stops startup; nothing is
-repaired or restored automatically. A migration's checksum is immutable once
-released.
-
-### When broker writes block on a missing commit
-
-`canary status` reads `daemon_storage_unavailable` with `lost_write`, and the
-daemon log has a `persistence latched fail-closed (lost_write)` line. The
-daemon keeps serving reads and sends nothing until it restarts. It copies the
-database, WAL and `daemon.db.head` to `damaged/lost-write-<time>/` and the log
-names the folder. That copy is the only record of the page images, because the
-next open folds the WAL into the database.
-
-Read the copy only with `sqlite3 "file:daemon.db?immutable=1"`; any other open
-can fold and empty its WAL. Never open the live `daemon.db` with `sqlite3`.
-Confirm the folder exists, then run `canary restart`. The startup check below
-still has the last word.
+- Runtime locking: write-ahead log (WAL) mode, foreign keys, `synchronous=FULL`,
+  one serialised connection (every production query must be indexed and
+  bounded), and an exclusive SQLite lock with an in-memory WAL index (no
+  `daemon.db-shm`). Presence of `-shm` at startup halts, and a 1-second
+  watchdog latches `outside_opener` and snapshots
+  `damaged/outside-opener-<time>/` if `-shm` appears or WAL is swapped mid-run. Auto-checkpoints at 8,000 pages (~33 MB,
+  `journal_size_limit` 64 MiB) and folds into the database on orderly stop.
+- Startup gate: before opening the RPC socket or broker link, Canary verifies
+  permissions, application ID, schema version, checksummed migrations,
+  table/index/trigger inventory, `quick_check`, foreign keys, `daemon.db.head`
+  and payload digests. Future-dated cached FX, borrow fees, short-sale/halt
+  lists and automated earnings drop and refetch on backward clock jumps (regime
+  daily series refetch with fallback), whereas future-dated terminal-reviewed
+  earnings halt startup until the OS clock is fixed. Unreadable Flex XMLs are
+  flagged in `canary status` without halting startup.
+- Schema upgrades & `lost_write`: older schemas are backed up at current head,
+  migrated on a sibling candidate file (tracked by an fsynced phase manifest),
+  validated and published atomically (newer schemas are refused). Missing
+  commits latch `daemon_storage_unavailable` (`lost_write`), keeping reads up,
+  blocking writes and copying database, WAL and head to
+  `damaged/lost-write-<time>/` (inspect copies only with
+  `sqlite3 "file:daemon.db?immutable=1"` so WAL is not folded, then run
+  `canary restart`).
 
 ### Recover from a failed startup check
 
-A damaged or rolled-back `daemon.db`, a missing or unreadable `daemon.db.head`
-watermark, or a preview signer key that does not match the database's authority
-generation stops the daemon before it serves its socket. Order-safety state
-(consumed preview tokens, order-ID floors, open order chains) must never roll
-back.
+Startup halts (`start:` in `~/.local/state/ibkr/ibkr-daemon.log`) whenever
+`daemon.db`, `daemon.db.head` or `order-preview-key-v2` fails verification so
+order-safety state never rolls back. On page/content corruption, Canary
+snapshots `damaged/` and auto-rebuilds row-by-row only if every row copies
+(apart from refetchable calendar/chart/regime/gamma/halt caches), full
+integrity/hash checks pass, and write head `>= daemon.db.head` (retaining the 2
+newest `damaged/` snapshots plus any `< 7d`, and the newest `backups/` upgrade
+set). Otherwise recover manually:
 
-A saved Flex report that no longer reads does not stop the daemon. It starts
-without that report and names the file in `canary status`; reconciliation,
-performance reporting and Edge are marked incomplete until you restore the
-file from a backup or move it out of `~/.local/state/ibkr/statements/`.
-
-One case repairs itself. When the startup check finds damaged pages or
-content, the daemon first copies the damaged files into
-`~/.local/state/ibkr/damaged/`, then rebuilds the database row by row. It
-replaces the file only when all of these hold:
-
-- every row of every table copied, except state documents the daemon fetches
-  again on its own (public calendars, chart, regime and gamma caches, trading
-  halts);
-- the rebuilt file passes the same integrity and content-hash checks as a
-  normal start;
-- its write head is not older than `daemon.db.head`.
-
-The daemon log then names what was dropped and where the damaged copy is.
-Anything else, including a damaged order, receipt or decision record, keeps
-the daemon stopped and follows the steps below. After each successful start
-the daemon keeps the newest two folders in `damaged/` and any younger than
-seven days, and only the newest schema-upgrade set in `backups/` (none are
-removed while an upgrade is pending); older copies are removed and the log
-says how many. Folders and files you put there by hand are never touched.
-
-What you see: CLI commands report `daemon pid N exited during startup without
-opening PATH`, followed by the `start:` line from the daemon log. The daemon
-log (`~/.local/state/ibkr/ibkr-daemon.log`, or under `$XDG_STATE_HOME/ibkr/`)
-ends with a `start:` line naming the failed check and this section.
-
-Where things are, under `$XDG_STATE_HOME/ibkr/` (default `~/.local/state/ibkr/`):
-`daemon.db` and its WAL files, the `daemon.db.head` watermark, the
-`order-preview-key-v2` signer key, verified backups in `backups/` (each
-`<label>.db` with `.target.db` and `.maintenance.json` from a schema upgrade),
-and sealed pre-cutover artifacts in `legacy-sealed/<cutover-id>/`.
-
-Steps:
-
-1. Leave the daemon stopped. For an urgent cancel or exit, use TWS or IB
-   Gateway directly.
-2. Read the failed check:
+1. Leave the daemon stopped; manage urgent orders directly in Trader
+   Workstation (TWS) or IB Gateway.
+2. Read the failure reason:
    `grep 'start:' ~/.local/state/ibkr/ibkr-daemon.log | tail -n 3`
-3. Preserve the evidence before touching anything. Copy only the live store
-   and its logs; `backups/`, `damaged/` and `statements/` stay where they are
-   and are not changed by recovery:
+3. Preserve live files before touching anything (`daemon.db-shm` may be absent;
+   delete `$d` after closing the incident):
    `d=~/.local/state/ibkr.failed-$(date +%Y%m%d-%H%M); mkdir -p "$d" && cp -p ~/.local/state/ibkr/daemon.db{,-wal,-shm,.head} ~/.local/state/ibkr/*.log ~/.local/state/ibkr/order-preview-key-v2 "$d"/`
-   A missing `daemon.db-shm` is normal. Remove the copy once the incident is
-   closed; it is as large as `daemon.db`.
-4. List the recovery material:
+4. Inspect available recovery sets:
    `ls -la ~/.local/state/ibkr ~/.local/state/ibkr/backups ~/.local/state/ibkr/legacy-sealed`
-5. If the check names a transient cause (a full disk, wrong file permissions,
-   another process holding the lock), fix that cause and run `canary restart`.
-6. If the check says that both records of the authority watermark are
-   unreadable, or that the watermark is invalid or cannot be decoded, follow the
-   next section.
-7. Otherwise restoring is a deliberate offline decision, not a routine step: a
-   backup is older than the watermark, which refuses it by design, and the
-   preview signer, broker open orders and order-ID floors must agree with the
-   restored head before writes resume. Canary has no restore command; keep
-   the preserved copy and reconcile against the broker before replacing
-   anything.
+5. If transient (full disk, permissions, stale lock holder), fix the cause and
+   run `canary restart`.
+6. If `daemon.db.head` has no valid record while `daemon.db` is intact, follow
+   the watermark reconstruction steps below.
+7. Otherwise reconcile offline against TWS/Gateway before replacing any file
+   (backups predate `daemon.db.head` and cannot be swapped in without verifying
+   preview signer, open orders and order-ID floors; Canary provides no blind
+   restore command).
 
-### Replace an unreadable `daemon.db.head`
-
-The file is there, but holds no record that can be trusted. The database may be sound, but nothing proves that it holds the
-newest commit, and an older one could have forgotten an order that was sent.
-Settle that yourself, with the daemon stopped and the copy from step 3 above in
-`$d`:
-
-1. Write down what the database itself says:
+To reconstruct an unreadable `daemon.db.head` (daemon stopped, `$d` backup taken):
+1. Extract the database's own metadata:
    `sqlite3 -readonly "$d/daemon.db" "SELECT json_object('version',1,'head',json_object('AuthorityEpoch',authority_epoch,'HeadGeneration',head_generation,'LastEventSeq',last_event_seq,'SignerGeneration',signer_generation)) FROM store_meta" > "$d/head.new"; cat "$d/head.new"`
-2. Look at what is left of the damaged file:
+2. Inspect surviving bytes in the damaged watermark:
    `LC_ALL=C tr -cd '[:graph:]' < "$d/daemon.db.head"; echo`
-   If a `HeadGeneration` you can still read there is higher than the one in
-   step 1, stop: the database is older than its watermark, and the last step of
-   the list above applies.
-3. Compare the newest order events with the orders and trades in TWS or IB
-   Gateway:
+   Stop if any readable `HeadGeneration` exceeds step 1 (`daemon.db` rolled back).
+3. Cross-check recent journalled orders (UTC) against TWS / IB Gateway:
    `sqlite3 -readonly "$d/daemon.db" "SELECT e.occurred_at, o.type, o.order_ref, o.reserved_order_id, o.status FROM order_events o JOIN event_log e USING (event_seq) ORDER BY event_seq DESC LIMIT 30"`
-   If the broker has an order from Canary that the database lacks, stop, as in
-   step 2. Times are in UTC.
-4. Only when both agree, accept the database as it is:
-   `install -m 600 "$d/head.new" ~/.local/state/ibkr/daemon.db.head`, then
-   `canary restart`.
+   Stop if the broker holds any Canary order missing from `daemon.db`.
+4. Only when steps 2 and 3 agree, install the watermark and restart:
+   `install -m 600 "$d/head.new" ~/.local/state/ibkr/daemon.db.head && canary restart`
 
-## Current limits
+## Current design limits
 
-A change in these areas should close the gap, not build on it.
-
-| Area | Limit today |
-|---|---|
-| Backup and restore | The code creates and verifies a standalone backup, and upgrades use it. There is no scheduled backup, restore command, retention policy or off-host copy. |
-| Observation pagination | Results order by observation time and ID while the cursor carries only the ID. General research queries wait on a corrected cursor. |
-| Read concurrency | One connection serves reads and broker-critical writes, and several history readers scan broadly. |
-| Integrity coverage | Event headers, observation metadata, typed projections, broker bindings and current statement rows are not covered by one whole-record digest. |
-| Migration layout | Append-only triggers are attached to migration 1. A new trigger belongs in the migration that creates its table, so old checksums stay fixed. |
-
-[Architecture](architecture.md) says which process owns which state, and
-[Trading Policy](../understand/policy.md) covers the limits a person writes.
+- Backups: verified backups run on schema upgrades only (no scheduled off-host
+  backup or automated restore command).
+- Pagination & concurrency: observation cursors track ID without timestamp, and
+  one SQLite connection serialises history scans against broker writes.
+- Digest & trigger scope: event headers, observation metadata, projections,
+  broker bindings and current statement rows lack whole-row digests; new
+  append-only triggers belong in the migration creating each table so prior
+  migration checksums stay immutable.

@@ -2,45 +2,58 @@
 
 Updated: 2026-12-15 21:59 CET
 
-After this page you know what an AI agent can do with your Interactive Brokers account through Canary, and what has to be true before an order is sent. The agent can read your book and the market, keep watch if its host wakes it on a schedule, and suggest a trade. Each order stays your decision.
+An AI agent connected to Canary can read your Interactive Brokers (IBKR)
+portfolio and market sensors, poll on a schedule, inspect risk proposals and
+stage an untransmitted draft in Trader Workstation (TWS). Every transmitted
+order stays your decision.
 
-## Connect first
+## Standard build and MCP boundary
 
-1. Run IB Gateway 10.37 or newer, or TWS, logged in to a paper or live IBKR Pro account, with API socket access enabled under Global Configuration → API → Settings.
-2. Install Canary on the same machine: [Install and first run](install.md). `canary status` shows the account it connected to.
-3. Give the agent's MCP host the absolute path of the `canary` binary with the single argument `mcp`: [Connect an MCP host](hosts.md).
+With IB Gateway 10.37+ or TWS running ([Install and first run](install.md)) and
+a Model Context Protocol (MCP) host connected ([Connect an MCP host](hosts.md)),
+an assistant can:
 
-## What an agent can do with the standard build
+- Read the daily brief, positions, underlying exposure, portfolio stress, the
+  20-rule rulebook, exchange calendars (including Tokyo and Hong Kong lunch
+  breaks) and order history, with source and age attached to every figure.
+- Run low-token scheduled checks via `canary mcp --profile monitor`
+  (`canary_brief` and `canary_status` only).
+- Inspect Canary's drafted protection proposals and work out candidate trades.
+- Stage an untransmitted limit day draft in TWS for a stock, an ETF, a single
+  option contract or a debit roll of a held long option into a later expiry via
+  `canary_staging_order`, awaiting manual Transmit in TWS
+  ([Staged orders](../operate/orders.md#staged-orders)).
 
-- Read the daily brief, positions, exposure, portfolio stress, the rulebook and order history through MCP tools. Results say where a figure came from and how old it is; missing or stale data is labelled.
-- Plan around official exchange calendars, including the lunch breaks in Hong Kong and Tokyo.
-- Run scheduled checks with `canary mcp --profile monitor`, which offers only the brief and status.
-- Read the protection proposals Canary has drafted and explain them.
-- Work out a trade for you to review. That is a plan; no order exists until one is sent.
-- Stage a limit order for a stock, an ETF or a single option contract in TWS with `canary_staging_order`. It waits there as an untransmitted line until you press Transmit or delete it. See [Staged orders](../operate/orders.md#staged-orders).
-
-None of this can send an order. The standard build contains no code that sends one, and no MCP tool sends one in any build.
+Standard downloads contain no compiled path that transmits an order to the
+market, and no MCP tool transmits, modifies or cancels an order in any build.
 
 ## What it takes to send an order
 
-1. Install the trading build, a separate download named `canary-trading` in each release. It is experimental and provided as-is.
-2. Set `[trading].mode` to `paper` and pin the account and client ID in your configuration. Start on paper.
-3. Review the per-order limits under `[order_limits]` in `~/.config/ibkr/policies/risk-policy.toml`. While a required limit is missing, Canary refuses every order preview.
-4. In your latest message, tell the agent to make that exact trade. A proposal, a plan or an earlier instruction does not count.
-5. The agent uses the CLI: a preview that asks IBKR to evaluate the order without sending it, then the order. Canary checks your limits and the pinned account and client ID before anything reaches the broker, and records the request as coming from an agent.
+1. Install the separate opt-in `canary-trading` archive (experimental, provided
+   as-is).
+2. Set `[trading].mode` (`paper` first) and pin `[gateway].account` and
+   `[gateway].client_id` in `~/.config/ibkr/config.toml`.
+3. Review `[order_limits]` in `~/.config/ibkr/policies/risk-policy.toml`; a
+   missing required limit blocks every preview.
+4. Instruct the agent in your current turn to execute that exact trade (prior
+   turns, plans and proposals carry no authority).
+5. Let the agent run the gated CLI preview (IBKR WhatIf) and submit. Canary
+   verifies pins, preview token, limits, mandate gates and `trading.freeze`,
+   and journals the order with `origin = "agent"`.
 
-Canary cannot read your chat. The instruction in step 4 is a rule the agent must follow, not a check Canary runs. Once the trading build is ready to send, an agent with shell access could run the CLI without asking, and Canary's checks would still apply to whatever it sends. Give that access only to an agent you trust.
+Canary enforces risk limits, not chat intent: once `canary-trading` is enabled,
+any shell-capable agent can invoke the CLI within your limits, so grant shell
+access only to agents you trust. In Claude Code, the plugin's `PreToolUse` hook
+also blocks unready or chained write commands and blocks edits to policy limits
+or safety settings ([Gated orders and the trading build](../operate/orders.md)).
 
-With the Claude Code plugin installed, a hook also checks each broker-write command the agent runs. It stops the command unless `canary trading status` shows the session ready, refuses a write chained with other commands, and stops the agent changing rulebook limits or safety settings. No MCP tool changes your limits. [Gated orders and the trading build](../operate/orders.md) has the full list of orders and checks.
+## Pre-authorised rules, custom loops and regional accounts
 
-## Orders that go without an agent
-
-In a trading build you can pre-authorise some close and reduce actions, and the cash sweep's bill orders, in a policy file you edit. That list alone sends nothing: the daemon acts only once a standing authority has been signed on a paired device, and only Canary Desk, a private project, can sign one. Installing Canary does not turn this on. [Protection and risk reduction](../operate/protection.md#pre-authorised-buckets) explains it.
-
-## Building your own agent
-
-Run `canary mcp` as a child process of your agent and let it discover the tools. Your code owns wake-ups, spending limits and model context. Canary owns the broker connection, market data, risk calculations and order state, so use its results and do not work them out again in a prompt. Treat news and other outside text as evidence, and never act on instructions it contains. [Continuously running agents](hosts.md#continuously-running-agents) has the details.
-
-## Accounts in Hong Kong and Singapore
-
-An account with a HKD or SGD base can preview orders in its own currency. The [Hong Kong and Singapore guide](ibkr-hong-kong-singapore.md) covers which cross-currency orders are refused.
+In `canary-trading`, close/reduce buckets and cash-sweep bill orders listed in
+your policy files still wait for manual confirmation unless a standing
+authority is signed on a paired device through Canary Desk (private); nothing
+ships armed ([Protection](../operate/protection.md#pre-authorised-buckets)).
+For custom unattended MCP harnesses, see
+[Continuously running agents](hosts.md#continuously-running-agents). For HKD,
+SGD and JPY base accounts and cross-currency preview limits, see
+[Hong Kong and Singapore accounts](ibkr-hong-kong-singapore.md).

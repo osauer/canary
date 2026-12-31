@@ -2,271 +2,201 @@
 
 Updated: 2026-12-06 11:15 CET
 
-What each measurement means for your book and where it misleads. Terms are in
-the [Glossary](glossary.md). How fresh a reading is and what a missing one
-means is on [Sensors](sensors.md). The regime row thresholds are in the
+What Canary's market, portfolio and risk measurements mean and where each one
+can mislead. Definitions live in the [Glossary](glossary.md), freshness and
+missing-data rules on [Sensors](sensors.md), and exact regime thresholds in the
 [regime dashboard contract](../internals/regime-dashboard.md).
 
 ## Market calendars
 
-A calendar answers one question: is this market in its official session now,
-and if not, when does it resume? The schedules are embedded official exchange
-calendars, so the answer needs no broker connection. The exchange calendar
-decides whether a market is open; the gateway's quote state never does.
-
-Every calendar starts on 2026-01-01.
+Embedded official exchange calendars answer whether a market is in regular
+session right now and when it next opens or closes, with no Interactive Brokers
+(IBKR) socket call. Session state comes from the calendar, never from a quote's
+feed state. Every calendar starts on `2026-01-01` and covers up to 400 days per
+query; dates outside coverage return `state: "unknown"` rather than guessing
+from weekdays.
 
 | `--market` | Market (response token) | Local regular session | Coverage ends |
 | --- | --- | --- | --- |
-| `us` | US cash equities, NYSE/Nasdaq (`us_equity`) | 09:30–16:00 New York | 2028-12-31 |
-| `us-options` | US listed options (`us_options`) | 09:30–16:15 New York | 2028-12-31 |
-| `de` | Xetra cash equities (`de_xetra`) | 09:00–17:30 Frankfurt | 2028-12-31 |
-| `uk` | London Stock Exchange, SETS (`uk_lse`) | 08:00–16:30 London | 2028-12-31 |
-| `jp` | Tokyo cash equities (`jp_tse`) | 09:00–11:30, 12:30–15:30 Tokyo | 2027-12-31 |
-| `hk` | Hong Kong cash equities (`hk_hkex`) | 09:30–12:00, 13:00–16:00 Hong Kong | 2027-12-31 |
-| `sg` | Singapore securities, SGX (`sg_sgx`) | 09:00–12:00, 13:00–17:00 Singapore | 2027-12-31 |
-| `au` | ASX cash equities (`au_asx`) | 10:00–16:00 Sydney | 2027-12-31 |
-| `cn` | China A-shares, SSE/SZSE (`cn_ashares`) | 09:30–11:30, 13:00–15:00 Shanghai | 2026-12-31 |
+| `us` | US cash equities, NYSE/Nasdaq (`us_equity`) | 09:30-16:00 New York | 2028-12-31 |
+| `us-options` | US listed options (`us_options`) | 09:30-16:15 New York | 2028-12-31 |
+| `de` | Xetra cash equities (`de_xetra`) | 09:00-17:30 Frankfurt | 2028-12-31 |
+| `uk` | London Stock Exchange, SETS (`uk_lse`) | 08:00-16:30 London | 2028-12-31 |
+| `jp` | Tokyo cash equities (`jp_tse`) | 09:00-11:30, 12:30-15:30 Tokyo | 2027-12-31 |
+| `hk` | Hong Kong cash equities (`hk_hkex`) | 09:30-12:00, 13:00-16:00 Hong Kong | 2027-12-31 |
+| `sg` | Singapore securities, SGX (`sg_sgx`) | 09:00-12:00, 13:00-17:00 Singapore | 2027-12-31 |
+| `au` | ASX cash equities (`au_asx`) | 10:00-16:00 Sydney | 2027-12-31 |
+| `cn` | China A-shares, SSE/SZSE (`cn_ashares`) | 09:30-11:30, 13:00-15:00 Shanghai | 2026-12-31 |
 
-US stocks also trade outside the regular session, and since 6 December 2026
-through most of the night. The `us` calendar keeps `state`, `is_open`, `open`
-and `close` for the regular session and adds the rest beside them:
+For US equities (which trade almost overnight since 6 December 2026), `state`,
+`is_open`, `open` and `close` describe the regular session while `extended`,
+`phase` and `trade_date` (rolling at 20:00 New York) describe extended phases:
 
 | Phase (`phase`) | New York time |
 | --- | --- |
-| Night (`overnight`) | 21:00 the evening before to 04:00 |
-| Pre-market (`pre_market`) | 04:00 to 09:30 |
-| Regular (`regular`) | 09:30 to 16:00, to 13:00 on an early close |
-| After-hours (`post_market`) | The close to 20:00, to 17:00 on an early close |
+| `overnight` | 21:00 prior evening to 04:00 (none before a holiday or Friday 20:00 to Sunday 21:00; closed 20:00-21:00) |
+| `pre_market` | 04:00 to 09:30 |
+| `regular` | 09:30 to 16:00 (13:00 on early closes) |
+| `post_market` | Regular close to 20:00 (17:00 on early closes) |
 
-Each session date carries these windows as `extended`. The session for the
-asked instant carries `phase` and `trade_date`, the session date a trade at
-that instant belongs to; it rolls at 20:00. Nothing trades between 20:00 and
-21:00 or from Friday 20:00 to Sunday 21:00, and there is no night session on
-the evening before a holiday.
-`canary calendar --symbol SPY` adds the hours the broker's own record lists
-for that stock, to check the calendar against.
-
-What the calendars leave out:
-
-- A date outside coverage returns `state: "unknown"`. Canary does not guess
-  from the weekday. A request covers at most 400 calendar days.
-- Only ordinary cash sessions are modelled, with early closes and lunch
-  breaks, and the US stock phases above. Auctions, other markets' extended
-  sessions, unscheduled halts, futures, FX, bonds, Eurex and per-class or
-  overnight option hours are not.
-- China A-shares reach an IBKR account through Stock Connect, which trades
-  only when Hong Kong and the mainland are both open. Check the HKEX Stock
-  Connect calendar near a holiday.
-
-A quote carries a `session_context` block when the session state explains why
-it is frozen, old or missing.
+`canary calendar --symbol SPY` compares embedded hours against IBKR's contract
+schedule. Auctions, non-US extended hours, unscheduled halts, futures, FX,
+bonds, Eurex and per-class/overnight option hours are not modelled. China
+A-shares trade via Stock Connect only when both Hong Kong and mainland venues
+are open. Quotes attach `session_context` whenever calendar state explains a
+frozen or absent print.
 
 ## Regime
 
-The regime result reads eight rows, each a different channel of market stress,
-and classifies them into one regime stage.
+Regime scores eight market-stress indicators into green, yellow or red bands
+(tracking consecutive sessions as `streak`) and classifies one broad-market
+stage:
 
-1. **VIX term structure** (VIX against VIX3M). Short-dated volatility priced
-   above three-month volatility is the stress pattern.
-2. **VVIX.** Demand for options on volatility itself.
-3. **HYG against SPY.** High-yield credit weakening while equities hold near
-   their highs.
-4. **Credit spreads.** ICE BofA high-yield and investment-grade spreads from
-   FRED. Slower than HYG, and not an ETF price.
-5. **Funding spread.** 90-day AA financial commercial paper minus the 3-month
-   T-bill.
-6. **USD/JPY weekly move.** A fast yen rise marks the unwinding of
-   yen-funded positions.
-7. **Dealer gamma.** See [Gamma](#gamma).
-8. **S&P 500 breadth.** See [Breadth](#breadth).
+1. VIX term structure (`VIX` vs `VIX3M` backwardation).
+2. `VVIX` (demand for volatility options).
+3. `HYG` vs `SPY` (high-yield credit weakening near equity highs).
+4. Cash credit spreads (ICE BofA high-yield and investment-grade OAS from FRED).
+5. Funding spread (90-day AA financial commercial paper minus 3-month T-bill).
+6. `USD/JPY` weekly move (yen carry unwind proxy).
+7. Dealer gamma ([Gamma](#gamma)).
+8. S&P 500 breadth ([Breadth](#breadth)).
 
-Each row reads green, yellow or red and counts consecutive sessions in that
-band as `streak`. How to read the result:
-
-- **Red is not confirmed stress.** Among the rows, only volatility, funding
-  and cash credit spreads can open a warning. The HYG/SPY proxy, USD/JPY,
-  gamma and breadth count only beside one of those three. This stops one
-  noisy proxy from setting the stage. The day's tape opens a warning without
-  any row: SPY down 1.5% or more, or VIX up 10% or more.
-- **`data_quality` is not calm.** It means required evidence is missing or
-  contradictory.
-- **The thresholds are starting assumptions.** Those marked `heuristic` or
-  `pending_backtest` have not been calibrated against history.
-- Gamma and breadth take minutes to hours to compute. Until a result exists
-  they report `computing`, which is progress and not a reading.
+Interpretation rules:
+- Red on one row is not confirmed stress: only volatility, funding and cash
+  credit spreads act as witnesses that can open a warning on their own (plus an
+  intraday tape move of `SPY` down >= 1.5% or `VIX` up >= 10%). `HYG/SPY`,
+  `USD/JPY`, gamma and breadth only co-sign an active witness.
+- `data_quality` means required evidence is missing or contradictory, never
+  calm.
+- Thresholds marked `heuristic` or `pending_backtest` are starting bounds, not
+  calibrated forecasts.
+- Gamma and breadth report `computing` while initial calculations run.
 
 ## Stress
 
-Stress asks whether today's market state matters for the book you hold. It
-combines the regime result with your account and positions and returns an
-action: `stand_down`, `watch`, `defend`, `rebalance`, `deploy` or
-`confirm_inputs`.
+Stress joins Regime with your account and holdings to return `stand_down`,
+`watch`, `defend`, `rebalance`, `deploy` or `confirm_inputs`:
 
-- `defend` needs confirmed market pressure, a book that is exposed to it, and
-  usable inputs. Your own losses or margin pressure never count as market
-  confirmation; alone they give `rebalance` or `watch`.
-- `confirm_inputs` means a required input is missing or old. Read that before
-  anything else in the result.
-- `portfolio.held_stress[]` lists held names with a large daily loss against
-  NLV, a concentration of option delta near expiry, or a degraded quote. It
-  covers existing positions only.
-- Concentration, net exposure and margin headroom in the stress result are
-  the rulebook's rules 1, 15, 16 and 19. Stress keeps no levels of its own
-  ([The rulebook](rulebook.md#one-measure-each)).
+- `defend` requires confirmed market pressure, portfolio exposure to it, and
+  current inputs; account losses or margin pressure alone produce `rebalance`
+  or `watch`.
+- `confirm_inputs` flags missing or stale inputs and overrides every other row.
+- `portfolio.held_stress[]` flags held positions with large daily losses
+  relative to net liquidation value (NLV), concentrated near-expiry option
+  delta, or degraded quotes.
+- Concentration, net exposure and margin headroom reuse rulebook rules 1, 15,
+  16 and 19 directly ([The rulebook](rulebook.md#one-measure-each)).
 
 ## Mandate
 
-The mandate bounds how much the whole book may lose. It runs only when the
-risk policy has a `[mandate]` table
-([Writing a risk policy](risk-policy.md#what-each-section-governs)).
-`canary mandate` shows the verdict, the reduction's state and the regime gate.
+When `risk-policy.toml` defines `[mandate]`
+([Writing a risk policy](risk-policy.md#what-each-section-governs)),
+`canary mandate` compares two whole-book figures:
 
-It compares two figures.
+- Loss measure: current value of long options (excluding hedge-listed index
+  puts, which are shown separately as protection), plus cash loss to working
+  stops/trails on covered share lines, plus a held index-hedge future's loss on
+  a 10% adverse index move (or to its full-line working stop). Unstopped share
+  lines contribute zero to this sum and are flagged explicitly.
+- Loss room: `max_loss_pct` of the
+  [budget base](glossary.md#capital-and-the-mandate) minus drawdown already
+  taken.
 
-- **Loss measure.** The value of every bought option, plus the cash loss to
-  the stop of every share line that a working stop or trail covers, plus a
-  held index-hedge future's loss in a 10% index move against it (or to its
-  stop when a working stop covers the whole line). A long put on a
-  hedge-listed index is protection: its value is shown beside the measure and
-  left out. **A share line without a stop counts nothing**, and is named.
-- **Loss room.** `max_loss_pct` of the
-  [budget base](glossary.md#capital-and-the-mandate), less the drawdown
-  already taken.
+The verdict reads `within` while loss measure stays inside loss room and no
+issuer breaches its single-name gap cap, `reduce` when either breaches, and
+`unknown` when an input is missing. Order effects:
 
-The verdict reads `within` while the measure is inside the room and no single
-name breaches its gap cap, the loss allowed if that name gaps. It reads
-`reduce` when either fails and `unknown` while an input is missing.
+- Risk-adding stock or ETF buys are refused (`mandate_budget`) when the verdict
+  is `unknown` or older than 5 minutes, when the order breaches loss room or
+  deepens a gap breach, when zero room remains at maximum loss, or when a
+  [sleeve](glossary.md#capital-and-the-mandate) exceeds its risk allocation.
+- Option buys are refused by premium caps (`mandate_premium`,
+  [The rulebook](rulebook.md#limits-that-refuse-or-hold-orders)) and by
+  `mandate_budget` when no verdict exists or it exceeds 5 minutes old, when
+  zero room remains at maximum loss, or while the owner sleeve's stop is
+  latched; `unknown` verdicts, room, gap breaches and sleeve allocation attach
+  preview warnings without blocking option buys.
+- Two consecutive scheduled `reduce` verdicts 5 to 15 minutes apart draft a
+  forced-reduction batch to 95% of loss room, awaiting manual confirmation
+  unless `mandate_reduction` is pre-authorised and armed
+  ([Forced reduction](../operate/protection.md#forced-reduction)).
 
-What the verdict does to orders:
-
-- A stock or ETF order that adds risk is refused with `mandate_budget` while
-  the verdict is `unknown` or more than five minutes old, when it would take
-  the measure over the room or deepen a gap breach, when no room is left at
-  the maximum loss, or when it takes a
-  [sleeve](glossary.md#capital-and-the-mandate) over its risk allocation.
-- An option buy is judged differently. The premium limits refuse it
-  (`mandate_premium`, see
-  [The rulebook](rulebook.md#limits-that-refuse-or-hold-orders)), and
-  `mandate_budget` refuses it when there is no verdict or the verdict is more
-  than five minutes old, when no room is left at the maximum loss, or while
-  your own sleeve's stop is engaged. Everything else in the first bullet (an
-  `unknown` verdict, the room, a gap breach, the sleeve's allocation) is a
-  warning on the option buy's preview and does not stop it.
-- Two consecutive scheduled `reduce` verdicts, between five and fifteen
-  minutes apart, start a forced reduction: one batch of reduce-only orders
-  that cuts the book to 95% of the room. The rows wait for your confirmation
-  unless `mandate_reduction` is pre-authorised and an arming stands.
-  [Forced reduction](../operate/protection.md#forced-reduction) has the
-  order of cuts and what it never sells.
-
-**Regime gate.** Three readings on the latest settled US close: SPY above its
-ten-month average, more than half of S&P 500 stocks above their 50-day
-average, and HYG above its 50-day average. Three on gives full size, two
-half, one or none no new entries. `canary strategy-one`, a read-only screen
-of trade plans, sizes them by it. No strategy that places orders reads it, so
-it changes no order. It is not the regime stage.
+Separately, the read-only regime gate scores three settled US daily closes
+(`SPY` above its 10-month average, > 50% of S&P 500 above their 50-day average,
+`HYG` above its 50-day average: 3/3 full size, 2/3 half, <= 1 no new entries)
+to size [`canary strategy-one`](../reference/cli.md#canary-strategy-one) (a
+read-only momentum and leadership entry-plan screen holding no risk allocation
+and placing no orders); no order-sending path reads it.
 
 ## Portfolio allocation
 
-`canary portfolio` and `canary_portfolio` show where the money sits: signed
-market value by asset class and by sector, as a share of NLV, so the book
-adds up with its cash.
+`canary portfolio` (`canary_portfolio`) reports signed market value by asset
+class and GICS sector as a share of NLV (not directional exposure: a long put
+has positive premium weight here, whereas `portfolio.exposure_base[].dollar_delta_base`
+in `canary positions` reports directional delta):
 
-- **This is not directional risk.** An option counts at its premium value, so
-  a long put is a positive asset here. The delta-weighted figure is
-  `portfolio.exposure_base[].dollar_delta_base` in the positions result.
-- **Sectors** follow GICS. A name is classified by the first source that has
-  an answer: the embedded fund table (SPY, QQQ, IWM), the broker's fund type,
-  Wikipedia's sector for S&P 500 names, then a fixed map from the broker's
-  industry and category. Anything else is Unclassified. Options take their
-  underlying's sector.
-- **Look-through** applies to SPY, QQQ and IWM only, at dated embedded
-  weights. `look_through[]` names each fund's `as_of` and `source`. Every
-  other fund is pooled as "Funds (no look-through)".
-- **A row with a missing input shows no percentage.** A stale price or a
-  missing currency rate is unvalued, never zero. `coverage_status` reads
-  `partial` when that happens.
-- Holdings the broker no longer quotes are left out and counted in
-  `defunct_excluded` and `unquoted_excluded`. They stay in `canary positions`.
-- On the first read of a broker session, names whose classification has not
-  arrived within 20 seconds read Unclassified and resolve on the next call.
+- Sector resolution checks embedded fund tables (`SPY`, `QQQ`, `IWM`), broker
+  fund type, Wikipedia S&P 500 sectors, and broker industry/category mappings
+  before falling back to `Unclassified` (options inherit their underlying's
+  sector; first-read lookups exceeding 20s resolve on the next call).
+- Look-through decomposes only `SPY`, `QQQ` and `IWM` using dated embedded
+  weights (`look_through[]`); other funds group under `Funds (no look-through)`.
+- Stale prices or missing FX rates leave rows unvalued (`coverage_status: "partial"`),
+  never zero; delisted or unquoted holdings appear in `defunct_excluded` /
+  `unquoted_excluded` while remaining in `canary positions`.
 
 ## Market events
 
-Market events flag borrow, threshold-list and halt conditions on a held or
-requested stock or ETF. The flags annotate or block a protection proposal.
-They never produce a recommendation to open or add a position.
+Market events annotate or block protection proposals on held or queried stocks
+and ETFs; they never suggest opening trades. An empty flag list is conclusive
+only when source health is current ([Sensors](sensors.md#market-events)), and
+SEC Rule 201 short-sale restrictions are not read.
 
-| Flag | Fires when | Effect |
+| Flag | Trigger | Proposal effect |
 | --- | --- | --- |
-| `borrow_inventory_tight` | IBKR shortable shares are 10,000 or fewer (tight) or 1,000 or fewer (scarce) | Context for covering an existing short |
-| `borrow_fee_extreme` | IBKR's short-stock file reports an annualised fee of 50% or more | Context for an existing short. Never inferred from low inventory |
-| `reg_sho_threshold` | The symbol is on Nasdaq's Reg SHO threshold list | Context. Other exchanges' lists are not read, so absence is not proof |
-| `luld_pause` | A LULD pause is active or recent | Active blocks proposal preview and submit; recent is a warning |
-| `halt_regulatory_or_news` | A regulatory or news halt is active or recent | Active blocks; recent is a warning |
-
-No flag does not mean no condition. An empty list is conclusive only when
-each source's health shows current, complete coverage
-([Sensors](sensors.md#market-events)). The short-sale restriction (Rule 201)
-is not read.
+| `borrow_inventory_tight` | IBKR shortable shares <= 10,000 (tight) or <= 1,000 (scarce) | Context for covering shorts |
+| `borrow_fee_extreme` | IBKR short-stock FTP annualised fee >= 50% (never inferred from inventory) | Context for held shorts |
+| `reg_sho_threshold` | Listed on Nasdaq's Reg SHO threshold list (other venues unread) | Context |
+| `luld_pause` | Active or recent Limit Up-Limit Down volatility pause | Active blocks preview/submit; recent warns |
+| `halt_regulatory_or_news` | Active or recent regulatory or news halt | Active blocks preview/submit; recent warns |
 
 ## Protective stops
 
-A stop protects only while its size matches the position. If you sell part of
-a position elsewhere, for instance in TWS, the stop keeps its old size; when
-it triggers it closes what is left and opens a position the other way.
-
-Canary reports that state as critical and offers one fix: reduce the stop to
-the quantity still held, through the normal preview and confirmation. For a
-sell stop or trail that Canary itself placed, the daemon makes the same fix
-on its own when trading is enabled, and a sale you send through Canary is
-linked to that stop at the broker so the two never sell the line twice
-([Protection](../operate/protection.md#protective-stop-exemption-and-guard)).
-A stop placed by hand in TWS is reported and never adjusted.
+If a partial manual sale in Trader Workstation (TWS) reduces a holding while a
+resting stop keeps its original size, triggering that stop closes the remainder
+and flips the position short. Canary flags oversized stops as critical and
+proposes shrinking them to held shares. In trading builds, the daemon shrinks
+or cancels stops Canary itself placed and links Canary sales via
+one-cancels-all groups so the two never double-sell
+([Protection](../operate/protection.md#protective-stop-exemption-and-guard));
+manual TWS stops are reported and never modified automatically.
 
 ## Gamma
 
-Gamma estimates how option hedging responds to a market move. Positive
-modelled gamma at the current price suggests moves are damped; negative
-suggests they are amplified. It says nothing about direction.
+Modelled dealer gamma estimates option-hedging convexity (positive damps moves,
+negative amplifies them, with no directional claim):
 
-Where it misleads:
-
-- **It is a model, not an observed dealer book.** Calls are assumed to carry
-  positive exposure and puts negative. Open interest does not show who holds
-  which side.
-- **Being above a zero-gamma level does not mean positive gamma.** A profile
-  can cross zero several times. Read the sign at spot. Within 2% of the
-  nearest crossing the reading is transitional.
-- **SPX is the signal; SPY corroborates.** The two keep separate price levels
-  and there is no combined figure. SPY alone is labelled a proxy.
-- The 0DTE, 1–7 day and longer horizons each have their own sign. They can
-  disagree: short-dated amplification inside a damping book.
-- `gamma_total_abs` is gross sampled convexity for a 1% move, not net hedging
-  flow. `top_strikes` are single contracts, not strike totals.
-- The model uses zero rates and dividends and a sample of the chain.
-
-The result also reports the gap between 25-delta put and call implied
-volatility for the expiry nearest 30 days. A positive gap means downside
-protection is priced richer. It is a price comparison, not a probability, and
-it does not move any threshold.
+- Modelled, not observed: assumes dealers are net long calls and short puts
+  from raw open interest, with zero rates/dividends on a sampled chain.
+- Read the sign at spot rather than relative to a single zero-gamma crossing
+  (profiles can cross zero multiple times; within 2% of a crossing is
+  transitional).
+- `SPX` is primary and `SPY` corroborates (kept on separate price scales; `SPY`
+  alone is labelled a proxy). `0DTE`, `1-7d` and longer buckets can hold
+  opposite signs; `gamma_total_abs` measures gross sampled 1%-move convexity
+  and `top_strikes` lists single contracts.
+- The ~30-day 25-delta put-minus-call implied-volatility skew is descriptive
+  context and moves no threshold.
 
 ## Breadth
 
-Breadth shows whether an index move is broad or carried by a few large names.
+Computed from daily bars of S&P 500 constituents (since retail IBKR feeds omit
+official breadth indices), excluding members with insufficient history from the
+denominator:
 
-- **Percent above the 50-day average** is the short-term reading. Above 55 is
-  the green band and below 40 the red band, wherever the index stands. Below
-  40 with the index near its highs is the narrow-rally pattern to look for;
-  the band does not test for it.
-- **Percent above the 200-day average** is the slower companion.
-- **52-week new highs and lows**, and `net_new_highs_pct`, are context.
-
-Canary computes all of these from the daily closes of the S&P 500
-constituents, because the official breadth indices are not available on
-retail data subscriptions. Each percentage carries its own denominator; a
-stock without enough history is left out, not counted as below. The first
-build on a new install takes about 74 minutes because of the broker's
-history pacing, and the reading refreshes once a day after the US close.
-Only the S&P 500 is covered.
+- Percent above 50-day average: green > 55%, red < 40% (narrow rallies show < 40%
+  near index highs).
+- Percent above 200-day average and 52-week net new highs (`net_new_highs_pct`):
+  companion context.
+- Initial build takes roughly 75 minutes under IBKR history pacing and refreshes
+  once after each US close (S&P 500 only).

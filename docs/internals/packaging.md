@@ -2,85 +2,58 @@
 
 Updated: 2026-12-20 10:33 CET
 
-Canary ships three ways: a separately installed binary, a Claude Code plugin,
-and a Claude Desktop `.mcpb` bundle. This page says what each package contains and what
-can be checked before trusting a download. It is for someone changing the
-release scripts or a package manifest.
+Canary distributes across three artefacts: standalone platform tarballs, the
+Claude Code marketplace plugin, and the Claude Desktop `.mcpb` bundle. Every
+channel requires local Interactive Brokers (IBKR) IB Gateway 10.37+ or Trader
+Workstation (TWS) on an IBKR Pro account (macOS or Linux; WSL on Windows). All
+three expose the identical Model Context Protocol (MCP) surface: no resources,
+no policy writes and no order-transmission tools, offering reads plus local
+Flex setup and untransmitted TWS draft staging
+([Staged orders](../operate/orders.md#staged-orders),
+[PRIVACY.md](https://github.com/osauer/canary/blob/main/PRIVACY.md),
+[SECURITY.md](https://github.com/osauer/canary/blob/main/SECURITY.md)).
 
-## What every package assumes
+## Claude Code plugin (`claude-plugin/`)
 
-- IB Gateway 10.37 or newer, or TWS, runs on the same machine. The account is
-  IBKR Pro; IBKR Lite has no TWS API access.
-- Binaries exist for macOS and Linux. There is no Windows binary.
-- The MCP server exposes the same tools in every package: no resources, no
-  settings writes and nothing that sends, changes or cancels an order. Its
-  tools read, apart from the statement setup launcher and order staging
-  ([Staged orders](../operate/orders.md#staged-orders)).
-- MCP tool results can contain balances, positions and P&L.
-  [Privacy](../../PRIVACY.md) covers where that data stays and
-  [Security](../../SECURITY.md) covers release integrity and reporting.
+`claude-plugin/` is the single source directory for both the self-hosted
+marketplace (`.claude-plugin/marketplace.json`) and Anthropic's plugin
+directory (no symlinks permitted, enforced by `make plugin-listing-check`):
 
-## Claude Code plugin
+- `claude-plugin/.claude-plugin/plugin.json` & `README.md`: plugin manifest and
+  directory listing copy (`examples/canary.settings.json` provides an optional
+  allow/deny template).
+- `claude-plugin/.mcp.json` -> `scripts/canary-mcp.sh`: locates an already
+  installed `canary` binary and execs `canary mcp` without downloading binaries.
+- `claude-plugin/skills/canary/SKILL.md`: read-first assistant workflow.
+- `claude-plugin/hooks/hooks.json`: session-start version check and
+  `PreToolUse` shell gate blocking broker writes unless `canary trading status`
+  is ready.
 
-The plugin does not contain the binary; `canary` is installed separately.
-The marketplace source, and the folder submitted to Anthropic's plugin
-directory, is `claude-plugin/`.
+## Claude Desktop bundle (`.mcpb`)
 
-- `.claude-plugin/marketplace.json` lists the plugin for the self-hosted
-  marketplace, and `claude-plugin/.claude-plugin/plugin.json` describes it.
-- `claude-plugin/.mcp.json` starts `claude-plugin/scripts/canary-mcp.sh` directly, which
-  finds the installed `canary` and runs `canary mcp`. It downloads nothing.
-- `claude-plugin/skills/canary/SKILL.md` teaches the assistant the read-first workflow.
-- `claude-plugin/hooks/hooks.json` runs a check before each shell command and a version
-  check at session start. The check lets a broker-write command through only
-  when `canary trading status` reports the session ready to write.
-- `claude-plugin/README.md` is the directory listing's description.
-- `claude-plugin/` is the only copy of the plugin's files, edited in place:
-  Claude's plugin directory does not follow symlinks, so no file under
-  `claude-plugin/` may be one.
-  `make plugin-listing-check` (in `make check`) fails on a symlink and on a
-  breach of the directory's listing rules.
-- `examples/canary.settings.json` is an optional allow and deny template.
+`scripts/build-mcpb.sh` packages standard `darwin` and `linux` binaries (no
+Windows support) into `canary-vX.Y.Z.mcpb` and `canary.mcpb`:
 
-## Claude Desktop bundle
+- Both `.mcpb` files are covered by the release's signed `SHA256SUMS`, though
+  the `.mcpb` archive itself is not code-signed unless
+  `mcpb verify dist/canary-vX.Y.Z.mcpb` passes (strict signature-enforcing
+  Claude Desktop setups reject unsigned bundles).
+- Release automation stamps `dist/server.json` (`registryType: "mcpb"`,
+  `fileSha256`) for the MCP Registry (separate from Anthropic's Claude
+  Connectors Directory review; `glama.json` identifies the Glama listing).
 
-Each release carries `canary-vX.Y.Z.mcpb` and a stable `canary.mcpb`, built
-from the standard binaries by `scripts/build-mcpb.sh`. The manifest describes
-the bundle as:
+## Standard vs trading tarballs
 
-> Canary's local Interactive Brokers MCP server for account, market, reporting and decision review; it can stage an order in TWS for you to send.
+Standard binaries (`canary settings` -> `stable`) compile out broker order
+transmission. The opt-in trading binary (`experimental-trading`, provided as-is
+and excluded from MCP marketplaces) ships only in separate
+`canary-trading-vX.Y.Z-<os>-<arch>.tar.gz` archives:
 
-- Platforms: `compatibility.platforms` is `darwin` and `linux`. The bundle does
-  not serve Claude Desktop on Windows.
-- Integrity: both bundle files are listed in the release's signed
-  `SHA256SUMS`. The bundle itself is not code-signed unless
-  `mcpb verify dist/canary-vX.Y.Z.mcpb` succeeds; a Claude Desktop
-  configuration that requires signatures rejects an unsigned bundle.
-- Registry: the release writes `dist/server.json` with
-  `registryType: "mcpb"` and the bundle's `fileSha256` for the MCP Registry.
-  Registry publication does not list a connector inside Claude products; the
-  Claude Connectors Directory is a separate review.
-- `glama.json` names the maintainer for the Glama directory.
-
-## Trading build
-
-A standard binary compiles out broker writes. The trading-capable build is a
-separate artifact on every release, never a hidden mode of the standard one.
-
-- Its archives are named `canary-trading-vX.Y.Z-<os>-<arch>.tar.gz` and carry
-  a `TRADING-WARNING.md` that links the security policy and the order guide
-  at that tag. `scripts/build-release-target.sh` fails the build when a
-  trading archive lacks the warning or a standard archive contains it.
-- `canary settings` reports the build as `experimental-trading`; the standard
-  build reports `stable`.
-- `canary update` matches the standard archive name exactly. It never installs
-  a trading build and declines to replace one.
-- The trading configuration template is `examples/config.toml.trading` in the
-  repository; no archive carries it. It has no effect until its `[gateway]`
-  and `[trading]` tables are in `~/.config/ibkr/config.toml`, the pinned
-  values are checked, and the daemon is restarted.
-- Trading builds are provided as-is and stay out of MCP marketplaces until
-  their execution, approval and safety metadata have been reviewed for that
-  channel.
-
-[Gated orders and the trading build](../operate/orders.md) describes its gates.
+- `scripts/build-release-target.sh` enforces that trading tarballs carry
+  `TRADING-WARNING.md` (linking `SECURITY.md` and [orders](../operate/orders.md)
+  at that tag) and standard tarballs omit it.
+- `canary update` matches standard archive names only, never installing or
+  overwriting a trading binary.
+- `examples/config.toml.trading` stays in the repository only and remains inert
+  until copied into `~/.config/ibkr/config.toml` with verified pins and
+  restarted.

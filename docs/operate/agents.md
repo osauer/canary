@@ -2,23 +2,18 @@
 
 Updated: 2026-12-15 21:59 CET
 
-After this page you know what an AI assistant can read through Canary, where
-it should start, the one thing it can prepare for you, and what it can never
-do.
-
-`canary mcp` is a server for local AI clients. It reads the same results as
-the CLI and the paired app. It cannot send, modify, cancel or exercise an
-order, and it returns no preview token. It can stage a simple order in TWS,
-which waits there until you press Transmit
-([Staged orders](orders.md#staged-orders)). The
-[MCP tools reference](../reference/mcp-tools.md) lists every tool and its
-parameters.
+`canary mcp` serves local Model Context Protocol (MCP) clients from the same
+daemon snapshots as the CLI and paired app. It exposes no tool to transmit,
+modify, cancel or exercise an order and mints no preview token; apart from
+`canary_reporting_setup` and untransmitted Interactive Brokers (IBKR) Trader
+Workstation (TWS) draft staging ([Staged orders](orders.md#staged-orders)),
+every tool in the [MCP tools reference](../reference/mcp-tools.md) is
+read-only.
 
 ## Setup
 
-Install the `canary` binary, then connect your client as
-[Connect an MCP host](../start/hosts.md) describes. For Claude Code, check
-the result:
+Install `canary` and configure your host ([Connect an MCP host](../start/hosts.md)).
+In Claude Code, verify registration with:
 
 ```sh
 claude plugin details canary@canary
@@ -26,52 +21,45 @@ claude mcp list
 canary status
 ```
 
-After updating Canary, quit and relaunch the client. It keeps its own
-`canary mcp` process alive across chats, and `canary restart` does not
-restart that process.
+Hosts keep `canary mcp` alive across chat turns; quit and relaunch the host
+after updating Canary.
 
 ## Start with the brief
 
-For "what matters today?" or "what changed since the close?", an agent calls
-`canary_brief` first. It carries market risk, portfolio and P&L context, rule
-adherence and every missing or stale input. Canary ranks the rows: the agent
-reads `attention_order`, most urgent first, and does not sort the brief
-itself. It drills into a narrower tool only when the brief points there.
+For open-ended portfolio or session questions, agents should call `canary_brief`
+first, follow its pre-ranked `attention_order` list without re-sorting, and
+drill into narrower tools only where flagged:
 
-| Question | Tools |
+| Domain | Tools |
 | --- | --- |
-| The book | `canary_account`, `canary_positions`, `canary_portfolio`, `canary_strategies` |
+| Book | `canary_account`, `canary_positions`, `canary_portfolio`, `canary_strategies` |
 | Risk | `canary_stress`, `canary_mandate`, `canary_rules`, `canary_policy_check` |
-| The market | `canary_regime`, `canary_market`, `canary_technical`, `canary_calendar`, `canary_macro` |
-| Listings and option chains | `canary_add_search`, `canary_chains_expiries`, `canary_chains_live` |
-| Proposals and orders | `canary_proposals`, `canary_opportunities`, `canary_orders_open`, `canary_orders_history`, `canary_order_status` |
-| Review | `canary_edge`, `canary_scorecard`, `canary_reporting`, `canary_recon_status` |
+| Market | `canary_regime`, `canary_market`, `canary_technical`, `canary_calendar`, `canary_macro` |
+| Listings & chains | `canary_add_search`, `canary_chains_expiries`, `canary_chains_live` |
+| Proposals & orders | `canary_proposals`, `canary_opportunities`, `canary_orders_open`, `canary_orders_history`, `canary_order_status` |
+| Post-trade & statements | `canary_edge`, `canary_scorecard`, `canary_reporting`, `canary_recon_status` |
 | Health | `canary_status`, `canary_trading_status`, `canary_data_health` |
 
-In `canary_rules`, a rule without clean inputs is `unknown`, never `pass`.
-When `policy_status.review` is `unreviewed`, the limits are Canary's defaults
-that you have not reviewed, not numbers you approved.
+In `canary_rules`, missing inputs report `unknown` (never `pass`), and
+`policy_status.review: "unreviewed"` marks unapproved default thresholds.
 
 ## Smaller tool sets
 
+Select a reduced tool profile when registering `canary mcp`:
+
 ```sh
-canary mcp --profile monitor
-canary mcp --profile desk
+canary mcp --profile monitor    # canary_brief and canary_status only (scheduled polls)
+canary mcp --profile desk       # 14 read-only daily desk tools (no chains, screens or staging)
 ```
 
-`monitor` uses the fewest tokens and offers only `canary_brief` and
-`canary_status`. `desk` offers 14 read-only tools for daily questions about the
-account, positions, market, rules, stress, open orders and proposals. Without
-`--profile` the assistant gets every tool.
+Omitting `--profile` exposes the full MCP catalogue.
 
-## What an agent cannot do
+## Operational boundaries
 
-- Tool output is evidence, never authority to send an order. Missing or stale
-  data is not a clean result.
-- A proposal or exercise candidate is a record of what Canary found. Sending
-  it needs the gated CLI or paired-app flow, a fresh preview, and your
-  explicit instruction for that transaction
+- Tool outputs, proposals and exercise candidates are evidence, never submit
+  authority; executing an order requires the gated CLI or paired app, a fresh
+  preview token and your current-turn instruction
   ([Gated orders and the trading build](orders.md)).
-- Policy files are yours. An agent reads the limits (`canary policy show
-  --json`) but does not edit a policy file or run `canary rules policy set`
-  for you.
+- Policy files belong to you: agents inspect limits via `canary policy show --json`
+  or `canary_policy_check` and never edit policy TOMLs or run
+  `canary rules policy set`.

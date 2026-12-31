@@ -2,13 +2,19 @@
 
 Updated: 2026-12-06 09:58 CET
 
-After this page you can read and trade SEHK and SGX shares through Canary and know what differs when the account's base currency is Hong Kong dollars, Singapore dollars or yen. Installation does not differ: the API, the ports and the client ID are the same for every IBKR entity, so follow [Install and first run](install.md).
+Installation, API ports and client IDs are identical across every Interactive
+Brokers (IBKR) entity ([Install and first run](install.md)). What changes for
+Hong Kong, Singapore, Tokyo or Sydney desks is base-currency display, explicit
+exchange routing on The Stock Exchange of Hong Kong (SEHK) and Singapore
+Exchange (SGX), cross-currency FX pairs, and Asian session timing. Live quotes
+require the matching exchange subscription; otherwise Canary labels delayed
+data ([Market data](../understand/market-data.md)).
 
-Market data for Hong Kong, Singapore and Tokyo listings is live only where your account has that exchange's subscription. Otherwise Canary shows the broker's delayed data and labels it; see [Market data](../understand/market-data.md).
+## Base currency and symbol formatting
 
-## Base currency
-
-Every account figure is shown in the account's base currency as IBKR names it, and every position row carries its own currency. The figures below are synthetic.
+Account totals render in the base currency IBKR reports, while each position
+carries its native currency (converted at broker exchange rates for book-wide
+totals). Synthetic example:
 
 ```text
 Account  DU0000000 · base=HKD · paper
@@ -20,11 +26,14 @@ Account  DU0000000 · base=HKD · paper
   Stock                     1000 sh   SGD 41.10   SGD 43.75  -SGD 250.00 (-0.57%)    SGD 43,750.00   SGD 2,650.00
 ```
 
-IBKR's symbols drop the leading zeros of a Hong Kong stock code, so 00700 (0700.HK) appears as `700`. Yen is shown without minor units. The paired app formats money with your device's locale, so the same figure may read `HK$1,842,310.55` there. Values in another currency are converted at the exchange rates the broker reports.
+IBKR strips leading zeros from Hong Kong stock codes (`00700` / `0700.HK`
+becomes `700`) and formats JPY without minor units. The paired app formats
+currency using device locale (`HK$1,842,310.55`).
 
-## Looking up a Hong Kong or Singapore share
+## Looking up SEHK and SGX shares
 
-Name the market. Canary treats a bare symbol as a US stock unless your account already holds that share, so `canary technical 700` asks for a US stock called 700, and a code that is also a US ticker returns the US company.
+Canary resolves bare symbols as US equities unless the account already holds
+that contract, so pass the market or exchange explicitly:
 
 ```sh
 canary technical 700,5,1299,9988 --market hk
@@ -33,51 +42,70 @@ canary market --symbol 700 --exchange SEHK --currency HKD --range 1M
 canary market --symbol D05 --exchange SGX --currency SGD --range 1M
 ```
 
-`canary market` needs the exchange and currency spelled out. IBKR's automatic router, SMART, refused every SEHK and SGX listing tested, so `--exchange SMART` fails with `no security definition`. Tokyo, Sydney and European listings can be read through SMART.
-
-Relative strength compares the share's return in its own currency with SPY's in US dollars unless you set `--benchmark`, so exchange-rate moves are part of the figure.
+IBKR's `SMART` router rejects SEHK and SGX lookups (`no security definition`),
+so `canary market` requires `--exchange SEHK` or `SGX` (Tokyo, Sydney and
+European listings resolve via `SMART`). Relative strength compares native-currency
+share returns against USD `SPY` unless `--benchmark` overrides it, so FX moves
+enter the default reading.
 
 ## Orders
 
-- An order for an SEHK or SGX share goes to its own exchange. The preview names the exchange and is judged on that market's hours, lunch break included.
-- These orders go as plain limit orders. IBKR's Adaptive algorithm runs only on SMART, and asking for it is refused with the reason.
-- Where IBKR states a share's lot size, a stock addition must be a whole number of lots. A smaller or uneven quantity is held and the lot is named.
-- IBKR decides the rest, such as price steps, in its answer to the preview. Read that answer before you confirm.
-- A cross-currency order is checked against your per-order limit with a live quote from IDEALPRO, IBKR's currency market. IBKR lists no pair for HKD or SGD against NZD or CHF, or for SGD against CAD, so an order that needs one is refused and the preview names the reason.
-- Canary does not convert HKD or SGD for you. The currency conversions in [Cash](../operate/cash.md) cover other currencies.
+- SEHK and SGX orders route directly to their exchange as plain limit orders
+  and respect local trading hours and lunch breaks; IBKR's Adaptive algorithm
+  is `SMART`-only and is refused with that reason.
+- Where IBKR reports a board lot size, stock additions must be whole multiples
+  of that lot. Tick steps and margin come from IBKR's WhatIf preview.
+- Cross-currency orders check `[order_limits]` using a live quote on IDEALPRO
+  (IBKR's FX venue). IBKR lists no IDEALPRO pair for `HKD` or `SGD` against
+  `NZD` or `CHF`, or for `SGD` against `CAD`, so previews requiring those pairs
+  are refused.
+- Canary's automated currency levelling ([Cash management](../operate/cash.md))
+  does not convert `HKD` or `SGD`.
 
 ## Exchange calendars
+
+Inspect upcoming sessions and holidays by market code:
 
 ```sh
 canary calendar --market hk --days 5
 canary calendar --market sg --date 2026-02-16
 ```
 
-| `--market` | Exchange | Local session |
+| `--market` | Exchange | Local regular session |
 | --- | --- | --- |
-| `hk` | Hong Kong cash equities | 09:30–12:00, 13:00–16:00 |
-| `sg` | Singapore securities | 09:00–12:00, 13:00–17:00 |
-| `jp` | Tokyo cash equities | 09:00–11:30, 12:30–15:30 |
-| `au` | ASX cash equities | 10:00–16:00 |
-| `cn` | Mainland China A-shares | 09:30–11:30, 13:00–15:00 |
+| `hk` | Hong Kong cash equities (SEHK) | 09:30-12:00, 13:00-16:00 |
+| `sg` | Singapore securities (SGX) | 09:00-12:00, 13:00-17:00 |
+| `jp` | Tokyo cash equities (TSE) | 09:00-11:30, 12:30-15:30 |
+| `au` | Australian Securities Exchange (ASX) | 10:00-16:00 |
+| `cn` | Mainland China A-shares (SSE/SZSE) | 09:30-11:30, 13:00-15:00 |
 
-The calendars carry half days and holidays. A date after a calendar's last covered day reads `unknown`; it is never guessed from the weekday. [Market calendars](../understand/concepts.md#market-calendars) gives the date each calendar ends. Since 23 September 2024 Hong Kong trades through typhoon and rainstorm warnings, so those days show as regular sessions. A-shares reach an IBKR account through Stock Connect, which trades only when both Hong Kong and the mainland are open; check the HKEX Stock Connect calendar near a holiday.
+Embedded calendars include half-days and holidays and return `unknown` past
+their end date rather than guessing from weekdays
+([coverage end dates](../understand/concepts.md#market-calendars)). Hong Kong
+sessions since 23 September 2024 remain open during typhoon and rainstorm
+warnings. Mainland A-shares trade via Stock Connect only when both Hong Kong
+and mainland venues are open.
 
-## The brief at an Asian morning
+## Morning brief, statements and MCP hosts
 
-Run `canary brief` about fifteen minutes before your exchange opens. Its session row follows the exchange that holds the largest share of your stock and option value, so a book of SEHK and SGX shares reads `session ok hk_hkex · regular` on a Hong Kong morning.
+Run `canary brief` roughly 15 minutes before your primary exchange opens. The
+brief's `session` row tracks the exchange holding the largest share of your
+equity and option value (`session ok hk_hkex · regular`). At an Asian morning,
+Regime, S&P 500 breadth and SPX dealer gamma reflect the prior US close, and
+listings outside US earnings feeds report earnings rules as `unknown` (never
+`pass`), while stress, concentration, stops and exposure evaluate in your base
+currency.
 
-At that hour the US session closed a few hours earlier. The regime read, S&P 500 breadth and SPX dealer gamma describe the US market that just closed, not your exchange. A rule that needs an earnings date reads `unknown` for a listing the earnings providers do not cover, never `pass`. Portfolio stress, concentration, protection coverage and the rulebook's size and exposure rules work on any listing, in your base currency.
-
-A lost gateway connection counts as a warning only during market hours. The US, Xetra, London, Tokyo and Hong Kong sessions count by default, and a position on SGX, the ASX or Stock Connect adds that market's hours. To declare them yourself:
+Gateway disconnects count as warnings during US, Xetra, London, Tokyo and Hong
+Kong hours by default (plus SGX, ASX or Stock Connect when held), or for
+explicitly configured markets:
 
 ```toml
 [daemon]
 log_markets = ["hk_hkex", "sg_sgx"]
 ```
 
-## Statements and AI hosts
-
-The Activity Flex Query in [Set up broker reporting](reporting.md) is the same for every IBKR entity, and its reports are read in your base currency. `canary mcp` works the same on these accounts: see [Connect your account to the LLM you already use](your-llm.md), which also notes where Claude is not offered, and [Agentic trading](agentic-trading.md).
-
-When a word or figure reads wrong for your market, open an issue on GitHub and name the exchange and the base currency.
+Activity Flex reporting ([Set up broker reporting](reporting.md)) and the Model
+Context Protocol (MCP) server (`canary mcp`) work identically across all IBKR
+entities; see [Connect the LLM you already use](your-llm.md) for regional model
+availability.

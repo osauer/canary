@@ -2,57 +2,45 @@
 
 Updated: 2026-12-30 08:56 CET
 
-After this page you can ask the AI assistant you already use about your own positions. Canary has no model of its own. It runs a small MCP server on your machine, and any MCP host on that machine can start it with whichever model the host uses.
+Canary embeds no language model. It runs a local Model Context Protocol (MCP)
+server over stdio beside IB Gateway or Trader Workstation (TWS), so any local
+desktop, editor or CLI assistant on that machine can query your Interactive
+Brokers (IBKR) account through whichever model the host uses.
 
-## What you need
+## Host setup and regional availability
 
-- Canary installed and connected to your gateway: [Install and first run](install.md).
-- A desktop or terminal app on the same machine that supports MCP over stdio. A chat in a browser tab cannot start a local server.
+Install Canary ([Install and first run](install.md)), then connect Claude
+Desktop, Claude Code, Claude Cowork, Cursor, Continue, Zed or any local stdio
+host using [Connect an MCP host](hosts.md) (browser-tab chats cannot spawn local
+stdio servers).
 
-## Claude Desktop and Claude Code
-
-**Claude Desktop.** On macOS, run `canary setup claude-desktop`, then quit Claude Desktop with Command-Q and reopen it. It starts the Canary you installed, so it follows your updates.
-
-Without a terminal, or on Linux (where Claude Desktop is in beta, for Ubuntu and Debian), open [`canary.mcpb`](https://github.com/osauer/canary/releases/latest/download/canary.mcpb) with Claude Desktop instead. This extension contains its own copy of Canary, so you need not install the `canary` command, only meet the [gateway requirements](install.md#before-you-start). It does not update itself; [Connect an MCP host](hosts.md#without-a-terminal) says how to update it. It does not run in Claude Desktop on Windows.
-
-**Claude Code.** The plugin serves Claude Code and Cowork, not chat in Claude Desktop. It does not carry the `canary` binary, so install that too.
-
-```sh
-claude plugin marketplace add osauer/canary
-claude plugin install canary@canary
-```
-
-Claude may not be offered where you are: in November 2026 Anthropic's [list of supported regions](https://www.anthropic.com/supported-countries) did not include Hong Kong, Macau or mainland China. The CLI and the paired app work without it, and other MCP hosts can use the same tools with another model.
-
-## Cursor, Continue, Zed and other hosts
-
-Add this to the host's MCP configuration, then quit and reopen the host:
-
-```json
-{
-  "mcpServers": {
-    "canary": {
-      "command": "/ABSOLUTE/PATH/TO/canary",
-      "args": ["mcp"]
-    }
-  }
-}
-```
-
-`which canary` prints the path. It must be absolute, because the host does not search your `PATH`. The file's location and the surrounding keys differ per host. [Connect an MCP host](hosts.md) has the rest, including how to tell a host fault from a gateway fault.
+Where Claude is unavailable (Anthropic's
+[supported regions](https://www.anthropic.com/supported-countries) as of
+November 2026 excluded Hong Kong, Macau and mainland China), the CLI, paired
+app and other MCP hosts work identically with alternative hosted or local
+models.
 
 ## Where your account data goes
 
-Canary has no sign-up and sends no telemetry. Tool results go to your host and to the model it uses, so with a hosted model your positions and balances reach that provider under its terms. With a model on your own machine no model provider receives them; check what the host itself sends. Canary also asks Nasdaq for earnings dates by ticker, which can show that you hold a name. [Privacy](https://github.com/osauer/canary/blob/main/PRIVACY.md) lists every connection.
+Canary requires no account sign-up and sends no telemetry. Whatever an
+assistant reads through an MCP tool is sent by your host to its configured
+model provider under that provider's terms; a local model keeps tool outputs on
+your machine (subject to your host's own telemetry settings). Canary also
+queries public publishers such as Nasdaq by held ticker without quantities or
+account IDs; [PRIVACY.md](https://github.com/osauer/canary/blob/main/PRIVACY.md)
+maps every outbound request.
 
-## What to ask
+## Starter questions
 
-- "What needs my attention today?" Canary answers with the daily brief and names anything stale or missing.
-- "Which of my positions break my limits?" This reads the rulebook, and says so if the limits are still Canary's unreviewed defaults.
-- "What's my exposure by underlying?"
+- "What needs my attention today?" (calls `canary_brief` and flags stale or missing inputs)
+- "Which positions breach my risk rules?" (calls `canary_rules` and notes if limits are still unreviewed defaults)
+- "What is my net exposure by underlying?"
 - "Is Hong Kong open now, and when does the lunch break end?"
-- "How did prices move after my trades this past year?" This needs [broker reporting](reporting.md). It describes the past and does not forecast.
+- "How did prices move 1, 5 and 20 sessions after my trades this year?" (requires [broker reporting](reporting.md); descriptive history, never a forecast)
 
-## Orders
+## Order boundary
 
-No MCP tool can send an order, in any build. All of them only read, except `canary_reporting_setup`, which opens the statement setup page in your browser, and the two staging tools: `canary_staging_order` stages a limit order for a stock, an ETF or a single option contract in TWS, where it waits until you press Transmit, and `canary_staging` switches staging on or off. [Agentic trading](agentic-trading.md) explains what an agent can do and how an order gets sent.
+No MCP tool transmits, modifies or cancels an order in any build; apart from
+opening the local `127.0.0.1` statement setup page and staging untransmitted
+drafts in TWS ([Staged orders](../operate/orders.md#staged-orders)), every tool
+is read-only ([Agentic trading](agentic-trading.md)).

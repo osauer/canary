@@ -2,125 +2,81 @@
 
 Updated: 2026-12-20 10:33 CET
 
-`pkg/ibkr` is a clean-room Go client for the TWS wire protocol. It covers the
-broker reads and the narrow order operations Canary uses, not every TWS API
-method. It transports requests; policy, authorisation, journaling and
-reconciliation belong to the caller, which in Canary is the daemon. This page
-is for someone changing the wire client or reading the typed results the
-daemon builds on it.
+`pkg/ibkr` is Canary's clean-room Go client for the Interactive Brokers (IBKR)
+Trader Workstation (TWS) and IB Gateway TCP wire protocol. It implements only
+the reads and bounded order frames Canary uses, rejecting server versions below
+`124` and negotiating up to protocol `203`
+([`pkg/ibkr` on pkg.go.dev](https://pkg.go.dev/github.com/osauer/canary/v5/pkg/ibkr),
+[Go client guide](go-client.md)). Policy, authorisation, journalling and
+reconciliation live in the caller (`canary daemon`).
 
 ## Order and exercise gates
 
-- `SubmitOrder`, `PlaceOrder`, `CancelOrder` and `ExerciseOptions` exist in
-  every build. Only a build with `-tags trading` compiles their sending code;
-  a standard build returns `ErrTradingDisabled` before it writes a frame.
-- `SubmitPaperOrder`, `PlacePaperOrder` and `CancelPaperOrder` exist in both
-  builds. They send only when the connection matches the paper gate and the
-  broker lists nothing but paper accounts for the login, the gate's among
-  them. That check is library evidence, not permission to submit.
-- A WhatIf preview is available in both builds. It creates no working order
-  and grants no permission to submit.
-- The daemon adds its own gates on top; [Architecture](architecture.md)
-  describes that order path and [Trading Policy](../understand/policy.md) the
-  order limits.
-- An exercise uses the same path. Its preview token expires after five minutes
-  and binds the account, mode, endpoint, client ID, the opportunity's key and
-  revision, the underlying contract and the portfolio generation.
-- `reqAllOpenOrders` covers orders created through the API by any client. It
-  cannot prove that a manual TWS order has not already used up exit capacity,
-  so the daemon treats an apparent sell-side exit under worst-case exposure.
-- The account's base currency is taken from one completed account-summary
-  response of the exact broker session: the explicit currency tag, or one
-  consistent suffix across the ordinary aggregate value tags. `$LEDGER:ALL`
-  rows and `ExchangeRate=1` do not qualify. A preview token binds that value to
-  the session, and a reconnect rejects the token.
-
-## Using the package
-
-Import `github.com/osauer/canary/v5/pkg/ibkr`, build a `Connector` with
-`NewConnector`, `Start` it, and call a method from the table below; the
-[package documentation](../../pkg/ibkr/doc.go) describes the types. Use a
-client ID that neither Canary nor another TWS client owns. A connection
-rejects gateway server versions below 124 and negotiates up to protocol 203.
-
-To read a running Canary instead, import
-`github.com/osauer/canary/v5/pkg/canary`. It runs the read-only tool catalogue
-over the daemon socket, and `pkg/canarytest` serves the same wire types on a
-temporary socket for tests. Get the module at the release the daemon runs
-(`go get github.com/osauer/canary/v5@vX.Y.Z`), because a daemon can refuse a
-newer client. Release tags from v3.38.0 on are Go module versions (`/v4` from
-v4.0.0, `/v5` from v5.0.0).
+- `SubmitOrder`, `PlaceOrder`, `CancelOrder` and `ExerciseOptions` compile
+  wire-send bodies only under `-tags trading`; default builds return
+  `ErrTradingDisabled` before writing a frame.
+- `SubmitPaperOrder`, `PlacePaperOrder` and `CancelPaperOrder` ship in all
+  builds, sending only when the broker-advertised account list contains only
+  paper accounts including the `PaperOrderGate` target (transport evidence, not
+  submit authority). Non-transmitting WhatIf previews also ship in all builds.
+- Option exercises share the daemon's gated write path ([Architecture](architecture.md),
+  [Trading policy](../understand/policy.md)), binding 5-minute preview tokens to
+  account, mode, endpoint, client ID, opportunity key/revision, underlying and
+  portfolio generation.
+- `reqAllOpenOrders` returns API-created orders only; because manual TWS orders
+  can consume exit capacity unseen, the daemon evaluates sell-side exits under
+  worst-case exposure.
+- Base currency is established from a single completed session account summary
+  (explicit currency tag or uniform aggregate suffix; `$LEDGER:ALL` and
+  `ExchangeRate=1` are ignored) and bound into preview tokens (invalidated on
+  reconnect).
 
 ## Capability coverage
 
-| Capability | Library entry point | State |
+| Capability | Entry point | Build / notes |
 |---|---|---|
-| Account summary | `Connector.RequestAccountSummary`, `Connection.GetAccountSummary` | ready |
-| Positions and portfolio | `Connector.CachedPositions`, `CachedPositionsWithHealth` | ready |
-| Snapshot quote | `Connector.FetchMarketSnapshot` | ready |
-| Streaming quote, with generic ticks 100, 101, 104, 106, 165, 221, 233, 236 | `Connector.SubscribeMarketData`, `MarketDataSnapshot` | ready |
-| Contract resolution | `Connector.FetchContractDetails` | ready |
-| Option chains and model Greeks | `Connector.FetchOptionExpiries`, `FetchOptionExpiryStrikes`, `OptionGreeks`, `OptionIV` | ready |
-| Daily historical bars | `Connector.FetchHistoricalDailyBars`, `FetchHistoricalDailyFeeRates` | ready |
-| Market-data type switch | `Connector.SetMarketDataType` | ready |
-| Order placement and cancel | `Connector.SubmitOrder`, `CancelOrder`; `Connection.PlaceOrder`, `CancelOrder` | `-tags trading` only |
-| Paper-gated placement and cancel | `Connector.SubmitPaperOrder`, `CancelPaperOrder`; `Connection.PlacePaperOrder`, `CancelPaperOrder` | all builds |
-| WhatIf preview | `Connector.PreviewOrderWhatIf`, `Connection.PreviewOrderWhatIf` | all builds |
-| Option exercise and lapse | `Connector.ExerciseOptions`, `Connection.ExerciseOptions` | `-tags trading` only |
-| Open-order snapshot | `Connector.SnapshotOpenOrders`, `Connection.RequestAllOpenOrders` | all builds; API-created orders only |
-| Executions | `Connector.FetchExecutions`, `FetchExecutionsFiltered` | ready; the `LastNDays` filter needs server version 200 |
-| Daily P&L | `Connector.SubscribeAccountPnL`, `SubscribePositionDailyPnL` | ready |
-| API settings read | `Connector.ReadAPIConfig`, on a separate protocol-219 connection that closes after the read | all builds |
-| Wall Street Horizon earnings dates | `Connector.FetchWSHEarnings` | ready; needs the subscription |
-| Real-time bars, market depth, fundamental data, news bulletins, Financial Advisor requests, IV and option-price calculators | none | not implemented |
+| Account summary | `Connector.RequestAccountSummary`, `Connection.GetAccountSummary` | All builds |
+| Positions & receipt | `Connector.CachedPositions`, `CachedPositionsWithHealth` | All builds (`PortfolioStreamHealth` below) |
+| Snapshot & streaming quotes | `Connector.FetchMarketSnapshot`, `SubscribeMarketData`, `MarketDataSnapshot` | Generic ticks `100, 101, 104, 106, 165, 221, 233, 236` |
+| Contract details | `Connector.FetchContractDetails` | All builds |
+| Option chains & Greeks | `Connector.FetchOptionExpiries`, `FetchOptionExpiryStrikes`, `OptionGreeks`, `OptionIV` | All builds |
+| Historical daily bars & fee rates | `Connector.FetchHistoricalDailyBars`, `FetchHistoricalDailyFeeRates` | All builds |
+| Market-data type switch | `Connector.SetMarketDataType` | All builds |
+| Raw order place/cancel & option exercise | `Connector.{SubmitOrder,CancelOrder,ExerciseOptions}`, `Connection.{PlaceOrder,CancelOrder,ExerciseOptions}` | `-tags trading` only |
+| Paper-gated place/cancel & WhatIf preview | `Connector.{SubmitPaperOrder,CancelPaperOrder,PreviewOrderWhatIf}` (and `Connection.*`) | All builds |
+| Open-order snapshot | `Connector.SnapshotOpenOrders`, `Connection.RequestAllOpenOrders` | All builds (API orders only) |
+| Executions | `Connector.FetchExecutions`, `FetchExecutionsFiltered` | All builds (`LastNDays` requires server >= `200`) |
+| Daily P&L | `Connector.SubscribeAccountPnL`, `SubscribePositionDailyPnL` | All builds |
+| API config probe | `Connector.ReadAPIConfig` | Separate transient protocol-`219` socket |
+| Wall Street Horizon earnings | `Connector.FetchWSHEarnings` | Requires IBKR WSH subscription |
+| Real-time bars, market depth, fundamentals, news bulletins, FA, IV/price calculators | None | Not implemented |
 
-### Portfolio receipt
+`CachedPositionsWithHealth` marks a portfolio download complete only after
+`accountDownloadEnd` arrives and summed base-currency absolute market values
+reach >= 95% of that stream's `GrossPositionValue`, preventing premature TWS
+end markers from publishing partial books. Incomplete generations stay
+`unprimed` until late rows or resubscription complete them (or complete on the
+end marker alone when gross value is zero or a held currency lacks FX).
 
-`Connector.CachedPositionsWithHealth` pairs the cached portfolio rows with a
-`PortfolioStreamHealth` receipt, and the daemon reports positions as current
-only for a completed receipt scoped to the account. A download completes when
-`accountDownloadEnd` arrives and the rows' absolute market values, in base
-currency, reach 95% of the same stream's `GrossPositionValue`, because TWS can
-end a download before its book has loaded. A short generation stays
-unpublished and reads `unprimed` until late rows or a resubscribe complete it.
-Without a positive gross position value, or without a rate for a held
-currency, the end marker alone completes the generation.
+## Semantic fingerprints and market events
 
-## Semantic fingerprints
+Decision snapshots attach `{"version": "...", "key": "sha256:..."}` hashing
+classified state (invariant to timestamps, raw prices within a band, prose and
+key order) for alert deduplication:
 
-Decision surfaces carry a `fingerprint` object such as
-`{"version": "stress-fp-v2", "key": "sha256:..."}`. The key hashes classified
-state, not the JSON response, so a monitor can use it for dedupe and
-repeat-alert policy. Timestamps, raw prices, movement inside one threshold
-bucket, prose and rendering order must never move the key.
-
-| Method | Version | Identity of |
+| RPC method | Version | Hashed state |
 |---|---|---|
-| `regime.snapshot` | `regime-fp-v2` | Bands and statuses, cluster counts, lifecycle stage, severity and readiness, warning codes, source-health buckets, typed failure codes. A nested `lifecycle.fingerprint` changes only on a lifecycle transition. |
-| `market_events.snapshot` | `market-events-fp-v3` | Requested symbols, flag categories and statuses, source-health buckets, and the borrow-fee coverage identity. |
-| `stress.snapshot` | `stress-fp-v2` | Policy, action, market confirmation, portfolio fit, input health, severity, drivers, and the account, positions, regime and market-event source fingerprints. |
-| `rules.snapshot` | `rulebook-fp-v8` | The active rulebook model, not its verdicts: it changes when a rule or threshold changes. Each journaled transition records it as `policy_fingerprint`. |
+| `regime.snapshot` | `regime-fp-v2` | Row bands/statuses, cluster counts, lifecycle stage/severity/readiness, warning/failure codes, source-health buckets (`lifecycle.fingerprint` moves only on stage transitions). |
+| `market_events.snapshot` | `market-events-fp-v3` | Symbols, flag IDs/statuses, source-health buckets and borrow-fee coverage identity. |
+| `stress.snapshot` | `stress-fp-v2` | Policy, action, market confirmation, portfolio fit, input health, severity, drivers and upstream account/positions/regime/event fingerprints. |
+| `rules.snapshot` | `rulebook-fp-v8` | Active rulebook model and thresholds (`policy_fingerprint` on transitions, independent of verdicts). |
 
-## Market events
-
-`market_events.snapshot` returns flags for the named symbols or, with none
-named, for held stock and ETF underlyings. The flag `id` is one of
-`borrow_inventory_tight`, `borrow_fee_extreme`, `reg_sho_threshold`,
-`luld_pause` or `halt_regulatory_or_news`.
-
-- A flag's `status` describes the event (`active`, `recent`). Source freshness
-  is separate, in `source_health[]`; a consumer reads its typed
-  `refresh_state`, `next_attempt` and `last_failure` and never parses `notes`.
-- Flags are context and safety gates, never permission to trade. An active
-  halt or LULD pause can block a proposal's preview and submit. Borrow flags
-  change only an existing buy-to-cover reduction of a short.
-- `borrow_fee_extreme` fires at 50% annualised or more, and only from IBKR's
-  short-stock availability FTP file. A stale copy neither raises nor clears it.
-- When a due FTP refresh fails, the daemon may request historical `FEE_RATE`
-  for exact stock contracts currently held short, and for no other name. The
-  result appears in `borrow_fee_coverage[]` as `portfolio_only` with
-  `scale_status=unverified` and `policy_eligible=false`: its numeric scale is
-  not confirmed, so it cannot raise or clear the flag.
-- Missing, unentitled or malformed evidence stays null. It never becomes zero.
-- Reg SHO uses Nasdaq's threshold list, so a name listed elsewhere is outside
-  coverage. Halt and LULD context comes from Nasdaq trade-halt data.
+`market_events.snapshot` emits `borrow_inventory_tight`, `borrow_fee_extreme`
+(>= 50% annualised from fresh IBKR short-stock FTP data only),
+`reg_sho_threshold` (Nasdaq list only), `luld_pause` and
+`halt_regulatory_or_news` (`status`: `active` or `recent`, separate from
+`source_health[]` `refresh_state`/`next_attempt`/`last_failure`; missing data
+stays `null`). When a due FTP refresh fails, historical TWS `FEE_RATE` is
+queried solely for currently held short stocks and surfaced in
+`borrow_fee_coverage[]` as `portfolio_only` (`scale_status=unverified`,
+`policy_eligible=false`), never setting or clearing flags.

@@ -2,94 +2,65 @@
 
 Updated: 2026-12-24 13:00 CET
 
-After this page Canary runs on your phone, you have proved that a
-notification reaches it, and you know how to reach it away from home.
-
-`canary app` runs on the Mac and serves a web app with five views: Monitor,
-Positions, Edge, Alerts and Orders. Settings opens from the gear icon.
+`canary app` serves a progressive web app (PWA) with `Monitor`, `Positions`,
+`Edge`, `Alerts`, `Orders` and `Settings` views to paired browsers and phones.
+In standard builds the app reads and previews only; in `canary-trading` a
+paired device can confirm individual orders, proposals, reductions and vetoes,
+whereas standing pre-authorisation arming and queued-order signing require
+Canary Desk (private; [Gated orders](orders.md)).
 
 ## Pair a phone
 
+Start the app server and generate a short-lived pairing QR code / URL in a
+second terminal:
+
 ```sh
 canary app
-```
-
-In another shell:
-
-```sh
 canary app pair
 ```
 
-Scan the QR code or open the printed URL. The URL is short-lived and holds no
-lasting secret; after pairing, the browser keeps a device credential.
-
-- On iOS, pair in Safari first and then use Add to Home Screen, so the
-  installed app carries the pairing over from Safari.
-- The app listens on `0.0.0.0:8765`, so the phone reaches it at the Mac's LAN
-  address and a browser on the Mac at `http://127.0.0.1:8765`. Do not start it
-  with `--addr 127.0.0.1:8765` if a phone must pair.
-- To pair a browser on the Mac itself:
-  `canary app pair --public-url http://127.0.0.1:8765`.
-- `canary app pair`, `devices`, `status` and `push-test` work only on the Mac.
-  A script that calls their routes itself must use `localhost` or the Mac's IP
-  address, not its name, and send its body as `application/json`.
-
-A paired device stays paired when `canary app` restarts. The app asks for a
-fresh QR code only when the Mac has rejected the device.
+- On iOS, complete pairing in Safari before choosing `Add to Home Screen` so
+  the installed PWA inherits Safari's device credential.
+- `canary app` binds `0.0.0.0:8765` by default so LAN phones can reach it while
+  local browsers use `http://127.0.0.1:8765` (avoid `--addr 127.0.0.1:8765` if
+  pairing a phone; to pair a local browser, run
+  `canary app pair --public-url http://127.0.0.1:8765`).
+- Control commands (`pair`, `devices`, `status`, `push-test`) run locally only;
+  direct HTTP scripts must target `localhost` or an IP literal with
+  `Content-Type: application/json`. Paired credentials persist across app
+  restarts unless revoked.
 
 ## Prove the phone receives pushes
 
-The push service accepting a notification does not prove that the phone
-showed it. Send a test from the Mac:
+Verify end-to-end handset display rather than relying on push-service
+acceptance:
 
 ```sh
 canary app push-test
 ```
 
-Tap the "Canary notification test" notification on the phone, then run:
+Tap the `"Canary notification test"` banner on your phone, then inspect the
+`Phone push` row in `canary status` (and `canary app status` for delivery
+history; reports older than 15 minutes read unknown). Re-paired devices must
+re-enable notifications under `Settings -> Notifications`.
 
-```sh
-canary status
-```
+## Remote access and LaunchAgent management
 
-The `Phone push` row says that pushes work and which device last showed one,
-or names the one thing in the way: notifications off, no phone subscribed, or
-the sender unavailable. If the app has not reported for more than fifteen
-minutes, the row says the state is not known. `canary app status` prints the
-delivery history and the health of alert delivery.
-
-The test never counts as an alert. A phone that was paired again needs
-Enable tapped once more under Settings → Notifications.
-
-## Remote access
+To reach your home machine away from the LAN while `canary app --remote` and
+Interactive Brokers (IBKR) IB Gateway or Trader Workstation (TWS) stay running,
+connect outbound through `https://remote.osauer.dev`:
 
 ```sh
 canary app --remote
 canary app pair
 ```
 
-Remote mode keeps the app on the Mac and opens an outbound connection to the
-relay at `https://remote.osauer.dev`; the pairing URL then uses that address.
-It works while the Mac, TWS or IB Gateway and `canary app --remote` stay up.
-Paired phones survive restarts and Mac downtime. They must pair again only
-when the relay rejects the Mac's saved credentials, which the app logs.
-
-## Keep it running and restart it
+To run `canary app` at macOS login via `launchd` (re-run `canary setup app` and
+reload `launchctl` whenever changing flags; auth errors log `canary app auth:`
+to `~/Library/Logs/ibkr/app.err.log`):
 
 ```sh
-canary setup app            # add --remote for remote mode
+canary setup app            # add --remote for relay mode
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.osauer.ibkr-app.plist
+canary restart --app        # or `canary restart` for app then daemon
 ```
-
-This installs the app as a LaunchAgent that starts at login. Its options live
-in that file: to change them, run `canary setup app` again, unload the job
-and bootstrap it again. A restart cannot override them.
-
-```sh
-canary restart          # the app if it runs, then the daemon
-canary restart --app    # the app only; starts it if it is not running
-```
-
-If a stage fails, fix what it reports and run the command again.
-[Updating](../start/updating.md) covers the flags. Sign-in problems are
-logged as `canary app auth:` lines in `~/Library/Logs/ibkr/app.err.log`.
