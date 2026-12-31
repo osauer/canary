@@ -357,7 +357,7 @@ func TestSimulatedTWSAnOvertakenLegAndCanarysOwnStop(t *testing.T) {
 // join: one is shrunk to what the sale leaves, and the broker's own answer to
 // that does not refuse the sale. Another order's report, or a fill, that
 // arrives during the change still does, and the refusal says what the stop is
-// now.
+// now. A sale is placed once it is written, just before the simulator reads it.
 func TestSimulatedTWSAReductionGoesOutAfterItsStopWasShrunk(t *testing.T) {
 	for _, during := range []string{"nothing else", "a fill elsewhere", "a report on another order"} {
 		t.Run(during, func(t *testing.T) {
@@ -397,7 +397,7 @@ func TestSimulatedTWSAReductionGoesOutAfterItsStopWasShrunk(t *testing.T) {
 			case "a report on another order":
 				told = "that the order journal does not hold"
 			}
-			d.waitFor("the stops that belong there", 30*time.Second, func() bool { return protected() == want })
+			d.waitFor("the stops that belong there", 30*time.Second, func() bool { return protected() == want && (!leg.Placed || len(d.realPlaces())-before >= 2) })
 			if during == "nothing else" {
 				if sent := len(d.realPlaces()) - before; !leg.Placed || sent != 2 {
 					t.Errorf("placed %v, blockers %+v, %d frames; want the stop's change and the sale", leg.Placed, leg.Blockers, sent)
