@@ -993,8 +993,10 @@ func simulate(in Input, legs []Leg, returns map[string][]float64) simulation {
 		now := legValue(l, l.Spot, l.TimeToExpiryYears)
 		values[i] = now * fx
 		pnl := make([]float64, n)
-		if l.shortHistory {
-			// Not simulated: the whole value is lost in every scenario.
+		if l.shortHistory || l.Quantity == 0 {
+			// Not simulated: the whole value is lost in every scenario. A line
+			// at quantity zero, sold out or netted by the order being judged,
+			// has no value to lose, and on a short series no returns either.
 			for k := range n {
 				pnl[k] = -values[i]
 				total[k] += pnl[k]

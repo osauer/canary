@@ -21,7 +21,7 @@ func tail(s Series, n int) Series {
 // forced reduction. Its whole value is charged as lost in every scenario and
 // both index stresses, the one-name gap applies as to any name, it is named on
 // the verdict, and nothing about it reads as measured. A short line on such a
-// name stays unknown.
+// name stays unknown. A line on it sold to zero counts for nothing.
 func TestShortHistoryLongLineIsChargedNotBlinding(t *testing.T) {
 	iv := 0.5
 	base := []Leg{
@@ -36,9 +36,9 @@ func TestShortHistoryLongLineIsChargedNotBlinding(t *testing.T) {
 		in.Series["NEWX"] = tail(syntheticSeries("NEWX", 280, 0.6, 21, nil, 0), 3)
 		return in
 	}
-	without := Evaluate(testInput(t, base))
+	without := Evaluate(input(t, append(base, Leg{ID: "8", Symbol: "NEWX", Underlying: "NEWX", Kind: KindStock, Multiplier: 1, Currency: "USD", Spot: 120})...))
 	if without.Status == StatusUnknown {
-		t.Fatalf("setup: the book without the new name is unknown: %v", without.Reasons)
+		t.Fatalf("setup: the book with the new name sold is unknown: %v", without.Reasons)
 	}
 
 	t.Run("long stock and a bought call are charged at their value", func(t *testing.T) {

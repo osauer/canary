@@ -29,6 +29,7 @@ All notable changes to this project are documented here. The project adheres to 
 
 ### Fixed
 
+- With a `[mandate]` in your policy, Canary could crash and restart about once a minute. It happened when a position in a stock too new to have a full price history had been sold to zero, or when Canary worked out what selling all of it would change.
 - With a Wall Street Horizon subscription, Canary never got a company's next earnings date. IBKR refused the request because of the way it named the company. It also asked for too little: IBKR lists reports from the oldest and stops at the number asked for, so the answer ended years ago. Canary now asks for reports from today on, and asks twice a day instead of once. A date stays current for a day after it was read, also when a later request fails. A date that Wall Street Horizon has not confirmed is marked as estimated, and the earnings rules use it like a confirmed one.
 - A cash sweep you had vetoed could come back when two other proposals changed places in the list, and be sent after a new waiting period. A waiting sweep could start its period again in the same way. What a sweep buys or sells, and its limits, are unchanged.
 - An order that changed while Canary was reading the open orders was listed twice, and the premium of an option order counted twice, until the next read.
