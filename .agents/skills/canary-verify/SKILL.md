@@ -35,7 +35,9 @@ touches the live account.
    is synthetic and may be quoted.
 
 5. **Live, only after landing.** Once the commit is on local main and
-   installed (`make restart-daemon`), run the changed command read-only
-   against the live daemon and report it redacted. Never a broker write.
+   installed, run the changed command read-only against the live daemon and
+   report it redacted. Never a broker write. `make restart-daemon` installs
+   it only where Canary Desk's app does not run the daemon (Environments in
+   `AGENTS.md`); where it does, the live check waits for Desk's next install.
    Behaviour that depends on time or the market is `proof pending: <the next
    real occurrence>`, not fixed.

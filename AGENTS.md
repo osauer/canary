@@ -105,7 +105,14 @@ wait. None starts with less than 20 GB of free disk.
   Gateway 4002, 4001), `account` and `client_id`. The gateway's Master API
   client id must match `client_id`, or other clients' fills stay unseen.
   Switching the owner's live daemon is a config edit on the owner's word,
-  then `canary restart`.
+  then a restart: from Desk where its app runs the daemon, else
+  `canary restart`.
+- Before touching a live daemon, read which program launchd runs:
+  `launchctl print gui/$(id -u)/com.osauer.canary-daemon`. When it lies inside
+  `Canary Desk.app`, never run `make restart-daemon`, `canary restart` or
+  `canary update` against it: each puts the binary on `PATH` back and takes the
+  daemon out of the app. A new version reaches it when Desk pins the commit
+  and, on the owner's go, updates its app (Desk's `docs/service.md`).
 - A second stack needs its own `CANARY_CONFIG`, `CANARY_SOCKET`, `CANARY_LOG`
   and XDG state, cache and data roots; changing only the socket does not
   isolate persistence.

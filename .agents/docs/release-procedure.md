@@ -393,8 +393,11 @@ verification.
 - Live site (non-patch): verify the Pages publisher, a live header, and that
   the freshness stamps moved (JSON-LD `softwareVersion` and `dateModified`,
   sitemap lastmods, `llms.txt`).
-- Local install: `make restart-daemon` (`FORCE=1` when the running daemon
-  predates the install), then capture redacted `canary status --json`.
+- Local install: where Canary Desk's app runs the daemon, install nothing from
+  here (see Environments in `AGENTS.md`); report the published version, which
+  Desk pins and installs. Elsewhere `make restart-daemon` (`FORCE=1` when the
+  running daemon predates the install). Then capture redacted
+  `canary status --json`.
 - Homebrew tap: verify `Formula/canary.rb` in `osauer/homebrew-tap` carries
   `version "X.Y.Z"` (updated automatically by `make release` and
   `make release-resume`; manual heal if needed:
