@@ -338,7 +338,10 @@ the trading asset.
   source-controlled push-to-main workflow, with their complete job inventories
   and latest rerun attempts, to be `completed/success`. Missing, skipped,
   cancelled or ambiguous evidence blocks the tag. The allowlist is
-  `scripts/release-ci-contract.json`.
+  `scripts/release-ci-contract.json`. It names every job of those workflows, which
+  `pipeline-ratchet-check` compares before the push. An ordinary push runs only
+  the jobs its files can affect; a push whose changelog opens with an untagged
+  version runs them all.
 - If the hosted Pages deployment fails for a reason outside the tree, re-run
   its failed job with `gh run rerun <run-id> --failed`, remove the kept
   worktree and fire again from the top.

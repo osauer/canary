@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -62,6 +63,11 @@ func cmdPipelineRatchet(args []string, stdout io.Writer) (int, error) {
 	var problems []string
 	problems = append(problems, checkCIWorkflowAntiWeakening(string(ciRaw))...)
 	problems = append(problems, checkMakefileAntiWeakening(string(mkRaw))...)
+	contractProblems, err := checkReleaseCIContract(root)
+	if err != nil {
+		return 1, err
+	}
+	problems = append(problems, contractProblems...)
 	if n := countRegressionSpineCases(string(spineRaw)); n < minRegressionSpine {
 		problems = append(problems, fmt.Sprintf("scripts/regression-spine.tsv has %d cases, below ratchet floor %d", n, minRegressionSpine))
 	}
@@ -101,6 +107,45 @@ func checkCIWorkflowAntiWeakening(ciYAML string) []string {
 		}
 	}
 	return problems
+}
+
+var workflowJobNameRE = regexp.MustCompile(`(?m)^    name: (.+)$`)
+
+// checkReleaseCIContract compares the jobs the release waits for with the jobs
+// the workflows define. release-ci-wait refuses any difference, but only after
+// the candidate has been pushed; this finds it before.
+func checkReleaseCIContract(root string) ([]string, error) {
+	const path = "scripts/release-ci-contract.json"
+	raw, err := os.ReadFile(filepath.Join(root, path))
+	if err != nil {
+		return nil, err
+	}
+	var contract struct {
+		Workflows []struct {
+			File string   `json:"file"`
+			Jobs []string `json:"jobs"`
+		} `json:"workflows"`
+	}
+	if err := json.Unmarshal(raw, &contract); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	var problems []string
+	for _, workflow := range contract.Workflows {
+		source, err := os.ReadFile(filepath.Join(root, ".github/workflows", workflow.File))
+		if err != nil {
+			return nil, err
+		}
+		var defined []string
+		for _, match := range workflowJobNameRE.FindAllStringSubmatch(string(source), -1) {
+			defined = append(defined, strings.TrimSpace(match[1]))
+		}
+		slices.Sort(defined)
+		required := slices.Sorted(slices.Values(workflow.Jobs))
+		if !slices.Equal(defined, required) {
+			problems = append(problems, fmt.Sprintf("%s: jobs of %s are %q, the workflow defines %q", path, workflow.File, required, defined))
+		}
+	}
+	return problems, nil
 }
 
 var guardedMakefileTargets = map[string]bool{

@@ -5,7 +5,26 @@
       "file": "ci.yml",
       "name": "ci",
       "jobs": [
+        "detect changed surfaces",
+        "make check (lint + vet + parity)",
+        "make test-pkg (-race; broker protocol)",
+        "make test-support (-race; command and release helpers)",
+        "make test-internal (targeted -race + parallel spine)",
+        "make test-daemon-default (-race)",
+        "make test-daemon-trading (-race)",
+        "isolated Canary app render",
+        "OpenD protobuf regeneration",
+        "cross-compile release matrix",
+        "MCP listing image",
         "ci-gate"
+      ]
+    },
+    {
+      "file": "pages-deploy.yml",
+      "name": "pages deploy",
+      "jobs": [
+        "build main Pages artifact",
+        "deploy main Pages artifact"
       ]
     }
   ]

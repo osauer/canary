@@ -71,6 +71,17 @@ jobs:
             release_matrix=true
           fi
 
+          # A commit whose changelog opens with a version that has no tag is a
+          # release candidate. The release accepts only a run in which every
+          # job of scripts/release-ci-contract.json succeeded, and a skipped
+          # one is no evidence, so the candidate runs every lane whatever the
+          # push changed.
+          version=$(sed -nE 's/^## (v[0-9]+\.[0-9]+\.[0-9]+[^ ]*).*/\1/p' CHANGELOG.md | sed -n 1p)
+          if [ "$EVENT_NAME" = "push" ] && [ -n "$version" ] && ! git rev-parse -q --verify "refs/tags/$version" >/dev/null; then
+            echo "release candidate $version: every lane runs"
+            go=true docs=true web=true proto=true pkg=true daemon=true deps=true release_matrix=true
+          fi
+
           {
             echo "go=$go"
             echo "docs=$docs"
@@ -337,7 +348,7 @@ jobs:
       - name: make listing-image-check
         run: make listing-image-check
 
-  # Single required aggregator for branch protection and release-ci-contract.json:
+  # Single aggregator for branch protection; the release contract names every job:
   # fails closed if any triggered job fails or is cancelled.
   ci-gate:
     name: ci-gate
