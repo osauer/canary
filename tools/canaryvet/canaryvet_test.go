@@ -373,4 +373,74 @@ func TestAllowlistsMatchCurrentDebt(t *testing.T) {
 			t.Errorf("legacyPureCoreClockCaps: %v", err)
 		}
 	}
+	for pkg := range nonRacePackages {
+		if info, err := os.Stat(filepath.Join(repoRoot, filepath.FromSlash(pkg))); err != nil || !info.IsDir() {
+			t.Errorf("non_race_packages.txt contains missing package %q", pkg)
+		}
+	}
+	for file, capCount := range testSleepCaps {
+		if capCount <= 0 {
+			t.Errorf("test_sleep_debt.txt[%q] = %d, want > 0", file, capCount)
+		}
+		if _, err := os.Stat(filepath.Join(repoRoot, filepath.FromSlash(file))); err != nil {
+			t.Errorf("test_sleep_debt.txt contains missing file %q: %v", file, err)
+		}
+	}
+}
+
+func TestRaceCoverageAndTestQuality(t *testing.T) {
+	runFixture(t, RaceCoverageAnalyzer, map[string]string{
+		"src/canary.test/internal/risk/bad_conc.go": `package risk
+
+import "sync" // want "package internal/risk is tested without -race .* imports \"sync\""
+
+var mu sync.Mutex
+
+func Spawn() {
+	go func() { mu.Lock(); mu.Unlock() }() // want "package internal/risk is tested without -race .* starts a goroutine"
+}
+`,
+	}, "canary.test/internal/risk")
+
+	runFixture(t, TestQualityAnalyzer, map[string]string{
+		"src/canary.test/internal/risk/quality_test.go": `package risk
+
+import (
+	"os"
+	"testing"
+	"time"
+)
+
+func TestHollow(t *testing.T) { // want "TestHollow has no assertions or failure paths"
+	_ = 1 + 1
+}
+
+func TestUnconditionalSkip(t *testing.T) {
+	t.Skip("flaky") // want "unconditional Skip disables this test"
+}
+
+func TestGuardedSkipOK(t *testing.T) {
+	if os.Getenv("RUN_OPTIONAL") == "" {
+		t.Skip("optional")
+	}
+	if 1 != 1 {
+		t.Fatal("impossible")
+	}
+}
+
+func TestSleepRegression(t *testing.T) {
+	time.Sleep(time.Millisecond) // want "wall-clock time.Sleep in internal/risk/quality_test.go"
+	if 1 != 1 {
+		t.Fatal("impossible")
+	}
+}
+
+func TestNolintEscape(t *testing.T) {
+	//nolint:errcheck // want "test disables checks via \"nolint:errcheck\""
+	if 1 != 1 {
+		t.Fatal("impossible")
+	}
+}
+`,
+	}, "canary.test/internal/risk")
 }

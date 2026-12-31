@@ -50,13 +50,14 @@ func TestReleaseStartsFromAGreenPublishedCandidate(t *testing.T) {
 		}
 	}
 	inOrder("release", "release-main-candidate-check", "$(MAKE) release-ci-wait", "with-release-worktree")
-	inOrder("_release-candidate-run", "$(MAKE) account-data-check", "$(MAKE) _release-checks", "$(MAKE) release-cadence-check", "git push ", "$(MAKE) release-ci-wait")
-	inOrder("_release-run", "$(MAKE) account-data-check", "$(MAKE) _release-checks", "store-compat-check", "$(MAKE) release-ci-wait", "git tag -a", "git push --no-follow-tags --atomic")
-	// Both entries run _release-checks, so neither a candidate's push nor a
-	// tag gets past a stored type that saves while nothing happens. The
-	// baseline is empty, so no environment names another.
+	inOrder("_release-candidate-run", "$(MAKE) account-data-check", "$(MAKE) _release-checks", "candidate-receipt write", "$(MAKE) release-cadence-check", "git push ", "$(MAKE) release-ci-wait")
+	inOrder("_release-run", "$(MAKE) account-data-check", "candidate-receipt verify", "store-compat-needed", "store-compat-check", "git tag -a", "git push --no-follow-tags --atomic")
+	// _release-checks runs once on the candidate SHA and records an immutable
+	// SHA+tree receipt; _release-run verifies that receipt instead of replaying
+	// identical local checks, and gates store-compat/work-compare to daemon or
+	// persistence changes since the previous release tag.
 	inOrder("_release-checks", "with-gate-lock.sh release $(MAKE) _release-local-gates")
-	inOrder("_release-local-gates", "$(MAKE) test-sim", "$(MAKE) work-compare WORK_COMPARE_PREVIOUS=\n")
+	inOrder("_release-local-gates", "$(MAKE) test-sim", "store-compat-needed", "$(MAKE) work-compare WORK_COMPARE_PREVIOUS=")
 	if n := strings.Count(makeRecipe(t, "_release-run"), "git push "); n != 1 {
 		t.Fatalf("_release-run pushes %d times; only the tag push belongs there", n)
 	}

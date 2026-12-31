@@ -305,5 +305,7 @@ func main() {
 		vetrules.CheckLocks(canaryConfig, "internal/daemon/"),
 		TypedRPCSendsAnalyzer,
 		DomainSafetyAnalyzer,
+		RaceCoverageAnalyzer,
+		TestQualityAnalyzer,
 	)
 }

@@ -54,3 +54,21 @@ func TestFormatCoverageBadge(t *testing.T) {
 		t.Fatal("expected error when total: line is absent")
 	}
 }
+
+func TestPipelineRatchetRejectsWeakening(t *testing.T) {
+	cleanCI := "jobs:\n  check:\n    steps:\n      - run: make check CHECK_DEPS=parity-check CHECK_SIM=0\n"
+	if got := checkCIWorkflowAntiWeakening(cleanCI); len(got) != 0 {
+		t.Fatalf("clean ci.yml flagged: %v", got)
+	}
+	weakCI := "jobs:\n  check:\n    steps:\n      - run: make check CHECK_DEPS=parity-check || true\n        continue-on-error: true\n"
+	got := checkCIWorkflowAntiWeakening(weakCI)
+	if len(got) != 2 || !strings.Contains(strings.Join(got, "\n"), "continue-on-error: true") || !strings.Contains(strings.Join(got, "\n"), "|| true") {
+		t.Fatalf("expected 2 weakening diagnostics, got %v", got)
+	}
+	if mk := checkMakefileAntiWeakening("vet-check:\n\tgo vet ./... || true\n"); len(mk) != 1 {
+		t.Fatalf("expected 1 Makefile weakening diagnostic, got %v", mk)
+	}
+	if mk := checkMakefileAntiWeakening("vet-check:\n\tgo vet ./...\n"); len(mk) != 0 {
+		t.Fatalf("clean Makefile flagged: %v", mk)
+	}
+}

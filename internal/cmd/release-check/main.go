@@ -93,6 +93,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 		code, err = cmdStamp(rest, stdout)
 	case "ci-gate-scope":
 		code, err = cmdCIGateScope(rest, stdout)
+	case "pipeline-ratchet":
+		code, err = cmdPipelineRatchet(rest, stdout)
+	case "trading-run-regex":
+		code, err = cmdTradingRunRegex(rest, stdout)
+	case "internal-test-split":
+		code, err = cmdInternalTestSplit(rest, stdout)
+	case "store-compat-needed":
+		code, err = cmdStoreCompatNeeded(rest, stdout)
+	case "candidate-receipt":
+		code, err = cmdCandidateReceipt(rest, stdout)
 	case "docs-sync":
 		code, err = cmdDocsSync(rest, stdout)
 	case "trading-scope":
