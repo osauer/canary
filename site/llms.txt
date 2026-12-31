@@ -1,6 +1,6 @@
 # Canary: Interactive Brokers (IBKR) MCP Server, Risk-Desk CLI & Go TWS API
 
-Updated: 2026-12-30 11:20 CET. Current release: v5.2.0.
+Updated: 2026-12-31 14:05 CET. Current release: v5.2.0.
 
 ## 1. What it does
 
@@ -88,7 +88,7 @@ Local Go daemon, stdio Model Context Protocol (MCP) server (`canary mcp`), JSON 
 
 ## Recent releases
 
-Version 5.2 tries once on the same day to restore a protective stop Canary shrank or cancelled for a sale when that sale fails, and retries a pre-authorised protective order once after a same-day restart when it can prove no order was transmitted before the restart. Long options no longer count as earnings hedges in the risk rulebook when the next earnings date is unknown, vetoed cash sweeps stay vetoed across proposal re-ordering, disk writes are reduced, `canary setup claude-desktop` is the primary macOS Claude Desktop setup path, and the SQLite format remains compatible with v5.1.2.
+Version 5.2 tries once on the same day to restore a protective stop Canary shrank or cancelled for a sale when that sale fails, and retries a pre-authorised protective order once after a same-day restart when it can prove no order was transmitted before the restart. Long options no longer count as earnings hedges in the risk rulebook when the next earnings date is unknown, vetoed cash sweeps stay vetoed across proposal re-ordering, a held long option can be staged as one roll into a later expiry, a staged option sale can be bought back the same day, disk writes are reduced, `canary setup claude-desktop` is the primary macOS Claude Desktop setup path, and the SQLite format remains compatible with v5.1.2.
 
 Version 5.1 waits for IBKR to confirm live-quote status before pricing orders, deduplicates daemon database writes, permits single-leg long-option loss exits and profit trails during regular options hours, and adds `canary status --details` storage reporting plus `canary profile` CPU and memory diagnostics (one-way schema upgrade from v5.0/v4.6).
 
