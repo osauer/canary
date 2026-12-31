@@ -330,32 +330,31 @@
     <div class="wrap hero">
       <p class="eyebrow">Feedback</p>
       <h1>Share feedback or report issues for Canary.</h1>
-      <p class="lead">Bugs, feature requests and general workflow feedback go through the public GitHub forms. Email is for private context, broker-sensitive details or anything you would rather not file as a GitHub issue.</p>
-      <p class="notice">Do not post account numbers, order IDs, balances, positions, API tokens, hostnames, gateway details or unredacted broker screenshots in public issues.</p>
+      <p class="lead">Use GitHub issues for reproducible bugs and feature requests. Use email for broker-sensitive context or remote-access setup.</p>
+      <p class="notice">Never include broker account data, tokens, hostnames or unredacted screenshots in public GitHub issues.</p>
     </div>
 
     <section class="wrap" aria-labelledby="public-title">
       <div class="section-head">
         <h2 id="public-title">Public and trackable.</h2>
-        <p>Each route opens a GitHub issue with enough structure to reproduce a problem and keep requested work in view.</p>
       </div>
       <div class="feedback-grid">
         <article class="feedback-card">
           <small>Bug</small>
-          <h3>Something broke or looks wrong</h3>
-          <p>For problems you can reproduce in the app, remote access, CLI, MCP, install or docs.</p>
+          <h3>Reproducible defect</h3>
+          <p>Unexpected behaviour in the CLI, Model Context Protocol (MCP) server, paired app, remote relay, installer or docs.</p>
           <a class="button primary" href="https://github.com/osauer/canary/issues/new?template=bug_report.yml">Report a bug</a>
         </article>
         <article class="feedback-card">
           <small>Feature</small>
-          <h3>A workflow should exist</h3>
-          <p>For new Canary app views, MCP tool ideas, CLI commands, docs or install improvements.</p>
+          <h3>Missing workflow</h3>
+          <p>New CLI commands, MCP tools, app views, documentation or install improvements.</p>
           <a class="button" href="https://github.com/osauer/canary/issues/new?template=feature_request.yml">Request a feature</a>
         </article>
         <article class="feedback-card">
           <small>Comment</small>
-          <h3>Question, confusion or reaction</h3>
-          <p>For anything that is not clearly a bug or a feature request but should still be visible.</p>
+          <h3>General note</h3>
+          <p>Questions, rough edges or workflow observations that fit neither template.</p>
           <a class="button" href="https://github.com/osauer/canary/issues/new?template=feedback.yml">Share feedback</a>
         </article>
       </div>
@@ -364,24 +363,23 @@
     <section class="wrap" id="private" aria-labelledby="private-title">
       <div class="section-head">
         <h2 id="private-title">Private and direct.</h2>
-        <p>Email me when the context that matters belongs outside a public GitHub issue, or when GitHub is too much friction.</p>
       </div>
       <div class="feedback-grid">
         <article class="feedback-card">
           <small>Email</small>
           <h3>Reach Oliver directly</h3>
-          <p>Best for account-specific context, broker-sensitive details, screenshots that need redaction help or remote-access setup.</p>
+          <p>Account-specific context, redaction questions or remote-relay setup.</p>
           <a class="button primary" href="mailto:oliver.sauer@gmail.com?subject=Canary%20feedback">Email Oliver</a>
         </article>
         <article class="feedback-card">
-          <small>Before sending</small>
-          <h3>Make diagnostics safe</h3>
-          <p>Redact account IDs, order IDs, position sizes, balances, tokens, hostnames and gateway addresses before you send logs or screenshots.</p>
+          <small>Redaction</small>
+          <h3>Sanitise logs first</h3>
+          <p>Strip account IDs, order references, balances, quantities, tokens and hostnames before attaching logs or captures.</p>
         </article>
         <article class="feedback-card">
           <small>Security</small>
-          <h3>Report security vulnerabilities privately</h3>
-          <p>Send security reports through the private advisory flow rather than a public issue or ordinary email.</p>
+          <h3>Security disclosures</h3>
+          <p>Report vulnerabilities privately via GitHub Security Advisories rather than public issues or email.</p>
           <a class="button" href="https://github.com/osauer/canary/security/advisories/new">Report a vulnerability</a>
         </article>
       </div>
@@ -389,13 +387,13 @@
 
     <section class="wrap" aria-labelledby="help-title">
       <div class="section-head">
-        <h2 id="help-title">What helps most.</h2>
+        <h2 id="help-title">What to include.</h2>
       </div>
       <ul class="checklist">
-        <li>Tell me which part you used: the Canary app, remote access, CLI, MCP server, install or docs.</li>
-        <li>Include the Canary version, your OS, the browser or MCP client and whether the source was TWS or IB Gateway.</li>
-        <li>For bugs, include the shortest steps that reproduce it and the redacted output you saw.</li>
-        <li>For feature requests, describe the workflow and what a good result would look like.</li>
+        <li>Surface used: CLI, MCP server, paired app, remote relay, installer or docs.</li>
+        <li>Environment: Canary version, OS, MCP client or browser, and Trader Workstation (TWS) vs IB Gateway.</li>
+        <li>For bugs: minimal reproduction steps and redacted output.</li>
+        <li>For features: target workflow and expected behaviour.</li>
       </ul>
     </section>
   </main>

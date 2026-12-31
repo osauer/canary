@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Canary remote access for IBKR</title>
-  <meta name="description" content="Reach Canary from your phone through an encrypted relay. Pairing, authorisation and your broker session stay on your Mac.">
+  <meta name="description" content="Reach Canary from your phone through an encrypted relay. Pairing, authorisation and your broker session stay on your host.">
   <link rel="canonical" href="https://osauer.dev/canary/canary-remote/">
   <link rel="icon" type="image/png" href="../social/canary-icon.png">
 
   <meta property="og:type" content="article">
   <meta property="og:url" content="https://osauer.dev/canary/canary-remote/">
   <meta property="og:title" content="Canary remote access">
-  <meta property="og:description" content="Pair your phone and reach Canary away from home. Control stays on your Mac.">
+  <meta property="og:description" content="Pair your phone and reach Canary away from home. Control stays on your host.">
   <meta property="og:image" content="https://osauer.dev/canary/social/social-preview.png">
   <meta name="twitter:card" content="summary_large_image">
 
@@ -20,7 +20,7 @@
     "@context": "https://schema.org",
     "@type": "TechArticle",
     "headline": "Canary remote access",
-    "description": "Reach Canary from your phone through an encrypted relay. Pairing, authorisation and your broker session stay on your Mac.",
+    "description": "Reach Canary from your phone through an encrypted relay. Pairing, authorisation and your broker session stay on your host.",
     "dateModified": "2026-10-23",
     "video": {
       "@type": "VideoObject",
@@ -398,7 +398,7 @@
     <a class="brand" href="../" aria-label="Canary home"><img src="../social/canary-icon.png" width="192" height="192" alt="">Canary</a>
     <nav class="nav-links" aria-label="Page">
       <a href="../">Home</a>
-      <a href="https://github.com/osauer/canary/blob/main/docs/operate/app.md">Mobile guide</a>
+      <a href="../docs/operate/app.html">Mobile guide</a>
       <a href="../feedback/">Feedback</a>
       <a href="https://github.com/osauer/canary">GitHub</a>
     </nav>
@@ -408,7 +408,7 @@
     <section class="wrap hero" aria-labelledby="hero-title">
       <div>
         <h1 id="hero-title">Canary on your phone.</h1>
-        <p class="lead">Check your book and alerts away from home. An encrypted relay connects your paired phone to Canary. The app, the broker session and authorisation stay on your Mac.</p>
+        <p class="lead">Reach your Interactive Brokers (IBKR) book and alerts away from home. An encrypted relay connects your paired phone to your local Canary daemon while the app process, authorisation and Trader Workstation (TWS) or IB Gateway session stay on your Mac or Linux host.</p>
         <div class="actions" aria-label="Main actions">
           <a class="button primary" href="#start">Start remote mode</a>
           <a class="button" href="#security">Security model</a>
@@ -424,73 +424,62 @@
     <section class="wrap" aria-labelledby="what-title">
       <div class="section-head">
         <h2 id="what-title">What this adds.</h2>
-        <p>Monitor has two sections, both composed by the daemon on your Mac. Review explains the last completed session. Ready shows the evidence for today's market, risk capacity and desk readiness. Positions, Edge, Alerts and Orders hold the detail.</p>
-        <p>Remote mode keeps the local-first design and makes the paired PWA reachable from outside your home network.</p>
+        <p>The paired progressive web app (PWA) serves views composed locally on your host: Monitor (last-session review and pre-open readiness), Positions, Canary Edge (post-trade reviews), Alerts and Orders.</p>
       </div>
       <div class="feature-grid">
         <article class="feature">
-          <small>Remote access</small>
-          <h3>Phone pairing through the relay</h3>
-          <p>Pair your phone to open Canary away from your home network.</p>
+          <small>Outbound tunnel</small>
+          <h3>No open host ports</h3>
+          <p>Your host opens an outbound connector to the relay so your phone can reach the PWA outside your LAN.</p>
         </article>
         <article class="feature">
-          <small>Local control</small>
-          <h3>Your Mac still owns the session</h3>
-          <p>The relay forwards permitted app traffic and nothing else. New pairings, device grants, sessions and broker data access stay in the local app process.</p>
+          <small>Persistent devices</small>
+          <h3>Pairings survive restarts</h3>
+          <p>Paired phones keep their device credentials across host restarts and re-pair only if revoked locally.</p>
         </article>
         <article class="feature">
           <small>Personal setup</small>
-          <h3>Arrange remote access</h3>
-          <p>Set up the relay connector with the maintainer, then pair your phone from your Mac. <a href="../feedback/#private">Get in touch</a> to arrange access.</p>
+          <h3>Arrange relay access</h3>
+          <p>Configure the relay connector with the maintainer, then pair locally. <a href="../feedback/#private">Get in touch</a> to arrange access.</p>
         </article>
       </div>
     </section>
 
     <section class="wrap" id="start" aria-labelledby="start-title">
       <div class="section-head">
-        <h2 id="start-title">Start the remote server.</h2>
-        <p>Run the app in remote mode on the Mac that already has TWS or IB Gateway running.</p>
+        <h2 id="start-title">Start and pair.</h2>
+        <p>After <a href="../#install">installing Canary</a> and arranging relay credentials, confirm <code>canary status</code> reaches your local TWS or IB Gateway session, start the outbound connector, and open the short-lived pairing URL (pairing ID, nonce and relay route) on your phone.</p>
       </div>
       <pre><code>canary app --remote
 
 # in another shell
-canary app pair</code></pre>
-    </section>
+canary app pair
 
-    <section class="wrap" aria-labelledby="pairing-title">
-      <div class="section-head">
-        <h2 id="pairing-title">Pair and use it.</h2>
-      </div>
-      <ol class="steps">
-        <li>Start TWS or IB Gateway locally and check that <code>canary status</code> is healthy enough for the app to read.</li>
-        <li>Run <code>canary app --remote</code>. The app opens an outbound connector to the relay, so no inbound port is exposed on your Mac.</li>
-        <li>Run <code>canary app pair</code> and open the printed URL on the phone. The URL carries a short-lived pairing id, a nonce and the relay route.</li>
-        <li>Use Monitor, Positions, Edge, Alerts and Orders in the PWA, and open Settings from the gear in the header. Market and account values still come from your local IBKR session.</li>
-        <li>For a supervised app host, set remote mode with <code>canary setup app --remote</code>, reload the LaunchAgent and then run <code>canary restart --app</code> without overriding flags.</li>
-      </ol>
+# optional persistent LaunchAgent on macOS
+canary setup app --remote
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.osauer.ibkr-app.plist</code></pre>
     </section>
 
     <section class="wrap" id="security" aria-labelledby="security-title">
       <div class="section-head">
         <h2 id="security-title">Security model.</h2>
-        <p>Remote access runs over TLS. The phone reaches the relay over HTTPS, and the Mac connector uses WSS. Anyone on the network between phone, relay and Mac connector would have to break TLS to read the traffic.</p>
-        <p>Pairing, device authorisation and broker access stay in the local app. The relay terminates TLS, so you must trust its operator. Transport encryption does not make the relay an end-to-end encryption boundary.</p>
+        <p>The relay terminates TLS rather than passing end-to-end ciphertext, so use only a relay operator you trust.</p>
       </div>
       <div class="feature-grid">
         <article class="feature">
           <small>Encrypted transit</small>
-          <h3>HTTPS and WSS</h3>
-          <p>The default remote origin is <code>https://remote.osauer.dev</code>, and the connector URL is upgraded to <code>wss://</code>.</p>
+          <h3>HTTPS and WebSocket Secure (WSS)</h3>
+          <p>Phones connect over HTTPS (default <code>https://remote.osauer.dev</code>); the host connector upgrades to encrypted WebSocket (<code>wss://</code>).</p>
         </article>
         <article class="feature">
           <small>Local auth</small>
-          <h3>Pairing stays on your Mac</h3>
-          <p>Remote requests cannot create pairing sessions. That action is accepted only from the app running on your Mac.</p>
+          <h3>Local-only pairing</h3>
+          <p>Remote traffic cannot initiate pairing sessions; pairing and device grants are accepted only on the local host.</p>
         </article>
         <article class="feature">
           <small>No broker custody</small>
-          <h3>No hosted IBKR login</h3>
-          <p>The relay does not receive an IBKR username, password, TWS socket or hosted broker connection. Your local TWS or IB Gateway remains the source.</p>
+          <h3>No hosted IBKR credentials</h3>
+          <p>The relay never receives IBKR logins, tokens or a TWS socket.</p>
         </article>
       </div>
     </section>
@@ -498,7 +487,7 @@ canary app pair</code></pre>
     <section class="wrap" id="screenshots" aria-labelledby="screenshots-title">
       <div class="section-head">
         <h2 id="screenshots-title">The app in use.</h2>
-        <p>This capture of Canary Edge in the app uses synthetic data. It shows the automatic one-year review, the 1/5/20-session matrix and ranked findings without exposing a broker account. Edge describes historical outcomes. It is an observation, not a forecast or a causal claim.</p>
+        <p>Canary Edge reviews stock and ETF decisions over 1, 5 and 20 sessions alongside ranked findings (shown here on synthetic data). Figures describe past trades, not forecasts.</p>
       </div>
       <div class="screens">
         <figure class="screen">
