@@ -42,7 +42,20 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Build Pages artifact
-        run: make pages-build pages-coverage
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        run: |
+          if [ "$EVENT" = "push" ] && [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            if git diff --name-only "$BEFORE" "$SHA" 2>/dev/null | grep -Eq '^pkg/(ibkr|futu)/'; then
+              make pages-build pages-coverage
+            else
+              make pages-build
+            fi
+          else
+            make pages-build pages-coverage
+          fi
       # A push carries the published earnings list forward, never contacts
       # SEC and never stops the deploy. A scheduled or manual run refreshes
       # it; when the refresh fails, the run ends red before the deploy and

@@ -146,7 +146,44 @@ if [ "$mode" = contract ]; then
 	exit 0
 fi
 
-killed=0
+# Prepare the shared tree archive once before spawning parallel workers.
+if [ ! -f "$test_root/tree.tar" ]; then
+	git -C "$repo_root" archive -o "$test_root/tree.tar" "$tree"
+fi
+
+run_spine_case() {
+	local id="$1" patch_file="$2" package="$3" test_name="$4" expected_failure="$5"
+	local log_file="$test_root/$id.log"
+	local rc_file="$test_root/$id.rc"
+	if ! plant_defect "$id" "$patch_file"; then
+		echo "regression-spine: $id historical mutation no longer applies" >"$log_file"
+		echo 2 >"$rc_file"
+		return 0
+	fi
+	set +e
+	(cd "$test_root/$id" && go test -count=1 -run "^${test_name}$" "$package") >"$log_file" 2>&1
+	local status=$?
+	set -e
+	rm -rf "${test_root:?}/$id"
+	if [ "$status" -eq 0 ]; then
+		echo "regression-spine: SURVIVED $id ($test_name passed historical regression)" >"$log_file"
+		echo 3 >"$rc_file"
+		return 0
+	fi
+	if ! grep -Fq -- "--- FAIL: $expected_failure" "$log_file"; then
+		echo 4 >"$rc_file"
+		return 0
+	fi
+	echo 0 >"$rc_file"
+}
+
+cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
+default_jobs=$((cores < 6 ? cores : 6))
+jobs=${SPINE_JOBS:-$default_jobs}
+[ "$mode" = rewrite ] && jobs=1
+
+case_ids=()
+pids=()
 while IFS=$'\t' read -r id fix mutation_patch package test_name expected_failure extra; do
 	case "$id" in "" | \#*) continue ;; esac
 	if [ "$mode" = rewrite ] && ! grep -Fxq -- "$id" <<<"$moved"; then
@@ -155,29 +192,34 @@ while IFS=$'\t' read -r id fix mutation_patch package test_name expected_failure
 	patch_file="$repo_root/$mutation_patch"
 	[ ! -f "$test_root/$id.patch" ] || patch_file="$test_root/$id.patch"
 	[ ! -f "$test_root/$id.package" ] || package=$(cat "$test_root/$id.package")
-	log_file="$test_root/$id.log"
-	plant_defect "$id" "$patch_file" || {
-		echo "regression-spine: $id historical mutation no longer applies" >&2
-		exit 1
-	}
-
-	set +e
-	(cd "$test_root/$id" && go test -count=1 -run "^${test_name}$" "$package") >"$log_file" 2>&1
-	status=$?
-	set -e
-	if [ "$status" -eq 0 ]; then
-		echo "regression-spine: SURVIVED $id ($test_name passed historical regression)" >&2
-		exit 1
+	case_ids+=("$id|$mutation_patch|$package|$expected_failure")
+	run_spine_case "$id" "$patch_file" "$package" "$test_name" "$expected_failure" &
+	pids+=("$!")
+	if [ "${#pids[@]}" -ge "$jobs" ]; then
+		wait "${pids[0]}"
+		pids=("${pids[@]:1}")
 	fi
-	if ! grep -Fq -- "--- FAIL: $expected_failure" "$log_file"; then
-		echo "regression-spine: $id failed for an unexpected reason" >&2
-		sed -n '1,120p' "$log_file" >&2
+done <"$manifest"
+for pid in ${pids[@]+"${pids[@]}"}; do
+	wait "$pid"
+done
+
+killed=0
+for entry in ${case_ids[@]+"${case_ids[@]}"}; do
+	IFS='|' read -r id mutation_patch package expected_failure <<<"$entry"
+	rc=$(cat "$test_root/$id.rc" 2>/dev/null || echo 1)
+	log_file="$test_root/$id.log"
+	if [ "$rc" -ne 0 ]; then
+		if [ "$rc" -eq 4 ]; then
+			echo "regression-spine: $id failed for an unexpected reason" >&2
+			sed -n '1,120p' "$log_file" >&2
+		else
+			cat "$log_file" >&2
+		fi
 		exit 1
 	fi
 	echo "regression-spine: KILLED $id via $expected_failure"
 	killed=$((killed + 1))
-	# Keep one disposable checkout at a time; successful cases need no source copy.
-	rm -rf "${test_root:?}/$id"
 	if [ "$mode" = rewrite ]; then
 		if [ -f "$test_root/$id.patch" ]; then
 			cat "$test_root/$id.patch" >"$repo_root/$mutation_patch"
@@ -189,7 +231,7 @@ while IFS=$'\t' read -r id fix mutation_patch package test_name expected_failure
 			echo "regression-spine: $id names $package in scripts/regression-spine.tsv"
 		fi
 	fi
-done <"$manifest"
+done
 
 if [ "$mode" = rewrite ]; then
 	echo "regression-spine: OK ($killed of $cases cases moved; review and stage what was written)"

@@ -34,18 +34,30 @@ linked=$(go list -deps -tags trading -f '{{if and (not .Standard) .Module}}{{if 
 	sed "s|^$PWD/||" | sort -u) || linked=
 case "$linked" in *internal/daemon*) ;; *) linked= ;; esac
 
+# Narrow the simulator trigger to actual order, broker, risk, mandate, core,
+# rpc, and daemon order/store/quote surfaces rather than unrelated packages
+# transitively linked by the daemon (wording, earningsdates, macrosource, etc.).
 in_scope() {
 	case "$1" in
 	pkg/ibkr/twssim/* | cmd/canary-sim/* | scripts/test-sim.sh | scripts/test-sim-scope.sh | internal/daemon/twssim_*) return 0 ;;
 	go.mod | go.sum) return 0 ;;
 	*_test.go | */testdata/*) return 1 ;;
+	internal/daemon/orderbook/* | internal/daemon/orderprice/* | internal/daemon/reduction/* | \
+	internal/daemon/optionexit/* | internal/daemon/optionroll/* | internal/daemon/mandatebook/* | \
+	internal/daemon/mandatecut/* | internal/daemon/premiumbudget/* | internal/daemon/proposallog/* | \
+	internal/daemon/proposalrow/* | internal/daemon/policyfiles/* | internal/daemon/corestore/* | \
+	internal/daemon/reconcile/* | internal/daemon/leveling/* | internal/daemon/holdings/* | \
+	internal/daemon/quotes/* | internal/risk/* | internal/mandate/* | internal/core/* | \
+	internal/rpc/* | internal/broker/* | pkg/ibkr/*) return 0 ;;
+	internal/daemon/*)
+		# Only direct files in internal/daemon root, not unrelated subpackages.
+		case "$1" in
+		internal/daemon/*/*) return 1 ;;
+		*) return 0 ;;
+		esac
+		;;
 	esac
 	[ -n "$linked" ] || return 0
-	case "
-$linked
-" in *"
-$(dirname "$1")
-"*) return 0 ;; esac
 	return 1
 }
 

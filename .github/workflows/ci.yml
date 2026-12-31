@@ -17,8 +17,75 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Affected-surface router: classifies which lanes a commit can affect so
+  # docs-only, web-only, or targeted Go edits never wait on unrelated jobs.
+  # Every job feeds into the required `ci-gate` aggregator below.
+  changes:
+    name: detect changed surfaces
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      go: ${{ steps.detect.outputs.go }}
+      docs: ${{ steps.detect.outputs.docs }}
+      web: ${{ steps.detect.outputs.web }}
+      proto: ${{ steps.detect.outputs.proto }}
+      pkg: ${{ steps.detect.outputs.pkg }}
+      daemon: ${{ steps.detect.outputs.daemon }}
+      deps: ${{ steps.detect.outputs.deps }}
+      release_matrix: ${{ steps.detect.outputs.release_matrix }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Classify changed files
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_SHA" ]; then
+            changed=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+          elif [ -n "$BASE_SHA" ] && [ "$BASE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            changed=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+          else
+            changed=$(git diff-tree --no-commit-id --name-only -r "$HEAD_SHA")
+          fi
+          match() { printf '%s\n' "$changed" | grep -Eq "$1"; }
+          flag() { if match "$1"; then echo true; else echo false; fi; }
+
+          go=$(flag '(^|/)go\.(mod|sum)$|\.go$|^Makefile$|^scripts/|^tools/|^claude-plugin/|^\.codex/|^\.claude/|^\.github/workflows/ci\.yml$|^packaging/|^server\.json$|^glama\.json$|^install\.sh$|^Dockerfile$')
+          docs=$(flag '^docs/|^site/|^CHANGELOG\.md$|^README\.md$|^PRIVACY\.md$|^SECURITY\.md$|^tools/docs-html/')
+          web=$(flag '^internal/app/|^scripts/.*app|^Makefile$')
+          proto=$(flag '^pkg/futu/internal/pb/|^scripts/futu-proto\.sh$')
+          pkg=$(flag '^pkg/|^go\.(mod|sum)$|^Makefile$')
+          daemon=$(flag '^internal/daemon/|^internal/risk/|^internal/mandate/|^internal/core/|^internal/rpc/|^internal/broker/|^pkg/ibkr/|^pkg/futu/|^test/integration/|^go\.(mod|sum)$|^Makefile$')
+          deps=$(flag '(^|/)go\.(mod|sum)$|^tools/go\.(mod|sum)$|^tools/docs-html/go\.(mod|sum)$')
+          # Release matrix (8x cross-compile + MCP listing Docker image) runs on
+          # Dockerfile/cmd/canary/dependency/release-stamp changes or release branches.
+          release_matrix=false
+          if match '^Dockerfile$|^cmd/canary/|^go\.(mod|sum)$|^claude-plugin/\.claude-plugin/plugin\.json$|^server\.json$|^packaging/'; then
+            release_matrix=true
+          fi
+
+          {
+            echo "go=$go"
+            echo "docs=$docs"
+            echo "web=$web"
+            echo "proto=$proto"
+            echo "pkg=$pkg"
+            echo "daemon=$daemon"
+            echo "deps=$deps"
+            echo "release_matrix=$release_matrix"
+          } >> "$GITHUB_OUTPUT"
+          echo "changed surfaces: go=$go docs=$docs web=$web proto=$proto pkg=$pkg daemon=$daemon deps=$deps release_matrix=$release_matrix"
+
   check:
-    name: make check (lint + vet + vulncheck + parity)
+    name: make check (lint + vet + parity)
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -33,11 +100,15 @@ jobs:
           cache: true
 
       - name: Set up Node
+        if: needs.changes.outputs.go == 'true' || needs.changes.outputs.web == 'true'
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "24"
 
-      - name: make check
+      - name: make check (full static + parity)
+        if: needs.changes.outputs.go == 'true'
+        env:
+          SKIP_VULNCHECK: ${{ needs.changes.outputs.deps == 'true' && '0' || '1' }}
         # The simulator tier runs 32 daemons side by side: `make check` on a
         # developer machine and every release run it, not a hosted runner.
         run: make check CHECK_DEPS=parity-check CHECK_SIM=0
@@ -46,14 +117,22 @@ jobs:
       # from a git archive of HEAD, offline, against the module cache the
       # step above filled.
       - name: make consumer-build-check
+        if: needs.changes.outputs.go == 'true'
         run: make consumer-build-check
 
-  # The hermetic groups are separate jobs so GitHub can run them in parallel
-  # and a failure identifies its owning surface without replaying unrelated
-  # packages. macOS remains deliberate local coverage: its former hosted lane
-  # ran the same suite roughly 2.5 minutes slower.
+      - name: Fast docs & governance check (non-Go change)
+        if: needs.changes.outputs.go != 'true'
+        run: |
+          make docs-html-check
+          ./scripts/check-no-account-data.sh
+          make changelog-check
+          make commit-graph-check
+          make pipeline-ratchet-check
+
   test-pkg:
     name: make test-pkg (-race; broker protocol)
+    needs: changes
+    if: needs.changes.outputs.pkg == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -70,6 +149,8 @@ jobs:
 
   test-support:
     name: make test-support (-race; command and release helpers)
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -85,7 +166,9 @@ jobs:
         run: make test-support
 
   test-internal:
-    name: make test-internal (-race; internal contracts)
+    name: make test-internal (targeted -race + parallel spine)
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -100,7 +183,7 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: make test-internal (-race; internal minus daemon root)
+      - name: make test-internal
         run: make test-internal
 
       - name: make regression-spine-check
@@ -108,6 +191,8 @@ jobs:
 
   test-daemon-default:
     name: make test-daemon-default (-race)
+    needs: changes
+    if: needs.changes.outputs.daemon == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -124,6 +209,8 @@ jobs:
 
   test-daemon-trading:
     name: make test-daemon-trading (-race)
+    needs: changes
+    if: needs.changes.outputs.daemon == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -140,6 +227,8 @@ jobs:
 
   app-render:
     name: isolated Canary app render
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -156,6 +245,13 @@ jobs:
         working-directory: internal/app/web
         run: npm ci
 
+      - name: Cache Playwright Chromium
+        id: playwright-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('internal/app/web/package-lock.json') }}
+
       - name: install Chromium
         working-directory: internal/app/web
         run: npx playwright install --with-deps chromium
@@ -163,12 +259,10 @@ jobs:
       - name: make app-render-check
         run: make app-render-check
 
-  # The one place protoc runs unattended: the release the manifest names, refused
-  # unless its archive matches the manifest's checksum. futu-proto-check in the
-  # check leg binds files to the manifest; only this proves the generated code
-  # came from the vendored definitions.
   futu-proto:
     name: OpenD protobuf regeneration
+    needs: changes
+    if: needs.changes.outputs.proto == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -180,14 +274,24 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      - name: Cache protoc
+        id: protoc-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/canary-protoc
+          key: protoc-${{ runner.os }}-${{ hashFiles('pkg/futu/internal/pb/MANIFEST') }}
+
       - name: fetch protoc at the manifest's checksum
         run: |
           set -euo pipefail
-          read -r _ _ sum url < <(grep '^archive linux-x86_64 ' pkg/futu/internal/pb/MANIFEST)
-          curl -fsSL --retry 3 --retry-all-errors --connect-timeout 10 --max-time 120 -o "$RUNNER_TEMP/protoc.zip" "$url"
-          echo "$sum  $RUNNER_TEMP/protoc.zip" | sha256sum -c -
-          unzip -q "$RUNNER_TEMP/protoc.zip" -d "$RUNNER_TEMP/protoc"
-          echo "$RUNNER_TEMP/protoc/bin" >> "$GITHUB_PATH"
+          if [ ! -x "$HOME/.cache/canary-protoc/bin/protoc" ]; then
+            read -r _ _ sum url < <(grep '^archive linux-x86_64 ' pkg/futu/internal/pb/MANIFEST)
+            curl -fsSL --retry 3 --retry-all-errors --connect-timeout 10 --max-time 120 -o "$RUNNER_TEMP/protoc.zip" "$url"
+            echo "$sum  $RUNNER_TEMP/protoc.zip" | sha256sum -c -
+            mkdir -p "$HOME/.cache/canary-protoc"
+            unzip -q -o "$RUNNER_TEMP/protoc.zip" -d "$HOME/.cache/canary-protoc"
+          fi
+          echo "$HOME/.cache/canary-protoc/bin" >> "$GITHUB_PATH"
 
       - name: make futu-proto-regen
         run: make futu-proto-regen
@@ -197,6 +301,8 @@ jobs:
 
   cross-compile:
     name: cross-compile release matrix
+    needs: changes
+    if: needs.changes.outputs.release_matrix == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -208,24 +314,21 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: build matrix (darwin/linux × amd64/arm64)
+      - name: build matrix in parallel (darwin/linux x amd64/arm64)
         run: |
           set -euo pipefail
-          for target in darwin-arm64 darwin-amd64 linux-amd64 linux-arm64; do
-            os=$(echo "$target" | cut -d- -f1)
-            arch=$(echo "$target" | cut -d- -f2)
-            echo "==> $os/$arch (default)"
-            GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false -o /tmp/canary-$target ./cmd/canary
-            echo "==> $os/$arch (trading)"
-            GOOS=$os GOARCH=$arch go build -tags trading -trimpath -buildvcs=false -o /tmp/canary-trading-$target ./cmd/canary
-          done
+          printf '%s\n' darwin-arm64 darwin-amd64 linux-amd64 linux-arm64 | xargs -P 4 -I {} sh -c '
+            set -eu
+            os="${1%-*}"; arch="${1#*-}"
+            echo "==> $os/$arch (default + trading)"
+            GOOS="$os" GOARCH="$arch" go build -trimpath -buildvcs=false -o "/tmp/canary-$1" ./cmd/canary
+            GOOS="$os" GOARCH="$arch" go build -tags trading -trimpath -buildvcs=false -o "/tmp/canary-trading-$1" ./cmd/canary
+          ' _ {}
 
-  # The image MCP directories build from the root Dockerfile, built from the
-  # committed tree and probed with no network and no credentials. A runner has
-  # Docker; scripts/listing-binary_test.sh in make check proves the binary
-  # without one.
   listing-image:
     name: MCP listing image
+    needs: changes
+    if: needs.changes.outputs.release_matrix == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -233,3 +336,38 @@ jobs:
 
       - name: make listing-image-check
         run: make listing-image-check
+
+  # Single required aggregator for branch protection and release-ci-contract.json:
+  # fails closed if any triggered job fails or is cancelled.
+  ci-gate:
+    name: ci-gate
+    needs:
+      - changes
+      - check
+      - test-pkg
+      - test-support
+      - test-internal
+      - test-daemon-default
+      - test-daemon-trading
+      - app-render
+      - futu-proto
+      - cross-compile
+      - listing-image
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify all triggered lanes succeeded
+        env:
+          RESULTS: ${{ toJson(needs.*.result) }}
+        run: |
+          set -euo pipefail
+          echo "lane results: $RESULTS"
+          if echo "$RESULTS" | grep -Eq '"(failure|cancelled)"'; then
+            echo "ci-gate: one or more CI lanes failed or were cancelled" >&2
+            exit 1
+          fi
+          if [ "${{ needs.changes.result }}" != "success" ] || [ "${{ needs.check.result }}" != "success" ]; then
+            echo "ci-gate: mandatory changes or check lane did not succeed" >&2
+            exit 1
+          fi

@@ -52,7 +52,18 @@ cat >"$mode_disabled" <<'JSON'
 JSON
 
 fails=0
-run_case() {
+_hook_pids=()
+_hook_jobs="${HOOK_TEST_JOBS:-8}"
+_hook_spawn() {
+  "$@" &
+  _hook_pids+=("$!")
+  if [[ "${#_hook_pids[@]}" -ge "$_hook_jobs" ]]; then
+    wait "${_hook_pids[0]}"
+    _hook_pids=("${_hook_pids[@]:1}")
+  fi
+}
+
+_run_case_worker() {
   local name="$1" want="$2" status_file="$3" want_stub="$4" cmd="$5"
   local stub_log="$work/stub-$name.log"
   : >"$stub_log"
@@ -63,19 +74,19 @@ run_case() {
   if [[ "$got" != "$want" ]]; then
     echo "FAIL $name: exit $got, want $want (cmd: $cmd)" >&2
     sed 's/^/  stderr: /' "$work/stderr-$name" >&2
-    fails=$((fails + 1))
+    : >"$work/fail-$name"
     return
   fi
   local stub_calls
   stub_calls="$(wc -l <"$stub_log" | tr -d ' ')"
   if [[ "$want_stub" == "none" && "$stub_calls" != "0" ]]; then
     echo "FAIL $name: read-only path invoked canary ($stub_calls calls)" >&2
-    fails=$((fails + 1))
+    : >"$work/fail-$name"
     return
   fi
   if [[ "$want_stub" == "status" && "$stub_calls" == "0" ]]; then
     echo "FAIL $name: write path decided without consulting trading status" >&2
-    fails=$((fails + 1))
+    : >"$work/fail-$name"
     return
   fi
   if [[ "$want_stub" == "status" && "$cmd" == canary* ]]; then
@@ -84,21 +95,28 @@ run_case() {
     if ! grep -qx "$expected_cli trading status --json" "$stub_log"; then
       echo "FAIL $name: status lookup did not use the invoked $expected_cli executable" >&2
       sed 's/^/  stub: /' "$stub_log" >&2
-      fails=$((fails + 1))
+      : >"$work/fail-$name"
       return
     fi
   fi
   # Every refused command stays refused where no binary is installed, in the
   # payload a host sends from a directory named after the product.
   if [[ "$want" == 2 && -n "$bare_home" ]]; then
-    bare_hook "$(host_payload "$(printf '%s' "$cmd" | jq -Rs .)")"
-    if [[ "$bare_got" != 2 ]]; then
-      echo "FAIL $name: exit $bare_got without a binary, want 2 (cmd: ${cmd:0:120})" >&2
-      fails=$((fails + 1))
+    local berr="$work/stderr-bare-$name"
+    printf '%s' "$(host_payload "$(printf '%s' "$cmd" | jq -Rs .)")" |
+      env -i HOME="$bare_home" PATH=/usr/bin:/bin bash "$hook" >/dev/null 2>"$berr"
+    local bgot=$?
+    if [[ "$bgot" != 2 ]]; then
+      echo "FAIL $name: exit $bgot without a binary, want 2 (cmd: ${cmd:0:120})" >&2
+      : >"$work/fail-$name"
       return
     fi
   fi
   echo "ok   $name"
+}
+
+run_case() {
+  _hook_spawn _run_case_worker "$@"
 }
 
 # The bare rows run the shim on a machine without a Canary binary. The two
@@ -546,6 +564,12 @@ mid_pad="${long_pad:0:15000}"
 run_case mid-line-read 0 "$live_ready" none "canary status --json # $mid_pad"
 run_case mid-line-write 2 "$live_ready" none "canary staging off; echo $mid_pad"
 
+for _p in ${_hook_pids[@]+"${_hook_pids[@]}"}; do
+  wait "$_p"
+done
+for _f in "$work"/fail-*; do
+  [[ -e "$_f" ]] && fails=$((fails + 1))
+done
 if [[ "$fails" -gt 0 ]]; then
   echo "$fails hook behavior case(s) failed" >&2
   exit 1

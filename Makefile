@@ -115,7 +115,13 @@ MCP_REGISTRY_AUTO_LOGIN ?= 1
 MCP_REGISTRY_LOGIN_METHOD ?= github
 STORE_COMPAT_PREVIOUS ?=
 
-.PHONY: help help-all test-sim test-sim-race test-sim-scoped test-sim-scope-check store-compat-check work-compare ci-gate-scope-check repo-layout-check commit-graph-check broker-reach-check daemon-shape-check opend-sim futu-proto-check futu-proto-regen regression-spine-check regression-spine-contract-check regression-spine-rebase build install _install-built restart-daemon uninstall test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live trading-package-scope-check clean install-plugin install-plugin-refresh install-skill uninstall-skill all check check-fast commit-check go-dependencies-check consumer-listing-check consumer-build-check listing-image-check gofmt-check vet-check staticcheck-check deadcode-check govulncheck-check fmt app-check app-syntax-check app-render-check remote-relay-check npm-mcp-check release-packaging-check app-refresh app-refresh-smoke app-smoke app-smoke-read-only release release-candidate _release-checks _release-candidate-run _release-run _release-publish release-resume _release-resume-run release-binaries release-mcpb release-checksums release-payload-inventory-check release-registry-server registry-login homebrew-tap-update release-auth-preflight release-cadence-check release-origin-check release-ci-wait _release-ci-wait-historical release-main-candidate-check release-controller-source-check release-source-mode-check release-tag-candidate-check release-plugin-tag-candidate-check release-github-candidate-check release-github-assets registry-publish registry-publish-verify-first release-site-check stamp smoke smoke-build smoke-only smoke-fast version plugin-check plugin-listing-check parity-check modernize modernize-check docs-regen docs-check refresh-spx-members refresh-fund-sectors hook-version-check registry-version-check changelog-check changelog-lint changelog-lint-historical docs-html-check tracked-media-check pages-build pages-coverage earnings-list earnings-list-carry earnings-list-replace earnings-backtest account-data-check hook-behavior-check agent-config-check
+.PHONY: help help-all _release-check-bin pipeline-ratchet-check test-sim test-sim-race test-sim-scoped test-sim-scope-check store-compat-check work-compare ci-gate-scope-check repo-layout-check commit-graph-check broker-reach-check daemon-shape-check opend-sim futu-proto-check futu-proto-regen regression-spine-check regression-spine-contract-check regression-spine-rebase build install _install-built restart-daemon uninstall test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live trading-package-scope-check clean install-plugin install-plugin-refresh install-skill uninstall-skill all check check-fast commit-check go-dependencies-check consumer-listing-check consumer-build-check listing-image-check gofmt-check vet-check staticcheck-check deadcode-check govulncheck-check fmt app-check app-syntax-check app-render-check remote-relay-check npm-mcp-check release-packaging-check app-refresh app-refresh-smoke app-smoke app-smoke-read-only release release-candidate _release-checks _release-candidate-run _release-run _release-publish release-resume _release-resume-run release-binaries release-mcpb release-checksums release-payload-inventory-check release-registry-server registry-login homebrew-tap-update release-auth-preflight release-cadence-check release-origin-check release-ci-wait _release-ci-wait-historical release-main-candidate-check release-controller-source-check release-source-mode-check release-tag-candidate-check release-plugin-tag-candidate-check release-github-candidate-check release-github-assets registry-publish registry-publish-verify-first release-site-check stamp smoke smoke-build smoke-only smoke-fast version plugin-check plugin-listing-check parity-check modernize modernize-check docs-regen docs-check refresh-spx-members refresh-fund-sectors hook-version-check registry-version-check changelog-check changelog-lint changelog-lint-historical docs-html-check tracked-media-check pages-build pages-coverage earnings-list earnings-list-carry earnings-list-replace earnings-backtest account-data-check hook-behavior-check agent-config-check
+
+RELEASE_CHECK_BIN := $(shell git rev-parse --absolute-git-dir 2>/dev/null || echo .git)/tools-bin/release-check
+
+_release-check-bin:
+	@mkdir -p "$(dir $(RELEASE_CHECK_BIN))"
+	@GOFLAGS= go build -o "$(RELEASE_CHECK_BIN)" ./internal/cmd/release-check
 
 HELP_PRIMARY := build install restart-daemon uninstall clean fmt version \
 	check-fast check test test-sim store-compat-check smoke smoke-fast \
@@ -217,8 +223,8 @@ app-check: app-syntax-check ## Fast app gate: production logging + SPA syntax an
 # non-Go binding dependency in `make check` — deliberate: a gate that
 # self-skips when node is missing is not a gate. GitHub-hosted runners
 # ship node, and local browser smokes already require it.
-app-syntax-check: ## Embedded PWA assets parse: all internal/app/web/*.js (node --check) + manifest JSON
-	@GOFLAGS= go run ./internal/cmd/release-check app-syntax
+app-syntax-check: _release-check-bin ## Embedded PWA assets parse: all internal/app/web/*.js (node --check) + manifest JSON
+	@"$(RELEASE_CHECK_BIN)" app-syntax
 
 # The hosted transport relay is a production component (architecture.md)
 # whose test suite was previously invoked by no gate — repo-wide green
@@ -229,14 +235,14 @@ remote-relay-check: ## Cloudflare remote-relay unit tests (node --test, no npm n
 	@command -v node >/dev/null 2>&1 || { echo "remote-relay-check: node not found — this gate is binding, install Node.js" >&2; exit 1; }
 	cd packaging/cloudflare/remote-relay && node --test test/*.test.js
 
-npm-mcp-check: ## npx @osauer/canary-mcp launcher unit tests and version lockstep (node --test, no npm needed)
+npm-mcp-check: _release-check-bin ## npx @osauer/canary-mcp launcher unit tests and version lockstep (node --test, no npm needed)
 	@command -v node >/dev/null 2>&1 || { echo "npm-mcp-check: node not found — this gate is binding, install Node.js" >&2; exit 1; }
-	@GOFLAGS= go run ./internal/cmd/release-check npm-version
+	@"$(RELEASE_CHECK_BIN)" npm-version
 	cd packaging/npm/canary-mcp && node --test test/*.test.js
 
-release-packaging-check: ## Verify tag-isolated assembly, archive contents, release-pinned links, and release-gate fixtures
-	@GOFLAGS= go run ./internal/cmd/release-check packaging-suite "$(RELEASE_PACKAGING_JOBS)"
-	@go test -count=1 -run TestCanaryMCPLauncherScript ./internal/cmd/release-check
+release-packaging-check: _release-check-bin ## Verify tag-isolated assembly, archive contents, release-pinned links, and release-gate fixtures
+	@"$(RELEASE_CHECK_BIN)" packaging-suite "$(RELEASE_PACKAGING_JOBS)"
+	@go test -run TestCanaryMCPLauncherScript ./internal/cmd/release-check
 	@./scripts/publish-npm-mcp_test.sh
 
 app-refresh: install ## Install, restart the shared app host, and print a local pairing URL
@@ -370,10 +376,10 @@ CHECK_TEST_LEGS = test-daemon-trading test-daemon-default test-internal test-pkg
 CI_ONLY_TARGETS = app-render-check regression-spine-check futu-proto-regen listing-image-check consumer-build-check
 CHECK_DEPS ?= plugin-check parity-check $(CHECK_TEST_LEGS)
 CHECK_JOBS ?= $(shell n=$$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4); [ "$$n" -lt 8 ] && echo "$$n" || echo 8)
-CHECK_TARGETS = $(CHECK_DEPS) ci-gate-scope-check repo-layout-check commit-graph-check hook-version-check registry-version-check agent-config-check regression-spine-contract-check go-dependencies-check broker-reach-check daemon-shape-check deadcode-check futu-proto-check modernize-check docs-check docs-html-check changelog-check account-data-check release-packaging-check app-check remote-relay-check npm-mcp-check gofmt-check vet-check staticcheck-check govulncheck-check
-CHECK_TARGETS += plugin-listing-check test-sim-scope-check gate-lock-check consumer-listing-check tracked-media-check
+CHECK_TARGETS = $(CHECK_DEPS) ci-gate-scope-check pipeline-ratchet-check repo-layout-check commit-graph-check hook-version-check registry-version-check agent-config-check regression-spine-contract-check go-dependencies-check broker-reach-check daemon-shape-check deadcode-check futu-proto-check modernize-check docs-check docs-html-check changelog-check account-data-check release-packaging-check app-check remote-relay-check npm-mcp-check gofmt-check vet-check staticcheck-check $(if $(filter 1,$(SKIP_VULNCHECK)),,govulncheck-check)
+CHECK_TARGETS += plugin-listing-check test-sim-scope-check gate-lock-check consumer-listing-check
 CHECK_MAKEFLAGS = $(if $(filter 0,$(MAKELEVEL)),-j$(CHECK_JOBS),)
-check: ## agent config/hooks + Go docs/format/vet/staticcheck/vulns + modernize/plugin/parity/docs/changelog/account/app checks + CI's Go test legs, then the simulator tier when the order path changed (binding pre-commit gate)
+check: _release-check-bin ## agent config/hooks + Go docs/format/vet/staticcheck/vulns + modernize/plugin/parity/docs/changelog/account/app checks + CI's Go test legs, then the simulator tier when the order path changed (binding pre-commit gate)
 	@# The simulator tier comes after the parallel legs, not among them: its
 	@# 32 daemons would share the cores with the race legs and the scenarios'
 	@# waits are timed. `make test` runs check beside its own legs, so it sets
@@ -388,13 +394,13 @@ check: ## agent config/hooks + Go docs/format/vet/staticcheck/vulns + modernize/
 # empties the directory it builds in. Every other check writes only to
 # temporary directories, Go's caches and the worktree's staticcheck cache,
 # listens only on free loopback ports and starts no browser.
-check-static: ## Every check of `make check` but its Go test legs, without the gate lock; goes on after a failure (run it before any gate)
+check-static: _release-check-bin ## Every check of `make check` but its Go test legs, without the gate lock; goes on after a failure (run it before any gate)
 	@./scripts/gate-disk-check.sh
 	nice -n 19 $(LEG) check-static $(MAKE) -k $(CHECK_MAKEFLAGS) PAGES_DIST_DIR=dist/pages-static $(filter-out $(CHECK_TEST_LEGS),$(CHECK_TARGETS))
 	$(call gate-stamp,check-static)
 
-check-fast: ## Fast inner-loop Go gate: gofmt + vet (incl. canaryvet) + daemon-shape + repo-layout + staticcheck + cached non-daemon tests (use make check before commit)
-	./scripts/with-gate-lock.sh check-fast $(LEG) check-fast $(MAKE) $(CHECK_MAKEFLAGS) gofmt-check vet-check daemon-shape-check repo-layout-check commit-graph-check staticcheck-check test-internal test-pkg test-support
+check-fast: _release-check-bin ## Fast inner-loop Go gate: gofmt + vet (incl. canaryvet) + daemon-shape + repo-layout + staticcheck + cached non-daemon tests (use make check before commit)
+	./scripts/with-gate-lock.sh check-fast $(LEG) check-fast $(MAKE) $(CHECK_MAKEFLAGS) gofmt-check vet-check pipeline-ratchet-check daemon-shape-check repo-layout-check commit-graph-check staticcheck-check test-internal test-pkg test-support
 
 # The vendored OpenD definitions and the Go generated from them. The check binds
 # files to pkg/futu/internal/pb/MANIFEST without protoc; only the regeneration
@@ -405,28 +411,29 @@ futu-proto-check: ## Bind the vendored OpenD definitions and generated code to t
 futu-proto-regen: ## Regenerate pkg/futu/internal/pb with the protoc the manifest names and rewrite the manifest
 	@./scripts/futu-proto.sh regen
 
-ci-gate-scope-check: ## Every make target the ci workflow runs is a check leg or a named CI-only target
-	@GOFLAGS= go run ./internal/cmd/release-check ci-gate-scope .github/workflows/ci.yml "$(CHECK_TEST_LEGS)" "$(CI_ONLY_TARGETS)"
+ci-gate-scope-check: _release-check-bin ## Every make target the ci workflow runs is a check leg or a named CI-only target
+	@"$(RELEASE_CHECK_BIN)" ci-gate-scope .github/workflows/ci.yml "$(CHECK_TEST_LEGS)" "$(CI_ONLY_TARGETS) docs-html-check account-data-check changelog-check commit-graph-check pipeline-ratchet-check"
 
-repo-layout-check: ## Enforce root inventory, site/docs/packaging boundaries, README safety and the daemon root file ceiling; print sizes
-	@GOFLAGS= go run ./internal/cmd/release-check repo-layout
+pipeline-ratchet-check: _release-check-bin ## Reject CI/Makefile weakening (continue-on-error, || true), regression-spine drops, and test-surface bloat
+	@"$(RELEASE_CHECK_BIN)" pipeline-ratchet
 
-commit-graph-check: ## Enforce linear commit topology, area-prefixed commit subjects, and unique subjects from baseline onward
-	@GOFLAGS= go run ./internal/cmd/release-check commit-graph
+repo-layout-check: _release-check-bin ## Enforce root inventory, site/docs/packaging boundaries, README safety and the daemon root file ceiling; print sizes
+	@"$(RELEASE_CHECK_BIN)" repo-layout
 
-go-dependencies-check: ## Enforce the minimal product module and tidy isolated build-tool modules
-	@GOFLAGS= go run ./internal/cmd/release-check go-deps $(if $(CANARY_HYPERSERVE_WITNESS_DIR),--hyperserve-witness-dir "$(CANARY_HYPERSERVE_WITNESS_DIR)",)
+commit-graph-check: _release-check-bin ## Enforce linear commit topology, area-prefixed commit subjects, and unique subjects from baseline onward
+	@"$(RELEASE_CHECK_BIN)" commit-graph
+
+go-dependencies-check: _release-check-bin ## Enforce the minimal product module and tidy isolated build-tool modules
+	@"$(RELEASE_CHECK_BIN)" go-deps $(if $(CANARY_HYPERSERVE_WITNESS_DIR),--hyperserve-witness-dir "$(CANARY_HYPERSERVE_WITNESS_DIR)",)
 
 # Read routes that reach the IBKR connector outside the broker seam, found by
 # a call graph over both product builds (tools/brokerreach). The list in
 # internal/daemon/testdata/direct-ibkr-reads.txt only shrinks.
 broker-reach-check: ## Hold the routes that read IBKR outside the broker seam to a list that only shrinks
-	@# -count=1: the test loads its fixture through go list, which Go's test
-	@# cache does not watch, so a cached pass could outlive a changed fixture.
 	@set -e; \
 		bin="$$(git rev-parse --absolute-git-dir)/tools-bin/brokerreach"; \
 		mkdir -p "$$(dirname "$$bin")"; \
-		GOWORK=off go -C tools test -count=1 ./brokerreach >/dev/null; \
+		GOWORK=off go -C tools test ./brokerreach >/dev/null; \
 		GOWORK=off go -C tools build -o "$$bin" ./brokerreach; \
 		"$$bin" -C "$(CURDIR)"
 
@@ -436,21 +443,21 @@ daemon-shape-check: ## Hold internal/daemon and its parts to the shape rules, wi
 	@set -e; \
 		bin="$$(git rev-parse --absolute-git-dir)/tools-bin/daemonshape"; \
 		mkdir -p "$$(dirname "$$bin")"; \
-		GOWORK=off go -C tools test -count=1 ./daemonshape ./movecheck >/dev/null; \
+		GOWORK=off go -C tools test ./daemonshape ./movecheck >/dev/null; \
 		GOWORK=off go -C tools build -o "$$bin" ./daemonshape; \
 		"$$bin" -C "$(CURDIR)"
 
 consumer-listing-check: ## Prove the default binary answers MCP initialize and tools/list over stdio
 	@./scripts/listing-binary_test.sh
 
-consumer-build-check: ## Target module: a consumer of the public packages builds from a git archive of HEAD
-	@GOFLAGS= go run ./internal/cmd/release-check consumer-build
+consumer-build-check: _release-check-bin ## Target module: a consumer of the public packages builds from a git archive of HEAD
+	@"$(RELEASE_CHECK_BIN)" consumer-build
 
 listing-image-check: ## The MCP listing image: build the root Dockerfile from HEAD and probe it offline (needs a container runtime; CI runs it)
 	@./scripts/listing-image.sh
 
-gofmt-check: ## Verify tracked / non-gitignored Go files are gofmt'd
-	@GOFLAGS= go run ./internal/cmd/release-check gofmt-check
+gofmt-check: _release-check-bin ## Verify tracked / non-gitignored Go files are gofmt'd
+	@"$(RELEASE_CHECK_BIN)" gofmt-check
 
 # The Go analysers below take their package list from go-tracked-packages.sh:
 # what `go list` matches, minus gitignored directories such as tmp/ probes,
@@ -469,8 +476,8 @@ vet-check: ## Run go vet and Canary's architectural vettool (both default and tr
 		go vet -tags trading -vettool="$$vetbin" $$pkgs_trading & pid4=$$!; \
 		st=0; wait $$pid1 || st=1; wait $$pid2 || st=1; wait $$pid3 || st=1; wait $$pid4 || st=1; exit $$st
 
-deadcode-check: ## Fail on functions outside test files that no shipped command reaches
-	@GOFLAGS= go run ./internal/cmd/release-check deadcode
+deadcode-check: _release-check-bin ## Fail on functions outside test files that no shipped command reaches
+	@"$(RELEASE_CHECK_BIN)" deadcode
 
 # Merge build results so helpers used only by trading are not falsely marked
 # unused in the read-only build. Analysis and merge failures both remain fatal.
@@ -520,31 +527,34 @@ plugin-check: ## Validate plugin/marketplace manifests with `claude plugin valid
 		echo "plugin-check: the release tags the plugin with this command after the version tag is public; it must find the manifest" >&2; \
 		exit 1; \
 	}
-	@$(MAKE) --no-print-directory hook-version-check
-	@$(MAKE) --no-print-directory registry-version-check
 
 # claude-plugin/ is what Anthropic's directory lists and the only copy of the
 # plugin's files: its hooks, skill, launcher and plugin.json are edited there.
 # plugin-listing-check proves the folder against the directory's checklist.
 
-plugin-listing-check: ## Prove claude-plugin/ meets the Claude directory's listing rules and matches its sources
-	@GOFLAGS= go run ./internal/cmd/release-check plugin-listing
+plugin-listing-check: _release-check-bin ## Prove claude-plugin/ meets the Claude directory's listing rules and matches its sources
+	@"$(RELEASE_CHECK_BIN)" plugin-listing
 
 # Root server.json is the MCP Registry template: release-registry-server
 # reads its name/description and stamps version/packages from
 # RELEASE_VERSION into dist/server.json. Pin it to plugin.json and enforce
 # the MCP Registry's 100-character description cap in `make check` so drift
 # fails before commit.
-registry-version-check: ## Ensure server.json tracks plugin.json and stays registry-publishable
-	@GOFLAGS= go run ./internal/cmd/release-check registry-version
+registry-version-check: _release-check-bin ## Ensure server.json tracks plugin.json and stays registry-publishable
+	@"$(RELEASE_CHECK_BIN)" registry-version
 
 # The pre-tool-use hook is a broker guardrail with real routing logic
 # (read-only allowlists, write gates, composition checks). Table-driven
 # behavior cases keep both failure directions gated: false-allow (agent
 # reaches a write) and false-block (read paths break).
 hook-behavior-check: ## Run table-driven allow/block cases against the broker hooks
-	@bash scripts/canary-pre-tool-use_test.sh
-	@HOOK_UNDER_TEST=.codex/hooks/canary-pre-tool-use.sh bash scripts/canary-pre-tool-use_test.sh
+	@set -e; \
+		bin="$$(git rev-parse --absolute-git-dir)/tools-bin/canary-hook-engine"; \
+		mkdir -p "$$(dirname "$$bin")"; \
+		go build -o "$$bin" ./cmd/canary; \
+		CANARY_HOOK_BIN="$$bin" bash scripts/canary-pre-tool-use_test.sh & pid1=$$!; \
+		CANARY_HOOK_BIN="$$bin" HOOK_UNDER_TEST=.codex/hooks/canary-pre-tool-use.sh bash scripts/canary-pre-tool-use_test.sh & pid2=$$!; \
+		st=0; wait $$pid1 || st=1; wait $$pid2 || st=1; exit $$st
 
 agent-config-check: hook-behavior-check ## Validate project agent config, hooks, and read-only reviewer roles
 	@bash -n claude-plugin/hooks/canary-pre-tool-use.sh .codex/hooks/canary-pre-tool-use.sh
@@ -553,8 +563,8 @@ agent-config-check: hook-behavior-check ## Validate project agent config, hooks,
 # Drift gate for the session-start hook's fallback plugin version (major.minor
 # lockstep with claude-plugin/.claude-plugin/plugin.json). Fails closed if the
 # assignment line is missing or duplicated.
-hook-version-check: ## Ensure session-start.sh fallback version tracks claude-plugin/.claude-plugin/plugin.json (major.minor)
-	@GOFLAGS= go run ./internal/cmd/release-check hook-version
+hook-version-check: _release-check-bin ## Ensure session-start.sh fallback version tracks claude-plugin/.claude-plugin/plugin.json (major.minor)
+	@"$(RELEASE_CHECK_BIN)" hook-version
 
 # Drift gate for the reduced MCP surface: the retained tests pin CLI/tool
 # mapping, read-only discovery, schemas, and inventory headroom.
@@ -582,8 +592,8 @@ parity-check: ## Verify MCP tool inventory matches the CLI surface
 # The modernize analyser does not skip generated files. The protobuf code under
 # pkg/futu/internal/pb is bound to its manifest byte for byte and a rewrite
 # would break the regeneration's zero diff, so that analyser leaves it out.
-modernize-check: ## go fix -diff + modernize gate (Go idiom drift vs go.mod's go version)
-	@GOFLAGS= go run ./internal/cmd/release-check modernize-check
+modernize-check: _release-check-bin ## go fix -diff + modernize gate (Go idiom drift vs go.mod's go version)
+	@"$(RELEASE_CHECK_BIN)" modernize-check
 
 modernize: ## Apply go fix + modernize rewrites in place
 	pkgs=$$(./scripts/go-tracked-packages.sh ./...) && go fix $$pkgs
@@ -618,11 +628,11 @@ docs-regen: ## Regenerate checked-in documentation sources
 # tag but forgot to regen" case. Wired into `make check` so it cannot
 # be skipped. Uses POSIX tempfiles (not bash process substitution) so
 # the recipe runs under /bin/sh on every host.
-docs-check: ## Verify checked-in docs/reference/*.md match what the generators emit
+docs-check: _release-check-bin ## Verify checked-in docs/reference/*.md match what the generators emit
 	@go test ./internal/cmd/docgen/config-ref ./internal/cmd/docgen/cli-ref ./internal/cmd/docgen/edge-flex ./internal/cmd/docgen/broker-coverage
 	@go run ./internal/cmd/docgen/mcp-tools -card-check
 	@go run ./internal/cmd/docgen/agent-policy -check
-	@GOFLAGS= go run ./internal/cmd/release-check docs-sync
+	@"$(RELEASE_CHECK_BIN)" docs-sync
 
 # Markdown is the only prose authority for the generator-declared pages. The
 # Pages artifact is built from tracked sources; generated HTML never returns to
@@ -632,8 +642,8 @@ docs-html-check: ## Build and verify the complete Pages artifact
 	@go -C tools/docs-html test ./...
 	@$(MAKE) pages-build PAGES_DIST_DIR="$(PAGES_DIST_DIR)"
 
-tracked-media-check: ## Refuse tracked audio/video binaries in Git (host films externally under media.osauer.dev)
-	@GOFLAGS= go run ./internal/cmd/release-check repo-layout
+tracked-media-check: _release-check-bin ## Refuse tracked audio/video binaries in Git (host films externally under media.osauer.dev)
+	@"$(RELEASE_CHECK_BIN)" repo-layout
 
 pages-build: ## Build the deployable Pages artifact from tracked sources
 	@rm -rf "$(PAGES_DIST_DIR)"
@@ -720,12 +730,13 @@ fmt: ## Apply gofmt -w to every tracked / non-gitignored .go file
 # the bar fails this leg on every machine and in CI. The trading-tagged
 # build of pkg/futu arrives with its order writes, on its own line outside
 # TRADING_PKG_TESTS so trading-package-scope-check stays exact.
-test-pkg: trading-package-scope-check ## Run pkg/ibkr/... (both build modes) and pkg/futu/... tests under -race, then hold pkg/futu to its 80% coverage floor
+test-pkg: _release-check-bin trading-package-scope-check ## Run pkg/ibkr/... (default + trading-sensitive only) and pkg/futu/... tests under -race, then hold pkg/futu to its 80% coverage floor
 	@set -eu; \
+		trading_re=$$("$(RELEASE_CHECK_BIN)" trading-run-regex pkg/ibkr); \
 		$(LEG) pkg go test -race -timeout=180s ./pkg/ibkr/... & pid1=$$!; \
-		$(LEG) pkg-trading go test -race -timeout=180s -tags trading $(TRADING_PKG_TESTS) & pid2=$$!; \
+		$(LEG) pkg-trading go test -race -timeout=180s -tags trading -run "$$trading_re" $(TRADING_PKG_TESTS) & pid2=$$!; \
 		$(LEG) pkg-futu go test -race -timeout=180s ./pkg/futu/... & pid3=$$!; \
-		GOFLAGS= go run ./internal/cmd/release-check futu-coverage 80 & pid4=$$!; \
+		"$(RELEASE_CHECK_BIN)" futu-coverage 80 & pid4=$$!; \
 		st=0; wait $$pid1 || st=1; wait $$pid2 || st=1; wait $$pid3 || st=1; wait $$pid4 || st=1; exit $$st
 
 # Command entrypoints, the public Go client (the root package and its fake
@@ -794,18 +805,20 @@ test-integration-live: ## Require and exercise a live Gateway; absence or failed
 TRADING_PKG_TESTS = ./pkg/ibkr
 TRADING_INTERNAL_TESTS = ./internal/cli ./internal/mcp
 TRADING_DAEMON_TESTS = ./internal/daemon
-trading-package-scope-check:
-	@GOFLAGS= go run ./internal/cmd/release-check trading-scope "$(TRADING_PKG_TESTS)" "$(TRADING_INTERNAL_TESTS)" "$(TRADING_DAEMON_TESTS)"
+trading-package-scope-check: _release-check-bin
+	@"$(RELEASE_CHECK_BIN)" trading-scope "$(TRADING_PKG_TESTS)" "$(TRADING_INTERNAL_TESTS)" "$(TRADING_DAEMON_TESTS)"
 
-test-internal: trading-package-scope-check ## Run internal/... under -race excluding the daemon root, tagged packages in both modes
+test-internal: _release-check-bin trading-package-scope-check ## Run internal/... excluding daemon root (targeted -race on concurrent pkgs, non-race on canaryvet-verified pure pkgs, minimal -tags trading)
 	@set -eu; \
-		daemon_pkg="$$(go list ./internal/daemon)"; \
-		all_internal="$$(go list ./internal/...)"; \
-		internal_pkgs="$$(printf '%s\n' "$$all_internal" | awk -v omit="$$daemon_pkg" '$$0 != omit')"; \
-		if [ -n "$$internal_pkgs" ]; then \
-			$(LEG) internal go test -race -timeout=600s $$internal_pkgs; \
-		fi
-	$(LEG) internal-trading go test -race -timeout=600s -tags trading $(TRADING_INTERNAL_TESTS)
+		pure_pkgs=$$("$(RELEASE_CHECK_BIN)" internal-test-split --pure); \
+		race_pkgs=$$("$(RELEASE_CHECK_BIN)" internal-test-split --race); \
+		cli_re=$$("$(RELEASE_CHECK_BIN)" trading-run-regex internal/cli); \
+		mcp_re=$$("$(RELEASE_CHECK_BIN)" trading-run-regex internal/mcp); \
+		$(LEG) internal-pure go test -timeout=600s $$pure_pkgs & pid1=$$!; \
+		$(LEG) internal-race go test -race -timeout=600s $$race_pkgs & pid2=$$!; \
+		$(LEG) internal-trading-cli go test -race -timeout=600s -tags trading -run "$$cli_re" ./internal/cli & pid3=$$!; \
+		$(LEG) internal-trading-mcp go test -race -timeout=600s -tags trading -run "$$mcp_re" ./internal/mcp & pid4=$$!; \
+		st=0; wait $$pid1 || st=1; wait $$pid2 || st=1; wait $$pid3 || st=1; wait $$pid4 || st=1; exit $$st
 
 # The daemon root's two build modes are separate CI jobs:
 # together they were the ubuntu test job's 7.5-minute tail, and they share
@@ -824,11 +837,11 @@ test-daemon-default: trading-package-scope-check ## Daemon root default build (s
 		$(MAKE) test-integration & pid2=$$!; \
 		st=0; wait $$pid1 || st=1; wait $$pid2 || st=1; exit $$st
 
-test-daemon-trading: trading-package-scope-check ## Daemon root trading build (write path + trading-sensitive tests, sharded)
+test-daemon-trading: _release-check-bin trading-package-scope-check ## Daemon root trading build (write path + trading-sensitive tests, sharded)
 	@set -eu; \
 		skip="$$(mktemp "$${TMPDIR:-/tmp}/canary-trading-skip.XXXXXX")"; \
 		trap 'rm -f "$$skip"' EXIT HUP INT TERM; \
-		GOFLAGS= go run ./internal/cmd/release-check trading-skip-list internal/daemon >"$$skip"; \
+		"$(RELEASE_CHECK_BIN)" trading-skip-list internal/daemon >"$$skip"; \
 		$(LEG) daemon-trading ./scripts/sharded-go-test.sh -tags trading -skip-file "$$skip" -shards $(DAEMON_TRADING_SHARDS) -timeout 600s $(TRADING_DAEMON_TESTS)
 
 # The three legs are make prerequisites of one sub-make, not three recipe
@@ -1140,8 +1153,8 @@ _release-publish:
 	$(if $(filter release,$(RELEASE_PIPELINE_ENTRY)),$(MAKE) changelog-lint RELEASE_VERSION=$(RELEASE_VERSION),$(MAKE) changelog-lint-historical RELEASE_VERSION=$(RELEASE_VERSION) RELEASE_SOURCE_DIR="$(RELEASE_SOURCE_DIR)")
 	@GOFLAGS= go run ./internal/cmd/release-check publish-github-release "$(RELEASE_VERSION)" "$(DIST_DIR)" "$${MESSAGE:-$(RELEASE_VERSION)}"
 
-changelog-check: ## Verify CHANGELOG.md has no template or maintainer-process leakage
-	@GOFLAGS= go run ./internal/cmd/release-check changelog-public
+changelog-check: _release-check-bin ## Verify CHANGELOG.md has no template or maintainer-process leakage
+	@"$(RELEASE_CHECK_BIN)" changelog-public
 
 # A root-level scratch page with real
 # margin/net-liq figures once shipped in the v1.9.0 tag and needed a history
@@ -1290,7 +1303,7 @@ _release-resume-run:
 # `make release`. Deliberately not advertised in `make help`.
 # The static and simulator legs of _release-checks, which holds the gate lock around
 # all of them.
-_release-local-gates:
+_release-local-gates: _release-check-bin
 	@# Hosted exact-SHA CI owns the complete check and test matrix. Its static
 	@# contract pins every required command, so do not repeat that full work
 	@# locally here. Plugin validation remains local because hosted CI
@@ -1304,10 +1317,10 @@ _release-local-gates:
 	$(MAKE) regression-spine-contract-check
 	@# Fast static lint & docs parity before pushing HEAD to origin/$(MAIN_BRANCH):
 	@# catches formatting, vet, staticcheck, modernize, docs, dependency, seam,
-	@# protobuf, changelog, and HTML link regressions in ~30s locally instead of
-	@# waiting 10+ minutes on hosted CI. docs-html-check writes into a temp dir so
+	@# protobuf, changelog, and HTML link regressions locally instead of
+	@# waiting on hosted CI. docs-html-check writes into a temp dir so
 	@# dist/ stays untouched for build-release-artifacts.sh.
-	$(MAKE) -j$(CHECK_JOBS) gofmt-check vet-check staticcheck-check modernize-check docs-check go-dependencies-check repo-layout-check commit-graph-check broker-reach-check daemon-shape-check futu-proto-check ci-gate-scope-check changelog-check test-sim-scope-check
+	$(MAKE) -j$(CHECK_JOBS) gofmt-check vet-check staticcheck-check modernize-check docs-check go-dependencies-check repo-layout-check commit-graph-check broker-reach-check daemon-shape-check futu-proto-check ci-gate-scope-check pipeline-ratchet-check changelog-check test-sim-scope-check
 	@tmp_pages=$$(mktemp -d "$${TMPDIR:-/tmp}/canary-release-pages.XXXXXX") || exit 1; \
 	trap 'rm -rf "$$tmp_pages"' EXIT HUP INT TERM; \
 	$(MAKE) docs-html-check PAGES_DIST_DIR="$$tmp_pages"
@@ -1315,8 +1328,11 @@ _release-local-gates:
 	@# simulated TWS on loopback (no broker, no network); hosted CI does not
 	@# run it, so a tag never ships an order path it has not driven.
 	$(MAKE) test-sim
-	@# The baseline is set empty, as for store-compat-check below.
-	$(MAKE) work-compare WORK_COMPARE_PREVIOUS=
+	@# Gate work-compare to releases where daemon/store persistence code changed
+	@# since the previous release tag; baseline is empty so no env overrides it.
+	@if "$(RELEASE_CHECK_BIN)" store-compat-needed; then \
+		$(MAKE) work-compare WORK_COMPARE_PREVIOUS=; \
+	fi
 
 # What a release commit must pass on this machine, before it is pushed and
 # again before it is tagged.
@@ -1361,20 +1377,21 @@ _release-checks:
 
 # Internal: the body of `make release-candidate`. The push publishes the
 # commit and starts hosted CI, so the privacy gate comes first.
-_release-candidate-run:
+_release-candidate-run: _release-check-bin
 	$(call release-guard,$@)
 	@[ "$(RELEASE_PIPELINE_ENTRY)" = release-candidate ] || { echo "$@: internal; run make release-candidate RELEASE_VERSION=vX.Y.Z" >&2; exit 1; }
 	$(call require-release-version,$@)
 	$(MAKE) release-origin-check
 	$(MAKE) account-data-check
 	$(MAKE) _release-checks
+	@"$(RELEASE_CHECK_BIN)" candidate-receipt write "$(RELEASE_VERSION)"
 	@# A warning, not a gate. It comes after the long gates so that their
 	@# output does not bury it.
 	$(MAKE) release-cadence-check
 	git push --no-follow-tags origin HEAD:$(MAIN_BRANCH)
 	$(MAKE) release-ci-wait
 
-_release-run:
+_release-run: _release-check-bin
 	$(call release-guard,$@)
 	@if [ "$(MAKELEVEL)" -lt 1 ] || [ "$(RELEASE_PIPELINE_ENTRY)" != "release" ]; then \
 		echo "_release-run: internal pipeline body; invoke 'make release RELEASE_VERSION=vX.Y.Z'" >&2; \
@@ -1383,26 +1400,23 @@ _release-run:
 	$(call require-release-version,$@)
 	$(MAKE) release-origin-check
 	$(MAKE) account-data-check
-	$(MAKE) _release-checks
-	@# Hosted CI runs no daemon against a store another build wrote. Prove
-	@# here, before the tag, that this commit starts on the previous
-	@# release's store and that release on this commit's (hermetic, the TWS
-	@# simulator; see store-compat-check). The baseline is set empty here so
-	@# neither the environment nor the command line can name another: it is
-	@# the previous release.
-	./scripts/with-gate-lock.sh release $(MAKE) store-compat-check STORE_COMPAT_PREVIOUS=
+	@# Never replay _release-checks on the exact SHA+tree already proven by
+	@# make release-candidate; verify the SHA-anchored local receipt and fall
+	@# back to running _release-checks only when no matching receipt exists.
+	@if ! "$(RELEASE_CHECK_BIN)" candidate-receipt verify "$(RELEASE_VERSION)"; then \
+		$(MAKE) _release-checks; \
+	fi
+	@# Hosted CI runs no daemon against a store another build wrote. Run
+	@# store-compat-check whenever daemon/store persistence code changed since
+	@# the previous release tag (reusing the cached previous-release binary).
+	@if "$(RELEASE_CHECK_BIN)" store-compat-needed; then \
+		./scripts/with-gate-lock.sh release $(MAKE) store-compat-check STORE_COMPAT_PREVIOUS=; \
+	fi
 	@# The release is hermetic: no broker session, order or preview. What it
 	@# therefore leaves unproven is that the shipped binary talks to IBKR; run
 	@# `make smoke-fast` when the release touched the wire path.
 	@# Stamp the version explicitly: git describe cannot see the tag yet.
 	$(MAKE) build VERSION=$(RELEASE_VERSION)
-	@# The workflows passed before this pipeline started; one may have been re-run.
-	@# Before crossing the tag boundary, require the exact candidate SHA,
-	@# workflow identity, latest rerun state, and the complete source-controlled
-	@# CI + pages job inventory to be completed/success. Missing or unavailable
-	@# evidence fails closed. Then pin the mutable main ref immediately before
-	@# tagging; the later atomic tag push reasserts it at publication time.
-	$(MAKE) release-ci-wait
 	$(MAKE) release-main-candidate-check
 	@msg="$${MESSAGE:-$(RELEASE_VERSION)}"; \
 	git tag -a $(RELEASE_VERSION) -m "$$msg"

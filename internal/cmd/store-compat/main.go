@@ -61,7 +61,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -399,12 +401,28 @@ func sameCommit(previous, candidate string) (bool, error) {
 
 // build compiles canary-sim at rev (the working tree when empty) into dir.
 // With trading it also builds the command-line client beside it, both with
-// the trading tag, as the work comparison's script needs.
+// the trading tag, as the work comparison's script needs. When rev is a
+// committed revision, compiled binaries are cached by <rev-sha>-<overlay-hash>
+// under the repository's common git directory so store-compat and work-compare
+// share a single build instead of compiling the previous release repeatedly.
 func build(rev, dir string, trading bool) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
 	bin := filepath.Join(dir, "canary-sim")
+	var cacheDir string
+	if rev != "" {
+		if cd, err := prevBuildCacheDir(rev, trading); err == nil {
+			cacheDir = cd
+			if cached := filepath.Join(cacheDir, "canary-sim"); fileExists(cached) && (!trading || fileExists(filepath.Join(cacheDir, "canary"))) {
+				if err := copyExecutable(cached, bin); err == nil {
+					if !trading || copyExecutable(filepath.Join(cacheDir, "canary"), filepath.Join(dir, "canary")) == nil {
+						return bin, nil
+					}
+				}
+			}
+		}
+	}
 	src := "."
 	if rev != "" {
 		src = filepath.Join(dir, "src")
@@ -460,7 +478,62 @@ func build(rev, dir string, trading bool) (string, error) {
 		}
 		return "", fmt.Errorf("go build: %v: %s", err, out)
 	}
+	if cacheDir != "" {
+		if err := os.MkdirAll(cacheDir, 0o700); err == nil {
+			_ = copyExecutable(bin, filepath.Join(cacheDir, "canary-sim"))
+			if trading {
+				_ = copyExecutable(filepath.Join(dir, "canary"), filepath.Join(cacheDir, "canary"))
+			}
+		}
+	}
 	return bin, nil
+}
+
+func prevBuildCacheDir(rev string, trading bool) (string, error) {
+	shaOut, err := exec.Command("git", "rev-parse", rev+"^{commit}").Output()
+	if err != nil {
+		return "", err
+	}
+	commonOut, err := exec.Command("git", "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
+	if err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	for _, root := range []string{simulatorPkg, stackProgram, simulatedCalendar} {
+		_ = filepath.WalkDir(filepath.FromSlash(root), func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return nil
+			}
+			_, _ = h.Write([]byte(p))
+			if raw, rerr := os.ReadFile(p); rerr == nil {
+				_, _ = h.Write(raw)
+			}
+			return nil
+		})
+	}
+	mode := "default"
+	if trading {
+		mode = "trading"
+	}
+	key := fmt.Sprintf("%s-%s-%s", strings.TrimSpace(string(shaOut))[:12], hex.EncodeToString(h.Sum(nil))[:12], mode)
+	return filepath.Join(strings.TrimSpace(string(commonOut)), "store-compat-cache", key), nil
+}
+
+func fileExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
+}
+
+func copyExecutable(src, dst string) error {
+	raw, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	tmp := dst + fmt.Sprintf(".tmp.%d", os.Getpid())
+	if err := os.WriteFile(tmp, raw, 0o700); err != nil {
+		return err
+	}
+	return os.Rename(tmp, dst)
 }
 
 // retargetImports rewrites this tree's module path to the revision tree's
