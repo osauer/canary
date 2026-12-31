@@ -10,6 +10,7 @@ import "testing"
 // the resolved order contract carries it, and a frame that leaves it out
 // reads as not known (0), never as 1.
 func TestContractDetailsKeepThePriceMagnifier(t *testing.T) {
+	t.Parallel()
 	frame := func(magnifier string) []string {
 		f := syntheticStockContractDetailsFields(maxClientVersion, "COMMON")
 		at := -1

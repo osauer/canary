@@ -12,6 +12,7 @@ import (
 )
 
 func TestParseSettledCashScheduleIsStrict(t *testing.T) {
+	t.Parallel()
 	points, err := parseSettledCashSchedule("20261002:1234.56;20261005:-78.9")
 	if err != nil || len(points) != 2 || points[0].Amount != 1234.56 || points[1].Amount != -78.9 ||
 		!points[0].Date.Equal(time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC)) || !points[1].Date.Equal(time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)) {
@@ -36,6 +37,7 @@ func TestParseSettledCashScheduleIsStrict(t *testing.T) {
 }
 
 func TestSettledCashScheduleCaptureFromAccountStream(t *testing.T) {
+	t.Parallel()
 	c, binding, account := streamObservationFixture(t)
 	feedStreamValue(c.conn, account, "SettledCashByDate", "20261002:100.25;20261005:300.5", "EUR")
 	feedStreamValue(c.conn, account, "SettledCashByDate-S", "20261002:90;20261005:300.5", "EUR")
@@ -105,6 +107,7 @@ func TestSettledCashScheduleCaptureFromAccountStream(t *testing.T) {
 }
 
 func TestSettledCashScheduleCaptureIsBounded(t *testing.T) {
+	t.Parallel()
 	c, binding, account := streamObservationFixture(t)
 	for i := range maxSettledCashScheduleCells + 8 {
 		feedStreamValue(c.conn, account, "SettledCashByDate", "20261002:1", fmt.Sprintf("%c%cA", 'A'+i/26, 'A'+i%26))
@@ -116,6 +119,7 @@ func TestSettledCashScheduleCaptureIsBounded(t *testing.T) {
 }
 
 func TestSettledCashScheduleReceiptRequiresEveryIncludedComponent(t *testing.T) {
+	t.Parallel()
 	oldAt := time.Date(2026, 10, 2, 10, 0, 0, 0, time.UTC)
 	freshAt := oldAt.Add(2 * time.Second)
 	for _, tc := range []struct {

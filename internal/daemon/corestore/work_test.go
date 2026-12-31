@@ -12,6 +12,7 @@ import (
 // and size per document type, and rows and bytes per event and observation
 // type newer than the cursor it is given.
 func TestWorkCountsReportsSavesAndNewRowsByType(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	ctx := t.Context()
 	start, err := s.WorkCounts(ctx, nil)
@@ -85,6 +86,7 @@ func TestWorkCountsReportsSavesAndNewRowsByType(t *testing.T) {
 // A reading is a read: it saves nothing, so the commit counter stays where it
 // was however often the store is read.
 func TestWorkCountsLeavesTheCommitCounterUnchanged(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	ctx := t.Context()
 	if _, err := s.CompareAndSwapStateDocument(ctx, StateDocumentCAS{ScopeKey: "market/a", Kind: "synthetic.v1", JSON: []byte(`{"v":1}`)}); err != nil {

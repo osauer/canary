@@ -10,6 +10,7 @@ import (
 )
 
 func TestDisplayClocksScopeAndReset(t *testing.T) {
+	t.Parallel()
 	c := NewConnection(&ConnectionConfig{})
 	c.account = "U_SYNTHETIC"
 	c.handleAccountValue([]string{"6", "2", "NetLiquidation", "100", "USD", "U_SYNTHETIC"})
@@ -35,6 +36,7 @@ func TestDisplayClocksScopeAndReset(t *testing.T) {
 	}
 }
 func TestDisplayNotificationBroadcastAndStringDispatch(t *testing.T) {
+	t.Parallel()
 	c := NewConnection(&ConnectionConfig{})
 	var d displayChanges
 	c.displayChanged = d.notify
@@ -60,6 +62,7 @@ func TestDisplayNotificationBroadcastAndStringDispatch(t *testing.T) {
 }
 
 func TestDisplayRetiredSessionCannotRemoveSuccessorQuote(t *testing.T) {
+	t.Parallel()
 	c := NewConnector(&ConnectorConfig{})
 	c.ready = true
 	c.conn.status = StatusConnected

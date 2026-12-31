@@ -15,6 +15,7 @@ import (
 // A real openOrder on the same ID that arrives while its modify preview
 // waits must still invalidate the inherited identity; a WhatIf echo must not.
 func TestConflictingRealReportDuringModifyPreview(t *testing.T) {
+	t.Parallel()
 	conn, connector, socket, gate := inheritedStopFixture(t)
 	binding, ok := connector.CaptureSession()
 	if !ok {
@@ -61,6 +62,7 @@ func TestConflictingRealReportDuringModifyPreview(t *testing.T) {
 // Hold transport admission after the Connector has claimed/indexed the
 // inherited order. A new exact report arrives before the first byte.
 func TestModifyRechecksIdentityAfterClaimAtWire(t *testing.T) {
+	t.Parallel()
 	for _, conflict := range []bool{false, true} {
 		name := "same_identity_control"
 		if conflict {
@@ -126,6 +128,7 @@ func TestModifyRechecksIdentityAfterClaimAtWire(t *testing.T) {
 // The local order index is rolled back on a definite pre-wire refusal.
 // The new placed-ID ownership index must roll back with it.
 func TestDefinitelyUnsentOrderDoesNotBecomePlaced(t *testing.T) {
+	t.Parallel()
 	_, connector, socket, gate := inheritedStopFixture(t)
 	binding, ok := connector.CaptureSession()
 	if !ok {
@@ -151,6 +154,7 @@ func TestDefinitelyUnsentOrderDoesNotBecomePlaced(t *testing.T) {
 }
 
 func TestKnownOrderCannotKeepIdentityAfterDifferentAccountReport(t *testing.T) {
+	t.Parallel()
 	conn, connector, socket, gate := inheritedStopFixture(t)
 	binding, ok := connector.CaptureSession()
 	if !ok {
@@ -171,6 +175,7 @@ func TestKnownOrderCannotKeepIdentityAfterDifferentAccountReport(t *testing.T) {
 
 // Local callback indexing is not proof that an order reached the broker.
 func TestQueuedFreshOrderIsNotPlacedBeforeItsFirstByte(t *testing.T) {
+	t.Parallel()
 	_, connector, socket, gate := inheritedStopFixture(t)
 	binding, ok := connector.CaptureSession()
 	if !ok {
@@ -200,6 +205,7 @@ func TestQueuedFreshOrderIsNotPlacedBeforeItsFirstByte(t *testing.T) {
 }
 
 func TestForeignFirstReportCannotEraseCollision(t *testing.T) {
+	t.Parallel()
 	conn, connector, socket, gate := inheritedStopFixture(t)
 	conn.resetOrderIDReadiness()
 	conn.observeNextValidOrderID(100)
@@ -222,6 +228,7 @@ func TestForeignFirstReportCannotEraseCollision(t *testing.T) {
 }
 
 func TestContradictoryStatusCannotPreserveOldOpenOrderAuthority(t *testing.T) {
+	t.Parallel()
 	conn, connector, socket, gate := inheritedStopFixture(t)
 	connector.ensureHandlersRegistered(conn)
 	binding, _ := connector.CaptureSession()
@@ -248,6 +255,7 @@ func TestContradictoryStatusCannotPreserveOldOpenOrderAuthority(t *testing.T) {
 }
 
 func TestPreviewRechecksIdentityAtWire(t *testing.T) {
+	t.Parallel()
 	conn, connector, socket, _ := inheritedStopFixture(t)
 	binding, _ := connector.CaptureSession()
 	contract, order := inheritedStopRawOrder(60, &OrderChangeIdentity{PermID: 700000, Account: "DU7654321", OrderRef: "ord-40"})
@@ -289,6 +297,7 @@ func TestPreviewRechecksIdentityAtWire(t *testing.T) {
 }
 
 func TestLocallyPlacedContradictionStillRefusesAtWire(t *testing.T) {
+	t.Parallel()
 	conn, connector, socket, gate := inheritedStopFixture(t)
 	binding, _ := connector.CaptureSession()
 	contract, order := inheritedStopRawOrder(100, nil)
@@ -344,6 +353,7 @@ func TestLocallyPlacedContradictionStillRefusesAtWire(t *testing.T) {
 }
 
 func TestReportCannotCrossEvidenceCommit(t *testing.T) {
+	t.Parallel()
 	conn, connector, _, _ := inheritedStopFixture(t)
 	before, _ := conn.ReportedOwnOrder(40)
 	entered, done := make(chan struct{}), make(chan struct{})
@@ -376,6 +386,7 @@ func TestReportCannotCrossEvidenceCommit(t *testing.T) {
 }
 
 func TestStatusFirstDoesNotGrantOrEraseIdentity(t *testing.T) {
+	t.Parallel()
 	for _, statusPermID := range []int{700000, 700999} {
 		t.Run(map[int]string{700000: "matching_control", 700999: "contradiction"}[statusPermID], func(t *testing.T) {
 			conn, connector, socket, gate := inheritedStopFixture(t)
@@ -413,6 +424,7 @@ func TestStatusFirstDoesNotGrantOrEraseIdentity(t *testing.T) {
 }
 
 func TestStatusScopeControls(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"matching", "other_client", "client_zero", "omitted_client", "zero_perm_id", "stale_epoch", "other_order_id"} {
 		t.Run(name, func(t *testing.T) {
 			conn, connector, socket, gate := inheritedStopFixture(t)

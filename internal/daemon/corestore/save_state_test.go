@@ -54,6 +54,7 @@ func saver(t *testing.T, s *Store, rule saveRule) func(at time.Time, payload []b
 }
 
 func TestIdenticalBytesAreWrittenOnce(t *testing.T) {
+	t.Parallel()
 	at := time.Date(2026, 9, 24, 15, 0, 0, 0, time.UTC)
 	for name, rule := range map[string]saveRule{"on change": {}, "paced": savedReadings} {
 		t.Run(name, func(t *testing.T) {
@@ -76,6 +77,7 @@ func TestIdenticalBytesAreWrittenOnce(t *testing.T) {
 }
 
 func TestANewReadingOfTheSameFiguresWaitsForThePace(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	save := saver(t, s, savedReadings)
 	start := time.Date(2026, 9, 24, 15, 0, 0, 0, time.UTC)
@@ -111,6 +113,7 @@ func TestANewReadingOfTheSameFiguresWaitsForThePace(t *testing.T) {
 }
 
 func TestAChangedFigureIsWrittenAtOnce(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	save := saver(t, s, savedReadings)
 	start := time.Date(2026, 9, 24, 15, 0, 0, 0, time.UTC)
@@ -137,6 +140,7 @@ func TestAChangedFigureIsWrittenAtOnce(t *testing.T) {
 // A reader of the newest document sees the reading that waits, and never one
 // that a write past the pace has overtaken.
 func TestTheNewestDocumentIsTheOneThatWaits(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	save := saver(t, s, savedReadings)
 	newest := func(revision int64, want []byte) {
@@ -162,6 +166,7 @@ func TestTheNewestDocumentIsTheOneThatWaits(t *testing.T) {
 }
 
 func TestAHeldDocumentIsWrittenAtTheStop(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	save := saver(t, s, savedReadings)
 	start := time.Date(2026, 9, 24, 15, 0, 0, 0, time.UTC)
@@ -188,6 +193,7 @@ func TestAHeldDocumentIsWrittenAtTheStop(t *testing.T) {
 // The pace of a document written before a restart runs from its stored time.
 // The stop has little time, and a large document is one a source supplies again.
 func TestTheStopWritesTheSmallestHeldDocumentFirst(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	at := time.Date(2026, 9, 24, 15, 0, 0, 0, time.UTC)
 	sizes := []int{400, 3, 90, 1}
@@ -219,6 +225,7 @@ func TestTheStopWritesTheSmallestHeldDocumentFirst(t *testing.T) {
 }
 
 func TestTheFirstSaveAfterARestartReadsTheStoredDocument(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	at := time.Date(2026, 9, 24, 15, 0, 0, 0, time.UTC)
 	stored, err := s.CompareAndSwapStateDocument(t.Context(), StateDocumentCAS{ScopeKey: savedScope, Kind: savedKind, JSON: reading(at, 1)})
@@ -243,6 +250,7 @@ func TestTheFirstSaveAfterARestartReadsTheStoredDocument(t *testing.T) {
 }
 
 func TestAStaleRevisionConflictsWhateverTheBytesSay(t *testing.T) {
+	t.Parallel()
 	at := time.Date(2026, 9, 24, 15, 0, 0, 0, time.UTC)
 	for name, rule := range map[string]saveRule{"on change": {}, "paced": savedReadings, "every call": {everyCall: "a test"}} {
 		t.Run(name, func(t *testing.T) {
@@ -271,6 +279,7 @@ func TestAStaleRevisionConflictsWhateverTheBytesSay(t *testing.T) {
 // A send that asks for its record first must not pass a blocked store because
 // the record happens to say nothing new.
 func TestABlockedStoreRefusesIdenticalBytes(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	save := saver(t, s, saveRule{})
 	at := time.Date(2026, 9, 24, 15, 0, 0, 0, time.UTC)
@@ -287,6 +296,7 @@ func TestABlockedStoreRefusesIdenticalBytes(t *testing.T) {
 }
 
 func TestEveryCallWritesWhereTheRuleSaysSo(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	save := saver(t, s, saveRule{everyCall: "a test"})
 	at := time.Date(2026, 9, 24, 15, 0, 0, 0, time.UTC)
@@ -297,6 +307,7 @@ func TestEveryCallWritesWhereTheRuleSaysSo(t *testing.T) {
 }
 
 func TestAnUndeclaredKindIsRefused(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	_, err := s.SaveStateDocument(t.Context(), time.Now(), StateDocumentCAS{ScopeKey: savedScope, Kind: savedKind, JSON: []byte(`{}`)})
 	if err == nil || !strings.Contains(err.Error(), savedKind) || !strings.Contains(err.Error(), "save_rules.go") {
@@ -309,6 +320,7 @@ func TestAnUndeclaredKindIsRefused(t *testing.T) {
 
 // A condition on the commit cannot be shown by a save that may not commit.
 func TestACommitConditionNeedsARuleThatAlwaysWrites(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	head, err := s.AuthorityHead(t.Context())
 	if err != nil {
@@ -335,6 +347,7 @@ func TestACommitConditionNeedsARuleThatAlwaysWrites(t *testing.T) {
 }
 
 func TestEveryDeclaredRuleIsWhole(t *testing.T) {
+	t.Parallel()
 	for kind, rule := range saveRules {
 		if (len(rule.times) > 0) != (rule.every > 0) {
 			t.Errorf("%s: a pace needs the fields it applies to, and they need a pace", kind)

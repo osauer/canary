@@ -53,6 +53,7 @@ func ordTRefused(t *testing.T, name string, order *IBKROrder, wantSubstr string)
 }
 
 func TestPlaceOrderProtoRefusesOrdersOutsideTheSlice(t *testing.T) {
+	t.Parallel()
 	mutate := func(f func(o *IBKROrder)) *IBKROrder { o := ordTStockLimit(); f(o); return o }
 	cases := []struct {
 		name  string
@@ -120,6 +121,7 @@ func TestPlaceOrderProtoRefusesOrdersOutsideTheSlice(t *testing.T) {
 // A fixed stop is admitted only as the attached, regular-session, GTC stock
 // child the stock-entry-stop path builds, on either side.
 func TestPlaceOrderProtoAttachedStopShape(t *testing.T) {
+	t.Parallel()
 	if _, err := encodePlaceOrderProtoBody(ordTAttachedStop(77)); err != nil {
 		t.Fatalf("attached stop refused: %v", err)
 	}
@@ -156,6 +158,7 @@ func TestPlaceOrderProtoAttachedStopShape(t *testing.T) {
 }
 
 func TestPlaceOrderProtoTrailPriceRules(t *testing.T) {
+	t.Parallel()
 	if _, err := encodePlaceOrderProtoBody(ordTTrailLimit()); err != nil {
 		t.Fatalf("trail limit refused: %v", err)
 	}
@@ -207,6 +210,7 @@ func TestPlaceOrderProtoTrailPriceRules(t *testing.T) {
 }
 
 func TestPlaceOrderProtoInstrumentShapes(t *testing.T) {
+	t.Parallel()
 	option := func(f func(o *IBKROrder)) *IBKROrder {
 		o := ordTStockLimit()
 		o.SecType, o.Expiry, o.Right, o.Strike, o.Multiplier, o.LmtPrice = "OPT", "20261218", "C", 100, "100", 3.5
@@ -305,6 +309,7 @@ func TestPlaceOrderProtoInstrumentShapes(t *testing.T) {
 // read back by the outbound summary and an unset double is absent, never
 // a zero or a sentinel on the wire.
 func TestPlaceOrderProtoEncoderRoundTripsThroughTheSummary(t *testing.T) {
+	t.Parallel()
 	stock := ordTStockLimit()
 	stock.OutsideRth, stock.OpenClose, stock.OcaGroup, stock.OcaType = true, "O", "oca-1", OcaTypeReduceNonBlock
 	frame, err := encodePlaceOrderProtoFrame(stock)
@@ -405,6 +410,7 @@ func TestPlaceOrderProtoEncoderRoundTripsThroughTheSummary(t *testing.T) {
 // cancelOrder takes the protobuf frame on a current server and the legacy
 // field frame below it, in the layout the server version negotiated.
 func TestCancelOrderMessageFollowsServerVersion(t *testing.T) {
+	t.Parallel()
 	conn, _ := newReadyWireTestConnection(t)
 	msg, err := conn.encodeCancelOrderMessage(42)
 	if err != nil {

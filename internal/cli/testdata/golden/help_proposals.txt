@@ -26,31 +26,3 @@ build refuses them before anything is sent.
 
 Run canary proposals <action> --help for syntax and flags.
 
-# canary proposals --help · COLUMNS=80 · colour on, ESC written as \x1b
-\x1b[1mcanary proposals — Review proposals to close or reduce positions\x1b[0m
-
-Usage: \x1b[36mcanary proposals <action> [flags]\x1b[0m
-
-\x1b[1mActions\x1b[0m
-  \x1b[36mstatus            \x1b[0mRead proposal monitoring and trading status
-  \x1b[36mrefresh           \x1b[0mRefresh protection proposals without submitting orders
-  \x1b[36mlist              \x1b[0mRead current protection proposals
-  \x1b[36mpreview           \x1b[0mCheck a proposal without submitting it
-  \x1b[36mprepare           \x1b[0mPrepare a private proposal handoff; no submission
-  \x1b[36mprepared-status   \x1b[0mRead a preparation receipt using its private reference
-  \x1b[36mprepare-bundle    \x1b[0mPrepare a private bundle handoff; no submission
-  \x1b[36msubmit-bundle     \x1b[0mSubmit an approved bundle through the trading gates
-  \x1b[36mbundle-status     \x1b[0mRead a bundle receipt using its private reference
-  \x1b[36msubmit            \x1b[0mSubmit an approved proposal through the trading gates
-  \x1b[36mreduce            \x1b[0mPreview a reduction with its token; --submit --preview-token
-                    places the reviewed terms
-  \x1b[36mrequest-stop      \x1b[0mDraft a protective stop without placing it
-  \x1b[36mignore            \x1b[0mRecord that a proposal should be ignored
-  \x1b[36mveto              \x1b[0mStop a pending pre-authorised submission; human only
-  \x1b[36mqueue             \x1b[0mPrepare, arm, cancel or read an owner-approved order queue
-
-submit, submit-bundle and reduce --submit need the trading build; the standard
-build refuses them before anything is sent.
-
-Run canary proposals <action> --help for syntax and flags.
-

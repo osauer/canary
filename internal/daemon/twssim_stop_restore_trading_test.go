@@ -341,7 +341,9 @@ func (d *stopDesk) crashAt(n int, token string) {
 			runtime.Goexit()
 		}
 	}
-	go d.srv.placeOrder(context.Background(), rpc.OrderPlaceParams{PreviewToken: token, Origin: rpc.OrderOriginAgent}) //nolint:errcheck // it never returns
+	go func() {
+		_, _ = d.srv.placeOrder(context.Background(), rpc.OrderPlaceParams{PreviewToken: token, Origin: rpc.OrderOriginAgent})
+	}()
 	<-<-stopped
 	d.start(d.t, d.sim)
 }

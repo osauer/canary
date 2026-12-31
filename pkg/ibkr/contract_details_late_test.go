@@ -13,6 +13,7 @@ import (
 // FX pair is its base currency, which is also a listed ticker: cached under
 // that, the pair's contract would answer a later lookup of the ticker.
 func TestLateContractDetailsAreCachedUnderTheRequestedSymbol(t *testing.T) {
+	t.Parallel()
 	c := NewConnector(&ConnectorConfig{})
 	c.conn.rateLimiter.Stop()
 	detailsCh := make(chan ContractDetailsLite, 1)

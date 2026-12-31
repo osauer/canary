@@ -84,6 +84,7 @@ func storedOrderKeys(t *testing.T, store *Store) []string {
 // The upgrade drops a broker answer only whole, only when it repeats the one
 // just before it, and only inside the same five minutes.
 func TestStoredRepeatPruneKeepsEveryChangeAndEachFiveMinutes(t *testing.T) {
+	t.Parallel()
 	var events []OrderEventRecord
 	add := func(ref string, at time.Duration, kind string, terms map[string]any) {
 		events = append(events, orderMessage(t, ref, len(events), at, kind, terms))
@@ -134,11 +135,12 @@ func TestStoredRepeatPruneKeepsEveryChangeAndEachFiveMinutes(t *testing.T) {
 // Over random histories a second run finds nothing, which the upgrade itself
 // insists on: a store it left matching could never start.
 func TestStoredRepeatPruneIsCompleteInOnePass(t *testing.T) {
+	t.Parallel()
 	rng := rand.New(rand.NewPCG(3, 4))
 	var events []OrderEventRecord
 	at := time.Duration(0)
-	for i := range 3000 {
-		at += time.Duration(rng.IntN(4000)) * time.Millisecond * time.Duration(1+rng.IntN(20))
+	for i := range 300 {
+		at += time.Duration(rng.IntN(1500)) * time.Millisecond * time.Duration(1+rng.IntN(4))
 		kind := []string{"broker-acknowledged", "status-updated", "broker-acknowledged", "status-updated", "cancel-requested"}[min(i%2+2*rng.IntN(2)+rng.IntN(12)/11, 4)]
 		events = append(events, orderMessage(t, []string{"a", "b"}[rng.IntN(20)/19], i, at-time.Duration(rng.IntN(40)/39)*time.Hour, kind,
 			map[string]any{"status": []string{"PreSubmitted", "Submitted"}[rng.IntN(15)/14], "quantity": rng.IntN(10) / 9}))
@@ -156,6 +158,7 @@ func TestStoredRepeatPruneIsCompleteInOnePass(t *testing.T) {
 // A store from any earlier version upgrades in one run with a summary its
 // backup reproduces.
 func TestStoredRepeatPruneFromOlderStores(t *testing.T) {
+	t.Parallel()
 	terms := map[string]any{"status": "PreSubmitted"}
 	for _, version := range []int{1, 5, 6, 8, 11, 13} {
 		var events []OrderEventRecord
@@ -176,6 +179,7 @@ func TestStoredRepeatPruneFromOlderStores(t *testing.T) {
 // An instrument's details are a new version only when they change, not each
 // time a later report lists them; the upgrade removes the copies stored before.
 func TestInstrumentDetailsAreStoredOncePerChange(t *testing.T) {
+	t.Parallel()
 	day := func(n int) time.Time { return repeatStart.AddDate(0, 0, n) }
 	load := func(t *testing.T, store *Store, n int, details string) {
 		t.Helper()

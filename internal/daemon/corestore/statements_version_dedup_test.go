@@ -104,6 +104,7 @@ func prepareStatementDedupCandidate(t *testing.T, path string) UpgradeResult {
 }
 
 func TestStatementVersionDedupMigrationKeepsEarliestDistinctVersions(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	path, head := createStatementAuthority(t, statementVersionDedupMigrationVersion-1, true)
 	result := prepareStatementDedupCandidate(t, path)
@@ -215,6 +216,7 @@ func TestStatementVersionDedupMigrationKeepsEarliestDistinctVersions(t *testing.
 }
 
 func TestStatementVersionDedupMigrationOnEmptyAndOldStores(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	for _, version := range []int{6, statementVersionDedupMigrationVersion - 1} {
 		path, head := createStatementAuthority(t, version, false)

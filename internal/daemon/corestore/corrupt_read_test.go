@@ -44,6 +44,7 @@ func corruptStateDocumentsRoot(t *testing.T, s *Store) {
 // to a caller that may only mark its own feature unavailable while later
 // writes keep landing in the damaged tree.
 func TestCorruptReadLatchesTheStore(t *testing.T) {
+	t.Parallel()
 	f := openRecoveryFixture(t)
 	for _, kind := range []string{"victim", "neighbour"} {
 		if err := f.mutate(t, kind); err != nil {

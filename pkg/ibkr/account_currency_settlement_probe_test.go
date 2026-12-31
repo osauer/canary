@@ -27,6 +27,7 @@ func currencyEnd(conn *Connection, id int) {
 	conn.processMessage(conn.encodeMsg(msgAccountUpdateMultiEnd, 1, id))
 }
 func TestCurrencyProbeCompletedReceiptAndIsolation(t *testing.T) {
+	t.Parallel()
 	for _, populated := range []bool{false, true} {
 		t.Run(strconv.FormatBool(populated), func(t *testing.T) {
 			c, conn, wire := settlementConnectorFixture(t)
@@ -102,6 +103,7 @@ func TestCurrencyProbeCompletedReceiptAndIsolation(t *testing.T) {
 	}
 }
 func TestCurrencyProbeScopeModelAndTerminalBoundaries(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"foreign", "model", "malformed", "timeout", "cancel", "scope_changed", "epoch", "error"} {
 		t.Run(mode, func(t *testing.T) {
 			c, conn, wire := settlementConnectorFixture(t)
@@ -159,6 +161,7 @@ func TestCurrencyProbeScopeModelAndTerminalBoundaries(t *testing.T) {
 	}
 }
 func TestCurrencyProbeOrdinaryPriorityAndUncertainCancel(t *testing.T) {
+	t.Parallel()
 	t.Run("priority", func(t *testing.T) {
 		c, conn, wire := settlementConnectorFixture(t)
 		done := startCurrencyProbe(c, t.Context(), time.Second)
@@ -226,6 +229,7 @@ func TestCurrencyProbeOrdinaryPriorityAndUncertainCancel(t *testing.T) {
 	})
 }
 func TestCurrencyProbeLimitsRawCaptureAndFrozenEnd(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"wire_hex", "wire_tap", "packet_path", "protocol", "quarantine"} {
 		t.Run(mode, func(t *testing.T) {
 			c, conn, wire := settlementConnectorFixture(t)
@@ -268,6 +272,7 @@ func TestCurrencyProbeLimitsRawCaptureAndFrozenEnd(t *testing.T) {
 	}
 }
 func TestCurrencyProbeBoundedQueuedSend(t *testing.T) {
+	t.Parallel()
 	c, conn, wire := settlementConnectorFixture(t)
 	conn.transportMu.Lock()
 	done := startCurrencyProbe(c, t.Context(), 20*time.Millisecond)

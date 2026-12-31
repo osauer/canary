@@ -43,6 +43,7 @@ func rejectingConnection(port int) *Connection {
 // handshake — by FIN or by RST, whichever client step the reset lands on —
 // is reported as ErrRejectedBeforeHandshake. A refused dial is not.
 func TestConnectReportsAListenerThatEndsTheConnectionBeforeTheHandshake(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		behave func(net.Conn)

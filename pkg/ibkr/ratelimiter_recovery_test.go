@@ -14,6 +14,7 @@ import (
 )
 
 func TestMarketDataCapacityDoesNotPoisonPacing(t *testing.T) {
+	t.Parallel()
 	c, out := newReadyWireTestConnection(t)
 	// Leave exactly one slot: the final admitted subscription must reach the wire.
 	for id := 1000; id < 1099; id++ {
@@ -50,6 +51,7 @@ func TestMarketDataCapacityDoesNotPoisonPacing(t *testing.T) {
 }
 
 func TestBrokerPacingCircuitUsesReceiptsNotSocketWrites(t *testing.T) {
+	t.Parallel()
 	c, _ := newReadyWireTestConnection(t)
 	epoch := c.BrokerSessionEpoch()
 	for range 5 {
@@ -82,6 +84,7 @@ func TestBrokerPacingCircuitUsesReceiptsNotSocketWrites(t *testing.T) {
 }
 
 func TestFailedMarketDataCancelRetainsOwnership(t *testing.T) {
+	t.Parallel()
 	for _, exact := range []bool{false, true} {
 		t.Run(map[bool]string{false: "ordinary", true: "epoch"}[exact], func(t *testing.T) {
 			c, _ := newReadyWireTestConnection(t)
@@ -110,6 +113,7 @@ func TestFailedMarketDataCancelRetainsOwnership(t *testing.T) {
 }
 
 func TestReadCancellationStillUsesMessagePacing(t *testing.T) {
+	t.Parallel()
 	rl := NewRateLimiter(t.Context())
 	defer rl.Stop()
 	rl.messageRate = NewTokenBucket(1, 0)
@@ -138,6 +142,7 @@ func syntheticSystemNotice(id, code int) []string {
 }
 
 func TestSystemNoticePacingUsesCurrentEpoch(t *testing.T) {
+	t.Parallel()
 	c, _ := newReadyWireTestConnection(t)
 	epoch := c.BrokerSessionEpoch()
 	for range 5 {

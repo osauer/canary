@@ -23,6 +23,7 @@ import (
 // what-if, an order without a permanent ID or account, and an ID reported
 // twice with different permanent IDs never count.
 func TestInheritedOpenOrderIDIsOwnedForItsSession(t *testing.T) {
+	t.Parallel()
 	manual := startupBurstOrder(8)
 	manual.OrderID, manual.PermID, manual.ClientID = 7, 700099, 0
 	whatIf := startupBurstOrder(9)
@@ -125,6 +126,7 @@ func TestInheritedOpenOrderIDIsOwnedForItsSession(t *testing.T) {
 // observer checks the generation under the ID lock, and the reader drops a
 // stale frame before it. The same frame at the current generation records.
 func TestInheritedOpenOrderIDIgnoresAStaleSocketFrame(t *testing.T) {
+	t.Parallel()
 	conn := startupTestConnection(serveStartup(t, func(s *twsGatewaySession) {
 		s.write(twsGatewayFrame(msgManagedAccts, "1", "DU1234567"))
 		s.write(twsGatewayFrame(msgNextValidID, "1", "100"))
@@ -150,6 +152,7 @@ func TestInheritedOpenOrderIDIgnoresAStaleSocketFrame(t *testing.T) {
 // a client-0 connection nothing counts: TWS reports hand orders as client 0,
 // so there a report cannot tell this client's order from one entered by hand.
 func TestInheritedOpenOrderIDNeedsTheAccountAndANonZeroClient(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		clientID int
@@ -191,6 +194,7 @@ func TestInheritedOpenOrderIDNeedsTheAccountAndANonZeroClient(t *testing.T) {
 // round, F3). Without them no report was recorded on such servers and a
 // cancel of an order an earlier process placed could never pass.
 func TestInheritedOpenOrderIDFromALegacyFrame(t *testing.T) {
+	t.Parallel()
 	legacy := func(withVersion bool, clientID string) []string {
 		fields := []string{strconv.Itoa(msgOpenOrder)}
 		if withVersion {
@@ -230,6 +234,7 @@ func TestInheritedOpenOrderIDFromALegacyFrame(t *testing.T) {
 // (refuter round 3, R3-1). Only a typed what-if echo is excluded. An
 // ambiguous legacy report cannot authorize a change or cancel.
 func TestInheritedOpenOrderIDIgnoresAWhatIfEcho(t *testing.T) {
+	t.Parallel()
 	legacy := func(ref string) []string {
 		return append([]string{strconv.Itoa(msgOpenOrder),
 			"40", "910001", "SYNX", "STK", "", "0", "", "", "SMART", "USD", "SYNX", "NMS",
@@ -282,6 +287,7 @@ func TestInheritedOpenOrderIDIgnoresAWhatIfEcho(t *testing.T) {
 // process's placement or the broker's matching report, never because the ID
 // happens to lie at or above the frontier (refuter round 3, R3-2).
 func TestClaimOfAChangeNeedsOwnershipOrAReport(t *testing.T) {
+	t.Parallel()
 	conn := NewConnection(&ConnectionConfig{Host: "127.0.0.1", Port: 4002, ClientID: 15})
 	t.Cleanup(conn.rateLimiter.Stop)
 	setServerVersionReady(conn, minServerVerProtoBufPlaceOrder)

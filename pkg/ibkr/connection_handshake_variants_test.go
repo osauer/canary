@@ -78,6 +78,7 @@ func wireTServeHandshake(server net.Conn, acks [][]byte, closeAfterLast bool) <-
 // negotiated version and connection time land on the connection, and every
 // refusal names its reason without touching the version.
 func TestLengthPrefixedHandshakeVariants(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name            string
 		ack             []byte
@@ -124,6 +125,7 @@ func TestLengthPrefixedHandshakeVariants(t *testing.T) {
 // retries once with the single-version descriptor and accepts that answer.
 // Two silences in a row end as the no-data verdict, not a rejection.
 func TestLengthPrefixedHandshakeNoDataRetriesWithSingleVersion(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		first []byte
@@ -164,6 +166,7 @@ func TestLengthPrefixedHandshakeNoDataRetriesWithSingleVersion(t *testing.T) {
 // or a broken pipe on the retry's send), the chain says the listener ended
 // the connection and no version is negotiated.
 func TestHandshakePeerCloseIsRejectionBeforeHandshake(t *testing.T) {
+	t.Parallel()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -200,6 +203,7 @@ func TestHandshakePeerCloseIsRejectionBeforeHandshake(t *testing.T) {
 // prefix) negotiates the same way; a reply that ends after the version is
 // accepted with an empty connection time.
 func TestAsciiHandshakeVariants(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name        string
 		ack         []byte
@@ -238,6 +242,7 @@ func TestAsciiHandshakeVariants(t *testing.T) {
 // The client's descriptor frame is "API\0", a 4-byte big-endian length, then
 // the NUL-terminated version range; the retry carries the single version.
 func TestHandshakeDescriptorFrameLayout(t *testing.T) {
+	t.Parallel()
 	conn, server := wireTHandshakeConn(t)
 	got := make(chan []byte, 1)
 	go func() {

@@ -15,20 +15,3 @@ Quote          SYNA | bid 24.9000 | ask 25.1000 | mid 25.0000 | data live
 Risk ticket    TIF DAY
 WhatIf         accepted (required=false)
 
-# canary proposals reduce SYNA --percent 50 · COLUMNS=80 · colour on, ESC written as \x1b
-
-Reduce Preview  accepted=true submit_eligible=true
-\x1b[2mHolding       \x1b[0m SYNA (conID 700001)
-\x1b[2mReduce        \x1b[0m SELL 50 of 100 sh (50%)
-\x1b[2mToken ID      \x1b[0m cmVkdWNlLXRva2VuLTE
-\x1b[2mToken         \x1b[0m ibkrp4.synthetic-reduce-leg-1.sig
-\x1b[2mTerms         \x1b[0m SELL 50 SYNA LMT 24.66 DAY · Adaptive Normal
-\x1b[2mWorst price   \x1b[0m 24.66 · 1.00% below the bid 24.90; not sent if the bid is lower
-\x1b[2mExpires       \x1b[0m 2026-09-05T12:10:00Z
-\x1b[2mDraft         \x1b[0m SELL 50 SYNA LMT 24.6600 DAY outside_rth=false
-\x1b[2mNotional      \x1b[0m 1250.00
-\x1b[2mPosition      \x1b[0m 100 -> 50 (reduce)
-\x1b[2mQuote         \x1b[0m SYNA | bid 24.9000 | ask 25.1000 | mid 25.0000 | data live
-\x1b[2mRisk ticket   \x1b[0m TIF DAY
-\x1b[2mWhatIf        \x1b[0m accepted (required=false)
-

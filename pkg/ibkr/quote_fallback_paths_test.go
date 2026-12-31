@@ -58,6 +58,7 @@ func mdTAwaitReplacement(t *testing.T, c *Connector, sub *Subscription, old int)
 // close visible until a live price arrives, then reports the live feed, clears
 // the refusal and arms the next half-hour probe.
 func TestRetrySharedQuoteLiveProbesLiveAndRestoresTheLineOnATick(t *testing.T) {
+	t.Parallel()
 	c, conn, out, key, sub := mdTDelayedLine(t)
 	origin, _ := c.CaptureSession()
 	old := sub.ReqID
@@ -117,6 +118,7 @@ func TestRetrySharedQuoteLiveProbesLiveAndRestoresTheLineOnATick(t *testing.T) {
 // A live probe the gateway refuses again returns the line to the delayed
 // feed instead of leaving it empty.
 func TestRetrySharedQuoteLiveReturnsToDelayedWhenTheProbeIsRefused(t *testing.T) {
+	t.Parallel()
 	c, conn, out, key, sub := mdTDelayedLine(t)
 	origin, _ := c.CaptureSession()
 	old := sub.ReqID
@@ -153,6 +155,7 @@ func TestRetrySharedQuoteLiveReturnsToDelayedWhenTheProbeIsRefused(t *testing.T)
 
 // A probe for a retired session or a replaced line writes nothing.
 func TestRetrySharedQuoteLiveLeavesRetiredSessionsAndReplacedLinesAlone(t *testing.T) {
+	t.Parallel()
 	c, conn, out, key, sub := mdTDelayedLine(t)
 	origin, _ := c.CaptureSession()
 	n := mdTFrameCount(t, conn, out)
@@ -174,6 +177,7 @@ func TestRetrySharedQuoteLiveLeavesRetiredSessionsAndReplacedLinesAlone(t *testi
 // A shared quote whose wire request is refused before it is sent leaves no
 // line behind, so the next subscribe starts clean.
 func TestSubscribeSharedQuoteRemovesTheLineWhenTheRequestFails(t *testing.T) {
+	t.Parallel()
 	c, conn, out, _ := newQuoteFallbackFixture(t)
 	n := mdTFrameCount(t, conn, out)
 	key, err := c.SubscribeMarketDataWithContract(t.Context(), Contract{ConID: 90124, Symbol: "SYNÉ", SecType: "IND", Exchange: "NASDAQ"}, nil)

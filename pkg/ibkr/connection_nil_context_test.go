@@ -15,6 +15,7 @@ import (
 // the startAPI backoff, which waits on the context. A nil context used to
 // panic in the dial, and the backoff would have panicked after it.
 func TestConnectWithoutAContextRetriesStartAPI(t *testing.T) {
+	t.Parallel()
 	conn := startupTestConnection(serveStartup(t, func(*twsGatewaySession) {}), 1)
 	conn.config.AutoReconnect = false
 	conn.startupReadBudget = 100 * time.Millisecond

@@ -105,6 +105,7 @@ func startupTestConnection(ln net.Listener, retries int) *Connection {
 // nextValidId, and every open order in the burst reaches the order handlers.
 // Three and four are the old cap's last pass and first failure.
 func TestConnectWithOpenOrdersInTheStartupBurst(t *testing.T) {
+	t.Parallel()
 	for _, orders := range []int{0, 3, 4, 5, 50} {
 		t.Run(fmt.Sprintf("%d open orders", orders), func(t *testing.T) {
 			conn := startupTestConnection(serveStartup(t, startupBurst(orders, true)), 1)
@@ -162,6 +163,7 @@ func TestConnectWithOpenOrdersInTheStartupBurst(t *testing.T) {
 // accepted and talking, which the daemon reports instead of blaming the
 // Gateway's socket settings.
 func TestStartupWithoutNextValidIDNamesWhatWasRead(t *testing.T) {
+	t.Parallel()
 	conn := startupTestConnection(serveStartup(t, startupBurst(5, false)), 1)
 	conn.startupReadBudget = 300 * time.Millisecond
 	connector := &Connector{conn: conn}
@@ -189,6 +191,7 @@ func TestStartupWithoutNextValidIDNamesWhatWasRead(t *testing.T) {
 // hung up is reported as that, not as the session that did not start (a
 // stale record turned the terminal 326 verdict into "did not start").
 func TestSessionStartFailureIsTheLatestAttempts(t *testing.T) {
+	t.Parallel()
 	refuse326 := func(s *twsGatewaySession) {
 		s.write(twsGatewayFrame(msgErrMsg, "2", "-1", "326", "Unable to connect as the client id is already in use. Retry with a unique client id."))
 		_ = s.c.Close()
@@ -238,6 +241,7 @@ func TestSessionStartFailureIsTheLatestAttempts(t *testing.T) {
 // Startup also waits for managedAccounts when it follows nextValidId, as the
 // old one-second read did, so the account is known when Connect returns.
 func TestStartupWaitsForManagedAccountsAfterNextValidID(t *testing.T) {
+	t.Parallel()
 	conn := startupTestConnection(serveStartup(t, func(s *twsGatewaySession) {
 		s.write(twsGatewayFrame(msgNextValidID, "1", "100"))
 		time.Sleep(100 * time.Millisecond)
@@ -257,6 +261,7 @@ func TestStartupWaitsForManagedAccountsAfterNextValidID(t *testing.T) {
 // in full into "nextValidId not received". Fifty orders overflow the read
 // buffer, so the socket is read again after the handlers' 500 ms.
 func TestStartupBudgetCountsOnlyWireTime(t *testing.T) {
+	t.Parallel()
 	conn := startupTestConnection(serveStartup(t, startupBurst(50, true)), 1)
 	conn.startupReadBudget = 300 * time.Millisecond
 	conn.RegisterHandler(msgOpenOrder, func([]string) { time.Sleep(10 * time.Millisecond) })
@@ -269,6 +274,7 @@ func TestStartupBudgetCountsOnlyWireTime(t *testing.T) {
 // A 326 on a socket the Gateway leaves open ends startup at once instead of
 // waiting out the budget.
 func TestStartupEndsAtClientIDInUse(t *testing.T) {
+	t.Parallel()
 	conn := startupTestConnection(serveStartup(t, func(s *twsGatewaySession) {
 		s.write(twsGatewayFrame(msgErrMsg, "2", "-1", "326", "Unable to connect as the client id is already in use. Retry with a unique client id."))
 	}), 1)
@@ -289,6 +295,7 @@ func TestStartupEndsAtClientIDInUse(t *testing.T) {
 // whole budget made every connect against such a Gateway (the daemon's test
 // fakes) wait five seconds.
 func TestStartupWithoutManagedAccountsWaitsOnlyAGrace(t *testing.T) {
+	t.Parallel()
 	conn := startupTestConnection(serveStartup(t, func(s *twsGatewaySession) {
 		s.write(twsGatewayFrame(msgNextValidID, "1", "100"))
 	}), 1)
@@ -308,6 +315,7 @@ func TestStartupWithoutManagedAccountsWaitsOnlyAGrace(t *testing.T) {
 // daemon still waits for the account itself when its configuration names
 // one (tryOneHandshake).
 func TestManagedAccountsAfterTheGraceArriveThroughTheReader(t *testing.T) {
+	t.Parallel()
 	conn := startupTestConnection(serveStartup(t, func(s *twsGatewaySession) {
 		s.write(twsGatewayFrame(msgNextValidID, "1", "100"))
 		time.Sleep(1500 * time.Millisecond)
@@ -346,6 +354,7 @@ func (c slowDoneContext) Done() <-chan struct{} {
 // and its own stop signal ready and closed the new socket half the time. A loaded `make check` showed it as a primary session lost a
 // moment after it was seated, read as "dropped under a broker write".
 func TestALateCancelOfTheConnectContextKeepsTheSession(t *testing.T) {
+	t.Parallel()
 	ln := serveStartup(t, startupBurst(0, true))
 	for i := range 12 {
 		conn := startupTestConnection(ln, 1)
@@ -370,6 +379,7 @@ func TestALateCancelOfTheConnectContextKeepsTheSession(t *testing.T) {
 // returns, is the same late cancel and closes nothing. It used to close the
 // socket behind a Connect that still returned nil.
 func TestACancelInConnectsLastStepsKeepsTheSession(t *testing.T) {
+	t.Parallel()
 	ln := serveStartup(t, startupBurst(0, true))
 	for i := range 3 {
 		conn := startupTestConnection(ln, 1)
@@ -395,6 +405,7 @@ func TestACancelInConnectsLastStepsKeepsTheSession(t *testing.T) {
 // cancels as it sends the last message startup waits for, so the cancel
 // lands on either side of the moment the context lets go of the socket.
 func TestACancelAsTheSessionStartsNeverReturnsADeadSession(t *testing.T) {
+	t.Parallel()
 	var cancelNow atomic.Pointer[context.CancelFunc]
 	ln := serveStartup(t, func(s *twsGatewaySession) {
 		s.write(twsGatewayFrame(msgManagedAccts, "1", "DU1234567"))

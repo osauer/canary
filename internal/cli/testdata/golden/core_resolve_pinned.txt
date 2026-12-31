@@ -19,24 +19,3 @@ Asked
   STK IBCF on SMART (primary IBIS) · the 1 lines IBKR answered name another
     ISIN
 Read-only: nothing is chosen for you and the policy is not written.
-# canary core resolve · COLUMNS=80 · colour on, ESC written as \x1b
-\x1b[1mCore resolve\x1b[0m  \x1b[32m\x1b[1m2 LISTINGS for IE00B3ZW0K18\x1b[0m\x1b[0m
-ISIN · IE00B3ZW0K18 · from [mandate.core] · every currency
-  \x1b[32mcon_id 900001 · IBCF · SMART, primary IBIS · EUR · class IBCF · Synthetic\x1b[0m
-  \x1b[32mIndex Fund IBCF · found by STK by ISIN on SMART, STK IBCF on IBIS · PINNED ·\x1b[0m
-  \x1b[32mTHE CORE USES IT\x1b[0m
-  con_id 900002 · IUSE · SMART, primary LSEETF · EUR · class IUSE · Synthetic
-  Index Fund IUSE · found by STK by ISIN on SMART
-Pinned · [mandate.core] con_id 900001
-Next · [mandate.core] con_id 900001 is among the listings; nothing to write.
-
-\x1b[1mAsked\x1b[0m
-  STK by ISIN on SMART · 2 listings
-  STK by ISIN, no exchange · IBKR 321 "Error validating request: exchange
-    required"
-  STK IBCF on IBIS · 1 listing
-  STK IBCF on IBIS2 · IBKR 200 "No security definition has been found for the
-    request"
-  STK IBCF on SMART (primary IBIS) · the 1 lines IBKR answered name another
-    ISIN
-Read-only: nothing is chosen for you and the policy is not written.

@@ -17,6 +17,7 @@ import (
 // after a Gateway stall). The next read on the
 // same session must cancel the stranded subscription before it subscribes.
 func TestAccountSummaryNextReadCancelsStrandedSubscription(t *testing.T) {
+	t.Parallel()
 	c, conn, wire := settlementConnectorFixture(t)
 	conn.writer = bufio.NewWriter(&settlementCancelFailWriter{wire: wire})
 	read := func() <-chan error {

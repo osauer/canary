@@ -51,6 +51,7 @@ func histTAnswerExpiries(t *testing.T, conn *Connection, after int) int {
 // answers of every exchange merge into one sorted expiry list, one merged
 // strike grid per expiry, and per-class grids that keep SYNX and SYNXW apart.
 func TestFetchOptionExpiriesMergesExchangesAndKeepsTradingClassesApart(t *testing.T) {
+	t.Parallel()
 	c, conn, g := histTExpiryFixture(t)
 
 	type classedResult struct {
@@ -115,6 +116,7 @@ func TestFetchOptionExpiriesMergesExchangesAndKeepsTradingClassesApart(t *testin
 // Without the end marker, what the exchanges did send is still the answer
 // after the budget; nothing at all is a timeout error.
 func TestFetchOptionExpiriesPartialAnswerSurvivesTheTimeoutAndSilenceDoesNot(t *testing.T) {
+	t.Parallel()
 	c, conn, _ := histTExpiryFixture(t)
 	done := make(chan []string, 1)
 	go func() {
@@ -144,6 +146,7 @@ func TestFetchOptionExpiriesPartialAnswerSurvivesTheTimeoutAndSilenceDoesNot(t *
 // an inactive symbol, and an underlying the broker never identified. A
 // listing that lands during the grace window after a failed lookup is used.
 func TestFetchOptionExpiriesRefusesBeforeTheWire(t *testing.T) {
+	t.Parallel()
 	c, conn, g := histTFixture(t)
 	if _, err := c.FetchOptionExpiries("  ", time.Second); err == nil {
 		t.Fatal("a blank symbol was accepted")

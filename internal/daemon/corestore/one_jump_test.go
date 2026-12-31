@@ -18,6 +18,7 @@ import (
 // removes the repeats and nothing else, retires the old backup for a checked
 // copy and its receipt, and leaves a store that opens and needs no more work.
 func TestOneStartUpgradesAV500StoreWithEveryKindOfRepeat(t *testing.T) {
+	t.Parallel()
 	path, before := corestore.NewOneJumpStore(t)
 	head, err := coreupgrade.EnsureCurrent(t.Context(), path, &before, time.Now())
 	if err != nil {

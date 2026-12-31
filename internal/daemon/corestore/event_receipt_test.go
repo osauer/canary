@@ -10,6 +10,7 @@ import (
 )
 
 func TestExactEventReceiptDigestAndNoOpRevisionFence(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	cas := StateDocumentCAS{ScopeKey: "settings", Kind: "preferences", JSON: []byte(`{"value":1}`)}
 	doc, err := s.CompareAndSwapStateDocument(t.Context(), cas)
@@ -50,6 +51,7 @@ func TestExactEventReceiptDigestAndNoOpRevisionFence(t *testing.T) {
 }
 
 func TestAcceptedStateDocumentWithholdsLatchedView(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	_, err := s.CompareAndSwapStateDocument(t.Context(), StateDocumentCAS{ScopeKey: "settings", Kind: "preferences", JSON: []byte(`{"value":1}`)})
 	if err != nil {
@@ -73,6 +75,7 @@ func TestAcceptedStateDocumentWithholdsLatchedView(t *testing.T) {
 }
 
 func TestAbsentStateRevisionNoOpReceiptDoesNotCreateDocument(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	cas := StateDocumentCAS{ScopeKey: "settings", Kind: "preferences", ExpectedRevision: 0}
 	input := EventInput{ScopeKey: "settings", EventKey: "initial-clear", Type: "preference", Action: "save", Origin: "agent", OccurredAt: time.Now().UTC(), PayloadJSON: []byte(`{"value":null}`)}

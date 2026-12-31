@@ -14,6 +14,7 @@ import (
 
 // A receipt-only probe must still preserve connector-wide pacing protection.
 func TestSettlementProbeRefuterPacingErrorsRetainSafetyEffects(t *testing.T) {
+	t.Parallel()
 	for _, retired := range []bool{false, true} {
 		t.Run(strconv.FormatBool(retired), func(t *testing.T) {
 			_, conn, _ := settlementConnectorFixture(t)
@@ -47,6 +48,7 @@ func TestSettlementProbeRefuterPacingErrorsRetainSafetyEffects(t *testing.T) {
 
 // The comparison's ordinary phase must honor its reserved wire/send budget.
 func TestSettlementProbeRefuterOrdinaryPhaseHonorsSendDeadline(t *testing.T) {
+	t.Parallel()
 	c, conn, wire := settlementConnectorFixture(t)
 	conn.transportMu.Lock()
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
@@ -82,6 +84,7 @@ func TestSettlementProbeRefuterOrdinaryPhaseHonorsSendDeadline(t *testing.T) {
 }
 
 func TestSettlementProbeRefuterUncertainCancelPreservesOneOrdinarySlot(t *testing.T) {
+	t.Parallel()
 	const epoch = 3
 	s := accountSummarySchedule{ordinary: map[int]uint64{77: epoch}, uncertainProbe: true}
 	if err := s.enterOrdinary(t.Context(), 78, epoch); err != nil {
@@ -106,6 +109,7 @@ func TestSettlementProbeRefuterUncertainCancelPreservesOneOrdinarySlot(t *testin
 }
 
 func TestSettlementProbeRefuterOrdinaryConcurrencyRemainsAvailable(t *testing.T) {
+	t.Parallel()
 	var s accountSummarySchedule
 	for _, req := range []int{71, 72} {
 		if err := s.enterOrdinary(t.Context(), req, 1); err != nil {

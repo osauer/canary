@@ -120,6 +120,7 @@ func officialPlaceOrderContract(t *testing.T, order *IBKROrder) map[int][]offici
 // the official client never sends field 4 (attachedOrders, TWS 10.45+), whose
 // presence alone routes the order through the server's 10354 check.
 func TestPlaceOrderFrameSendsOnlyOfficialRequestFields(t *testing.T) {
+	t.Parallel()
 	stock := &IBKROrder{OrderID: 34, ClientID: 9, ConID: 7004, Symbol: "SYNC", SecType: "STK", Exchange: "SMART", Currency: "USD",
 		Action: "BUY", TotalQty: 3, OrderType: "LMT", LmtPrice: 12.5, LmtPriceSet: true, TIF: "DAY", Account: "DU1234567"}
 	body, err := encodePlaceOrderProtoBody(stock)
@@ -135,6 +136,7 @@ func TestPlaceOrderFrameSendsOnlyOfficialRequestFields(t *testing.T) {
 // Contract.7 is `optional double multiplier`; the official client sends
 // Double.parseDouble(contract.multiplier()) (EClientUtils.java:371).
 func TestPlaceOrderFrameMultiplierIsOfficialDouble(t *testing.T) {
+	t.Parallel()
 	option := &IBKROrder{
 		OrderID: 31, ClientID: 9, ConID: 7001, Symbol: "SYNA", SecType: "OPT", Exchange: "SMART", Currency: "USD",
 		Expiry: "20270115", Strike: 45, Right: "P", Multiplier: "100", TradingClass: "SYNA",
@@ -184,6 +186,7 @@ func TestPlaceOrderFrameMultiplierIsOfficialDouble(t *testing.T) {
 // designatedLocation only when set, perLegPrice never without order combo
 // leg prices.
 func TestPlaceOrderFrameComboLegsMatchOfficialDefaults(t *testing.T) {
+	t.Parallel()
 	bag := &IBKROrder{
 		OrderID: 35, ClientID: 9, Symbol: "SYNA", SecType: "BAG", Exchange: "SMART", Currency: "USD",
 		Action: "BUY", TotalQty: 1, OrderType: "LMT", LmtPrice: 1.10, LmtPriceSet: true, TIF: "DAY", OpenClose: "O",

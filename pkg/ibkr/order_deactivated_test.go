@@ -6,6 +6,7 @@ package ibkr
 import "testing"
 
 func TestOpenOrderDeactivatedPresence(t *testing.T) {
+	t.Parallel()
 	for _, state := range []*bool{nil, new(false), new(true)} {
 		order := protoAppendInt64(nil, 3, 7001)
 		if state != nil {

@@ -17,22 +17,3 @@ Positions by underlying
      worthless-securities agreement there. The sale cannot be undone.
 
   3 underlyings  ·  as of 14:00:00 TZ
-# canary positions --by underlying · COLUMNS=80 · colour on, ESC written as \x1b
-
-Positions by underlying
-
-\x1b[2m  LEG                           QTY         AVG        MARK  CHANGE / GREEKS      MKT VALUE     UNREAL P&L\x1b[0m
-\x1b[2m──────────────────────────────────────────────────────────────────────────────────────────────────────────\x1b[0m
-  \x1b[1mSYNA\x1b[0m
-  Stock                      100 sh     $ 42.00     $ 50.00  —                   $ 5,000.00  \x1b[32m     $ 800.00\x1b[0m
-  \x1b[1mSYNY\x1b[0m
-  Stock                       40 sh      $ 3.00  $         —  —                  $         —  \x1b[31m    -$ 120.00\x1b[0m
-    \x1b[2m\x1b[0m Reconcile the holding with broker records before using it in risk or
-     protection workflows.
-  \x1b[1mSYNZ\x1b[0m
-  Stock                      200 sh      $ 2.00  $         —  —                  $         —  \x1b[31m    -$ 400.00\x1b[0m
-    \x1b[2m\x1b[0m The broker offers to buy the whole position for USD 1. To accept, place a
-     closing order for the full quantity in TWS and sign the broker's
-     worthless-securities agreement there. The sale cannot be undone.
-
-  3 underlyings  ·  as of 14:00:00 TZ

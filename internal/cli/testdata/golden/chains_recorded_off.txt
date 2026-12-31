@@ -17,22 +17,3 @@ No runs recorded for this selection.
 
 Market-data reads only; nothing here is an order. --csv exports the rows; empty
 cells were not observed.
-# canary chains recorded · COLUMNS=80 · colour on, ESC written as \x1b
-
-Option-chain recorder  \x1b[2m\x1b[1mOFF\x1b[0m\x1b[0m
-
-\x1b[2mRecorder      \x1b[0m off: you switched it off; canary settings set
-               chains.recorder.enabled=null records what holdings and strategies
-               declare again
-\x1b[2mSymbols       \x1b[0m held option underlyings, then strategies' chains: SYNO (s9), then
-               research names: SPX, SPY, QQQ; at most 12
-\x1b[2mPlan          \x1b[0m two nearest standard monthlies and the nearest weekly; strikes
-               within ±20% of spot, at most 40 per expiry, calls and puts; 30
-               min before the close
-\x1b[2mLines         \x1b[0m at most 4 at once; 20 kept free for the live display and orders
-\x1b[2mStore         \x1b[0m none yet; created by the first run
-
-\x1b[2mNo runs recorded for this selection.\x1b[0m
-
-\x1b[2mMarket-data reads only; nothing here is an order. --csv exports the rows; empty\x1b[0m
-\x1b[2mcells were not observed.\x1b[0m

@@ -17,6 +17,7 @@ import (
 // gateway's alias for the maintenance margin, skips values that are not
 // numbers, and keeps every raw row.
 func TestParseAccountSummaryBindsTagsByBaseCurrency(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name       string
 		raw        map[string]string
@@ -85,6 +86,7 @@ func TestParseAccountSummaryBindsTagsByBaseCurrency(t *testing.T) {
 // while the session itself proves the cache holds that one account; a login
 // that carries two accounts cannot attribute its rows and reads as empty.
 func TestCachedAccountSummaryFollowsCacheAdmissibility(t *testing.T) {
+	t.Parallel()
 	c, conn, _ := settlementConnectorFixture(t)
 	if c.CachedAccountSummary() != nil || len(c.AccountSummaryRaw()) != 0 || len(c.CurrencyLedgerSnapshot()) != 0 {
 		t.Fatal("an empty cache produced a summary")
@@ -140,6 +142,7 @@ func histTSummaryRow(conn *Connection, id int, account, tag, value, currency str
 // the account totals, the end marker completes it with a request-provenance
 // settlement observation, and the subscription is cancelled on the way out.
 func TestRequestAccountSummaryParsesRowsPerTagAndCurrency(t *testing.T) {
+	t.Parallel()
 	c, conn, wire := settlementConnectorFixture(t)
 	done := make(chan *RawAccountSummary, 1)
 	go func() {
@@ -208,6 +211,7 @@ func TestRequestAccountSummaryParsesRowsPerTagAndCurrency(t *testing.T) {
 // subscription; a cancelled context fails the same way; a connector without a
 // session refuses before the wire.
 func TestRequestAccountSummaryTimeoutCancelsTheSubscription(t *testing.T) {
+	t.Parallel()
 	c, conn, wire := settlementConnectorFixture(t)
 	start := time.Now()
 	_, provenance, err := c.RequestAccountSummaryWithProvenance(context.Background(), 100*time.Millisecond)
@@ -245,6 +249,7 @@ func TestRequestAccountSummaryTimeoutCancelsTheSubscription(t *testing.T) {
 // session without touching the wire, reports a broker refusal by code only,
 // and treats a silent gateway as a timeout that still cancels the request.
 func TestSettlementProbeRefusalsBrokerErrorAndTimeout(t *testing.T) {
+	t.Parallel()
 	c, conn, wire := settlementConnectorFixture(t)
 	var nilCtx context.Context
 	if got := c.RequestSettlementCashProbe(nilCtx, time.Second); got.Status != "cancelled" || got.CancelStatus != "not_started" {
@@ -301,6 +306,7 @@ func TestSettlementProbeRefusalsBrokerErrorAndTimeout(t *testing.T) {
 // says so; it carries no settlement observation. A session whose broker
 // account does not match the pinned one is a scope conflict before the wire.
 func TestRequestAccountSummaryFallsBackToTheStreamingCacheAndRefusesScopeConflicts(t *testing.T) {
+	t.Parallel()
 	c, conn, wire := settlementConnectorFixture(t)
 	conn.handleAccountValue([]string{"6", "2", "NetLiquidation", "100000", "EUR", "DU1234567"})
 	type result struct {

@@ -72,6 +72,7 @@ func wireTAccountValue(conn *Connection, key, value, currency, account string) {
 // result, and a row outside the request window changes nothing. The
 // streaming account-updates book is never touched by it.
 func TestReqPositionsSnapshotLifecycle(t *testing.T) {
+	t.Parallel()
 	conn := wireTAccountConn(t, "DU1234567")
 	stock := wireTStockRow("DU1234567", 4242, "SYNX", "USD", 100, 50.5)
 	option := wireTOptionRow("DU1234567", 4343, "ZETA", -2)
@@ -133,6 +134,7 @@ func TestReqPositionsSnapshotLifecycle(t *testing.T) {
 // secType; a stock leaves multiplier empty. The streaming updatePortfolio
 // decoder normalises that to one unit; the reqPositions decoder must agree.
 func TestReqPositionsStockRowKeepsUnitMultiplier(t *testing.T) {
+	t.Parallel()
 	conn := wireTAccountConn(t, "DU1234567")
 	if err := conn.RequestPositions(); err != nil {
 		t.Fatalf("RequestPositions: %v", err)
@@ -154,6 +156,7 @@ func TestReqPositionsStockRowKeepsUnitMultiplier(t *testing.T) {
 // them as one generation; a second subscription's download replaces the
 // first wholesale, so a contract absent from the new download is gone.
 func TestAccountUpdatesDownloadPublishesAndSecondDownloadReplaces(t *testing.T) {
+	t.Parallel()
 	conn := wireTAccountConn(t, "DU1234567")
 	if err := conn.RequestAccountUpdates("DU1234567"); err != nil {
 		t.Fatalf("RequestAccountUpdates: %v", err)
@@ -205,6 +208,7 @@ func TestAccountUpdatesDownloadPublishesAndSecondDownloadReplaces(t *testing.T) 
 // its contract, a new contract is added, and both move the structural
 // generation; a price-only update changes the row but not the generation.
 func TestAccountUpdatesSteadyStateRows(t *testing.T) {
+	t.Parallel()
 	conn := wireTAccountConn(t, "DU1234567")
 	if err := conn.RequestAccountUpdates("DU1234567"); err != nil {
 		t.Fatal(err)
@@ -246,6 +250,7 @@ func TestAccountUpdatesSteadyStateRows(t *testing.T) {
 // receipt records the invalid payload and accountDownloadEnd publishes
 // nothing.
 func TestPortfolioRowMalformedFieldInvalidatesGeneration(t *testing.T) {
+	t.Parallel()
 	good := wireTStockRow("DU1234567", 4242, "SYNX", "USD", 100, 50)
 	for _, tc := range []struct {
 		name string
@@ -294,6 +299,7 @@ func TestPortfolioRowMalformedFieldInvalidatesGeneration(t *testing.T) {
 // account's download intact; an account outside the login, or a blank one,
 // latches a scope conflict that no end marker can publish through.
 func TestPortfolioFramesAreScopedToTheBoundAccount(t *testing.T) {
+	t.Parallel()
 	t.Run("sibling rows dropped", func(t *testing.T) {
 		conn := wireTAccountConn(t, "DU1234567,DU7654321")
 		if err := conn.RequestAccountUpdates("DU1234567"); err != nil {
@@ -352,6 +358,7 @@ func TestPortfolioFramesAreScopedToTheBoundAccount(t *testing.T) {
 // account's row never overwrites the bound account's value, and a short
 // frame is ignored.
 func TestAccountValueCurrencyKeysAndScope(t *testing.T) {
+	t.Parallel()
 	conn := wireTAccountConn(t, "DU1234567,DU7654321")
 	if err := conn.RequestAccountUpdates("DU1234567"); err != nil {
 		t.Fatal(err)
@@ -382,6 +389,7 @@ func TestAccountValueCurrencyKeysAndScope(t *testing.T) {
 // A single-account login whose Gateway has not named the account yet still
 // records its rows: nothing is bound, so no row is foreign.
 func TestAccountValueBeforeAnyBindingIsKept(t *testing.T) {
+	t.Parallel()
 	conn, _ := newReadyWireTestConnection(t)
 	wireTAccountValue(conn, "NetLiquidation", "100000", "USD", "DU1234567")
 	if got, ok := conn.GetAccountValue("NetLiquidation_USD"); !ok || got != "100000" {

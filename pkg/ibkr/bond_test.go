@@ -76,6 +76,7 @@ func decodeBond(frame []string, reqID int) (BondContractDetails, []string, error
 }
 
 func TestIsBillOrBond(t *testing.T) {
+	t.Parallel()
 	for secType, want := range map[string]bool{"BILL": true, " bond ": true, "Bill": true, "STK": false, "": false, "BAG": false} {
 		if got := IsBillOrBond(secType); got != want {
 			t.Errorf("IsBillOrBond(%q) = %v", secType, got)
@@ -92,6 +93,7 @@ func TestIsBillOrBond(t *testing.T) {
 }
 
 func TestParseBondContractDetailsCompleteFrame(t *testing.T) {
+	t.Parallel()
 	frame := syntheticBondFrame(7, "880001", "912797ZZ3", "US912797ZZ37", "USD", "20261126", "20260827")
 	d, notes, err := decodeBond(frame, 7)
 	if err != nil || !d.Complete || len(notes) != 0 {
@@ -122,6 +124,7 @@ func TestParseBondContractDetailsCompleteFrame(t *testing.T) {
 // minimum tick, no contract id, a malformed currency, an early end) is
 // refused, and the error names the field.
 func TestDecodeBondContractDataIdentityAndGaps(t *testing.T) {
+	t.Parallel()
 	frame := syntheticBondFrame(7, "880001", "912797ZZ3", "US912797ZZ37", "USD", "20261126", "20260827")
 	truncated := slices.Clone(frame[:36])
 	d, notes, err := decodeBond(truncated, 7)
@@ -166,6 +169,7 @@ func TestDecodeBondContractDataIdentityAndGaps(t *testing.T) {
 // version is read with one) but never its tail, so a moved field can never
 // become a size rule.
 func TestDecodeBondContractDataLayouts(t *testing.T) {
+	t.Parallel()
 	layouts := []struct {
 		name          string
 		serverVersion int
@@ -213,6 +217,7 @@ func TestDecodeBondContractDataLayouts(t *testing.T) {
 // identity, exchange, currency, maturity, hours, secIdList and size rules
 // from the contractData layout, the bond-only fields empty.
 func TestDecodeContractDataLine(t *testing.T) {
+	t.Parallel()
 	layout := bondFrameLayoutFor(maxClientVersion)
 	frame := syntheticBillContractData(9, "880003", "912797ZZ3", "US912797ZZ37", "20261126")
 	d, notes, err := decodeContractDataLine(append(slices.Clone(frame), ""), 9, layout)
@@ -254,6 +259,7 @@ func TestDecodeContractDataLine(t *testing.T) {
 }
 
 func TestBondIdentifierChecks(t *testing.T) {
+	t.Parallel()
 	for _, s := range []string{"US912797ZZ37", "DE000BU0ZZ19", "FR0128ZZZZ13", "GB00ZZZZZZ11"} {
 		if !ValidISIN(s) {
 			t.Errorf("%s refused", s)
@@ -273,6 +279,7 @@ func TestBondIdentifierChecks(t *testing.T) {
 // the symbol (BOND, SMART, the currency, no secIdType); the frames and the
 // end marker complete it. A malformed identifier never reaches the wire.
 func TestBondContractDetailsByISIN(t *testing.T) {
+	t.Parallel()
 	conn, connector, socket, _, _ := newQueuedInstructionReconnectFixture(t)
 	type result struct {
 		lines []BondContractDetails
@@ -303,6 +310,7 @@ func TestBondContractDetailsByISIN(t *testing.T) {
 // keeps every answer with IBKR's own code and text and still reads as the
 // no-definition verdict; when a later form answers, its line is the result.
 func TestBondContractDetailsFallsBackToSecID(t *testing.T) {
+	t.Parallel()
 	conn, connector, socket, _, _ := newQueuedInstructionReconnectFixture(t)
 	type result struct {
 		lines []BondContractDetails
@@ -372,6 +380,7 @@ func TestBondContractDetailsFallsBackToSecID(t *testing.T) {
 // finds no line. The line found keeps the type it resolved as, and an
 // exhausted lookup names every attempt with IBKR's code and text.
 func TestBondContractDetailsAsksBillThenBond(t *testing.T) {
+	t.Parallel()
 	conn, connector, socket, _, _ := newQueuedInstructionReconnectFixture(t)
 	type result struct {
 		lines []BondContractDetails
@@ -470,6 +479,7 @@ func inboundNotice(reqID, code int, text string) []byte {
 // ordinary contractData frame, which is the line. A frame for another
 // request is not recorded. The third form asks with no exchange.
 func TestBondLookupRecordsEveryFrame(t *testing.T) {
+	t.Parallel()
 	conn, connector, socket, _, _ := newQueuedInstructionReconnectFixture(t)
 	type result struct {
 		lines []BondContractDetails
@@ -543,6 +553,7 @@ func TestBondLookupRecordsEveryFrame(t *testing.T) {
 // is a line: it resolves in the currency asked, and its frame says what it
 // lacks. An empty search says no frame named the request.
 func TestBondLookupKeepsARestrictedLine(t *testing.T) {
+	t.Parallel()
 	conn, connector, socket, _, _ := newQueuedInstructionReconnectFixture(t)
 	type result struct {
 		lines []BondContractDetails
@@ -581,6 +592,7 @@ func TestBondLookupKeepsARestrictedLine(t *testing.T) {
 // then by symbol with no exchange, every form of one type before the next
 // type.
 func TestBondContractRequestForms(t *testing.T) {
+	t.Parallel()
 	forms, err := BondContractRequest{ConID: 880001, Currency: "usd"}.wireForms()
 	if err != nil || len(forms) != 1 || forms[0].contract.ConID != 880001 || forms[0].contract.Exchange != "" || forms[0].contract.Symbol != "" || forms[0].contract.SecIDType != "" {
 		t.Fatalf("contract id forms = %+v %v", forms, err)
@@ -698,6 +710,7 @@ func waitForBondRequestFrame(t *testing.T, conn *Connection, socket *safeBuffer)
 // Yield ticks are stored as yields, never as prices, and a bond quote
 // subscription asks for no generic ticks.
 func TestBondYieldTicksAndGenericTicks(t *testing.T) {
+	t.Parallel()
 	sub := &Subscription{}
 	sub.recordBondYield(tickBidYield, 4.1)
 	sub.recordBondYield(tickDelayedAskYield, 4.0)
@@ -720,6 +733,7 @@ func TestBondYieldTicksAndGenericTicks(t *testing.T) {
 // Only explicitly broker-labeled SettledCash is a typed native ledger field.
 // Unprefixed aggregate callbacks remain unavailable as native cash.
 func TestLedgerSettledCashIsTyped(t *testing.T) {
+	t.Parallel()
 	if got := accountSummaryRequestRowDisposition("All", "$LEDGER-SettledCash", "USD", "DU1234567", []string{"DU1234567"}); got != accountSummaryRowAcceptLedger {
 		t.Fatalf("SettledCash ledger row disposition = %v", got)
 	}
@@ -741,6 +755,7 @@ func TestLedgerSettledCashIsTyped(t *testing.T) {
 // carries the base currency's suffix and must never read as that
 // currency's settled cash, in either wire dialect.
 func TestLedgerBareSettledCashIsAccountLevel(t *testing.T) {
+	t.Parallel()
 	for name, raw := range map[string]map[string]string{
 		"bare dialect":     {"CashBalance_EUR": "900", "SettledCash_EUR": "4000", "CashBalance_USD": "3000", "ExchangeRate_USD": "0.9"},
 		"prefixed dialect": {"$LEDGER-CashBalance_EUR": "900", "SettledCash_EUR": "4000", "$LEDGER-CashBalance_USD": "3000"},
@@ -759,6 +774,7 @@ func TestLedgerBareSettledCashIsAccountLevel(t *testing.T) {
 // line, such as an inflation-linked Bund; the line carries it, and a line
 // answered without it does not.
 func TestBondLookupMarksAFactorPricedLine(t *testing.T) {
+	t.Parallel()
 	conn, connector, socket, _, _ := newQueuedInstructionReconnectFixture(t)
 	type result struct {
 		lines []BondContractDetails

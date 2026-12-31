@@ -8,6 +8,7 @@ import "testing"
 // A currency conversion encodes only as LMT DAY on IDEALPRO in regular
 // hours; every other CASH shape is refused before it reaches the wire.
 func TestValidatePlaceOrderProtoCashConversion(t *testing.T) {
+	t.Parallel()
 	conversion := func() IBKROrder {
 		return IBKROrder{ConID: 12087792, Symbol: "EUR", SecType: "CASH", Exchange: "IDEALPRO", Currency: "USD",
 			Action: "SELL", TotalQty: 23116, OrderType: "LMT", LmtPrice: 1.1698, LmtPriceSet: true, TIF: "DAY"}

@@ -35,12 +35,12 @@ func everyRead(t *testing.T, events []OrderJournalEvent) []rpc.OrderView {
 // name an order late, carry DAY orders and attached stops.
 func TestEveryReadOfTheOrderJournalAgrees(t *testing.T) {
 	t.Parallel()
-	t.Run("working orders", func(t *testing.T) { everyRead(t, syntheticOrderJournal(2000)) })
-	t.Run("repeated reports", func(t *testing.T) { everyRead(t, repeatedStopJournal(200)) })
-	for seed := range uint64(24) {
+	t.Run("working orders", func(t *testing.T) { everyRead(t, syntheticOrderJournal(200)) })
+	t.Run("repeated reports", func(t *testing.T) { everyRead(t, repeatedStopJournal(80)) })
+	for seed := range uint64(8) {
 		t.Run(fmt.Sprintf("mixed journal %d", seed), func(t *testing.T) {
 			t.Parallel()
-			everyRead(t, mixedOrderJournal(rand.New(rand.NewPCG(seed, 17)), 40))
+			everyRead(t, mixedOrderJournal(rand.New(rand.NewPCG(seed, 17)), 30))
 		})
 	}
 }

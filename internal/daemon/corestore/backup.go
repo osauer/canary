@@ -287,11 +287,14 @@ func syncFile(path string) error {
 	if err := f.Chmod(0o600); err != nil {
 		return err
 	}
+	if testFastSyncActive() {
+		return nil
+	}
 	return f.Sync()
 }
 
 func syncDir(path string) error {
-	if testFastSync.Load() {
+	if testFastSyncActive() {
 		return nil
 	}
 	dir, err := os.Open(path)

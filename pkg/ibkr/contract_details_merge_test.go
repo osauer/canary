@@ -26,6 +26,7 @@ func mdTFullDetail(tag string, conID int, minTick float64) ContractDetailsLite {
 // A merge never overwrites what the base already knows; it only fills gaps
 // from the incoming detail, and a non-positive incoming MinTick is no fill.
 func TestMergeContractDetailsLiteKeepsBaseAndFillsGaps(t *testing.T) {
+	t.Parallel()
 	base := mdTFullDetail("BASE", 4242, 0.01)
 	incoming := mdTFullDetail("NEW", 9999, 0.05)
 	if got := mergeContractDetailsLite(base, incoming); got != base {
@@ -73,6 +74,7 @@ func mdTIndexOf(t *testing.T, fields []string, sentinel string) int {
 // parses and whose length matches the negotiated layout; a shifted or
 // truncated frame yields nothing rather than a misaligned industry.
 func TestParseContractDetailsClassificationAcceptsOnlyCompleteAlignedFrames(t *testing.T) {
+	t.Parallel()
 	const current = maxClientVersion
 	frame := mdTClassificationFrame(current, 8, "STK")
 	got, ok := parseContractDetailsClassification(frame, current)
@@ -216,6 +218,7 @@ func mdTWaitFor(t *testing.T, what string, cond func() bool) {
 // cached for the next caller, the request's handlers are released once the
 // end marker arrives, and a cached identity is never replaced by the late one.
 func TestFetchContractDetailsLateAnswerIsCachedAfterTimeout(t *testing.T) {
+	t.Parallel()
 	conn, c, out, _, _ := newQueuedInstructionReconnectFixture(t)
 	conn.brokerSessionEpoch.Store(1)
 	type result struct {
@@ -291,6 +294,7 @@ func TestFetchContractDetailsLateAnswerIsCachedAfterTimeout(t *testing.T) {
 // upper-cased symbol, several positions of one symbol merge, and a cached
 // identity is kept while its gaps are filled.
 func TestSeedContractCacheFromPositionsKeysBySymbolAndKeepsCachedIdentity(t *testing.T) {
+	t.Parallel()
 	c := NewConnector(&ConnectorConfig{})
 	t.Cleanup(c.conn.rateLimiter.Stop)
 	c.contractCache["ZETA"] = ContractDetailsLite{Symbol: "ZETA", ConID: 1, Exchange: "SMART"}
@@ -336,6 +340,7 @@ func TestSeedContractCacheFromPositionsKeysBySymbolAndKeepsCachedIdentity(t *tes
 // the next emission after the window names how many were held back, and
 // each key keeps its own window.
 func TestCoalesceContractWarningSuppressesRepeatsWithinWindow(t *testing.T) {
+	t.Parallel()
 	c := NewConnector(&ConnectorConfig{})
 	t.Cleanup(c.conn.rateLimiter.Stop)
 	now := time.Date(2026, 11, 3, 9, 0, 0, 0, time.UTC)

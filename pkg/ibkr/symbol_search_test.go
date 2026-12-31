@@ -12,6 +12,7 @@ import (
 )
 
 func TestDecodeSymbolSamplesFollowsTheOfficialFieldOrder(t *testing.T) {
+	t.Parallel()
 	const current = minServerVerBondIssuerID
 	// symbolSamples (79): reqId, count, then per listing conId, symbol,
 	// secType, primary exchange, currency, derivative count and types,
@@ -55,6 +56,7 @@ func TestDecodeSymbolSamplesFollowsTheOfficialFieldOrder(t *testing.T) {
 // pattern, takes only its own answer on its own session, and refuses a
 // second search while one runs.
 func TestMatchingSymbolsWire(t *testing.T) {
+	t.Parallel()
 	c, conn, out, _ := newMissTestConnector(t)
 	c.mu.Lock()
 	c.ready = true
@@ -119,6 +121,7 @@ func TestMatchingSymbolsWire(t *testing.T) {
 // The broker's size rules reach the resolved contract; a contract without
 // them, or with fractional ones, trades in single shares.
 func TestStockLotFromContractDetails(t *testing.T) {
+	t.Parallel()
 	const current = maxClientVersion
 	frame := mdTClassificationFrame(current, 8, "STK")
 	at := mdTIndexOf(t, frame, "COMMON") + 1

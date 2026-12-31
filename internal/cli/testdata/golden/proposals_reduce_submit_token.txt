@@ -15,20 +15,3 @@ Request ref    desk-7f3a
 Message        paper broker placeOrder transmit attempted; waiting for broker
                lifecycle callback
 
-# canary proposals reduce --submit --preview-token ibkrp4.synthetic-reduce-leg-1.sig --request-ref desk-7f3a · COLUMNS=80 · colour on, ESC written as \x1b
-
-Reduce Submit  accepted=true submit_eligible=true
-\x1b[2mHolding       \x1b[0m SYNA (conID 700001)
-\x1b[2mReduce        \x1b[0m SELL 50 of 100 sh (50%)
-\x1b[2mToken ID      \x1b[0m cmVkdWNlLXRva2VuLTE
-\x1b[2mTerms         \x1b[0m SELL 50 SYNA LMT 24.66 DAY · Adaptive Normal
-\x1b[2mWorst price   \x1b[0m 24.66 · 1.00% below the bid 24.90; not sent if the bid is lower
-\x1b[2mExpires       \x1b[0m 2026-09-05T12:10:00Z
-\x1b[2mOrder ref     \x1b[0m canary-20260905-140000
-\x1b[2mBroker ID     \x1b[0m 1003
-\x1b[2mLifecycle     \x1b[0m pending_submit
-\x1b[2mOCA group     \x1b[0m canary-oca-canary-20260905-120000 (type 2)
-\x1b[2mRequest ref   \x1b[0m desk-7f3a
-\x1b[2mMessage       \x1b[0m paper broker placeOrder transmit attempted; waiting for broker
-               lifecycle callback
-

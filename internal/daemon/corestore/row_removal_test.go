@@ -13,6 +13,7 @@ import (
 // written, the plan is refused, and with it every start and upgrade, until the
 // migration says what it removes.
 func TestAMigrationThatRemovesRowsMustSayWhat(t *testing.T) {
+	t.Parallel()
 	plan := func(statement string, approval *destructiveApproval) []migration {
 		return append(currentMigrationPlan(), migration{
 			version: len(migrations) + 1, name: "fixture", statements: []string{statement}, destructive: approval,
@@ -53,6 +54,7 @@ func TestAMigrationThatRemovesRowsMustSayWhat(t *testing.T) {
 // What removes nothing needs no declaration and may not carry one, or the
 // declaration would stop meaning anything.
 func TestAMigrationThatRemovesNothingDeclaresNothing(t *testing.T) {
+	t.Parallel()
 	for statement, destructive := range map[string]bool{
 		`CREATE TABLE fixture (note TEXT DEFAULT 'DELETE FROM x; DROP TABLE y')`:             false,
 		`CREATE TRIGGER fixture BEFORE DELETE ON observations BEGIN SELECT 1; SELECT 2; END`: false,
@@ -80,6 +82,7 @@ func TestAMigrationThatRemovesNothingDeclaresNothing(t *testing.T) {
 }
 
 func TestAMigrationStatementIsOneStatement(t *testing.T) {
+	t.Parallel()
 	for _, statement := range []string{
 		`CREATE TABLE fixture (id INTEGER); DELETE FROM observations`,
 		`CREATE TRIGGER fixture BEFORE UPDATE ON observations BEGIN SELECT 1; END; DELETE FROM observations`,
@@ -92,6 +95,7 @@ func TestAMigrationStatementIsOneStatement(t *testing.T) {
 }
 
 func TestRowRemovalsOfTheReleasedMigrations(t *testing.T) {
+	t.Parallel()
 	removals, err := RowRemovals(1, len(migrations))
 	if err != nil {
 		t.Fatal(err)

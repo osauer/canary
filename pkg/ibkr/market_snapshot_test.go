@@ -19,6 +19,7 @@ func snapshotFields(msgID, reqID, tick int, value string) []string {
 // record bid, ask and last from positive prices, implied volatility from
 // generic tick 106, the data type, and the end marker once.
 func TestSnapshotHandlersKeyOnTheSessionRequestID(t *testing.T) {
+	t.Parallel()
 	c := NewConnector(&ConnectorConfig{})
 	t.Cleanup(c.conn.rateLimiter.Stop)
 	s := newSnapshotSession("SYNX")
@@ -100,6 +101,7 @@ func newSnapshotFixture(t *testing.T) (*Connector, *Connection, *safeBuffer) {
 // ticks and tickSnapshotEnd for that request id; the handlers are gone and
 // the slot released afterwards.
 func TestFetchMarketSnapshotCompletesOnTheEndMarker(t *testing.T) {
+	t.Parallel()
 	c, conn, out := newSnapshotFixture(t)
 	type result struct {
 		snap *MarketSnapshot
@@ -164,6 +166,7 @@ func TestFetchMarketSnapshotCompletesOnTheEndMarker(t *testing.T) {
 // context.DeadlineExceeded and a cancel on the wire; a caller cancellation
 // ends it with the caller's error.
 func TestFetchMarketSnapshotTimesOutAndCancelsOnTheWire(t *testing.T) {
+	t.Parallel()
 	c, conn, out := newSnapshotFixture(t)
 	_, err := c.FetchMarketSnapshot(context.Background(), "SYNX", 100*time.Millisecond)
 	if !errors.Is(err, context.DeadlineExceeded) {

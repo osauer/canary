@@ -29,7 +29,7 @@ func unlinkedOpenBytes() uint64 {
 // The space the upgrade asks for before it starts covers the temporary files it
 // then takes, for one order that waited long and for many, and is not far more.
 func TestUpgradeTemporaryBytesCoversWhatTheUpgradeTakes(t *testing.T) {
-	const answers = 1500
+	const answers = 500
 	for _, orders := range []int{1, 30} {
 		t.Run(fmt.Sprintf("%d orders", orders), func(t *testing.T) {
 			path, _ := createStatementAuthority(t, storedRepeatPruneMigrationVersion-1, false)

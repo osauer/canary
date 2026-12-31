@@ -93,6 +93,7 @@ func readMaintenanceAuthorityState(t *testing.T, store *Store) maintenanceAuthor
 }
 
 func TestPendingMigrationsReportEveryRepair(t *testing.T) {
+	t.Parallel()
 	store := openMaintenanceAuthority(t, 3)
 	before := readMaintenanceAuthorityState(t, store)
 	plan := currentMigrationPlan()
@@ -122,6 +123,7 @@ func TestPendingMigrationsReportEveryRepair(t *testing.T) {
 // A maintenance-only upgrade leaves the authority head alone, and one that
 // removes nothing keeps the source backup.
 func TestMaintenanceOnlyMigrationPreservesHead(t *testing.T) {
+	t.Parallel()
 	path, head := createStatementAuthority(t, 3, false)
 	store, err := openWithPlan(t.Context(), Options{Path: path}, currentMigrationPlan()[:3])
 	if err != nil {
@@ -141,6 +143,7 @@ func TestMaintenanceOnlyMigrationPreservesHead(t *testing.T) {
 // A delete that removes another number of rows than was summarized ends the
 // upgrade, and every migration of that upgrade is undone with it.
 func TestPendingMigrationsRollBackOnACountMismatch(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		name, keep, want string
 		version          int
@@ -178,6 +181,7 @@ func TestPendingMigrationsRollBackOnACountMismatch(t *testing.T) {
 // TestStatementProjectionRefusals pins which defect a refused projection
 // names and that a refusal writes nothing.
 func TestStatementProjectionRefusals(t *testing.T) {
+	t.Parallel()
 	store, _ := openTestStore(t)
 	at := time.Date(2026, time.October, 27, 15, 0, 0, 0, time.UTC)
 	other := sha256.Sum256([]byte("other"))

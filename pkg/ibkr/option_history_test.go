@@ -22,6 +22,7 @@ import (
 // daily read would settle on the stock's cached contract and return the
 // stock's closes as the option's.
 func TestOptionSessionClosesAreRequestedByContractIDAlone(t *testing.T) {
+	t.Parallel()
 	c, _, g := histTFixture(t)
 	c.contractMu.Lock()
 	c.contractCache["SYNX"] = ContractDetailsLite{Symbol: "SYNX", ConID: 4242, SecType: "STK", Exchange: "SMART", PrimaryExch: "NASDAQ", ValidExchanges: "SMART,NASDAQ"}
@@ -83,6 +84,7 @@ func TestOptionSessionClosesAreRequestedByContractIDAlone(t *testing.T) {
 
 // Anything but an exact option contract is refused before a request is sent.
 func TestOptionSessionClosesRefuseAnInexactContract(t *testing.T) {
+	t.Parallel()
 	c, _, g := histTFixture(t)
 	for name, contract := range map[string]Contract{
 		"no contract id": {Symbol: "SYNX", SecType: "OPT", Currency: "USD"},
@@ -101,6 +103,7 @@ func TestOptionSessionClosesRefuseAnInexactContract(t *testing.T) {
 // A routine refresh of 30 sessions is one request, and an older step with
 // nothing to return ends the look back without failing the read.
 func TestOptionSessionClosesStopWhereTheHistoryEnds(t *testing.T) {
+	t.Parallel()
 	c, _, g := histTFixture(t)
 	at := time.Date(2026, 9, 29, 19, 0, 0, 0, time.UTC)
 	answered := 0

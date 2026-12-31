@@ -9,6 +9,7 @@ import (
 )
 
 func TestEncodePlaceOrderProtoGuaranteedCombo(t *testing.T) {
+	t.Parallel()
 	order := &IBKROrder{
 		OrderID: 17, ClientID: 9, Symbol: "SNOW", SecType: "BAG", Exchange: "SMART", Currency: "USD",
 		Action: "SELL", TotalQty: 2, OrderType: "LMT", LmtPrice: -1.25, LmtPriceSet: true, TIF: "DAY", OpenClose: "C",
@@ -69,6 +70,7 @@ func TestEncodePlaceOrderProtoGuaranteedCombo(t *testing.T) {
 }
 
 func TestEncodePlaceOrderProtoOptionNativePercentTrail(t *testing.T) {
+	t.Parallel()
 	order := &IBKROrder{
 		OrderID: 18, ClientID: 9, Symbol: "TEST", SecType: "OPT", ConID: 42, Exchange: "SMART", Currency: "USD",
 		Expiry: "20260918", Strike: 100, Right: "C", Multiplier: "100", LocalSymbol: "TEST  260918C00100000", TradingClass: "TEST",
@@ -119,6 +121,7 @@ func TestEncodePlaceOrderProtoOptionNativePercentTrail(t *testing.T) {
 }
 
 func TestValidatePlaceOrderProtoComboRequiresExactDistinctLegs(t *testing.T) {
+	t.Parallel()
 	base := IBKROrder{
 		Symbol: "SPY", SecType: "BAG", Exchange: "SMART", Currency: "USD", Action: "SELL", TotalQty: 1,
 		OrderType: "LMT", LmtPriceSet: true, TIF: "DAY",

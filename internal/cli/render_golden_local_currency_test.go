@@ -24,15 +24,13 @@ func TestRenderGoldenLocalCurrency(t *testing.T) {
 		{name: "technical_hong_kong", argv: []string{"technical", "700,5", "--market", "hk"}, conn: goldenConn{rpc.MethodTechnical: goldenTechnicalHongKong()}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var doc strings.Builder
-			for _, color := range []bool{false, true} {
-				mode := "colour off"
-				if color {
-					mode = `colour on, ESC written as \x1b`
-				}
-				fmt.Fprintf(&doc, "# canary %s · COLUMNS=80 · %s\n", strings.Join(tc.argv, " "), mode)
-				doc.WriteString(goldenText(renderGolden(t, tc, color)))
+			out := renderGolden(t, tc, false)
+			if strings.Contains(out, "\x1b") {
+				t.Fatalf("colour-off output carries an escape sequence:\n%s", out)
 			}
+			var doc strings.Builder
+			fmt.Fprintf(&doc, "# canary %s · COLUMNS=80 · colour off\n", strings.Join(tc.argv, " "))
+			doc.WriteString(goldenText(out))
 			compareGolden(t, filepath.Join("testdata", "golden_local_currency", tc.name+".txt"), doc.String())
 		})
 	}

@@ -5,15 +5,13 @@ package agentconfig
 
 import (
 	"encoding/json"
-	"errors"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/agentguard"
 	"github.com/osauer/canary/v5/internal/cli"
 )
 
@@ -80,44 +78,12 @@ func confirmCommands() []string {
 	return out
 }
 
-var (
-	hookEngineOnce sync.Once
-	hookEnginePath string
-	hookEngineErr  error
-)
-
-func buildHookEngine(t *testing.T) string {
+// runHook feeds one Bash command line directly into the agentguard policy
+// engine (the exact engine invoked by canary-pre-tool-use.sh) with a synthetic
+// non-write-ready trading status, and reports whether the hook refused it.
+// End-to-end shell wrapper wiring is covered by scripts/canary-pre-tool-use_test.sh.
+func runHook(t *testing.T, status, line string) bool {
 	t.Helper()
-	if existing := os.Getenv("CANARY_HOOK_BIN"); existing != "" {
-		return existing
-	}
-	hookEngineOnce.Do(func() {
-		dir, err := os.MkdirTemp("", "canary-agentconfig-hook.*")
-		if err != nil {
-			hookEngineErr = err
-			return
-		}
-		bin := filepath.Join(dir, "canary")
-		cmd := exec.Command("go", "build", "-o", bin, "./cmd/canary")
-		cmd.Dir = repoPath()
-		if out, err := cmd.CombinedOutput(); err != nil {
-			hookEngineErr = errors.New(string(out) + ": " + err.Error())
-			return
-		}
-		hookEnginePath = bin
-	})
-	if hookEngineErr != nil {
-		t.Fatalf("build hook engine: %v", hookEngineErr)
-	}
-	return hookEnginePath
-}
-
-// runHook feeds one Bash command line to the Claude hook with a stub canary
-// on PATH whose trading status is not write-ready, and reports whether the
-// hook refused it.
-func runHook(t *testing.T, stubDir, line string) bool {
-	t.Helper()
-	engine := buildHookEngine(t)
 	payload, err := json.Marshal(map[string]any{
 		"tool_name":  "Bash",
 		"tool_input": map[string]string{"command": line},
@@ -125,33 +91,14 @@ func runHook(t *testing.T, stubDir, line string) bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("bash", repoPath("claude-plugin", "hooks", "canary-pre-tool-use.sh"))
-	cmd.Stdin = strings.NewReader(string(payload))
-	cmd.Env = append(os.Environ(),
-		"PATH="+stubDir+string(os.PathListSeparator)+os.Getenv("PATH"),
-		"CANARY_HOOK_BIN="+engine,
-	)
-	err = cmd.Run()
-	if err == nil {
-		return false
-	}
-	if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == 2 {
-		return true
-	}
-	t.Fatalf("hook on %q: %v", line, err)
-	return false
+	dec := agentguard.InspectPayload(payload, func() ([]byte, error) {
+		return []byte(status), nil
+	})
+	return !dec.Allow
 }
 
 func TestConfirmCommandsAreGuardedForAgents(t *testing.T) {
-	if _, err := exec.LookPath("bash"); err != nil {
-		t.Skip("bash unavailable")
-	}
-	stub := t.TempDir()
-	status := `{"mode":"paper","account":"DU0000000","gateway_port":7497,"can_write":false,"blocked":true,"write_blockers":[{"code":"trading_disabled"}]}`
-	script := "#!/bin/sh\necho '" + status + "'\n"
-	if err := os.WriteFile(filepath.Join(stub, "canary"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	const status = `{"mode":"paper","account":"DU0000000","gateway_port":7497,"can_write":false,"blocked":true,"write_blockers":[{"code":"trading_disabled"}]}`
 
 	commands := confirmCommands()
 	for _, c := range commands {
@@ -171,21 +118,21 @@ func TestConfirmCommandsAreGuardedForAgents(t *testing.T) {
 		for _, line := range lines {
 			switch {
 			case staging:
-				if runHook(t, stub, line) {
+				if runHook(t, status, line) {
 					t.Errorf("staging command %q is refused when run directly", line)
 				}
-				if !runHook(t, stub, line+" && true") {
+				if !runHook(t, status, line+" && true") {
 					t.Errorf("staging command %q passes the hook inside shell composition", line)
 				}
 			case !exempt:
-				if !runHook(t, stub, line) {
+				if !runHook(t, status, line) {
 					t.Errorf("confirm-class command %q passes the hook while trading is not write-ready: guard it, or list it in hookExempt with the reason", line)
 				}
 			}
 		}
 	}
 	for _, line := range ownerPolicyWrites {
-		if !runHook(t, stub, line) {
+		if !runHook(t, status, line) {
 			t.Errorf("Rulebook policy edit %q passes the hook", line)
 		}
 	}

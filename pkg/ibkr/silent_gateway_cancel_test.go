@@ -15,6 +15,7 @@ import (
 // at the option-chain request, and at the contract lookup in front of it and
 // of a subscription. The lookup itself goes on for whoever else waits on it.
 func TestCancelledCallerLeavesASilentGateway(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		symbol string // SYNX is resolved, OMEGA needs a lookup first

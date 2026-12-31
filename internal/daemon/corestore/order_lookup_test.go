@@ -12,6 +12,7 @@ import (
 // sequence order: a strategy's order placed before a change of client ID still
 // counts. Each of an order's keys is read from its index.
 func TestOrderEventsAreFoundByKeyInEveryScopeThroughAnIndex(t *testing.T) {
+	t.Parallel()
 	store, _ := openTestStore(t)
 	first, second := testScope("lookup-a"), testScope("lookup-b")
 	second.ClientID++

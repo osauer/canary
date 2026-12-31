@@ -17,6 +17,7 @@ import (
 // from 183 and professionalCustomer from 184. A field too few or too many
 // shifts what the broker reads.
 func TestExerciseRequestEndsAsIBKRsClientSendsIt(t *testing.T) {
+	t.Parallel()
 	for version, want := range map[int][]string{
 		169: {"0"}, 179: {"0"}, 180: {"0", ""}, 182: {"0", ""}, 183: {"0", "", ""}, 184: {"0", "", "", "0"}, 203: {"0", "", "", "0"},
 	} {
@@ -40,6 +41,7 @@ func TestExerciseRequestEndsAsIBKRsClientSendsIt(t *testing.T) {
 // buffer notice. A settlement probe ends on it with the broker's code, as on
 // the text message, and the broker's prose reaches no notice handler.
 func TestSettlementProbesEndOnAProtobufRefusal(t *testing.T) {
+	t.Parallel()
 	const prose = "synthetic refusal naming a private account"
 	for name, start := range map[string]func(*Connector) <-chan [2]string{
 		"settlement": func(c *Connector) <-chan [2]string {
@@ -84,6 +86,7 @@ func TestSettlementProbesEndOnAProtobufRefusal(t *testing.T) {
 // A contract lookup is over when the broker says so: its end marker without a
 // listing, or a refusal in either encoding, ends the wait at once.
 func TestContractDetailsFirstEndsWithTheBrokersAnswer(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		answer func(conn *Connection, id int)
 		code   int

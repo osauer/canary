@@ -12,6 +12,7 @@ import (
 )
 
 func TestEpochQuoteWaitingForCapacityCannotLeakSuccessorSlot(t *testing.T) {
+	t.Parallel()
 	_, conn, _, _ := newQuoteFallbackFixture(t)
 	for id := 10000; id < 10100; id++ {
 		if err := conn.acquireMarketDataSlot(t.Context(), id); err != nil {
@@ -55,6 +56,7 @@ func TestEpochQuoteWaitingForCapacityCannotLeakSuccessorSlot(t *testing.T) {
 }
 
 func TestOverlappingOptionReadersKeepLineUntilLastRelease(t *testing.T) {
+	t.Parallel()
 	c, conn, _, _ := newQuoteFallbackFixture(t)
 	conn.optionContractCache[optionContractKey("SYNTH", "SYNTH", "20261218", 100, "C")] = ContractDetailsLite{
 		ConID: 900001, Symbol: "SYNTH", SecType: "OPT", TradingClass: "SYNTH", Expiry: "20261218", Strike: 100, Right: "C", Exchange: "SMART", Currency: "USD", Multiplier: 100,
@@ -82,6 +84,7 @@ func TestOverlappingOptionReadersKeepLineUntilLastRelease(t *testing.T) {
 }
 
 func TestConcurrentOptionHoldsReleaseExactlyOneLine(t *testing.T) {
+	t.Parallel()
 	c, conn, _, _ := newQuoteFallbackFixture(t)
 	conn.optionContractCache[optionContractKey("SYNTH", "SYNTH", "20261218", 100, "C")] = ContractDetailsLite{
 		ConID: 900001, Symbol: "SYNTH", SecType: "OPT", TradingClass: "SYNTH", Expiry: "20261218", Strike: 100, Right: "C", Exchange: "SMART", Currency: "USD", Multiplier: 100,
@@ -126,6 +129,7 @@ func TestConcurrentOptionHoldsReleaseExactlyOneLine(t *testing.T) {
 }
 
 func TestOptionReleaseCannotRemoveSuccessorWithReusedRequestID(t *testing.T) {
+	t.Parallel()
 	c, conn, _, _ := newQuoteFallbackFixture(t)
 	conn.optionContractCache[optionContractKey("SYNTH", "SYNTH", "20261218", 100, "C")] = ContractDetailsLite{
 		ConID: 900001, Symbol: "SYNTH", SecType: "OPT", TradingClass: "SYNTH", Expiry: "20261218", Strike: 100, Right: "C", Exchange: "SMART", Currency: "USD", Multiplier: 100,
@@ -154,6 +158,7 @@ func TestOptionReleaseCannotRemoveSuccessorWithReusedRequestID(t *testing.T) {
 }
 
 func TestOptionPendingReaderCancellationDoesNotCancelOwner(t *testing.T) {
+	t.Parallel()
 	c, conn, _, _ := newQuoteFallbackFixture(t)
 	conn.optionContractCache[optionContractKey("SYNTH", "SYNTH", "20261218", 100, "C")] = ContractDetailsLite{
 		ConID: 900001, Symbol: "SYNTH", SecType: "OPT", TradingClass: "SYNTH", Expiry: "20261218", Strike: 100, Right: "C", Exchange: "SMART", Currency: "USD", Multiplier: 100,
@@ -202,6 +207,7 @@ func TestOptionPendingReaderCancellationDoesNotCancelOwner(t *testing.T) {
 }
 
 func TestOptionReleaseRemovesRoutingBeforeAdmittingSuccessor(t *testing.T) {
+	t.Parallel()
 	c, conn, _, _ := newQuoteFallbackFixture(t)
 	conn.optionContractCache[optionContractKey("SYNTH", "SYNTH", "20261218", 100, "C")] = ContractDetailsLite{
 		ConID: 900001, Symbol: "SYNTH", SecType: "OPT", TradingClass: "SYNTH", Expiry: "20261218", Strike: 100, Right: "C", Exchange: "SMART", Currency: "USD", Multiplier: 100,
@@ -249,6 +255,7 @@ func TestOptionReleaseRemovesRoutingBeforeAdmittingSuccessor(t *testing.T) {
 // was parked there when the 16:30:48 redial replaced the connector, and no
 // gamma was computed until the daemon restarted at 18:16.
 func TestOptionReadWaitingForALineEndsWithItsSession(t *testing.T) {
+	t.Parallel()
 	c, conn, _, _ := newQuoteFallbackFixture(t)
 	conn.optionContractCache[optionContractKey("SYNTH", "SYNTH", "20261218", 100, "C")] = ContractDetailsLite{
 		ConID: 900001, Symbol: "SYNTH", SecType: "OPT", TradingClass: "SYNTH", Expiry: "20261218", Strike: 100, Right: "C", Exchange: "SMART", Currency: "USD", Multiplier: 100,
@@ -320,6 +327,7 @@ func TestOptionReadWaitingForALineEndsWithItsSession(t *testing.T) {
 // the connection sends the cancel as soon as it can. Before, the line was
 // held until the next redial and nothing ever cancelled it.
 func TestLineWhoseCancelMissedItsWindowIsStillCancelled(t *testing.T) {
+	t.Parallel()
 	c, conn, out, _ := newQuoteFallbackFixture(t)
 	conn.cancelRetryWait = 5 * time.Millisecond
 	conn.optionContractCache[optionContractKey("SYNTH", "SYNTH", "20261218", 100, "C")] = ContractDetailsLite{
@@ -354,6 +362,7 @@ func TestLineWhoseCancelMissedItsWindowIsStillCancelled(t *testing.T) {
 // An owed cancel belongs to its session: once the session ends the Gateway has
 // dropped the line, and nothing is sent or released on its behalf afterwards.
 func TestOwedCancelEndsWithItsSession(t *testing.T) {
+	t.Parallel()
 	c, conn, out, _ := newQuoteFallbackFixture(t)
 	conn.cancelRetryWait = 20 * time.Millisecond
 	conn.optionContractCache[optionContractKey("SYNTH", "SYNTH", "20261218", 100, "C")] = ContractDetailsLite{

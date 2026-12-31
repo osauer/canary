@@ -69,6 +69,7 @@ func wireFieldCount(frame []string) int {
 }
 
 func TestWSHErrorIsSanitizedAndUnwrapsOnlyTheCallerCause(t *testing.T) {
+	t.Parallel()
 	var nilErr *WSHError
 	if nilErr.Error() == "" || nilErr.Unwrap() != nil {
 		t.Fatalf("nil receiver: %q %v", nilErr.Error(), nilErr.Unwrap())
@@ -98,6 +99,7 @@ func TestWSHErrorIsSanitizedAndUnwrapsOnlyTheCallerCause(t *testing.T) {
 // subscription, and an account without it must learn that as a typed
 // outcome, not a failure of the connection.
 func TestClassifyWSHBrokerErrorMapsCodesWithoutKeepingProse(t *testing.T) {
+	t.Parallel()
 	cases := map[int]WSHErrorKind{
 		10278: WSHErrorDuplicateRequest, 10281: WSHErrorDuplicateRequest,
 		10282: WSHErrorMetadataRequired,
@@ -122,6 +124,7 @@ func TestClassifyWSHBrokerErrorMapsCodesWithoutKeepingProse(t *testing.T) {
 }
 
 func TestParseWSHErrorFieldsAcceptsBothErrorFrameShapes(t *testing.T) {
+	t.Parallel()
 	reqID, code, msg, ok := parseWSHErrorFields([]string{"4", "2", "17", "10089", "needs subscription"})
 	if !ok || reqID != 17 || code != 10089 || msg != "needs subscription" {
 		t.Fatalf("versioned frame: %d %d %q %t", reqID, code, msg, ok)
@@ -150,6 +153,7 @@ func TestParseWSHErrorFieldsAcceptsBothErrorFrameShapes(t *testing.T) {
 }
 
 func TestWSHMetadataEarningsEventTagReadsEveryAdvertisedShape(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, raw, want string
 		ok              bool
@@ -180,6 +184,7 @@ func TestWSHMetadataEarningsEventTagReadsEveryAdvertisedShape(t *testing.T) {
 }
 
 func TestBoundedWSHResolveTimeoutNeverExceedsTheCallerDeadline(t *testing.T) {
+	t.Parallel()
 	if got := boundedWSHResolveTimeout(context.Background(), 5*time.Second); got != 5*time.Second {
 		t.Fatalf("no deadline: %s", got)
 	}
@@ -202,6 +207,7 @@ func TestBoundedWSHResolveTimeoutNeverExceedsTheCallerDeadline(t *testing.T) {
 }
 
 func TestValidWSHExactStockIdentityRequiresConIDTypeAndSymbol(t *testing.T) {
+	t.Parallel()
 	detail := &ContractDetailsLite{ConID: 4242, SecType: "STK", Symbol: "SYNX"}
 	if !validWSHExactStockIdentity("synx", 4242, detail) {
 		t.Fatal("matching identity refused")
@@ -237,6 +243,7 @@ func TestValidWSHExactStockIdentityRequiresConIDTypeAndSymbol(t *testing.T) {
 // encoder refuses before a byte reaches the socket; a Gateway sent the frame
 // would have answered with an unknown-message error and dropped the session.
 func TestWSHRequestEncodersFollowServerVersionGates(t *testing.T) {
+	t.Parallel()
 	conn, out := newReadyWireTestConnection(t)
 	ctx := t.Context()
 	request := wshEventRequest{conID: 4242, startDate: "20261103", limit: 10, eventTag: "wshe_ed"}
@@ -311,6 +318,7 @@ func TestWSHRequestEncodersFollowServerVersionGates(t *testing.T) {
 // classified kind, a msg-204 notice does the same, and a caller deadline
 // cancels the request on the wire.
 func TestFetchWSHJSONCorrelatesAnswersAndErrorsByRequestID(t *testing.T) {
+	t.Parallel()
 	run := func(t *testing.T, respond func(conn *Connection, reqID int)) (string, *safeBuffer, *Connection, error) {
 		conn, out := newReadyWireTestConnection(t)
 		type result struct {
@@ -477,6 +485,7 @@ func awaitEarnings[T any](t *testing.T, done <-chan T) T {
 // the filtered event calendar. The second symbol reuses the metadata; after
 // the metadata TTL it is requested again.
 func TestFetchWSHEarningsRequestsMetadataOncePerSessionAndDay(t *testing.T) {
+	t.Parallel()
 	f := newWSHFixture(t)
 	now := time.Date(2026, 11, 3, 9, 0, 0, 0, time.UTC)
 	f.c.wshNow = func() time.Time { return now }
@@ -518,6 +527,7 @@ func TestFetchWSHEarningsRequestsMetadataOncePerSessionAndDay(t *testing.T) {
 // answers the event request with 10282. The connector refreshes the metadata
 // and retries once; a second 10282 is returned as is.
 func TestFetchWSHEarningsRefreshesMetadataOn10282Once(t *testing.T) {
+	t.Parallel()
 	f := newWSHFixture(t)
 	done := fetchEarningsAsync(f, "SYNX")
 	metaID := f.answerMetadata(t, 0, wshJSONBody(wshMetadataJSON))
@@ -546,6 +556,7 @@ func TestFetchWSHEarningsRefreshesMetadataOn10282Once(t *testing.T) {
 // the typed entitlement error: the read returns at once, the per-client
 // request gate is released for the next caller, and the session stays up.
 func TestFetchWSHEarningsWithoutSubscriptionIsATypedOutcome(t *testing.T) {
+	t.Parallel()
 	f := newWSHFixture(t)
 	done := fetchEarningsAsync(f, "SYNX")
 	metaID := f.answerMetadata(t, 0, nil)
@@ -566,6 +577,7 @@ func TestFetchWSHEarningsWithoutSubscriptionIsATypedOutcome(t *testing.T) {
 }
 
 func TestProbeWSHEntitlementReadsMetadataOnce(t *testing.T) {
+	t.Parallel()
 	f := newWSHFixture(t)
 	now := time.Date(2026, 11, 3, 9, 0, 0, 0, time.UTC)
 	f.c.wshNow = func() time.Time { return now }
@@ -600,6 +612,7 @@ func TestProbeWSHEntitlementReadsMetadataOnce(t *testing.T) {
 }
 
 func TestFetchWSHEarningsRefusesBeforeTheWireWhenItCannotSucceed(t *testing.T) {
+	t.Parallel()
 	f := newWSHFixture(t)
 	bg := context.Background()
 	var none *Connector
@@ -664,6 +677,7 @@ func TestFetchWSHEarningsRefusesBeforeTheWireWhenItCannotSucceed(t *testing.T) {
 // is refused without a request, and a resolver that resolves while the mark
 // lands is refused too; the mark is connector state, never a WSH verdict.
 func TestFetchWSHEarningsHonoursTheInactiveMark(t *testing.T) {
+	t.Parallel()
 	f := newWSHFixture(t)
 	for range inactiveConfirmations {
 		if _, post := f.c.registerInactiveCandidatePostAction("SYNX", "No security definition has been found"); post != nil {
@@ -704,6 +718,7 @@ func TestFetchWSHEarningsHonoursTheInactiveMark(t *testing.T) {
 // are still read for that conId. A caller cancellation during resolution
 // ends the read.
 func TestFetchWSHEarningsWithIdentityReportsOnlyAConfirmedIdentity(t *testing.T) {
+	t.Parallel()
 	f := newWSHFixture(t)
 	f.c.resolveWSHExactContract = func(_ context.Context, _ string, conID int, _ time.Duration) (*ContractDetailsLite, error) {
 		return &ContractDetailsLite{ConID: conID, SecType: "STK", Symbol: "OTHER"}, nil
@@ -742,6 +757,7 @@ func TestFetchWSHEarningsWithIdentityReportsOnlyAConfirmedIdentity(t *testing.T)
 }
 
 func TestResolveWSHStockIdentityValidatesTheBrokerAnswer(t *testing.T) {
+	t.Parallel()
 	f := newWSHFixture(t)
 	bg := context.Background()
 	f.c.resolveWSHExactContract = func(_ context.Context, _ string, conID int, _ time.Duration) (*ContractDetailsLite, error) {
@@ -794,6 +810,7 @@ func TestResolveWSHStockIdentityValidatesTheBrokerAnswer(t *testing.T) {
 // Metadata and event answers that are not JSON, or metadata without an
 // earnings event type, are reported as such and never passed on.
 func TestFetchWSHEarningsRejectsMalformedBrokerJSON(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name      string
 		metadata  []byte
@@ -825,6 +842,7 @@ func TestFetchWSHEarningsRejectsMalformedBrokerJSON(t *testing.T) {
 // each kind at a time; the second waits for the first and its own context
 // bounds that wait.
 func TestWSHGateSerializesReadersAndHonoursTheWaitersContext(t *testing.T) {
+	t.Parallel()
 	f := newWSHFixture(t)
 	release, err := f.c.acquireWSH(context.Background())
 	if err != nil {
@@ -846,6 +864,7 @@ func TestWSHGateSerializesReadersAndHonoursTheWaitersContext(t *testing.T) {
 // request must therefore start at today's New York date: without a start date
 // a company with more past reports than the limit never shows its next one.
 func TestFetchWSHEarningsReachesTheNextDateBehindALongHistory(t *testing.T) {
+	t.Parallel()
 	event := func(date string) string {
 		return fmt.Sprintf(`{"event_type":"wshe_ed","data":{"earnings_date":%q}}`, date)
 	}

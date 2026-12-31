@@ -38,6 +38,7 @@ func waitCurrencyRefuterState(t *testing.T, conn *Connection, retired bool) int 
 }
 
 func TestCurrencyIndependentRefuterQueuedScopeAndRawCapture(t *testing.T) {
+	t.Parallel()
 	for _, change := range []string{"scope", "raw_capture"} {
 		t.Run(change, func(t *testing.T) {
 			c, conn, wire := settlementConnectorFixture(t)
@@ -74,6 +75,7 @@ func TestCurrencyIndependentRefuterQueuedScopeAndRawCapture(t *testing.T) {
 }
 
 func TestCurrencyIndependentRefuterQueuedCancelNeverReachesSuccessor(t *testing.T) {
+	t.Parallel()
 	c, conn, wire := settlementConnectorFixture(t)
 	done := startCurrencyProbe(c, t.Context(), time.Second)
 	frames := probeFrames(t, wire, conn, 1)
@@ -107,6 +109,7 @@ func TestCurrencyIndependentRefuterQueuedCancelNeverReachesSuccessor(t *testing.
 }
 
 func TestCurrencyIndependentRefuterPacingStillRunsForCurrentAndRetired(t *testing.T) {
+	t.Parallel()
 	for _, retired := range []bool{false, true} {
 		t.Run(strconv.FormatBool(retired), func(t *testing.T) {
 			_, conn, _ := settlementConnectorFixture(t)

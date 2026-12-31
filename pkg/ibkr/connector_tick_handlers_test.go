@@ -35,6 +35,7 @@ func tickPrice(reqID, tick int, price string) []string {
 // field; a non-positive price records the receipt but never overwrites a
 // quote; statistics (week ranges) never count as a quote.
 func TestTickPriceRoutesEachTickTypeToItsField(t *testing.T) {
+	t.Parallel()
 	c, stock, _ := newTickFixture(t)
 	for tick, want := range map[int]func() float64{
 		1: func() float64 { return stock.Bid }, 2: func() float64 { return stock.Ask }, 4: func() float64 { return stock.LastPrice },
@@ -101,6 +102,7 @@ func TestTickPriceRoutesEachTickTypeToItsField(t *testing.T) {
 // of another session, a non-numeric tick type or price, and a frame too
 // short to carry a price.
 func TestTickPriceIgnoresMalformedAndForeignFrames(t *testing.T) {
+	t.Parallel()
 	c, stock, _ := newTickFixture(t)
 	for _, fields := range [][]string{
 		{"1", "6", "7"},
@@ -132,6 +134,7 @@ func TestTickPriceIgnoresMalformedAndForeignFrames(t *testing.T) {
 // option quote maps the risk reads use; a bond yield tick is a yield, never a
 // price.
 func TestTickPriceFeedsOptionAndBondLines(t *testing.T) {
+	t.Parallel()
 	c, _, option := newTickFixture(t)
 	c.handleTickPrice(tickPrice(8, 1, "2.5"))
 	c.handleTickPrice(tickPrice(8, 2, "2.7"))
@@ -180,6 +183,7 @@ func tickSize(reqID, tick int, size string) []string {
 // Sizes route by tick type; open interest commits only for the line's own
 // right, since the gateway sends both 27 (call) and 28 (put) on one line.
 func TestTickSizeRoutesByTypeAndRight(t *testing.T) {
+	t.Parallel()
 	c, stock, option := newTickFixture(t)
 	c.handleTickSize(tickSize(7, 0, "100"))
 	c.handleTickSize(tickSize(7, 3, "200"))
@@ -225,6 +229,7 @@ func tickString(reqID, tick int, value string) []string {
 // Tick 45/88 carry the last trade time as Unix seconds; 233 (RTVolume)
 // carries price, size, time and day volume; other string ticks are ignored.
 func TestTickStringRecordsTradeTimesAndRTVolume(t *testing.T) {
+	t.Parallel()
 	c, stock, _ := newTickFixture(t)
 	c.handleTickString(tickString(7, 45, "1700000000"))
 	if !stock.LastTradeTime.Equal(time.Unix(1700000000, 0)) || !stock.Observed || stock.LastPriceTickAt.IsZero() == false {
@@ -275,6 +280,7 @@ func TestTickStringRecordsTradeTimesAndRTVolume(t *testing.T) {
 // underlying; percent inputs are normalized and the per-contract model type
 // is cleared because this tick is not a model computation.
 func TestTickGenericStoresChainIV(t *testing.T) {
+	t.Parallel()
 	c, stock, _ := newTickFixture(t)
 	c.optIVDataType["SYNX"] = OptionModelDataTypeLive
 	c.handleTickGeneric([]string{"45", "6", "7", "24", "32.5"})
@@ -305,6 +311,7 @@ func optionComputation(reqID, tick int, iv, delta, price, pvDiv, gamma, vega, th
 // greeks and model IV; bid/ask computations carry only the option price.
 // IBKR's sentinel rows (NaN, MaxFloat) never commit a greek.
 func TestOptionComputationCommitsOnlySaneGreeks(t *testing.T) {
+	t.Parallel()
 	c, _, _ := newTickFixture(t)
 	key := "SYNX_261120C100"
 	c.handleOptionComputation(optionComputation(8, 13, "0.35", "0.52", "2.6", "0", "0.03", "0.12", "-0.05", "101.5"))
@@ -358,6 +365,7 @@ func TestOptionComputationCommitsOnlySaneGreeks(t *testing.T) {
 // working statuses, a working order whose remaining quantity hit zero is
 // filled, and unknown statuses pass through uppercased.
 func TestMapIBOrderStatusUsesQuantitiesForWorkingOrders(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		status            string
 		filled, remaining float64
@@ -395,6 +403,7 @@ func TestMapIBOrderStatusUsesQuantitiesForWorkingOrders(t *testing.T) {
 // Fills record the average price (or the last fill price when the average
 // is absent) and a terminal status removes the order from the open set.
 func TestOrderStatusUpdatesTrackedOrdersFromBothFrameShapes(t *testing.T) {
+	t.Parallel()
 	c, _, _ := newTickFixture(t)
 	track := func(id, brokerID string) *trackedOrder {
 		o := &trackedOrder{ID: id, Status: OrderStatusSubmitted, Quantity: 10}

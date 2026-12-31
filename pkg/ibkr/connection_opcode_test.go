@@ -10,6 +10,7 @@ import (
 )
 
 func TestEncodeMessageRejectsOpcodeOverflow(t *testing.T) {
+	t.Parallel()
 	c := &Connection{serverVersion: 100}
 	for _, opcode := range []any{int64(math.MaxInt32) + 1, int64(math.MinInt32) - 1, int64(1)<<32 + placeOrder} {
 		if got := c.encodeMsg(opcode, "payload"); len(got) != 0 {
@@ -32,6 +33,7 @@ func TestEncodeMessageRejectsOpcodeOverflow(t *testing.T) {
 }
 
 func TestEmptyEncodedMessageNeverReachesBroker(t *testing.T) {
+	t.Parallel()
 	for _, bound := range []bool{false, true} {
 		t.Run(map[bool]string{false: "ordinary", true: "bound"}[bound], func(t *testing.T) {
 			conn, wire := newReadyWireTestConnection(t)

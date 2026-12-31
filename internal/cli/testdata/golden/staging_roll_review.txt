@@ -16,21 +16,3 @@ Broker check   accepted
 
 Nothing was staged. Run the command without --review to stage this order in TWS.
 
-# canary staging roll SYNTHB 2 --from-expiry 2030-01-18 --from-strike 100 --to-expiry 2030-06-21 --to-strike 105 --right C --limit 1.45 --review · COLUMNS=80 · colour on, ESC written as \x1b
-
-\x1b[1mCanary Staged Order\x1b[0m  \x1b[2m\x1b[1mREVIEW ONLY\x1b[0m\x1b[0m
-
-\x1b[2mOrder         \x1b[0m ROLL 2 contracts, paying at most 1.45 USD net per share, one day
-               order
-\x1b[2mSells         \x1b[0m 2 SYNTHB 2030-01-18 100 C, contract ID 9001; held 4 now, 2 after
-\x1b[2mBuys          \x1b[0m 2 SYNTHB 2030-06-21 105 C, contract ID 9003; held 0 now, 2 after
-\x1b[2mAccount       \x1b[0m DU1234567 (paper)
-\x1b[2mNet price paid\x1b[0m 290 USD (2 x 1.45 USD x 100)
-\x1b[2mDrawdown brake\x1b[0m no exemption used
-\x1b[2mValue         \x1b[0m 290 USD
-\x1b[2mValue (base)  \x1b[0m 266.80 EUR
-\x1b[2mQuote         \x1b[0m SYNTHB | bid 1.3500 | ask 1.5500 | data live | quality firm
-\x1b[2mBroker check  \x1b[0m accepted
-
-Nothing was staged. Run the command without --review to stage this order in TWS.
-

@@ -11,6 +11,7 @@ import (
 )
 
 func TestParseOrderWhatIfErrorAndNoticeKeepCodeAndText(t *testing.T) {
+	t.Parallel()
 	reqID, code, msg, ok := parseOrderWhatIfError([]string{"4", "2", "77", "201", "Order rejected - reason:Insufficient margin"})
 	if !ok || reqID != 77 || code != 201 || msg != "Order rejected - reason:Insufficient margin" {
 		t.Fatalf("error frame: %d %d %q %t", reqID, code, msg, ok)
@@ -53,6 +54,7 @@ func TestParseOrderWhatIfErrorAndNoticeKeepCodeAndText(t *testing.T) {
 }
 
 func TestOrderWhatIfStateDetection(t *testing.T) {
+	t.Parallel()
 	for _, s := range []string{"Pending", "PendingSubmit", "ApiSent", "ApiPending", "PreSubmitted", "Submitted", "Inactive", "Cancelled", "ApiCancelled", "Rejected", " submitted "} {
 		if !orderWhatIfStateStatus(s) {
 			t.Errorf("%q not a state status", s)
@@ -115,6 +117,7 @@ func whatIfMarginTail(serverVersion int, rejectReason string, allocations int) [
 }
 
 func TestParseOrderWhatIfMarginFollowsServerVersionLayout(t *testing.T) {
+	t.Parallel()
 	for _, version := range []int{141, 142, 195, maxClientVersion} {
 		margin, reject := parseOrderWhatIfMargin(whatIfMarginTail(version, "", 0), 0, version)
 		if version >= 142 {
@@ -148,6 +151,7 @@ func TestParseOrderWhatIfMarginFollowsServerVersionLayout(t *testing.T) {
 // order id; later legacy servers do not, and the order id is then the first
 // field, numeric like a version. The server version decides, as in EDecoder.
 func TestParseOrderWhatIfOpenOrderLegacyFrame(t *testing.T) {
+	t.Parallel()
 	frame := func(version string, orderID int, status string, tail []string) []string {
 		fields := []string{strconv.Itoa(msgOpenOrder)}
 		if version != "" {
@@ -200,6 +204,7 @@ func TestParseOrderWhatIfOpenOrderLegacyFrame(t *testing.T) {
 // The protobuf openOrder summary names the preview by orderId= and whatIf=
 // and carries the margin figures by name.
 func TestParseOrderWhatIfOpenOrderProtoSummary(t *testing.T) {
+	t.Parallel()
 	summary := []string{"5", "protobuf", "orderId=77", "whatIf=true", "status=PreSubmitted", "initMarginBefore=1000", "maintMarginBefore=900", "equityWithLoanBefore=50000",
 		"initMarginAfter=1100", "maintMarginAfter=990", "equityWithLoanAfter=49900", "commission=1.5", "minCommission=1", "maxCommission=2", "commissionCurrency=USD", "marginCurrency=EUR", "warningText=w"}
 	result, ok := parseOrderWhatIfOpenOrder(summary, 77, 203)

@@ -3,8 +3,3 @@ Locked holdings · 3 · every held contract of the name, never selected by a bul
 SYNA	core	2 contracts held (700001, 700002)
 SYNB	hedge	placed from contract 700002
 SYNG	core	not held · keeps nothing until a line of it is held again
-# canary locks · COLUMNS=80 · colour on, ESC written as \x1b
-Locked holdings · 3 · every held contract of the name, never selected by a bulk or automatic reduction
-SYNA	core	2 contracts held (700001, 700002)
-SYNB	hedge	placed from contract 700002
-SYNG	core	not held · keeps nothing until a line of it is held again

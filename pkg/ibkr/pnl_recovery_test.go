@@ -41,6 +41,7 @@ func pnlRequestID(c *Connector) int {
 }
 
 func TestPnLRebuildAfterBackendRestore(t *testing.T) {
+	t.Parallel()
 	for _, code := range []int{1101, 1102} {
 		t.Run(strconv.Itoa(code), func(t *testing.T) {
 			c, conn, out, now := pnlRecoveryFixture(t)
@@ -113,6 +114,7 @@ func TestPnLRebuildAfterBackendRestore(t *testing.T) {
 }
 
 func TestRetiredBackendReplayCannotRebuildSuccessorPnL(t *testing.T) {
+	t.Parallel()
 	c, conn, out, _ := pnlRecoveryFixture(t)
 	origin, ok := c.CaptureSession()
 	if !ok {
@@ -127,6 +129,7 @@ func TestRetiredBackendReplayCannotRebuildSuccessorPnL(t *testing.T) {
 }
 
 func TestQueuedPnLRepairCannotCrossSocketGeneration(t *testing.T) {
+	t.Parallel()
 	c, conn, out, _ := pnlRecoveryFixture(t)
 	origin, _ := c.CaptureSession()
 	before := out.Len()
@@ -171,6 +174,7 @@ func (rejectedPnLWriter) Write([]byte) (int, error) {
 }
 
 func TestPnLFailedRequestsLeaveRetryableSlots(t *testing.T) {
+	t.Parallel()
 	c, conn, _, _ := pnlRecoveryFixture(t)
 	conn.writer = bufio.NewWriter(rejectedPnLWriter{})
 	c.forceResubscribeDailyPnL()
@@ -190,6 +194,7 @@ func TestPnLFailedRequestsLeaveRetryableSlots(t *testing.T) {
 }
 
 func TestPnLSilentRepairWaitsForBackendAndDoesNotReplaceNewerRepair(t *testing.T) {
+	t.Parallel()
 	c, _, out, now := pnlRecoveryFixture(t)
 	origin, _ := c.CaptureSession()
 	oldID := pnlRequestID(c)
@@ -208,6 +213,7 @@ func TestPnLSilentRepairWaitsForBackendAndDoesNotReplaceNewerRepair(t *testing.T
 }
 
 func TestPnLReceiptDisplayAndPublicationDoNotDeadlock(t *testing.T) {
+	t.Parallel()
 	c, conn, _, _ := pnlRecoveryFixture(t)
 	c.registerHandlers(conn)
 	origin, _ := c.CaptureSession()
@@ -246,6 +252,7 @@ func TestPnLReceiptDisplayAndPublicationDoNotDeadlock(t *testing.T) {
 }
 
 func TestPnLCacheCommitExcludesEpochRetirement(t *testing.T) {
+	t.Parallel()
 	c, conn, _, _ := pnlRecoveryFixture(t)
 	origin, _ := c.CaptureSession()
 	c.pnl.mu.Lock()

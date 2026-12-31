@@ -13,6 +13,7 @@ import (
 // they queue: a reader that is mostly waiting on the socket points at the
 // terminal, one that is mostly processing frames points at this process.
 func TestReaderLoadSeparatesAnIdleReaderFromABusyOne(t *testing.T) {
+	t.Parallel()
 	start := time.Date(2026, 11, 12, 14, 0, 0, 0, time.UTC)
 
 	var idle readerLoad
@@ -55,6 +56,7 @@ func TestReaderLoadSeparatesAnIdleReaderFromABusyOne(t *testing.T) {
 // Time ranks the messages, not count: a few frames that each waited seconds
 // are where the minute went, however many quick ticks came beside them.
 func TestReaderLoadRanksMessagesByTimeSpent(t *testing.T) {
+	t.Parallel()
 	start := time.Date(2026, 11, 19, 14, 33, 0, 0, time.UTC)
 	var l readerLoad
 	at := start
@@ -78,6 +80,7 @@ func TestReaderLoadRanksMessagesByTimeSpent(t *testing.T) {
 // A reader stuck inside one handler is the case the figure exists for: it
 // must read busy while it is stuck, not only after the frame returns.
 func TestReaderLoadCountsTheFrameStillBeingProcessed(t *testing.T) {
+	t.Parallel()
 	start := time.Date(2026, 11, 12, 14, 0, 0, 0, time.UTC)
 	var l readerLoad
 	l.observe(msgTickPrice, time.Millisecond, start)

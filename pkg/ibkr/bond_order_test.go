@@ -19,6 +19,7 @@ func syntheticBondContract() Contract {
 // The grid comes from a complete frame; a frame without size rules or a
 // minimum tick cannot be ordered, and sizes must be whole order units.
 func TestBondOrderRulesFromDetails(t *testing.T) {
+	t.Parallel()
 	frame := syntheticBondFrame(7, "880001", "912797ZZ3", "US912797ZZ37", "USD", "20261126", "20260827")
 	d, _, err := decodeBond(frame, 7)
 	if err != nil {
@@ -52,6 +53,7 @@ func TestBondOrderRulesFromDetails(t *testing.T) {
 // Quantity must reach the minimum and sit on the size step; price must be
 // positive and on the minimum tick, float noise aside.
 func TestBondOrderRulesCheckQuantityAndPrice(t *testing.T) {
+	t.Parallel()
 	r := BondOrderRules{MinTick: 0.0001, MinSize: 1000, SizeIncrement: 1000}
 	for q, ok := range map[int]bool{1000: true, 60000: true, 999: false, 1500: false, 0: false, -1000: false} {
 		if (r.CheckQuantity(q) == nil) != ok {
@@ -86,6 +88,7 @@ func TestBondOrderRulesCheckQuantityAndPrice(t *testing.T) {
 // NewBondLimitOrder builds one DAY limit order with the grid attached and
 // refuses anything off it at construction.
 func TestNewBondLimitOrder(t *testing.T) {
+	t.Parallel()
 	rules := BondOrderRules{MinTick: 0.0001, MinSize: 1, SizeIncrement: 1}
 	contract, order, err := NewBondLimitOrder(syntheticBondContract(), rules, "buy", 60, 99.6)
 	if err != nil {
@@ -133,6 +136,7 @@ func TestNewBondLimitOrder(t *testing.T) {
 // contract id carrying its grid, whichever encoder would send it; the
 // protobuf encoder admits the one shape and writes it by contract id.
 func TestBondOrderValidationAndProtoEncoding(t *testing.T) {
+	t.Parallel()
 	rules := BondOrderRules{MinTick: 0.0001, MinSize: 1, SizeIncrement: 1}
 	good := func() *IBKROrder {
 		return &IBKROrder{OrderID: 21, ClientID: 9, ConID: 880001, Symbol: "SYNTHB", SecType: "BOND", Exchange: "SMART", Currency: "USD",
@@ -197,6 +201,7 @@ func TestBondOrderValidationAndProtoEncoding(t *testing.T) {
 // IBKR's hours list: dated and undated closes, CLOSED days, several spans a
 // day and an overnight span; anything malformed refuses the whole list.
 func TestParseTradingHours(t *testing.T) {
+	t.Parallel()
 	windows, err := ParseTradingHours("US/Eastern", "20261001:0800-20261001:1700;20261002:0800-1200,1300-1700;20261003:CLOSED;20261004:1800-0400")
 	if err != nil {
 		t.Fatal(err)
@@ -239,6 +244,7 @@ func TestParseTradingHours(t *testing.T) {
 // A bond quote on the exact order session asks for no generic ticks: the
 // stock and option lists are not defined for bonds.
 func TestExactSessionBondQuoteAsksForNoGenericTicks(t *testing.T) {
+	t.Parallel()
 	conn, c, socket, _, _ := newQueuedInstructionReconnectFixture(t)
 	binding, _ := c.CaptureSession()
 	if _, err := c.SubscribeMarketDataWithContractForSession(context.Background(), binding, syntheticBondContract(), nil); err != nil {
@@ -265,6 +271,7 @@ func TestExactSessionBondQuoteAsksForNoGenericTicks(t *testing.T) {
 // contract US-T"), so an empty symbol passes for a bond with a contract id
 // and for nothing else.
 func TestValidateOrderAdmitsABondByContractIDWithoutSymbol(t *testing.T) {
+	t.Parallel()
 	rules := BondOrderRules{MinTick: 0.00001, MinSize: 1, SizeIncrement: 1}
 	bond := &IBKROrder{ConID: 900001, SecType: SecTypeBond, Exchange: "SMART", Currency: "USD", BondRules: &rules,
 		Action: "BUY", TotalQty: 1, OrderType: "LMT", LmtPrice: 98.89, LmtPriceSet: true, TIF: "DAY"}

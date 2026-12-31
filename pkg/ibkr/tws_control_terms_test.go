@@ -6,6 +6,7 @@ package ibkr
 import "testing"
 
 func TestRegressionManualModifyPreservesOCAAndAlgo(t *testing.T) {
+	t.Parallel()
 	bound := OrderLifecycleEvent{ModifyTermsKnown: true, OrderID: 7, PermID: 101, ClientID: 0, ClientIDPresent: true, Symbol: "SYNX", SecType: "STK", ConID: 900001, Exchange: "SMART", Currency: "USD", Action: "SELL", TotalQuantity: 100, OrderType: "LMT", LimitPrice: 12, TIF: "DAY", Status: "Submitted", OcaGroup: "synthetic-exit-pair", OcaType: 2, AlgoKnown: true, AlgoStrategy: "Adaptive", AdaptivePriority: "Normal"}
 	target := TWSOrderControlTarget{PermID: 101, ConID: 900001, Symbol: "SYNX", SecType: "STK", Action: "SELL", Quantity: 100, OrderType: "LMT", LimitPrice: 12, TIF: "DAY"}
 	replacement := TWSOrderControlReplacement{Quantity: 100, LimitPrice: 11.5}
@@ -29,6 +30,7 @@ func TestRegressionManualModifyPreservesOCAAndAlgo(t *testing.T) {
 }
 
 func TestManualModifyChecksRawCallbackTerms(t *testing.T) {
+	t.Parallel()
 	original := &IBKROrder{OrderID: 7, PermID: 101, Symbol: "SYNX", SecType: "STK", Exchange: "SMART", PrimaryExch: "NASDAQ", Currency: "USD", Action: "SELL", TotalQty: 100, OrderType: "LMT", LmtPrice: 12, TIF: "DAY", Account: "DU1234567", Transmit: true, OcaGroup: "synthetic-exit-pair", OcaType: 2, AdaptivePriority: "Normal", OpenClose: "C"}
 	contract, err := encodePlaceOrderContractProto(original)
 	if err != nil {

@@ -16,6 +16,7 @@ import (
 // the reader could not match, or nothing at all (a bond WhatIf once timed out
 // live with nothing in the log).
 func TestWhatIfTimeoutNamesTheFramesIBKRSent(t *testing.T) {
+	t.Parallel()
 	run := func(inject func(*Connection)) OrderWhatIfResult {
 		conn := NewConnection(DefaultConfig())
 		defer conn.rateLimiter.Stop()

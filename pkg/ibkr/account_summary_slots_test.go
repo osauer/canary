@@ -17,6 +17,7 @@ import (
 // A third read waits for a slot; it never reaches the wire as a third
 // subscription.
 func TestAccountSummaryThirdReadWaitsForASlot(t *testing.T) {
+	t.Parallel()
 	c, conn, wire := settlementConnectorFixture(t)
 	read := func() <-chan error {
 		done := make(chan error, 1)
@@ -55,6 +56,7 @@ func TestAccountSummaryThirdReadWaitsForASlot(t *testing.T) {
 }
 
 func TestAccountSummarySlotWaitIsBounded(t *testing.T) {
+	t.Parallel()
 	s := accountSummarySchedule{admitWait: 20 * time.Millisecond}
 	for _, req := range []int{1, 2} {
 		if err := s.enterOrdinary(t.Context(), req, 1); err != nil {
@@ -84,6 +86,7 @@ func TestAccountSummarySlotWaitIsBounded(t *testing.T) {
 // A caller's timeout bounds the wait for a free subscription: a 3 s caller
 // on the order path must not wait the schedule's whole default first.
 func TestAccountSummarySlotWaitKeepsTheCallersBudget(t *testing.T) {
+	t.Parallel()
 	var s accountSummarySchedule // admitWait zero: the 5 s default
 	for _, req := range []int{1, 2} {
 		if err := s.enterOrdinary(t.Context(), req, 1); err != nil {

@@ -8,6 +8,7 @@ import "testing"
 // A combination's openOrder carries its legs (Contract.proto comboLegs,
 // field 20), so an order placed in TWS reads as the combination it is.
 func TestOpenOrderCarriesComboLegs(t *testing.T) {
+	t.Parallel()
 	var contract []byte
 	contract = protoAppendInt32(contract, 1, 28812380)
 	contract = protoAppendString(contract, 2, "SYNC")

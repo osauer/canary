@@ -12,6 +12,7 @@ import (
 )
 
 func TestChartChunksKeepExactTimesUntilEnd(t *testing.T) {
+	t.Parallel()
 	c := NewConnector(&ConnectorConfig{})
 	conn := NewConnection(nil)
 	t.Cleanup(func() { conn.rateLimiter.Stop() })
@@ -34,6 +35,7 @@ func TestChartChunksKeepExactTimesUntilEnd(t *testing.T) {
 	}
 }
 func TestChartResolutionCannotAdoptAnotherSameSymbolContract(t *testing.T) {
+	t.Parallel()
 	requested := Contract{ConID: 91, Symbol: "SYNTH", SecType: "STK", Exchange: "SMART", Currency: "USD"}
 	for _, d := range []ContractDetailsLite{{ConID: 92, Symbol: "SYNTH", SecType: "STK", Exchange: "SMART", Currency: "USD"}, {ConID: 91, Symbol: "SYNTH", SecType: "STK", Exchange: "SMART", Currency: "EUR"}} {
 		if _, err := exactOrderContract(requested, []ContractDetailsLite{d}); err == nil {
@@ -43,6 +45,7 @@ func TestChartResolutionCannotAdoptAnotherSameSymbolContract(t *testing.T) {
 }
 
 func TestHistoricalPayloadRejectsExtraFields(t *testing.T) {
+	t.Parallel()
 	for _, trailing := range [][]string{{"extra"}, {"", ""}} {
 		if historicalPayloadConsumed(trailing, 0) {
 			t.Fatal("corrupt trailing fields accepted")
@@ -51,6 +54,7 @@ func TestHistoricalPayloadRejectsExtraFields(t *testing.T) {
 }
 
 func TestFrontFutureUsesBrokerExpiryAndRejectsAmbiguity(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 9, 9, 0, 0, 0, 0, time.UTC)
 	want := Contract{Symbol: "SYNTH", SecType: "FUT", Currency: "USD", Exchange: "CME"}
 	d := ContractDetailsLite{ConID: 1, Symbol: "SYNTH", TradingClass: "SYNTH", SecType: "FUT", Currency: "USD", Exchange: "CME", Expiry: "20260918"}
@@ -68,6 +72,7 @@ func TestFrontFutureUsesBrokerExpiryAndRejectsAmbiguity(t *testing.T) {
 }
 
 func TestHistoricalCountCannotAllocateBeyondPayload(t *testing.T) {
+	t.Parallel()
 	for _, strict := range []bool{false, true} {
 		idx := 0
 		if bars, err := parseHistoricalBars([]string{""}, &idx, int(^uint(0)>>1), strict); err == nil || len(bars) != 0 {
@@ -77,6 +82,7 @@ func TestHistoricalCountCannotAllocateBeyondPayload(t *testing.T) {
 }
 
 func TestChartAcquisitionSizeLimit(t *testing.T) {
+	t.Parallel()
 	for _, chunked := range []bool{false, true} {
 		c := NewConnector(&ConnectorConfig{})
 		req := c.createHistoricalRequestWithOptions(7109, "SYNTH", historicalRequestOptions{strictDaily: true, waitForEnd: true, chartBarSize: "5 mins", maxBars: ChartMaxBars})
@@ -117,6 +123,7 @@ func TestChartAcquisitionSizeLimit(t *testing.T) {
 // opened with MIDPOINT: an index quotes no bid/ask, so IBKR answered each such
 // request with 162 and every read spent a second paced request on TRADES.
 func TestIndexDailyHistoryAsksTradesFirst(t *testing.T) {
+	t.Parallel()
 	c, conn, out, _ := newMissTestConnector(t)
 	c.mu.Lock()
 	c.ready = true

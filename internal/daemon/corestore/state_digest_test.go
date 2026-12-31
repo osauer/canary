@@ -10,6 +10,7 @@ import (
 
 // The digest read returns what a full read would verify, without the content.
 func TestStateDocumentDigestMatchesTheStoredDocument(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	if _, _, ok, err := s.StateDocumentDigest(t.Context(), "market/synthetic", "synthetic.v1"); err != nil || ok {
 		t.Fatalf("absent document: ok=%v err=%v, want absent", ok, err)

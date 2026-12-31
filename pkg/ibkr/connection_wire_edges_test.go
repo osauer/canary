@@ -78,6 +78,7 @@ func wireTTickString(reqID int) []byte {
 // A length prefix above the 16 MB cap is a protocol fault: the reader ends
 // the session with that reason instead of allocating or waiting for a body.
 func TestReaderRefusesOversizedLengthPrefix(t *testing.T) {
+	t.Parallel()
 	conn, gateway := wireTReader(t)
 	if _, err := gateway.Write([]byte{0x01, 0x00, 0x00, 0x01}); err != nil { // 16 MiB + 1
 		t.Fatal(err)
@@ -92,6 +93,7 @@ func TestReaderRefusesOversizedLengthPrefix(t *testing.T) {
 // A body shorter than its prefix followed by the peer hanging up is a
 // truncated stream, reported as such, never parsed as a frame.
 func TestReaderTruncatedBodyThenPeerCloseEndsSession(t *testing.T) {
+	t.Parallel()
 	conn, gateway := wireTReader(t)
 	var seen atomic.Int32
 	conn.RegisterHandler(msgTickString, func([]string) { seen.Add(1) })
@@ -111,6 +113,7 @@ func TestReaderTruncatedBodyThenPeerCloseEndsSession(t *testing.T) {
 // A zero-length frame and an unknown message id are both skipped: the reader
 // stays aligned and the next real frame still reaches its handler.
 func TestReaderSkipsEmptyAndUnknownFramesWithoutDisconnecting(t *testing.T) {
+	t.Parallel()
 	conn, gateway := wireTReader(t)
 	var seen atomic.Int32
 	conn.RegisterHandler(msgTickString, func(fields []string) {
@@ -135,6 +138,7 @@ func TestReaderSkipsEmptyAndUnknownFramesWithoutDisconnecting(t *testing.T) {
 // handler has since been unregistered, is dropped: no handler runs, no
 // disconnect, and the stream keeps flowing.
 func TestReaderDropsLateContractDataAnswerWithoutSideEffects(t *testing.T) {
+	t.Parallel()
 	conn, gateway := wireTReader(t)
 	var contract, ticks atomic.Int32
 	id := conn.RegisterHandler(msgContractData, func([]string) { contract.Add(1) })
@@ -165,6 +169,7 @@ func TestReaderDropsLateContractDataAnswerWithoutSideEffects(t *testing.T) {
 // the terminator of the last field decodes as one extra empty field; the
 // handlers index by position and rely on all three.
 func TestEncodeDecodeRoundTripKeepsFieldPositions(t *testing.T) {
+	t.Parallel()
 	conn, out := newReadyWireTestConnection(t)
 	body := conn.encodeMsg(msgPosition, "3", "", 4242, 50.25, true, false, int64(7))
 	wantHead := []byte{0, 0, 0, byte(msgPosition)}
@@ -219,6 +224,7 @@ func wireTErrorFrame(reqID, code int, message string) []byte {
 // walking retries; some Gateway builds send the same verdict as prose under
 // a system code, which must land on the same sentinel.
 func TestErrorFrameClientIDInUseSetsSentinel(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		frame []byte
@@ -242,6 +248,7 @@ func TestErrorFrameClientIDInUseSetsSentinel(t *testing.T) {
 // 502, 503 and 504 say TWS itself is gone or must be upgraded: the session
 // ends with the code as the reason.
 func TestErrorFrameConnectionCodesEndSession(t *testing.T) {
+	t.Parallel()
 	for _, code := range []int{502, 503, 504} {
 		t.Run(strconv.Itoa(code), func(t *testing.T) {
 			conn, _ := wireTErrorConn(t)
@@ -266,6 +273,7 @@ func TestErrorFrameConnectionCodesEndSession(t *testing.T) {
 // data exactly once: one reqMarketDataType(3) frame goes out, and a repeat
 // of the code adds nothing.
 func TestErrorFrame10197ForcesDelayedDataOnce(t *testing.T) {
+	t.Parallel()
 	conn, out := wireTErrorConn(t)
 	conn.processMessage(wireTErrorFrame(9, 10197, "No market data during competing live session"))
 	if !conn.HasCompetingLiveSession() {
@@ -291,6 +299,7 @@ func TestErrorFrame10197ForcesDelayedDataOnce(t *testing.T) {
 // Connectivity and farm notices are information: the session stays up and
 // every registered error handler sees the frame once, field for field.
 func TestErrorFrameNoticesReachHandlersWithoutDisconnect(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		code    int
 		message string
@@ -326,6 +335,7 @@ func TestErrorFrameNoticesReachHandlersWithoutDisconnect(t *testing.T) {
 // A code 200 or 354 refusal for a market-data request frees that request's
 // subscription slot; any other request's slot is untouched.
 func TestErrorFrameMarketDataRefusalReleasesSlot(t *testing.T) {
+	t.Parallel()
 	for _, code := range []int{200, 354} {
 		t.Run(strconv.Itoa(code), func(t *testing.T) {
 			conn, _ := wireTErrorConn(t)
@@ -348,6 +358,7 @@ func TestErrorFrameMarketDataRefusalReleasesSlot(t *testing.T) {
 
 // A frame with fewer than three fields carries no code: it is ignored.
 func TestErrorFrameTooShortIsIgnored(t *testing.T) {
+	t.Parallel()
 	conn, _ := wireTErrorConn(t)
 	conn.processMessage(twsGatewayFrame(msgErrMsg, "2"))
 	if conn.Status() != StatusConnected || wireTLastError(conn) != nil {
@@ -358,6 +369,7 @@ func TestErrorFrameTooShortIsIgnored(t *testing.T) {
 // --- 8. Error catalogue ----------------------------------------------------
 
 func TestErrorDescriptionCatalogue(t *testing.T) {
+	t.Parallel()
 	for code, want := range map[int]string{
 		1: "Requested market data is not available", 2: "Requested market data is not subscribed",
 		3: "Requested market data cannot be retrieved", 4: "Market data request error",
@@ -383,6 +395,7 @@ func TestErrorDescriptionCatalogue(t *testing.T) {
 // The schedule: attempt 0 waits nothing, then InitialDelay doubles per
 // attempt and is capped at MaxDelay; jitter keeps every sample inside ±10%.
 func TestCalculateBackoffScheduleAndJitterEnvelope(t *testing.T) {
+	t.Parallel()
 	conn := &Connection{config: &ConnectionConfig{InitialDelay: 5 * time.Second, MaxDelay: 60 * time.Second, BackoffMultiplier: 2}}
 	want := []time.Duration{0, 5 * time.Second, 10 * time.Second, 20 * time.Second, 40 * time.Second, 60 * time.Second, 60 * time.Second}
 	for attempt, d := range want {
@@ -422,6 +435,7 @@ func wireTRefusingConfig(t *testing.T, maxRetries int, initialDelay time.Duratio
 // With nothing listening, the loop makes MaxRetries attempts, counts each
 // failure and ends in StatusFailed.
 func TestReconnectWithBackoffExhaustsScheduleIntoFailed(t *testing.T) {
+	t.Parallel()
 	conn := NewConnection(wireTRefusingConfig(t, 2, time.Millisecond))
 	t.Cleanup(func() { _ = conn.Disconnect() })
 	conn.wg.Add(1)
@@ -441,6 +455,7 @@ func TestReconnectWithBackoffExhaustsScheduleIntoFailed(t *testing.T) {
 // the loop's cancellation, so Disconnect returns well inside its own 2 s
 // bound and the attempt counter does not move.
 func TestReconnectWithBackoffStopsOnDisconnect(t *testing.T) {
+	t.Parallel()
 	conn := NewConnection(wireTRefusingConfig(t, 10, time.Hour))
 	conn.wg.Add(1)
 	go conn.reconnectWithBackoff(t.Context())
@@ -467,6 +482,7 @@ func TestReconnectWithBackoffStopsOnDisconnect(t *testing.T) {
 // The parent context bounds each dial but does not end the loop: a cancelled
 // context exhausts the schedule without touching the socket.
 func TestReconnectWithBackoffCancelledContextNeverDials(t *testing.T) {
+	t.Parallel()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

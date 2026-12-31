@@ -12,6 +12,7 @@ import (
 // reach registered handlers like every other inbound message, after the
 // connection has recorded it. A stale socket generation's frame reaches none.
 func TestMarketDataTypeNoticeReachesRegisteredHandlers(t *testing.T) {
+	t.Parallel()
 	conn, _ := newReadyWireTestConnection(t)
 	got := make(chan []string, 2)
 	conn.RegisterHandler(msgMarketDataType, func(fields []string) { got <- fields })

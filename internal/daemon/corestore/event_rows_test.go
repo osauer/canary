@@ -13,6 +13,7 @@ import (
 // A sort that carries the payloads spills to a temporary file, on every read
 // of a long history. Only the sequence numbers may be sorted.
 func TestEventRowsAreSortedWithoutTheirPayloads(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	for name, query := range map[string]EventQuery{
 		"one type":         {ScopeKey: "daemon", Type: "outcome"},
@@ -47,6 +48,7 @@ func TestEventRowsAreSortedWithoutTheirPayloads(t *testing.T) {
 }
 
 func TestLoadEventsKeepsSequenceOrderAcrossPages(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	start := time.Now().UTC().Truncate(time.Second)
 	var want []string

@@ -9,6 +9,7 @@ import "testing"
 // WhatIf carried a commission and no min/max envelope (seen live), which
 // read as an explicit zero maximum below the commission.
 func TestOrderStateAbsentDoubleIsUnknown(t *testing.T) {
+	t.Parallel()
 	body := protoAppendDouble(nil, 2, 1000)
 	body = protoAppendDouble(body, 8, 1250)
 	body = protoAppendDouble(body, 11, 18.875)

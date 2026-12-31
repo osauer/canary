@@ -16,6 +16,7 @@ type historyReviewWriter func([]byte) (int, error)
 func (write historyReviewWriter) Write(p []byte) (int, error) { return write(p) }
 
 func TestHistoricalQueuedOldSessionAnswerCannotClearCurrentStall(t *testing.T) {
+	t.Parallel()
 	c, gateway := newRetiredIdentityConnector(t, "", "756733", 0)
 	conn := gateway.conn
 	oldEpoch := conn.BrokerSessionEpoch()
@@ -91,6 +92,7 @@ func TestHistoricalQueuedOldSessionAnswerCannotClearCurrentStall(t *testing.T) {
 }
 
 func TestHistoricalStallRejectsRetiredSessionOutcomes(t *testing.T) {
+	t.Parallel()
 	for _, replaceConnection := range []bool{false, true} {
 		name := "new socket epoch"
 		if replaceConnection {

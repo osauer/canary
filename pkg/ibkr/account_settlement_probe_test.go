@@ -41,6 +41,7 @@ func probeEnd(conn *Connection, id int) {
 }
 
 func TestSettlementProbeCompletedEmptyAndReceiptOnly(t *testing.T) {
+	t.Parallel()
 	for _, populated := range []bool{false, true} {
 		t.Run(strconv.FormatBool(populated), func(t *testing.T) {
 			c, conn, wire := settlementConnectorFixture(t)
@@ -106,6 +107,7 @@ func TestSettlementProbeCompletedEmptyAndReceiptOnly(t *testing.T) {
 }
 
 func TestSettlementProbeIncompleteAndCrossScope(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"timeout", "cancel", "foreign", "changed_account", "epoch", "broker_error"} {
 		t.Run(mode, func(t *testing.T) {
 			c, conn, wire := settlementConnectorFixture(t)
@@ -174,6 +176,7 @@ func TestSettlementProbeIncompleteAndCrossScope(t *testing.T) {
 }
 
 func TestSettlementProbeSkipsEndedButUncancelledOrdinarySubscription(t *testing.T) {
+	t.Parallel()
 	c, conn, wire := settlementConnectorFixture(t)
 	if err := conn.RequestAccountSummaryForAccount(100, "NetLiquidation", "DU1234567"); err != nil {
 		t.Fatal(err)
@@ -198,6 +201,7 @@ func TestSettlementProbeSkipsEndedButUncancelledOrdinarySubscription(t *testing.
 }
 
 func TestSettlementProbeOrdinaryPriorityAndNormalIsolation(t *testing.T) {
+	t.Parallel()
 	for _, direct := range []bool{false, true} {
 		t.Run(strconv.FormatBool(direct), func(t *testing.T) {
 			c, conn, wire := settlementConnectorFixture(t)
@@ -240,6 +244,7 @@ func TestSettlementProbeOrdinaryPriorityAndNormalIsolation(t *testing.T) {
 }
 
 func TestSettlementProbeRequestEndFreezesReceipt(t *testing.T) {
+	t.Parallel()
 	c, conn, wire := settlementConnectorFixture(t)
 	done := startSettlementProbe(c, t.Context(), time.Second)
 	frames := probeFrames(t, wire, conn, 1)
@@ -271,6 +276,7 @@ func (w *settlementCancelFailWriter) Write(p []byte) (int, error) {
 	return w.wire.Write(p)
 }
 func TestSettlementProbeFailedCancelPreservesBoundedOrdinaryCapacity(t *testing.T) {
+	t.Parallel()
 	c, conn, wire := settlementConnectorFixture(t)
 	conn.writer = bufio.NewWriter(&settlementCancelFailWriter{wire: wire})
 	done := startSettlementProbe(c, t.Context(), time.Second)
@@ -311,6 +317,7 @@ func TestSettlementProbeFailedCancelPreservesBoundedOrdinaryCapacity(t *testing.
 }
 
 func TestSettlementProbeSendBudgetAndLateDispatchQuarantine(t *testing.T) {
+	t.Parallel()
 	c, conn, wire := settlementConnectorFixture(t)
 	conn.transportMu.Lock()
 	done := startSettlementProbe(c, t.Context(), 20*time.Millisecond)
@@ -337,6 +344,7 @@ func TestSettlementProbeSendBudgetAndLateDispatchQuarantine(t *testing.T) {
 }
 
 func TestSettlementProbeNormalCancellationRetiresBeforeDiagnostic(t *testing.T) {
+	t.Parallel()
 	c, conn, wire := settlementConnectorFixture(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	normal := make(chan error, 1)
@@ -362,6 +370,7 @@ func TestSettlementProbeNormalCancellationRetiresBeforeDiagnostic(t *testing.T) 
 }
 
 func TestSettlementProbeQuarantineLimitAndDuplicateOrdinaryLease(t *testing.T) {
+	t.Parallel()
 	c, conn, wire := settlementConnectorFixture(t)
 	conn.accountMu.Lock()
 	conn.retiredSummaryProbes = make(map[int]uint64)

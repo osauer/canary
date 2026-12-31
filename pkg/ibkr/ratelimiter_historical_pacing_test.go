@@ -15,6 +15,7 @@ const syntheticHMDSPacing = "Historical Market Data Service error message:Histor
 // requests only. Orders, previews, account reads, subscriptions and the
 // heartbeat stay admitted however many arrive.
 func TestHistoricalPacingErrorsPauseOnlyHistoricalRequests(t *testing.T) {
+	t.Parallel()
 	c, _ := newReadyWireTestConnection(t)
 	epoch := c.BrokerSessionEpoch()
 	for range 3 * c.rateLimiter.circuitThreshold {
@@ -61,6 +62,7 @@ func TestHistoricalPacingErrorsPauseOnlyHistoricalRequests(t *testing.T) {
 // Fewer pacing errors than the threshold, a quiet interval, or a receipt
 // from an earlier session do not pause historical requests.
 func TestHistoricalPacingPauseNeedsARecentBurst(t *testing.T) {
+	t.Parallel()
 	c, _ := newReadyWireTestConnection(t)
 	rl := c.rateLimiter
 	epoch := c.BrokerSessionEpoch()
@@ -85,6 +87,7 @@ func TestHistoricalPacingPauseNeedsARecentBurst(t *testing.T) {
 // Error 100 is the socket-wide message-rate limit: five of them still stop
 // every request type except the heartbeat and a subscription cancel.
 func TestSocketRateLimitErrorsStillBlockOrders(t *testing.T) {
+	t.Parallel()
 	c, _ := newReadyWireTestConnection(t)
 	epoch := c.BrokerSessionEpoch()
 	for range c.rateLimiter.circuitThreshold {

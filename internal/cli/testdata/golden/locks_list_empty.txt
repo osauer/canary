@@ -1,4 +1,2 @@
 # canary locks · COLUMNS=80 · colour off
 Locked holdings · none · every line can be reduced in bulk
-# canary locks · COLUMNS=80 · colour on, ESC written as \x1b
-Locked holdings · none · every line can be reduced in bulk

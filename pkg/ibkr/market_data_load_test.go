@@ -10,6 +10,7 @@ import (
 
 // The load view counts held lines and the last pacing error without sending.
 func TestMarketDataLoadReportsLinesAndPacing(t *testing.T) {
+	t.Parallel()
 	if _, ok := (&Connector{}).MarketDataLoad(); ok {
 		t.Fatal("a connector without a connection reported load")
 	}

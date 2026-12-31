@@ -167,6 +167,7 @@ func histTFeeRateScript(c *Connector, conn *Connection, bars []HistoricalBar) fu
 // gateway for the exact ConID's listing, routes the history request by the
 // answer, and returns the daily rates in the bars' closes.
 func TestHistoricalFeeRateResolvesRouteThenRequestsFeeRateBars(t *testing.T) {
+	t.Parallel()
 	c, conn, g := histTFixture(t)
 	rates := []HistoricalBar{histTBar("20260928", 0.25), histTBar("20260929", 0.3125)}
 	g.script(histTFeeRateScript(c, conn, rates))
@@ -204,6 +205,7 @@ func TestHistoricalFeeRateResolvesRouteThenRequestsFeeRateBars(t *testing.T) {
 // good for the broker's identical-request cooldown, and the route listing
 // outlives it: a later read re-requests the rates but not the listing.
 func TestHistoricalFeeRateConcurrentCallersShareOneFlightAndTheCooldown(t *testing.T) {
+	t.Parallel()
 	c, conn, g := histTFixture(t)
 	g.script(histTFeeRateScript(c, conn, []HistoricalBar{histTBar("20260929", 0.5)}))
 	now := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
@@ -260,6 +262,7 @@ func TestHistoricalFeeRateConcurrentCallersShareOneFlightAndTheCooldown(t *testi
 // broker prose: a code 200 on the listing, a code 162 no-data and a 366 on
 // the rates themselves.
 func TestHistoricalFeeRateBrokerRefusalsAreCategorizedWithoutProse(t *testing.T) {
+	t.Parallel()
 	type refusal struct {
 		name     string
 		onRoute  int
@@ -305,6 +308,7 @@ func TestHistoricalFeeRateBrokerRefusalsAreCategorizedWithoutProse(t *testing.T)
 // route, and a listing on a venue outside the fee-rate calendar are all
 // refused; the route is never guessed from them.
 func TestHistoricalFeeRateRefusesListingsThatDoNotProveTheRoute(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		details  func(reqID int) [][]string
@@ -353,6 +357,7 @@ func TestHistoricalFeeRateRefusesListingsThatDoNotProveTheRoute(t *testing.T) {
 // the flight reports the gateway unavailable instead of routing the rates on
 // a dead session's answer.
 func TestHistoricalFeeRateSessionChangeDuringTheListingRefuses(t *testing.T) {
+	t.Parallel()
 	c, conn, g := histTFixture(t)
 	g.script(func(fields []string) {
 		if fields[0] != strconv.Itoa(reqContractData) {
@@ -373,6 +378,7 @@ func TestHistoricalFeeRateSessionChangeDuringTheListingRefuses(t *testing.T) {
 // returns the deadline, and the flight's late failure neither panics nor
 // escapes the sanitizer when the next caller reads it inside the cooldown.
 func TestHistoricalFeeRateCallerTimeoutAndLateFailure(t *testing.T) {
+	t.Parallel()
 	c, _, g := histTFixture(t)
 	contract := histTFeeContract()
 	contract.Exchange = "SMART"
@@ -398,6 +404,7 @@ func TestHistoricalFeeRateCallerTimeoutAndLateFailure(t *testing.T) {
 // A FEE_RATE read with no bars is no data, and a disconnected connector
 // refuses before the wire.
 func TestHistoricalFeeRateEmptyAnswerAndNoSession(t *testing.T) {
+	t.Parallel()
 	c, conn, g := histTFixture(t)
 	g.script(histTFeeRateScript(c, conn, nil))
 	_, err := c.FetchHistoricalDailyFeeRates(t.Context(), histTFeeContract(), 7, 2*time.Second)
@@ -419,6 +426,7 @@ func TestHistoricalFeeRateEmptyAnswerAndNoSession(t *testing.T) {
 // from the broker's listing of the exact ConID, and refuses what it cannot
 // prove before touching the wire.
 func TestResolveExactHistoricalStockRouteCompletesOnlyAMissingExchange(t *testing.T) {
+	t.Parallel()
 	c, conn, g := histTFixture(t)
 	g.script(histTFeeRateScript(c, conn, nil))
 
@@ -471,6 +479,7 @@ func histTRoutedScript(c *Connector, conn *Connection, byWhat map[string][]Histo
 // routes the history request SMART over that primary, and asks for TRADES
 // first; the discovery is sent for the venue the caller named, not SMART.
 func TestHistoricalRoutedReadDiscoversTheContractThenRequestsTradesOnSMART(t *testing.T) {
+	t.Parallel()
 	c, conn, g := histTFixture(t)
 	g.script(histTRoutedScript(c, conn, map[string][]HistoricalBar{"TRADES": {histTBar("20260929", 101)}}))
 
@@ -497,6 +506,7 @@ func TestHistoricalRoutedReadDiscoversTheContractThenRequestsTradesOnSMART(t *te
 // the definition error, and the next read within the backoff is refused
 // before the wire.
 func TestHistoricalRoutedReadRecordsADefinitionMissAndSuppressesTheRetry(t *testing.T) {
+	t.Parallel()
 	c, _, g := histTFixture(t)
 	g.script(func(fields []string) {
 		if fields[0] != strconv.Itoa(reqContractData) {
@@ -525,6 +535,7 @@ func TestHistoricalRoutedReadRecordsADefinitionMissAndSuppressesTheRetry(t *test
 // A pacing or no-data 162 on one price basis moves on to the next; a 366 is
 // final. The retry never re-discovers the contract.
 func TestHistoricalRoutedReadWalksThePriceBasesOn162AndStopsOn366(t *testing.T) {
+	t.Parallel()
 	c, conn, g := histTFixture(t)
 	binding, _ := c.CaptureSession()
 	answer := histTRoutedScript(c, conn, map[string][]HistoricalBar{"ADJUSTED_LAST": {histTBar("20260929", 99)}})
@@ -571,6 +582,7 @@ func TestHistoricalRoutedReadWalksThePriceBasesOn162AndStopsOn366(t *testing.T) 
 // A forced price basis is sent as given and never falls back; an unknown
 // basis is refused before the wire; a run of empty answers is no data.
 func TestHistoricalForcedPriceBasisIsSentOnceAndEmptyAnswersAreNoData(t *testing.T) {
+	t.Parallel()
 	c, conn, g := histTFixture(t)
 	c.contractCache["SYNX"] = ContractDetailsLite{ConID: 4242, Symbol: "SYNX", SecType: "STK", Exchange: "SMART", Currency: "USD", LocalSymbol: "SYNX", TradingClass: "NMS"}
 	g.script(histTRoutedScript(c, conn, map[string][]HistoricalBar{"MIDPOINT": nil}))
@@ -596,6 +608,7 @@ func TestHistoricalForcedPriceBasisIsSentOnceAndEmptyAnswersAreNoData(t *testing
 // A history request the gateway never answers is cancelled on the wire when
 // the caller's budget or context ends, and the error names which.
 func TestHistoricalUnansweredRequestIsCancelledOnTimeoutAndOnContextEnd(t *testing.T) {
+	t.Parallel()
 	c, _, g := histTFixture(t)
 	exact := Contract{ConID: 4242, Symbol: "SYNX", SecType: "STK", Exchange: "SMART", PrimaryExch: "NASDAQ", Currency: "USD"}
 
@@ -629,6 +642,7 @@ func TestHistoricalUnansweredRequestIsCancelledOnTimeoutAndOnContextEnd(t *testi
 // The routed and symbol reads refuse before the wire when the connector is
 // not ready, the contract has no symbol, or the route is marked inactive.
 func TestHistoricalReadsRefuseBeforeTheWire(t *testing.T) {
+	t.Parallel()
 	c, _, g := histTFixture(t)
 	exact := Contract{ConID: 4242, Symbol: "SYNX", SecType: "STK", Exchange: "SMART", Currency: "USD"}
 	if _, err := c.FetchHistoricalDailyBarsWithContract(t.Context(), Contract{SecType: "STK"}, 30, time.Second); err == nil {
@@ -664,6 +678,7 @@ func TestHistoricalReadsRefuseBeforeTheWire(t *testing.T) {
 // contract as asked, reports a silent gateway as a timeout, and refuses
 // without a connection.
 func TestContractDetailsFirstReturnsTheFirstListing(t *testing.T) {
+	t.Parallel()
 	c, conn, g := histTFixture(t)
 	g.script(func(fields []string) {
 		if fields[0] != strconv.Itoa(reqContractData) {
@@ -713,6 +728,7 @@ func histTChartScript(c *Connector, conn *Connection, secType string, bars []His
 // for bounded bars at the requested interval: intraday bars outside regular
 // hours with epoch timestamps, daily bars inside them, and MIDPOINT for FX.
 func TestFetchChartBarsResolvesTheContractThenRequestsBoundedBars(t *testing.T) {
+	t.Parallel()
 	c, conn, g := histTFixture(t)
 	intraday := []HistoricalBar{histTBar("1759300200", 100), histTBar("1759300500", 101)}
 	g.script(histTChartScript(c, conn, "STK", intraday))
@@ -759,6 +775,7 @@ func TestFetchChartBarsResolvesTheContractThenRequestsBoundedBars(t *testing.T) 
 // session before the wire, and refuses a series the gateway announces beyond
 // the chart bound instead of reading it.
 func TestFetchChartBarsRefusesBadRangesAndOversizedSeries(t *testing.T) {
+	t.Parallel()
 	c, conn, g := histTFixture(t)
 	contract := Contract{Symbol: "SYNX", SecType: "STK", Exchange: "SMART", Currency: "USD"}
 	for _, tc := range []struct {
@@ -820,6 +837,7 @@ func TestFetchChartBarsRefusesBadRangesAndOversizedSeries(t *testing.T) {
 // a contract with a security id carries it in the IBKR field order, and the
 // epoch-bound cancel names the request.
 func TestHistoricalFeeRateEncoderRefusalsAndSecurityIDFields(t *testing.T) {
+	t.Parallel()
 	conn, out := newReadyWireTestConnection(t)
 	conn.observeNextValidOrderID(100)
 	epoch := conn.BrokerSessionEpoch()
@@ -892,6 +910,7 @@ func histTOptionDetailFrame(reqID, conID int, exchange, tradingClass string) []s
 // chosen and a listing of another trading class never is; no acceptable
 // listing is a plain unavailability, silence a timeout.
 func TestFetchOptionContractDetailPrefersTheRequestedRoute(t *testing.T) {
+	t.Parallel()
 	_, conn, g := histTFixture(t)
 	contract := prewarmTestContract()
 	g.script(func(fields []string) {

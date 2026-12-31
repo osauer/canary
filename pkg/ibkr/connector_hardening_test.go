@@ -17,6 +17,7 @@ import (
 // TestHandleTickSizeIgnoresStaleReqID verifies that a late size tick carrying a
 // retired reqID cannot overwrite a freshly resubscribed line's BidSize/Volume.
 func TestHandleTickSizeIgnoresStaleReqID(t *testing.T) {
+	t.Parallel()
 	c := NewConnector(&ConnectorConfig{})
 	defer func() { _ = c.Stop() }()
 
@@ -81,6 +82,7 @@ func encodeTestSystemNotice(tickerID int64, tsMillis int64, code int, msg string
 // that timestamped code-2129 indicative-disclaimer notices stay at DEBUG level,
 // matching non-timestamped code-2129 notices.
 func TestHandleSystemNotificationIndicativeDisclaimerTimestampedUsesDebug(t *testing.T) {
+	t.Parallel()
 	var buf bytes.Buffer
 	logging.SetLogger(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	logging.Configure("debug")
@@ -104,6 +106,7 @@ func TestHandleSystemNotificationIndicativeDisclaimerTimestampedUsesDebug(t *tes
 // resolves request aliases from origin.connection rather than an unlocked c.conn
 // read, and that lookupReqAlias is nil-safe.
 func TestHandleIBKRErrorFromUsesOriginConnection(t *testing.T) {
+	t.Parallel()
 	if _, ok := (*Connection)(nil).lookupReqAlias(9999); ok {
 		t.Fatal("nil connection lookupReqAlias returned ok=true")
 	}

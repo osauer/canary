@@ -25,6 +25,7 @@ func frontFutureTestConnector(t *testing.T) *Connector {
 }
 
 func TestFrontFutureExpiryFailureAndRecovery(t *testing.T) {
+	t.Parallel()
 	c := frontFutureTestConnector(t)
 	want, rows := futureTestContract()
 	now := time.Date(2026, 9, 24, 23, 59, 0, 0, time.UTC)
@@ -57,6 +58,7 @@ func TestFrontFutureExpiryFailureAndRecovery(t *testing.T) {
 }
 
 func TestFrontFutureConcurrentWaitersAndReconnect(t *testing.T) {
+	t.Parallel()
 	c := frontFutureTestConnector(t)
 	want, rows := futureTestContract()
 	now := time.Date(2026, 9, 24, 12, 0, 0, 0, time.UTC)
@@ -93,6 +95,7 @@ func TestFrontFutureConcurrentWaitersAndReconnect(t *testing.T) {
 }
 
 func TestFrontFutureAcquisitionBoundAndTimeout(t *testing.T) {
+	t.Parallel()
 	c := frontFutureTestConnector(t)
 	want, rows := futureTestContract()
 	now := time.Date(2026, 9, 24, 12, 0, 0, 0, time.UTC)
@@ -140,6 +143,7 @@ func futureTestContract() (Contract, []ContractDetailsLite) {
 }
 
 func TestFrontFutureReusesCompletedResolution(t *testing.T) {
+	t.Parallel()
 	c := frontFutureTestConnector(t)
 	want, rows := futureTestContract()
 	now := time.Date(2026, 9, 24, 12, 0, 0, 0, time.UTC)
@@ -162,6 +166,7 @@ func TestFrontFutureReusesCompletedResolution(t *testing.T) {
 }
 
 func TestFrontFutureWireFlightCannotCrossSocketEpoch(t *testing.T) {
+	t.Parallel()
 	c := frontFutureTestConnector(t)
 	want, rows := futureTestContract()
 	oldBinding, _ := c.CaptureSession()
@@ -189,6 +194,7 @@ func TestFrontFutureWireFlightCannotCrossSocketEpoch(t *testing.T) {
 }
 
 func TestFrontFutureLateCompletionSurvivesShortWaiter(t *testing.T) {
+	t.Parallel()
 	c := frontFutureTestConnector(t)
 	want, rows := futureTestContract()
 	now := time.Date(2026, 9, 24, 12, 0, 0, 0, time.UTC)

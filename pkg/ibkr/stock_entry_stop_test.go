@@ -16,6 +16,7 @@ import (
 )
 
 func TestStockEntryStopUsesHeldParentAndOneGuard(t *testing.T) {
+	t.Parallel()
 	_, c, socket, _, gate := newQueuedInstructionReconnectFixture(t)
 	session, _ := c.CaptureSession()
 	parentID, err := c.ReserveOrderIDForSession(session)
@@ -73,6 +74,7 @@ func TestStockEntryStopUsesHeldParentAndOneGuard(t *testing.T) {
 }
 
 func TestStockEntryStopGuardRefusalWritesNeitherLeg(t *testing.T) {
+	t.Parallel()
 	_, c, socket, _, gate := newQueuedInstructionReconnectFixture(t)
 	session, _ := c.CaptureSession()
 	a, _ := c.ReserveOrderIDForSession(session)
@@ -94,6 +96,7 @@ func (w *firstPairFrameOnly) Write(p []byte) (int, error) {
 	return n, io.ErrClosedPipe
 }
 func TestStockEntryStopPartialTransportIsUncertainAndNeverRetried(t *testing.T) {
+	t.Parallel()
 	conn, c, _, _, gate := newQueuedInstructionReconnectFixture(t)
 	writer := &firstPairFrameOnly{}
 	conn.writer = bufio.NewWriterSize(writer, 65536)
@@ -116,6 +119,7 @@ func TestStockEntryStopPartialTransportIsUncertainAndNeverRetried(t *testing.T) 
 // The two entries keep to their own side: a buy with its sell stop below, a
 // short sale with its buy stop above, and nothing crossed over.
 func TestShortStockEntryStopKeepsToItsSide(t *testing.T) {
+	t.Parallel()
 	_, c, socket, _, gate := newQueuedInstructionReconnectFixture(t)
 	session, _ := c.CaptureSession()
 	a, _ := c.ReserveOrderIDForSession(session)
@@ -163,6 +167,7 @@ func TestShortStockEntryStopKeepsToItsSide(t *testing.T) {
 // later rejection reaches the client. An Inactive order without that reason
 // has ended and is forgotten.
 func TestHeldShortStaysTracked(t *testing.T) {
+	t.Parallel()
 	for whyHeld, want := range map[string]int{"locate": 1, "": 0} {
 		_, c, _, _, gate := newQueuedInstructionReconnectFixture(t)
 		session, _ := c.CaptureSession()

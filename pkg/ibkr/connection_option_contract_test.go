@@ -19,6 +19,7 @@ import (
 )
 
 func TestHistoricalDataStrictContract(t *testing.T) {
+	t.Parallel()
 	c := NewConnector(&ConnectorConfig{})
 	conn := NewConnection(nil)
 	t.Cleanup(func() { conn.rateLimiter.Stop() })
@@ -69,6 +70,7 @@ func TestHistoricalDataStrictContract(t *testing.T) {
 }
 
 func TestHistoricalFeeRateRejectsInexactIdentityAndRoute(t *testing.T) {
+	t.Parallel()
 	c := NewConnector(&ConnectorConfig{})
 	for _, tc := range []struct {
 		contract Contract
@@ -108,6 +110,7 @@ func TestOptionDetailMatchesRequestRejectsTradingClassMismatch(t *testing.T) {
 }
 
 func TestSubscribeOptionResolvesSPYThenBlanksPrimaryForMarketDataAndOpenInterestTicks(t *testing.T) {
+	t.Parallel()
 	c := NewConnector(&ConnectorConfig{})
 	conn, out := newReadyWireTestConnection(t)
 	c.conn = conn
@@ -268,6 +271,7 @@ func waitForHandlerReqIDAfter(t *testing.T, conn *Connection, msgID int, after i
 }
 
 func TestHandshakeContract(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name                     string
 		clientID                 int
@@ -495,6 +499,7 @@ func encodeProtoCallbackFrameForTest(msgID int, body []byte) []byte {
 // neighbour: SubscribeOption reuses any line already under the key, so a
 // collision serves one contract's quote as another's.
 func TestOptionMarketDataKeyKeepsHalfDollarStrikesApart(t *testing.T) {
+	t.Parallel()
 	if got := OptionMarketDataKey("synx", "20261120", "c", 100); got != "SYNX_261120C100" {
 		t.Fatalf("whole-dollar key changed form: %s", got)
 	}

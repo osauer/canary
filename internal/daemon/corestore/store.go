@@ -16,28 +16,40 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"testing"
 	"time"
 
 	"modernc.org/sqlite"
 )
 
-var testFastSync atomic.Bool
+var (
+	testFastSyncOverride atomic.Bool
+	testFastSyncValue    atomic.Bool
+)
+
+func testFastSyncActive() bool {
+	if testFastSyncOverride.Load() {
+		return testFastSyncValue.Load()
+	}
+	return testing.Testing()
+}
 
 // SetTestFastSync relaxes SQLite fsync/fullfsync barriers on throwaway temp
-// databases in non-corestore Go test binaries (*.test). It is a no-op in
-// production executables and is never enabled by corestore's own durability
-// tests, so production and corestore pragma checks always run with fullfsync.
+// databases in Go test binaries (*.test). Production executables always return
+// false from testing.Testing() and ignore enabled=true; durability pragma tests
+// call SetTestFastSync(false) explicitly so production fullfsync checks stay covered.
 func SetTestFastSync(enabled bool) {
-	if enabled && (len(os.Args) == 0 || !strings.HasSuffix(filepath.Base(os.Args[0]), ".test")) {
+	if enabled && !testing.Testing() && (len(os.Args) == 0 || !strings.HasSuffix(filepath.Base(os.Args[0]), ".test")) {
 		return
 	}
-	testFastSync.Store(enabled)
+	testFastSyncValue.Store(enabled)
+	testFastSyncOverride.Store(true)
 }
 
 // TestFastSyncEnabled reports whether test-only fast sync is active in this
 // Go test binary. Always false in production binaries.
 func TestFastSyncEnabled() bool {
-	return testFastSync.Load()
+	return testFastSyncActive()
 }
 
 const defaultBusyTimeout = 5 * time.Second
@@ -462,7 +474,7 @@ func sqliteDSN(path string, busy time.Duration, readOnly bool) string {
 	} else {
 		// journal_mode(WAL) is set by openAuthorityDB, after locking_mode.
 		q.Add("_pragma", "locking_mode(EXCLUSIVE)")
-		if testFastSync.Load() {
+		if testFastSyncActive() {
 			q.Add("_pragma", "synchronous(OFF)")
 			q.Add("_pragma", "fullfsync(OFF)")
 			q.Add("_pragma", "checkpoint_fullfsync(OFF)")
@@ -499,7 +511,7 @@ func verifyPragmas(ctx context.Context, db *sql.DB, busy time.Duration) error {
 	}
 	var synchronous, foreignKeys, busyMS, fullfsync, checkpointFullfsync, journalLimit, checkpointPages int64
 	wantSync, wantFullFsync := int64(2), int64(1)
-	if testFastSync.Load() {
+	if testFastSyncActive() {
 		wantSync, wantFullFsync = 0, 0
 	}
 	if err := db.QueryRowContext(ctx, `PRAGMA synchronous`).Scan(&synchronous); err != nil || synchronous != wantSync {

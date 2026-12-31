@@ -46,6 +46,7 @@ func wireTAssertFrame(t *testing.T, got, want []string) {
 // an FX pair is CASH on IDEALPRO with the base as symbol. The layout has no
 // server-version branch.
 func TestRequestMarketDataWithPrimaryFrameLayout(t *testing.T) {
+	t.Parallel()
 	const ticks = "100,101,104,106,165,221,233,236"
 	for _, tc := range []struct {
 		name, symbol, primary string
@@ -78,6 +79,7 @@ func TestRequestMarketDataWithPrimaryFrameLayout(t *testing.T) {
 
 // Nothing goes on the wire when the session cannot carry the request.
 func TestRequestMarketDataWithPrimaryRefusals(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		prepare func(conn *Connection)
@@ -109,6 +111,7 @@ func TestRequestMarketDataWithPrimaryRefusals(t *testing.T) {
 // 100, the resolved local symbol and trading class, and no primary exchange
 // once the conId is known. Its generic tick list omits 165 and 233.
 func TestRequestOptionsMarketDataFrameLayout(t *testing.T) {
+	t.Parallel()
 	conn, out := newReadyWireTestConnection(t)
 	key := optionContractKey("SYNX", "SYNX", "20261218", 100, "C")
 	conn.optionContractMu.Lock()
@@ -137,6 +140,7 @@ func TestRequestOptionsMarketDataFrameLayout(t *testing.T) {
 // it, prices are written only when set, and an unset field keeps the
 // layout's default so the frame never shifts.
 func TestAssignPlaceOrderFieldsLayout(t *testing.T) {
+	t.Parallel()
 	order := &IBKROrder{
 		OrderID: 77, ConID: 4242, Symbol: "SYNX", SecType: "STK", Exchange: "ISLAND", PrimaryExch: "NASDAQ", Currency: "EUR",
 		LocalSymbol: "SYNX", TradingClass: "NMS", SecIDType: "ISIN", SecID: "US0000000000",
@@ -175,6 +179,7 @@ func TestAssignPlaceOrderFieldsLayout(t *testing.T) {
 // exemptCode keeps EClient's -1. Fields the encoder always writes (origin,
 // parentId, booleans) are "0" for the zero value.
 func TestAssignPlaceOrderFieldsDefaults(t *testing.T) {
+	t.Parallel()
 	fields := clonePlaceOrderFields()
 	assignPlaceOrderFields(fields, &IBKROrder{Symbol: "SYNX", SecType: "STK", Action: "buy", TotalQty: 1, OrderType: "MKT", LmtPrice: 50, Transmit: true})
 	assertFields(t, fields, []fieldAssertion{

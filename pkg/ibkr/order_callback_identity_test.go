@@ -27,6 +27,7 @@ func rawContractIdentityFixture(t *testing.T, extra []byte) OrderLifecycleEvent 
 	return ev
 }
 func TestRawCallbackPreservesContractIdentity(t *testing.T) {
+	t.Parallel()
 	ev := rawContractIdentityFixture(t, nil)
 	target := TWSOrderControlTarget{PermID: 101, ConID: 900002, Symbol: "SYNX", SecType: "STK", Action: "SELL", Quantity: 100, OrderType: "LMT", LimitPrice: 12, TIF: "DAY"}
 	_, matchErr := findTWSOrder([]OrderLifecycleEvent{ev}, target)

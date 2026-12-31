@@ -97,6 +97,7 @@ func mdTAssertSharedRequest(t *testing.T, frame []string, reqID int) {
 // stale, when the old request is cancelled (or, if the gateway already killed
 // it, only its slot released) before a replacement is requested.
 func TestEnsureMarketDataSubscriptionRequestsOnceAndRefreshesWhenStale(t *testing.T) {
+	t.Parallel()
 	c, conn, out := mdTFixture(t)
 	ctx := t.Context()
 	created, err := c.EnsureMarketDataSubscription(ctx, "synx", []string{"last"}, 0)
@@ -199,6 +200,7 @@ func TestEnsureMarketDataSubscriptionRequestsOnceAndRefreshesWhenStale(t *testin
 // (a 354 or 200 queued before the cancel was processed) is a verdict on the
 // dead request, not on the replacement line that is now serving the symbol.
 func TestEnsureMarketDataSubscriptionRefreshDropsTheCancelledRequestID(t *testing.T) {
+	t.Parallel()
 	c, _, _ := mdTFixture(t)
 	ctx := t.Context()
 	if _, err := c.EnsureMarketDataSubscription(ctx, "SYNX", nil, 0); err != nil {
@@ -253,6 +255,7 @@ func TestEnsureMarketDataSubscriptionRefreshDropsTheCancelledRequestID(t *testin
 // still inside its window; a symbol resolved on demand goes out with the
 // identity the resolver returned.
 func TestEnsureMarketDataSubscriptionRefusesGatedSymbols(t *testing.T) {
+	t.Parallel()
 	c, conn, out := mdTFixture(t)
 	ctx := t.Context()
 
@@ -307,6 +310,7 @@ func TestEnsureMarketDataSubscriptionRefusesGatedSymbols(t *testing.T) {
 // definition miss or an inactive mark stands; without a connection it keeps
 // a local line with no live request.
 func TestSubscribeMarketDataIsIdempotentAndHonoursGates(t *testing.T) {
+	t.Parallel()
 	c, conn, out := mdTFixture(t)
 	ctx := t.Context()
 	if err := c.SubscribeMarketData(ctx, "synx", []string{"bid", "ask"}); err != nil {
@@ -356,6 +360,7 @@ func TestSubscribeMarketDataIsIdempotentAndHonoursGates(t *testing.T) {
 // CancelOptionIV sends exactly one cancel, forgets the routing and releases
 // the slot; unknown, zero and stock request IDs are left alone.
 func TestSubscribeOptionIVRequestsResolvedContractAndCancelReleasesIt(t *testing.T) {
+	t.Parallel()
 	c, conn, out := mdTFixture(t)
 	ctx := t.Context()
 	expiry := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
@@ -448,6 +453,7 @@ func TestSubscribeOptionIVRequestsResolvedContractAndCancelReleasesIt(t *testing
 // since been reported. A failed fallback releases the lease and puts back the
 // 354 refusal it had rearmed.
 func TestBeginDelayedMarketDataFallbackSwitchesModeRefreshesAndRestores(t *testing.T) {
+	t.Parallel()
 	c, conn, out := mdTFixture(t)
 	ctx := t.Context()
 	if _, err := c.EnsureMarketDataSubscription(ctx, "SYNX", nil, 0); err != nil {
@@ -580,6 +586,7 @@ func TestBeginDelayedMarketDataFallbackSwitchesModeRefreshesAndRestores(t *testi
 // the replacement, or one on a line with no replay form, is a terminal
 // rejection that releases the slot and signals the poller.
 func TestRecoverFromSystemNotice10197ForcesDelayedAndReplaysTheSharedLine(t *testing.T) {
+	t.Parallel()
 	c, conn, out := mdTFixture(t)
 	ctx := t.Context()
 	if err := c.SubscribeMarketData(ctx, "SYNX", nil); err != nil {
@@ -694,6 +701,7 @@ func TestRecoverFromSystemNotice10197ForcesDelayedAndReplaysTheSharedLine(t *tes
 // codes; a market-data farm break marks every line unobserved; frames for a
 // retired session and short frames change nothing.
 func TestHandleIBKRErrorFromRoutesCodesPerRequest(t *testing.T) {
+	t.Parallel()
 	c, conn, out := mdTFixture(t)
 	ctx := t.Context()
 	binding, ok := c.CaptureSession()

@@ -12,6 +12,7 @@ import (
 // Independent refutation: concurrent reads must remain detached and scoped
 // while the original account subscription is replaced in the same socket.
 func TestRefuterPassiveStreamConcurrentScopeReplacement(t *testing.T) {
+	t.Parallel()
 	c, binding, account := streamObservationFixture(t)
 	var wg sync.WaitGroup
 	wg.Add(2)

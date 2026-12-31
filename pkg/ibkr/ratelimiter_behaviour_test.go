@@ -28,6 +28,7 @@ func ordTLimiter(t *testing.T) *RateLimiter {
 }
 
 func TestTokenBucketReservationAndCancellation(t *testing.T) {
+	t.Parallel()
 	tb := NewTokenBucket(5, 1000)
 	if err := tb.WaitForTokens(t.Context(), 0); err != nil {
 		t.Fatal(err)
@@ -86,6 +87,7 @@ func TestTokenBucketReservationAndCancellation(t *testing.T) {
 }
 
 func TestSemaphoreTryAcquireAndRelease(t *testing.T) {
+	t.Parallel()
 	s := NewSemaphore(1)
 	if !s.TryAcquire() || s.TryAcquire() || s.Count() != 1 {
 		t.Fatal("TryAcquire")
@@ -108,6 +110,7 @@ func TestSemaphoreTryAcquireAndRelease(t *testing.T) {
 }
 
 func TestRequestPriorityLanes(t *testing.T) {
+	t.Parallel()
 	//lint:ignore SA1012 the nil-context refusal is the behaviour under test
 	if RequestPriorityFrom(t.Context()) != PriorityInteractive || RequestPriorityFrom(nil) != PriorityInteractive {
 		t.Fatal("default lane")
@@ -164,6 +167,7 @@ func TestRequestPriorityLanes(t *testing.T) {
 }
 
 func TestRateLimiterRetriesWithBackoffAndHonoursRevocation(t *testing.T) {
+	t.Parallel()
 	rl := ordTLimiter(t)
 	var calls atomic.Int32
 	start := time.Now()
@@ -236,6 +240,7 @@ func TestRateLimiterRetriesWithBackoffAndHonoursRevocation(t *testing.T) {
 }
 
 func TestRateLimiterSubmitTimeoutRevokesTheQueuedSend(t *testing.T) {
+	t.Parallel()
 	rl := ordTLimiter(t)
 	rl.submitTimeoutFn = func(RequestType) time.Duration { return 50 * time.Millisecond }
 	var sawCancel atomic.Bool
@@ -308,6 +313,7 @@ func TestRateLimiterSubmitTimeoutRevokesTheQueuedSend(t *testing.T) {
 // needs to refill the ten beyond its capacity. Every send happens exactly
 // once and in arrival order.
 func TestRateLimiterPacesSendsUnderTheMessageEnvelope(t *testing.T) {
+	t.Parallel()
 	rl := ordTLimiter(t)
 	var order []int
 	var mu sync.Mutex
@@ -369,6 +375,7 @@ func TestRateLimiterPacesSendsUnderTheMessageEnvelope(t *testing.T) {
 // A request still queued when Stop runs ends with the limiter's refusal;
 // a caller whose context ends while queued gets its own error.
 func TestRateLimiterStopAndCallerCancellationDrainTheQueue(t *testing.T) {
+	t.Parallel()
 	rl := NewRateLimiter(t.Context())
 	// Block the single dispatcher behind a send that waits on the message
 	// bucket by draining it first.

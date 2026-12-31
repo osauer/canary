@@ -41,6 +41,7 @@ func histTFloat(t *testing.T, name string, got *float64, want float64) {
 // what the gateway would reject: an unclaimed or reused request id, a blank
 // account, a non-ASCII account, a missing contract id, and no session.
 func TestPnLConnectionEncodersAndRefusals(t *testing.T) {
+	t.Parallel()
 	conn, out := newReadyWireTestConnection(t)
 	conn.observeNextValidOrderID(100)
 	if err := conn.RequestPnL(100, "DU1234567", ""); err != nil {
@@ -102,6 +103,7 @@ func TestPnLConnectionEncodersAndRefusals(t *testing.T) {
 // readable without wire traffic, with IBKR's not-yet-computed sentinel and
 // blanks read as missing rather than zero.
 func TestPnLFramesPopulateTheAccountAndPositionCaches(t *testing.T) {
+	t.Parallel()
 	c, conn, g := histTPnLFixture(t)
 	if err := c.SubscribeAccountPnL("DU1234567"); err != nil {
 		t.Fatal(err)
@@ -184,6 +186,7 @@ func TestPnLFramesPopulateTheAccountAndPositionCaches(t *testing.T) {
 // values with the receive clock of its net liquidation; a later generation
 // of the socket makes the capture fail closed.
 func TestCaptureDisplayProjectsPnLAndAccountValues(t *testing.T) {
+	t.Parallel()
 	c, conn, _ := histTPnLFixture(t)
 	if err := c.SubscribeAccountPnL("DU7654321"); err != nil {
 		t.Fatal(err)
@@ -245,6 +248,7 @@ func TestCaptureDisplayProjectsPnLAndAccountValues(t *testing.T) {
 // shutdown sweep cancels every stream and empties the caches; the contract
 // cap and the input gates hold.
 func TestPnLAccountChangeShutdownAndLimits(t *testing.T) {
+	t.Parallel()
 	c, _, g := histTPnLFixture(t)
 	if err := c.SubscribeAccountPnL("DU1234567"); err != nil {
 		t.Fatal(err)
@@ -315,6 +319,7 @@ func TestPnLAccountChangeShutdownAndLimits(t *testing.T) {
 // parsePositionPnLFields and parsePnLFloat: the wire's blank, non-numeric,
 // NaN and DBL_MAX values are all missing, never zero.
 func TestPnLWireValuesThatAreNotNumbersReadAsMissing(t *testing.T) {
+	t.Parallel()
 	for _, raw := range []string{"", "n/a", "NaN", "1.7976931348623157E308", "-1.7976931348623157E308"} {
 		if got := parsePnLFloat(raw); got != nil {
 			t.Fatalf("parsePnLFloat(%q) = %v, want missing", raw, *got)

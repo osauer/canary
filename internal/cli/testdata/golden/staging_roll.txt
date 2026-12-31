@@ -23,28 +23,3 @@ Delete the line there to drop it. Canary cannot see or withdraw it while it wait
 It is a day order: transmitted on a later day it works then, at this limit.
 Counted now: 2 waiting, 4 staged in the last 24 hours.
 
-# canary staging roll SYNTHB 2 --from-expiry 2030-01-18 --from-strike 100 --to-expiry 2030-06-21 --to-strike 105 --right C --limit 1.45 · COLUMNS=80 · colour on, ESC written as \x1b
-
-\x1b[1mCanary Staged Order\x1b[0m  \x1b[2m\x1b[1mSTAGED IN TWS · NOT PLACED\x1b[0m\x1b[0m
-
-\x1b[2mOrder         \x1b[0m ROLL 2 contracts, paying at most 1.45 USD net per share, one day
-               order
-\x1b[2mSells         \x1b[0m 2 SYNTHB 2030-01-18 100 C, contract ID 9001; held 4 now, 2 after
-\x1b[2mBuys          \x1b[0m 2 SYNTHB 2030-06-21 105 C, contract ID 9003; held 0 now, 2 after
-\x1b[2mAccount       \x1b[0m DU1234567 (paper)
-\x1b[2mNet price paid\x1b[0m 290 USD (2 x 1.45 USD x 100)
-\x1b[2mDrawdown brake\x1b[0m exemption used; an ordinary purchase is refused now
-\x1b[2mValue         \x1b[0m 290 USD
-\x1b[2mValue (base)  \x1b[0m 266.80 EUR
-\x1b[2mQuote         \x1b[0m SYNTHB | bid 1.3500 | ask 1.5500 | data live | quality firm
-\x1b[2mBroker check  \x1b[0m accepted
-
-Warnings:
-  - roll_passes_brake: This roll is let through although the drawdown brake is on: it moves a held long option to a later expiry, and its net price paid fits the order cap in force.
-
-The order waits in TWS as an untransmitted line on account DU1234567.
-Nothing is sent to the market until you press Transmit on that line in TWS.
-Delete the line there to drop it. Canary cannot see or withdraw it while it waits.
-It is a day order: transmitted on a later day it works then, at this limit.
-Counted now: 2 waiting, 4 staged in the last 24 hours.
-

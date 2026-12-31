@@ -9,6 +9,7 @@ import (
 )
 
 func TestShouldRetryHistoricalDoesNotRetryPacingOrNotEntitled(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		err  *HistoricalRequestError
@@ -27,6 +28,7 @@ func TestShouldRetryHistoricalDoesNotRetryPacingOrNotEntitled(t *testing.T) {
 }
 
 func TestAcquireBriefQuoteDoesNotCancelExternalSubscription(t *testing.T) {
+	t.Parallel()
 	c := NewConnector(nil)
 	c.subscriptions["SPY"] = &Subscription{Symbol: "SPY", ReqID: 101, externalReaders: 1}
 	c.reqIDMap[101] = "SPY"

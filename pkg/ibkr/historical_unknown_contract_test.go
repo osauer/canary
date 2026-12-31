@@ -15,6 +15,7 @@ import (
 // broker's no-definition verdict: no alternate route, the definition
 // backoff and the retired-identity refresh.
 func TestHistoryUnknownContractIsTheBrokersNoDefinitionVerdict(t *testing.T) {
+	t.Parallel()
 	err := &HistoricalRequestError{Code: 162, Message: "Historical Market Data Service error message:Unknown contract"}
 	if !errors.Is(err, ErrContractNoDefinition) {
 		t.Fatal("unknown contract is not read as no definition")

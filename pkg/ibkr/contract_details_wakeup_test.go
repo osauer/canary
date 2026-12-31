@@ -49,6 +49,7 @@ func newContractDetailsWakeupConnector(t *testing.T, symbol, secType string, con
 }
 
 func TestContractDetailsSymbolFetchKeepsEarlyEndMarkerAndQueuedDetails(t *testing.T) {
+	t.Parallel()
 	c := newContractDetailsWakeupConnector(t, "HYG", "STK", "101", "102", "103")
 	start := time.Now()
 	details, err := c.fetchContractDetailsSymbolWire("HYG", 2*time.Second, nil)
@@ -64,6 +65,7 @@ func TestContractDetailsSymbolFetchKeepsEarlyEndMarkerAndQueuedDetails(t *testin
 }
 
 func TestContractDetailsRoutedFetchKeepsEarlyEndMarkerAndQueuedDetails(t *testing.T) {
+	t.Parallel()
 	c := newContractDetailsWakeupConnector(t, "ES", "FUT", "201", "202", "203", "204")
 	contract := Contract{Symbol: "ES", SecType: "FUT", Exchange: "CME", Currency: "USD"}
 	start := time.Now()
@@ -77,6 +79,7 @@ func TestContractDetailsRoutedFetchKeepsEarlyEndMarkerAndQueuedDetails(t *testin
 }
 
 func TestOptionContractDetailKeepsEarlyEndMarkerAndQueuedDetails(t *testing.T) {
+	t.Parallel()
 	conn, _ := newReadyWireTestConnection(t)
 	conn.writer = bufio.NewWriter(prewarmReplyWriter{func() {
 		id, frame := prewarmTestReply(conn)
@@ -95,6 +98,7 @@ func TestOptionContractDetailKeepsEarlyEndMarkerAndQueuedDetails(t *testing.T) {
 // Once the waiter has given up, a late burst larger than the details buffer
 // must not block the connection reader that dispatches it.
 func TestContractDetailsRoutedFetchNeverBlocksReaderAfterTimeout(t *testing.T) {
+	t.Parallel()
 	c := NewConnector(&ConnectorConfig{})
 	conn, _ := newReadyWireTestConnection(t)
 	c.conn, c.running, c.ready = conn, true, true

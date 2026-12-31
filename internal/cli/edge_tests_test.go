@@ -259,19 +259,16 @@ func TestRenderGoldenEdgeTests(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("LC_ALL", tc.locale)
-			var doc strings.Builder
-			for _, color := range []bool{false, true} {
-				mode := "colour off"
-				if color {
-					mode = `colour on, ESC written as \x1b`
-				}
-				fmt.Fprintf(&doc, "# canary %s · COLUMNS=80 · LC_ALL=%s · %s\n", strings.Join(tc.argv, " "), tc.locale, mode)
-				out := renderGolden(t, renderGoldenCase{name: tc.name, argv: tc.argv, conn: goldenConn{rpc.MethodEdgeSnapshot: tc.result}}, color)
-				if tc.locale == "C" && strings.ContainsFunc(stripANSIForTest(out), func(r rune) bool { return r > 127 }) {
-					t.Fatalf("ASCII locale output carries a non-ASCII character:\n%s", out)
-				}
-				doc.WriteString(goldenText(out))
+			out := renderGolden(t, renderGoldenCase{name: tc.name, argv: tc.argv, conn: goldenConn{rpc.MethodEdgeSnapshot: tc.result}}, false)
+			if strings.Contains(out, "\x1b") {
+				t.Fatalf("colour-off output carries an escape sequence:\n%s", out)
 			}
+			if tc.locale == "C" && strings.ContainsFunc(out, func(r rune) bool { return r > 127 }) {
+				t.Fatalf("ASCII locale output carries a non-ASCII character:\n%s", out)
+			}
+			var doc strings.Builder
+			fmt.Fprintf(&doc, "# canary %s · COLUMNS=80 · LC_ALL=%s · colour off\n", strings.Join(tc.argv, " "), tc.locale)
+			doc.WriteString(goldenText(out))
 			compareGolden(t, filepath.Join("testdata", "golden_edge_tests", tc.name+".txt"), doc.String())
 		})
 	}

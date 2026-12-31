@@ -25,6 +25,7 @@ func (w *accountSummaryWriteSignal) Write(p []byte) (int, error) {
 }
 
 func TestAccountBaseCurrencyEvidenceRejectsConflictingValueSuffixes(t *testing.T) {
+	t.Parallel()
 	currency, provenance := accountBaseCurrencyEvidence(map[string]string{
 		"NetLiquidation_USD": "100000",
 		"AvailableFunds_EUR": "100",
@@ -35,6 +36,7 @@ func TestAccountBaseCurrencyEvidenceRejectsConflictingValueSuffixes(t *testing.T
 }
 
 func TestRequestAccountSummaryUsesPinnedAccountWithinManagedList(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		managed  string
@@ -105,6 +107,7 @@ func TestRequestAccountSummaryUsesPinnedAccountWithinManagedList(t *testing.T) {
 }
 
 func TestRequestAccountSummaryIgnoresSiblingRowsOnMultiAccountLogin(t *testing.T) {
+	t.Parallel()
 	cfg := &ConnectionConfig{Host: "127.0.0.1", Port: 7497, ClientID: 41, Account: "DU2222222"}
 	c := NewConnector(&ConnectorConfig{BaseConfig: cfg})
 	conn := c.conn
@@ -169,6 +172,7 @@ func TestRequestAccountSummaryIgnoresSiblingRowsOnMultiAccountLogin(t *testing.T
 }
 
 func TestRequestAccountSummaryDoesNotUseSiblingCacheFallback(t *testing.T) {
+	t.Parallel()
 	cfg := &ConnectionConfig{
 		Host:     "127.0.0.1",
 		Port:     7497,
@@ -231,6 +235,7 @@ func TestRequestAccountSummaryDoesNotUseSiblingCacheFallback(t *testing.T) {
 }
 
 func TestParseContractDetailsLiteMalformedOrTruncatedTailCannotFabricateStockType(t *testing.T) {
+	t.Parallel()
 	valid := syntheticStockContractDetailsFields(maxClientVersion, "TYPE_CODE")
 	secIDCountIndex := 31
 	stockTypeIndex := 39
@@ -351,6 +356,7 @@ func syntheticContractDetailsFieldsVersion(serverVersion, version int, secType, 
 }
 
 func TestExactOrderContractRequiresSuppliedQualifiers(t *testing.T) {
+	t.Parallel()
 	base := Contract{Symbol: "ABC", SecType: "STK", Exchange: "SMART", Currency: "USD", LocalSymbol: "ABC.N", TradingClass: "NMS"}
 	for name, detail := range map[string]ContractDetailsLite{
 		"local missing":  {ConID: 1, Symbol: "ABC", SecType: "STK", Exchange: "SMART", Currency: "USD", TradingClass: "NMS"},
@@ -367,6 +373,7 @@ func TestExactOrderContractRequiresSuppliedQualifiers(t *testing.T) {
 }
 
 func TestExactOrderContractRejectsAmbiguityAndNonPositiveIdentity(t *testing.T) {
+	t.Parallel()
 	request := Contract{Symbol: "ABC", SecType: "STK", Exchange: "SMART", Currency: "USD"}
 	if _, err := exactOrderContract(request, []ContractDetailsLite{
 		{ConID: 1, Symbol: "ABC", SecType: "STK", Exchange: "SMART", PrimaryExch: "NASDAQ", Currency: "USD"},
@@ -380,6 +387,7 @@ func TestExactOrderContractRejectsAmbiguityAndNonPositiveIdentity(t *testing.T) 
 }
 
 func TestResolveOrderContractForSessionRejectsRetiredCallbacksAndDoesNotCompleteSuccessor(t *testing.T) {
+	t.Parallel()
 	conn, connector, _, _, _ := newQueuedInstructionReconnectFixture(t)
 	bindingA, ok := connector.CaptureSession()
 	if !ok {
@@ -484,6 +492,7 @@ func marketDataSlotCount(conn *Connection) int {
 }
 
 func TestExactSessionOptionQuoteCarriesCanonicalIdentityAndClearsUnderlyingPrimary(t *testing.T) {
+	t.Parallel()
 	conn, connector, oldSocket, _, _ := newQueuedInstructionReconnectFixture(t)
 	binding, ok := connector.CaptureSession()
 	if !ok {
@@ -510,6 +519,7 @@ func TestExactSessionOptionQuoteCarriesCanonicalIdentityAndClearsUnderlyingPrima
 }
 
 func TestConcurrentExactSessionQuotesDoNotShareOrCrossCancel(t *testing.T) {
+	t.Parallel()
 	conn, connector, oldSocket, _, _ := newQueuedInstructionReconnectFixture(t)
 	binding, ok := connector.CaptureSession()
 	if !ok {
@@ -558,6 +568,7 @@ func TestConcurrentExactSessionQuotesDoNotShareOrCrossCancel(t *testing.T) {
 }
 
 func TestStaleExactQuoteTickCannotPopulateSuccessorSubscription(t *testing.T) {
+	t.Parallel()
 	conn, connector, _, newSocket, _ := newQueuedInstructionReconnectFixture(t)
 	bindingA, ok := connector.CaptureSession()
 	if !ok {
@@ -597,6 +608,7 @@ func containsConID(key string, conID int) bool {
 }
 
 func TestReusedConnectionInvalidatesUnstampedObservationAuthority(t *testing.T) {
+	t.Parallel()
 	connector := readyBrokerEvidenceTestConnector(t)
 	conn := connector.conn
 	epochA := conn.BrokerSessionEpoch()
@@ -689,6 +701,7 @@ func TestReusedConnectionInvalidatesUnstampedObservationAuthority(t *testing.T) 
 // back as a deadline nobody could tell from a slow gateway, so a delisted
 // holding was resolved again on every portfolio snapshot.
 func TestResolveOrderContractForSessionEndsOnDefinitionRejection(t *testing.T) {
+	t.Parallel()
 	conn, connector, _, _, _ := newQueuedInstructionReconnectFixture(t)
 	binding, ok := connector.CaptureSession()
 	if !ok {
@@ -718,6 +731,7 @@ func TestResolveOrderContractForSessionEndsOnDefinitionRejection(t *testing.T) {
 }
 
 func TestCurrencyLedgerRetainsReportedMarketValuePrecision(t *testing.T) {
+	t.Parallel()
 	ledger := extractCurrencyLedger(map[string]string{
 		"$LEDGER:StockMarketValue_USD":  "10000",
 		"$LEDGER:OptionMarketValue_USD": "5000.00",

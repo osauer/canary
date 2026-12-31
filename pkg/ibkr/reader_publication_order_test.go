@@ -61,6 +61,7 @@ func waitUntil(t *testing.T, what string, cond func() bool) {
 // The incident, replayed in order: the reader is mid-frame on an order
 // status, an account read arrives, then the reconnect's publication.
 func TestOrderStatusFrameAccountReadAndPublicationDoNotDeadlock(t *testing.T) {
+	t.Parallel()
 	c, conn, origin := readerOrderFixture(t)
 	inFrame, resume := make(chan struct{}), make(chan struct{})
 	var once sync.Once
@@ -102,6 +103,7 @@ func TestOrderStatusFrameAccountReadAndPublicationDoNotDeadlock(t *testing.T) {
 // publication read side must wait for it before taking the inbound lease,
 // current or stale.
 func TestReaderWaitsForPublicationBeforeInboundLease(t *testing.T) {
+	t.Parallel()
 	for name, frame := range readerPublicationFrames() {
 		for _, age := range []string{"current", "stale"} {
 			t.Run(name+"/"+age, func(t *testing.T) {
@@ -147,6 +149,7 @@ func TestReaderWaitsForPublicationBeforeInboundLease(t *testing.T) {
 // sender inside the transport waits for the publication read side, so the
 // reader must have released its leases before it asks for the transport.
 func TestConnectionLossErrorEndsSessionAfterReaderLeases(t *testing.T) {
+	t.Parallel()
 	c, conn, origin := readerOrderFixture(t)
 	conn.config.AutoReconnect = false
 	conn.transportMu.Lock()

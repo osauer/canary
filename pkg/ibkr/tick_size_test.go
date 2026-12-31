@@ -10,6 +10,7 @@ import (
 )
 
 func TestTickSizePreservesBrokerDecimalUnits(t *testing.T) {
+	t.Parallel()
 	for _, server := range []int{163, 164, 203, 219, 220, 226} {
 		for _, tick := range []int{0, 3, 8, 21, 27, 28, 69, 70, 74, 89} {
 			for _, tc := range []struct {
@@ -35,6 +36,7 @@ func TestTickSizePreservesBrokerDecimalUnits(t *testing.T) {
 }
 
 func TestRTVolumeKeepsLargeTotalVolume(t *testing.T) {
+	t.Parallel()
 	for _, raw := range []string{"123456789", "123456789.0"} {
 		price, volume, at, ok := parseRTVolumeTick("25.5;100;"+strconv.FormatInt(1700000000000, 10)+";"+raw+";25.4;true", 203)
 		if !ok || price != 25.5 || volume != 123456789 || !at.Equal(time.UnixMilli(1700000000000)) {
@@ -44,6 +46,7 @@ func TestRTVolumeKeepsLargeTotalVolume(t *testing.T) {
 }
 
 func TestLargeLiveAndDelayedVolumeReachSubscriptionUnscaled(t *testing.T) {
+	t.Parallel()
 	sub := &Subscription{ReqID: 42}
 	connector := &Connector{subscriptions: map[string]*Subscription{"SYN": sub}, reqIDMap: map[int]string{42: "SYN"}}
 	for _, tick := range []string{"8", "74"} {

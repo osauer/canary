@@ -18,6 +18,7 @@ import (
 // check digit, they name nothing).
 
 func TestClassifySymbolRoutingTable(t *testing.T) {
+	t.Parallel()
 	cases := map[string][4]string{
 		"VIX":     {"IND", "CBOE", "USD", "CBOE"},
 		"VVIX":    {"IND", "CBOE", "USD", "CBOE"},
@@ -68,6 +69,7 @@ func TestClassifySymbolRoutingTable(t *testing.T) {
 }
 
 func TestFxPairRecognisesTheCurrenciesCanaryReads(t *testing.T) {
+	t.Parallel()
 	for symbol, want := range map[string][2]string{
 		"EUR.USD": {"EUR", "USD"}, "usd/jpy": {"USD", "JPY"}, " gbp.chf ": {"GBP", "CHF"}, "AUD/NZD": {"AUD", "NZD"}, "CAD.USD": {"CAD", "USD"},
 		"USD.HKD": {"USD", "HKD"}, "EUR.SGD": {"EUR", "SGD"}, "SGD.HKD": {"SGD", "HKD"}, "HKD.JPY": {"HKD", "JPY"},
@@ -88,6 +90,7 @@ func TestFxPairRecognisesTheCurrenciesCanaryReads(t *testing.T) {
 }
 
 func TestBondIdentifiersAndDates(t *testing.T) {
+	t.Parallel()
 	// Index 11 must be a digit; indexes 0 and 1 must be letters.
 	if ValidISIN("US912797ZZ3A") || ValidISIN("U5912797ZZ37") || ValidISIN("US912797ZZ3-") {
 		t.Fatal("ISIN shape")
@@ -150,6 +153,7 @@ func TestBondIdentifiersAndDates(t *testing.T) {
 }
 
 func TestBondContractRequestDescriptionAndLineFilter(t *testing.T) {
+	t.Parallel()
 	byID := BondContractRequest{IDType: "isin", ID: " us912797zz37 ", Currency: "usd"}
 	if got := byID.description(); got != "BOND ISIN US912797ZZ37 on SMART in USD" {
 		t.Fatalf("description %q", got)
@@ -190,6 +194,7 @@ func TestBondContractRequestDescriptionAndLineFilter(t *testing.T) {
 }
 
 func TestBondLookupErrorsAndMisses(t *testing.T) {
+	t.Parallel()
 	rejection := &ContractDetailsRejection{Code: 200, Message: "No security definition has been found for the request"}
 	if rejection.Error() != `IBKR 200 "No security definition has been found for the request"` {
 		t.Fatalf("rejection text %q", rejection.Error())
@@ -249,6 +254,7 @@ func TestBondLookupErrorsAndMisses(t *testing.T) {
 }
 
 func TestBondYieldTicksIgnoreSentinels(t *testing.T) {
+	t.Parallel()
 	sub := &Subscription{}
 	for _, v := range []float64{math.NaN(), math.Inf(1), math.Inf(-1), -1, -2} {
 		sub.recordBondYield(tickBidYield, v)
@@ -274,6 +280,7 @@ func TestBondYieldTicksIgnoreSentinels(t *testing.T) {
 }
 
 func TestBondLookupFrameRecords(t *testing.T) {
+	t.Parallel()
 	line := BondLookupFrame{MessageID: msgBondContractData, Kind: BondFrameBondContractData, Fields: 40, Layout: "server 203", ConID: "4242", SecType: "BOND", Currency: "USD", Maturity: "20261001", Line: true, Complete: true}
 	if got := line.String(); got != `msg 18 bondContractData, 40 fields, layout "server 203", con_id "4242", sec_type "BOND", currency "USD", maturity "20261001": a line, whole frame decoded` {
 		t.Fatalf("complete line %q", got)
@@ -445,6 +452,7 @@ func TestBondLookupFrameRecords(t *testing.T) {
 }
 
 func TestAPIConfigParsersRefuseMalformedSections(t *testing.T) {
+	t.Parallel()
 	// An unconnected connector reports the read as unavailable.
 	c := NewConnector(&ConnectorConfig{})
 	t.Cleanup(c.conn.rateLimiter.Stop)

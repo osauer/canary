@@ -67,6 +67,7 @@ func rebuildable(kinds ...string) func(string) bool {
 }
 
 func TestSalvageDropsOnlyRebuildableDocumentsAndKeepsTheHead(t *testing.T) {
+	t.Parallel()
 	path, head := damagedAuthority(t, "cache")
 	if _, err := Open(t.Context(), Options{Path: path}); !errors.Is(err, ErrDamaged) {
 		t.Fatalf("open of a damaged authority: %v, want ErrDamaged", err)
@@ -100,6 +101,7 @@ func TestSalvageDropsOnlyRebuildableDocumentsAndKeepsTheHead(t *testing.T) {
 }
 
 func TestSalvageRefusesALossItCannotRebuildAndLeavesTheFile(t *testing.T) {
+	t.Parallel()
 	path, head := damagedAuthority(t, "order")
 	before, err := os.ReadFile(path)
 	if err != nil {
@@ -122,6 +124,7 @@ func TestSalvageRefusesALossItCannotRebuildAndLeavesTheFile(t *testing.T) {
 }
 
 func TestSalvageRefusesARollback(t *testing.T) {
+	t.Parallel()
 	path, head := damagedAuthority(t, "cache")
 	ahead := head
 	ahead.HeadGeneration++
@@ -132,6 +135,7 @@ func TestSalvageRefusesARollback(t *testing.T) {
 }
 
 func TestSalvageRefusesStructuralDamageThatHidesAuthorityRows(t *testing.T) {
+	t.Parallel()
 	s, path := openTestStore(t)
 	if _, err := s.CompareAndSwapStateDocument(t.Context(), StateDocumentCAS{
 		ScopeKey: "test", Kind: "holding_locks", JSON: []byte(`{"version":1,"locks":[{"symbol":"SYNTH"}]}`),
@@ -186,6 +190,7 @@ func TestSalvageRefusesStructuralDamageThatHidesAuthorityRows(t *testing.T) {
 }
 
 func TestSalvagePreservesEventSequenceAfterPruning(t *testing.T) {
+	t.Parallel()
 	for _, legacyDuplicates := range []bool{false, true} {
 		t.Run(fmt.Sprint(legacyDuplicates), func(t *testing.T) {
 			s, path := openTestStore(t)

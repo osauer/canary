@@ -29,34 +29,3 @@ How far to trust this
   Forward tests   2 registered · canary edge tests
 
 Full review: canary edge --details
-# canary edge · COLUMNS=80 · colour on, ESC written as \x1b
-Canary Edge · 90 days of decisions · to 2026-08-24
-
-\x1b[1mBottom line\x1b[0m
-  \x1b[2mAccount        \x1b[0m \x1b[1m\x1b[32m$ 450.00\x1b[0m\x1b[0m from 2026-05-27 to 2026-08-24, after deposits and
-                  withdrawals
-  \x1b[2mStocks         \x1b[0m 3 decisions helped, 2 hurt, 1 made no difference · judged 5
-                  sessions later, after costs
-  \x1b[2mOptions        \x1b[0m 2 of 5 closed positions made money, 1 lost money, 2 flat or
-                  not graded
-  \x1b[2mFinding        \x1b[0m Best observed result: ABC add, USD +125.50 after 20 sessions.
-
-\x1b[1mOption trades\x1b[0m  \x1b[2meach kind against its own position, before costs\x1b[0m
-  \x1b[2mOpens          \x1b[0m 1 of 3 ended below the price paid · all together \x1b[32m$ 610.00\x1b[0m
-  \x1b[2mAdds           \x1b[0m 2 of 2 ended below the price paid · all together \x1b[31m-$ 1,500.00\x1b[0m
-  \x1b[2mPartial sales  \x1b[0m 1 of 2 sold below the entry price · all together \x1b[32m$ 140.00\x1b[0m
-  \x1b[2mFinal sales    \x1b[0m 1 of 2 sold below the entry price · all together \x1b[31m-$ 750.00\x1b[0m
-
-\x1b[1mBiggest single decisions\x1b[0m  \x1b[2mprice move over the 20 sessions after\x1b[0m
-       \x1b[32m$ 100.00\x1b[0m   +10.00%  ABC add
-        \x1b[32m$ 99.00\x1b[0m    +9.00%  DEF add
-        \x1b[32m$ 98.00\x1b[0m    +8.00%  GHI add
-
-\x1b[1mHow far to trust this\x1b[0m
-  \x1b[2mScored         \x1b[0m 4 of 6 decisions have 20 sessions of prices behind them
-                  (66.7%)
-  \x1b[2mReading        \x1b[0m price outcomes from broker records; they do not grade skill or
-                  risk management
-  \x1b[2mForward tests  \x1b[0m 2 registered · canary edge tests
-
-Full review: canary edge --details

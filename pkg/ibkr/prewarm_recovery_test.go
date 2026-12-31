@@ -46,6 +46,7 @@ func prewarmTestEnd(c *Connection, id int) {
 }
 
 func TestPrewarmEarlyCompletionAndWarmCache(t *testing.T) {
+	t.Parallel()
 	c, _ := newReadyWireTestConnection(t)
 	sends := 0
 	c.writer = bufio.NewWriter(prewarmReplyWriter{func() {
@@ -69,6 +70,7 @@ func TestPrewarmEarlyCompletionAndWarmCache(t *testing.T) {
 }
 
 func TestPrewarmRejectedRouteCompletesWithoutTimeout(t *testing.T) {
+	t.Parallel()
 	for _, modern := range []bool{false, true} {
 		t.Run(fmt.Sprint(modern), func(t *testing.T) {
 			c, _ := newReadyWireTestConnection(t)
@@ -103,6 +105,7 @@ func TestPrewarmRejectedRouteCompletesWithoutTimeout(t *testing.T) {
 // The daemon keeps per-leg fallback closed for a rejected expiry, so the typed
 // code must survive the route wrapper and must not read as a timeout.
 func TestPrewarmRejectedOnEveryRouteKeepsTypedCode(t *testing.T) {
+	t.Parallel()
 	c, _ := newReadyWireTestConnection(t)
 	sends := 0
 	c.writer = bufio.NewWriter(prewarmReplyWriter{func() {
@@ -118,6 +121,7 @@ func TestPrewarmRejectedOnEveryRouteKeepsTypedCode(t *testing.T) {
 }
 
 func TestPrewarmWrongScopeAndPartialResultsNeverClaimCompletion(t *testing.T) {
+	t.Parallel()
 	c, _ := newReadyWireTestConnection(t)
 	c.writer = bufio.NewWriter(prewarmReplyWriter{func() {
 		id, f := prewarmTestReply(c)
@@ -141,6 +145,7 @@ func TestPrewarmWrongScopeAndPartialResultsNeverClaimCompletion(t *testing.T) {
 }
 
 func TestPrewarmTruncationAndCancellationRemainFailures(t *testing.T) {
+	t.Parallel()
 	c, _ := newReadyWireTestConnection(t)
 	c.writer = bufio.NewWriter(prewarmReplyWriter{func() {
 		id, f := prewarmTestReply(c)
@@ -163,6 +168,7 @@ func TestPrewarmTruncationAndCancellationRemainFailures(t *testing.T) {
 }
 
 func TestRetainedOptionsSurviveResetAndPartialRestore(t *testing.T) {
+	t.Parallel()
 	c, _ := newReadyWireTestConnection(t)
 	connector := NewConnector(&ConnectorConfig{})
 	t.Cleanup(connector.conn.rateLimiter.Stop)

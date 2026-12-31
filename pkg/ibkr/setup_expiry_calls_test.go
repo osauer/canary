@@ -30,6 +30,7 @@ func setupExpiryUnderlying() Contract {
 // code 200, without any contract data. Replay that route-sensitive outcome
 // through the real inbound decoder; retain exact expiry/underlying validation.
 func TestSetupExpiryCallsUsesOptionRouteWithGatewayFrames(t *testing.T) {
+	t.Parallel()
 	for _, reject := range []bool{false, true} {
 		t.Run(strconv.FormatBool(reject), func(t *testing.T) {
 			c, conn, out, _ := newMissTestConnector(t)
@@ -88,6 +89,7 @@ func TestSetupExpiryCallsUsesOptionRouteWithGatewayFrames(t *testing.T) {
 }
 
 func TestSetupExpiryCallsKeepsEarlyCompleteInventoryAndPriceMetadata(t *testing.T) {
+	t.Parallel()
 	c, conn, _, _ := newMissTestConnector(t)
 	c.ready = true
 	binding, _ := c.CaptureSession()
@@ -113,6 +115,7 @@ func TestSetupExpiryCallsKeepsEarlyCompleteInventoryAndPriceMetadata(t *testing.
 }
 
 func TestSetupExpiryCallsFailsClosedOnIncompleteOrInvalidInventory(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"complete", "no-end", "cancel", "overflow", "underlying", "expiry", "class", "multiplier", "right", "strike-conflict", "id-conflict", "broker-rejection"} {
 		t.Run(mode, func(t *testing.T) {
 			c, conn, out, _ := newMissTestConnector(t)
@@ -203,6 +206,7 @@ func TestSetupExpiryCallsFailsClosedOnIncompleteOrInvalidInventory(t *testing.T)
 }
 
 func TestSetupExpiryCallsRejectsRetiredSession(t *testing.T) {
+	t.Parallel()
 	c, conn, _, _ := newMissTestConnector(t)
 	c.ready = true
 	binding, _ := c.CaptureSession()

@@ -8,6 +8,7 @@ import "testing"
 // A Greek the broker sent as a sentinel is not observed: a reader can tell it
 // from a Greek that is really zero.
 func TestOptionGreeksObservedSaysWhichGreeksArrived(t *testing.T) {
+	t.Parallel()
 	c, _, _ := newTickFixture(t)
 	key := "SYNX_261120C100"
 	if _, _, ok := c.OptionGreeksObserved(key); ok {

@@ -10,6 +10,7 @@ import (
 )
 
 func TestStateEvidenceHeadRejectsDriftWithoutConsumingEvidence(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	ctx := t.Context()
 	observed, err := s.AuthorityHead(ctx)

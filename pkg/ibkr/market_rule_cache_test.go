@@ -12,6 +12,7 @@ import (
 // Price rules are static within a broker session. A second contract on the
 // same rule must not wait on another broker round trip.
 func TestMarketRulesAreReadOncePerSession(t *testing.T) {
+	t.Parallel()
 	c, conn, out, _ := newMissTestConnector(t)
 	c.mu.Lock()
 	c.ready = true

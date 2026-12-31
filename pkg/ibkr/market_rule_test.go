@@ -12,6 +12,7 @@ import (
 )
 
 func TestRouteMarketRuleUsesExactVenue(t *testing.T) {
+	t.Parallel()
 	r := ResolvedOrderContract{Contract: Contract{Exchange: "SMART"}, ValidExchanges: "BOX,SMART,CBOE", MarketRuleIDs: "26,27,28"}
 	id, err := routeMarketRule(r)
 	if err != nil || id != 27 {
@@ -25,6 +26,7 @@ func TestRouteMarketRuleUsesExactVenue(t *testing.T) {
 	}
 }
 func TestMarketPriceRulesRejectIncompleteOrInvalidBands(t *testing.T) {
+	t.Parallel()
 	good := []string{"93", "27", "2", "0", "0.01", "3", "0.05"}
 	rows, err := decodePriceIncrements(good, 27)
 	if err != nil || len(rows) != 2 || rows[1].Increment != .05 {
@@ -38,6 +40,7 @@ func TestMarketPriceRulesRejectIncompleteOrInvalidBands(t *testing.T) {
 }
 
 func TestMarketRulesWireRejectsOtherRuleAndEpochAndHonorsCancellation(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"complete", "cancel"} {
 		t.Run(mode, func(t *testing.T) {
 			c, conn, out, _ := newMissTestConnector(t)

@@ -18,6 +18,7 @@ func adaptiveTestOrder() IBKROrder {
 }
 
 func TestAdaptiveProtoTermsAreIdenticalForWhatIfAndTransmit(t *testing.T) {
+	t.Parallel()
 	for _, priority := range []string{"Patient", "Normal", "Urgent"} {
 		var terms [][]byte
 		for _, whatIf := range []bool{true, false} {
@@ -79,6 +80,7 @@ func TestAdaptiveProtoTermsAreIdenticalForWhatIfAndTransmit(t *testing.T) {
 }
 
 func TestAdaptiveUnsupportedShapesDoNotBecomePlainOrders(t *testing.T) {
+	t.Parallel()
 	for _, change := range []func(*IBKROrder){
 		func(o *IBKROrder) { o.AdaptivePriority = "normal" },
 		func(o *IBKROrder) { o.AdaptivePriority = "Urgent\x00" },
@@ -103,6 +105,7 @@ func TestAdaptiveUnsupportedShapesDoNotBecomePlainOrders(t *testing.T) {
 }
 
 func TestAdaptiveBrokerCallbackRetainsAlgorithm(t *testing.T) {
+	t.Parallel()
 	order := adaptiveTestOrder()
 	raw, err := encodePlaceOrderProtoBody(&order)
 	if err != nil {
@@ -126,6 +129,7 @@ func TestAdaptiveBrokerCallbackRetainsAlgorithm(t *testing.T) {
 }
 
 func TestAdaptiveWhatIfRequiresMatchingBrokerAlgorithm(t *testing.T) {
+	t.Parallel()
 	for _, observed := range []string{"Normal", "", "Urgent"} {
 		t.Run("broker-"+observed, func(t *testing.T) {
 			connector := readyBrokerEvidenceTestConnector(t)

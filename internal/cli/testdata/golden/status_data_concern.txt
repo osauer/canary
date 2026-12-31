@@ -19,24 +19,3 @@ Canary
 
 Amber rows need attention. Broker settings and disk use: canary status --details
 
-# canary status · COLUMNS=80 · colour on, ESC written as \x1b
-
-Canary  \x1b[33m\x1b[1mATTENTION\x1b[0m\x1b[0m
-\x1b[2mReason        \x1b[0m \x1b[33mNew York Fed key releases: Prior data · refresh failed\x1b[0m
-
-\x1b[1mBroker\x1b[0m
-  \x1b[2mSession       \x1b[0m DU0000000 (\x1b[1mPAPER\x1b[0m) via 127.0.0.1:4002, client 7
-  \x1b[2mMarket data   \x1b[0m Live
-
-\x1b[1mTrading\x1b[0m
-  \x1b[2mExecutions    \x1b[0m \x1b[33mother-client fills not yet observed · required TWS Master API
-                 client ID: 7\x1b[0m
-
-\x1b[1mCanary\x1b[0m
-  \x1b[2mVersion       \x1b[0m v0.0.0-golden, just started
-  \x1b[2mData health   \x1b[0m 1 source concern · 0 expected delays · 0 unknown coverage
-  \x1b[2mPhone push    \x1b[0m \x1b[33mnot known: the phone app last reported 2026-09-04 14:00 ·
-                 details: canary app status\x1b[0m
-
-\x1b[2mAmber rows need attention. Broker settings and disk use: canary status --details\x1b[0m
-

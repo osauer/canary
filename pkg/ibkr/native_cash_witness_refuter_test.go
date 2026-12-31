@@ -13,6 +13,7 @@ import (
 
 // Account=All is native authority only with a proven single-account login.
 func TestNativeCashRefuterUnknownManagedInventoryCannotCertifyAggregateLedger(t *testing.T) {
+	t.Parallel()
 	for _, managed := range [][]string{nil, {}, {"DU2222222"}, {"DU1234567", "DU2222222"}} {
 		if got := accountSummaryRequestRowDisposition("All", "$LEDGER-SettledCash", "EUR", "DU1234567", managed); got != accountSummaryRowIgnore {
 			t.Fatalf("unknown or wrong managed inventory certified All native settlement: disposition=%v", got)
@@ -30,6 +31,7 @@ func TestNativeCashRefuterUnknownManagedInventoryCannotCertifyAggregateLedger(t 
 // Exercise callback assembly and the completed-request parser, including the
 // unset sentinel alongside real cash. An account total cannot fill the gap.
 func TestNativeCashRefuterWireUnsetCannotReleaseRealCurrencyCash(t *testing.T) {
+	t.Parallel()
 	for _, unavailable := range []string{strconv.FormatFloat(math.MaxFloat64, 'g', -1, 64), "NaN", "+Inf", "-Inf"} {
 		t.Run(unavailable, func(t *testing.T) {
 			c, conn, wire := settlementConnectorFixture(t)
@@ -69,6 +71,7 @@ func TestNativeCashRefuterWireUnsetCannotReleaseRealCurrencyCash(t *testing.T) {
 }
 
 func TestNativeCashRefuterUnsupportedWireTagsCannotForgeNativeStorageKeys(t *testing.T) {
+	t.Parallel()
 	for _, candidate := range []struct {
 		tag, currency string
 		cashForgery   bool
@@ -116,6 +119,7 @@ func TestNativeCashRefuterUnsupportedWireTagsCannotForgeNativeStorageKeys(t *tes
 
 // End is the observation cutoff, even if the waiter has not yet been scheduled.
 func TestNativeCashRefuterRequestEndFreezesReceiptAndNativeRows(t *testing.T) {
+	t.Parallel()
 	_, conn, _ := settlementConnectorFixture(t)
 	conn.registerSummarySnapshot(42, "DU1234567")
 	for _, row := range [][]string{

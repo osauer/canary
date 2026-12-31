@@ -15,6 +15,7 @@ import (
 // encodes as a limit for the day in regular hours on its exact contract;
 // every other futures shape is refused before the wire.
 func TestPlaceOrderProtoIndexFuture(t *testing.T) {
+	t.Parallel()
 	future := func() IBKROrder {
 		return IBKROrder{ConID: 990001, Symbol: "MES", SecType: "FUT", Exchange: "CME", Currency: "USD", Expiry: "20261218",
 			Multiplier: "5", LocalSymbol: "MESZ6", TradingClass: "MES",
@@ -63,6 +64,7 @@ func TestPlaceOrderProtoIndexFuture(t *testing.T) {
 // multiplier is an int there. Both together must reach the wire, since the
 // hedge's own tests stand in for the broker call and never got this far.
 func TestPlaceOrderProtoIndexFutureFromContractAndRawOrder(t *testing.T) {
+	t.Parallel()
 	contract := &Contract{ConID: 990001, Symbol: "MES", SecType: "FUT", Exchange: "CME", Currency: "USD", Expiry: "20261218",
 		LocalSymbol: "MESZ6", TradingClass: "MES", Multiplier: 5}
 	for _, action := range []string{"SELL", "BUY"} {

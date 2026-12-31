@@ -13,6 +13,7 @@ import (
 // shares) has no security definition at the broker. A contract lookup for it
 // can only come back as the broker's code 200, so neither lookup may ask.
 func TestReviewedTerminalStockLookupsDoNotAskTheBroker(t *testing.T) {
+	t.Parallel()
 	c, _, g := histTFixture(t)
 	c.SetReviewedTerminal(map[string]ReviewedTerminalStock{"SYNTHQ": {ConID: 4242}})
 	held := Contract{Symbol: "SYNTHQ", ConID: 4242, SecType: "STK", Exchange: "SMART", Currency: "USD"}

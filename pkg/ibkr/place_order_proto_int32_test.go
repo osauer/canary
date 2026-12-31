@@ -16,6 +16,7 @@ import (
 // encoders directly, so the refusal holds even where the order-slice
 // validation does not reach.
 func TestPlaceOrderProtoNarrowingRefusesRatherThanWraps(t *testing.T) {
+	t.Parallel()
 	stock := func(f func(o *IBKROrder)) *IBKROrder { o := ordTStockLimit(); f(o); return o }
 	encoders := map[string]func(*IBKROrder) ([]byte, error){
 		"body":     encodePlaceOrderProtoBody,
@@ -64,6 +65,7 @@ func TestPlaceOrderProtoNarrowingRefusesRatherThanWraps(t *testing.T) {
 // The int32 bounds themselves and the absent contract id still encode, and
 // read back as the values sent.
 func TestPlaceOrderProtoNarrowingKeepsInRangeValues(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name                     string
 		conID, orderID, clientID int
@@ -93,6 +95,7 @@ func TestPlaceOrderProtoNarrowingKeepsInRangeValues(t *testing.T) {
 // An inbound message id is an int32 on the wire. One past that range is an
 // invalid frame: it is dropped and never recorded as a wrapped id.
 func TestInboundMessageIDBeyondInt32IsDropped(t *testing.T) {
+	t.Parallel()
 	conn, _ := wireTErrorConn(t)
 	conn.processMessage(twsGatewayFrame(msgErrMsg, "2"))
 	if got := conn.lastInboundMsgID.Load(); got != msgErrMsg {

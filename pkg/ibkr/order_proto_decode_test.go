@@ -84,6 +84,7 @@ func ordTRequireSummary(t *testing.T, fields []string, want map[string]string) {
 }
 
 func TestOrderStatusProtoCallbackSummaryCarriesEveryField(t *testing.T) {
+	t.Parallel()
 	parent := 40
 	fields, ok := summarizeInboundOrderProtoCallback(protoOrderStatusMsgID, ordTOrderStatusBody(41, "Submitted", "3", "7", 100.5, 9001, &parent, 100.6, 15, "locate", 0.25))
 	if !ok || len(fields) < 3 || fields[0] != strconv.Itoa(msgOrderStatus) || fields[1] != "protobuf" || fields[2] != "wire_msg_id="+strconv.Itoa(protoOrderStatusMsgID) {
@@ -109,6 +110,7 @@ func TestOrderStatusProtoCallbackSummaryCarriesEveryField(t *testing.T) {
 }
 
 func TestExecDetailsProtoCallbackSummaryAndEndMarker(t *testing.T) {
+	t.Parallel()
 	body := ordTExecDetailsBody(ordTExecution{reqID: 7, orderID: 41, permID: 9001, clientID: 15, execID: "0000e1a7.6b2c3d4e.01.01", execTime: "20261103 15:30:00 US/Eastern",
 		account: "DU1234567", exchange: "ISLAND", side: "BOT", shares: "3", cumQty: "3", orderRef: "ref-1", price: 100.5, avgPrice: 100.5,
 		symbol: "SYNX", secType: "STK", exchange2: "SMART", currency: "USD", lclSym: "SYNX"})
@@ -140,6 +142,7 @@ func TestExecDetailsProtoCallbackSummaryAndEndMarker(t *testing.T) {
 }
 
 func TestOpenOrderProtoCallbackContractAndStateFields(t *testing.T) {
+	t.Parallel()
 	// Contract as the inbound decoder reads it: conId (1, int32), strike (5,
 	// double), multiplier (7, a double, as the outbound encoder also writes
 	// it), expiry in 4 and the lastTradeDate in 21.
@@ -236,6 +239,7 @@ func TestOpenOrderProtoCallbackContractAndStateFields(t *testing.T) {
 // Fields the DAY LMT replacement cannot round-trip mark the order as not
 // modifiable, naming the first such field; IBKR's unset sentinels do not.
 func TestInboundOrderProtoModifyUnsupportedDetection(t *testing.T) {
+	t.Parallel()
 	parse := func(order []byte) inboundOrderProtoSummary {
 		var s inboundOrderProtoSummary
 		if err := parseInboundOrderProto(order, &s); err != nil {
@@ -305,6 +309,7 @@ func TestInboundOrderProtoModifyUnsupportedDetection(t *testing.T) {
 // Malformed bodies become a decode_error field; nothing panics and no
 // partial figure is reported as a value.
 func TestInboundOrderProtoMalformedBodiesReportDecodeErrors(t *testing.T) {
+	t.Parallel()
 	cases := map[string]struct {
 		msgID int
 		body  []byte
@@ -377,6 +382,7 @@ func TestInboundOrderProtoMalformedBodiesReportDecodeErrors(t *testing.T) {
 // own decode path on a server that speaks protobuf, and the raw field
 // splitter below that version.
 func TestConnectionDecodeMessageRoutesProtoOrderCallbacksByServerVersion(t *testing.T) {
+	t.Parallel()
 	conn := NewConnection(DefaultConfig())
 	t.Cleanup(conn.rateLimiter.Stop)
 	setServerVersionReady(conn, minServerVerProtoBufPlaceOrder)
@@ -403,6 +409,7 @@ func TestConnectionDecodeMessageRoutesProtoOrderCallbacksByServerVersion(t *test
 // The cancel-order protobuf summary names the order and the OrderCancel
 // sub-message; a sub-message with a field IBKR does not define is refused.
 func TestCancelOrderProtoSummaryDecodes(t *testing.T) {
+	t.Parallel()
 	frame := encodeCancelOrderProtoFrame(42)
 	if got := binary.BigEndian.Uint32(frame[:4]); got != uint32(protoCancelOrderMsgID) {
 		t.Fatalf("cancel wire id %d", got)

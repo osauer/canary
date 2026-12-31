@@ -27,6 +27,7 @@ func statementVersionCounts(t *testing.T, store *Store) (days, records, metadata
 // almost every row of the one before. A repeat with identical content is not
 // a new version; only the first report that showed it is kept.
 func TestStatementRefreshStoresOnlyFirstSeenVersions(t *testing.T) {
+	t.Parallel()
 	store, _ := openTestStore(t)
 	ctx := t.Context()
 	generated := time.Date(2026, time.October, 28, 6, 0, 0, 0, time.UTC)
@@ -106,6 +107,7 @@ func TestStatementRefreshStoresOnlyFirstSeenVersions(t *testing.T) {
 // Within one refresh the first report that showed a row is the one kept,
 // whatever order the caller offers the copies in.
 func TestStatementRefreshKeepsEarliestReportCopy(t *testing.T) {
+	t.Parallel()
 	store, _ := openTestStore(t)
 	ctx := t.Context()
 	generated := time.Date(2026, time.October, 28, 6, 0, 0, 0, time.UTC)

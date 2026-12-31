@@ -52,6 +52,7 @@ func nthListingRequestFrame(t *testing.T, conn *Connection, socket *safeBuffer, 
 // the trace with IBKR's code and text. The frames ask exactly what each
 // form names, the primary exchange included.
 func TestListingsAsksEveryFormAndKeepsEveryListing(t *testing.T) {
+	t.Parallel()
 	conn, connector, socket, _, _ := newQueuedInstructionReconnectFixture(t)
 	type result struct {
 		listings []Listing
@@ -129,6 +130,7 @@ func TestListingsAsksEveryFormAndKeepsEveryListing(t *testing.T) {
 // whatever the owner's ticker is; nothing found is ErrNoListing with the
 // trace; a malformed request is never sent.
 func TestListingsByContractIDAndErrors(t *testing.T) {
+	t.Parallel()
 	conn, connector, socket, _, _ := newQueuedInstructionReconnectFixture(t)
 	done := make(chan error, 1)
 	var listings []Listing

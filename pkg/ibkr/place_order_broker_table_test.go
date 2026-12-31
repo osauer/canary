@@ -17,6 +17,7 @@ import (
 // records what the broker receives today; the encoder fix on branch
 // frame-fixes turns its option expectation around.
 func TestPlaceOrderFramesAsTheBrokerReadsThem(t *testing.T) {
+	t.Parallel()
 	stock := &IBKROrder{OrderID: 21, ClientID: 15, ConID: 900001, Symbol: "SYNA", SecType: "STK", Exchange: "SMART", PrimaryExch: "NASDAQ", Currency: "USD",
 		Action: "BUY", TotalQty: 10, OrderType: "LMT", LmtPrice: 50.1, TIF: "DAY", Account: "DU1234567", Transmit: true, WhatIf: true}
 	body, err := encodePlaceOrderProtoBody(stock)

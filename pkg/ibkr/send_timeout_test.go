@@ -27,6 +27,7 @@ func (s stalledPeerConn) SetWriteDeadline(t time.Time) error {
 // ticks still arriving keep the heartbeat fresh: the session has to end there
 // and then, with its socket closed, so the reconnect runs.
 func TestSendTimeoutEndsTheSession(t *testing.T) {
+	t.Parallel()
 	sends := map[string]func(*Connection, []byte) error{
 		"general send":   func(c *Connection, msg []byte) error { return c.sendMessage(msg) },
 		"typed send":     func(c *Connection, msg []byte) error { return c.sendMessageWithType(msg, RequestTypeMarketData) },

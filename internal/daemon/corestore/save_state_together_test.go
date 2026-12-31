@@ -38,6 +38,7 @@ func headOf(t *testing.T, s *Store) AuthorityHead {
 }
 
 func TestDocumentsSavedTogetherAreOneCommit(t *testing.T) {
+	t.Parallel()
 	s := openObservedStore(t)
 	before := headOf(t, s)
 	var told StateDocument
@@ -72,6 +73,7 @@ func TestDocumentsSavedTogetherAreOneCommit(t *testing.T) {
 }
 
 func TestDocumentsSavedTogetherAreAllOrNone(t *testing.T) {
+	t.Parallel()
 	refused := errors.New("refused")
 	derives := func(commit StateCommit) func([]StateDocument) (StateCommit, error) {
 		return func([]StateDocument) (StateCommit, error) { return commit, nil }
@@ -132,6 +134,7 @@ func TestDocumentsSavedTogetherAreAllOrNone(t *testing.T) {
 // A document with a pace is written at once when it is saved with others, and
 // the reading that waited before it does not replace it at the stop.
 func TestAPacedDocumentSavedTogetherDropsTheHeldReading(t *testing.T) {
+	t.Parallel()
 	s := openObservedStore(t)
 	at := time.Date(2026, 9, 24, 15, 0, 0, 0, time.UTC)
 	paced := func(revision int64, minute int) StateDocumentCAS {

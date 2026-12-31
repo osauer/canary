@@ -13,6 +13,7 @@ import (
 )
 
 func TestSchemaV10ToV11AddsStateDocumentsKindIndex(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "state")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -89,6 +90,7 @@ func TestSchemaV10ToV11AddsStateDocumentsKindIndex(t *testing.T) {
 }
 
 func TestPruneRetentionDeletesExpiredAndPreservesPermanentAndNewest(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "state")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -268,6 +270,7 @@ func requireObservationDeleteGuard(t *testing.T, s *Store) {
 // scorecard its slippage history and refuse the daemon's start on a missing
 // earnings proof.
 func TestPruneRetentionNeverDeletesObservations(t *testing.T) {
+	t.Parallel()
 	s := openRetentionStore(t)
 	now := time.Now().UTC()
 	aged := now.Add(-200 * 24 * time.Hour)
@@ -310,6 +313,7 @@ func TestPruneRetentionNeverDeletesObservations(t *testing.T) {
 }
 
 func TestPruneRetentionRefusesWhenClockIsAheadOfEverythingStored(t *testing.T) {
+	t.Parallel()
 	s := openRetentionStore(t)
 	now := time.Now().UTC()
 

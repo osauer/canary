@@ -103,6 +103,7 @@ func sentPlaceOrder(t *testing.T, socket *safeBuffer) placeOrderProtoSummary {
 // cancelled. A what-if or modify without the identity, or naming another
 // permanent ID, is refused at the claim before any byte is written.
 func TestRestartedClientResizesAndCancelsAnInheritedStop(t *testing.T) {
+	t.Parallel()
 	conn, connector, socket, gate := inheritedStopFixture(t)
 	binding, ok := connector.CaptureSession()
 	if !ok {
@@ -174,6 +175,7 @@ func TestRestartedClientResizesAndCancelsAnInheritedStop(t *testing.T) {
 // placed is refused before any byte, though its ID lies ahead of the
 // frontier, and the ID is not marked placed here (refuter round 3, R3-2).
 func TestChangeOfAnUnreportedOrderAheadOfTheFrontierIsRefused(t *testing.T) {
+	t.Parallel()
 	_, connector, socket, gate := inheritedStopFixture(t)
 	binding, ok := connector.CaptureSession()
 	if !ok {

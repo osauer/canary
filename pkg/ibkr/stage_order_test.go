@@ -27,6 +27,7 @@ func stageTestOrder() *RawOrder {
 // The staged frame is a placeOrder that TWS holds: it reaches the socket with
 // neither transmit nor whatIf, in the build that has no placing path.
 func TestStageOrderWritesAHeldFrame(t *testing.T) {
+	t.Parallel()
 	_, connector, socket, _, _ := newQueuedInstructionReconnectFixture(t)
 	binding, ok := connector.CaptureSession()
 	if !ok {
@@ -60,6 +61,7 @@ func TestStageOrderWritesAHeldFrame(t *testing.T) {
 // The check runs on the encoded bytes: the transmitting twin of the same
 // order, and a WhatIf, are both refused.
 func TestHeldFrameCheckRefusesTransmitAndWhatIf(t *testing.T) {
+	t.Parallel()
 	base := func() *IBKROrder {
 		o := rawIBKROrder(stageTestContract(), stageTestOrder())
 		o.OrderID, o.OpenClose = 7, "O"
@@ -98,6 +100,7 @@ func TestHeldFrameCheckRefusesTransmitAndWhatIf(t *testing.T) {
 // tradingClass 12), no comboLegs (20), and neither transmit (Order.proto 66)
 // nor whatIf (65).
 func TestStageOrderWritesAHeldOptionFrame(t *testing.T) {
+	t.Parallel()
 	_, connector, socket, _, _ := newQueuedInstructionReconnectFixture(t)
 	binding, ok := connector.CaptureSession()
 	if !ok {
@@ -182,6 +185,7 @@ func stageTestRoll() *Contract {
 // limit (Order.proto 9) and openClose O (68), and neither transmit (66),
 // whatIf (65) nor smartComboRoutingParams (64).
 func TestStageOrderWritesAHeldRollFrame(t *testing.T) {
+	t.Parallel()
 	_, connector, socket, _, _ := newQueuedInstructionReconnectFixture(t)
 	binding, ok := connector.CaptureSession()
 	if !ok {
@@ -270,6 +274,7 @@ func TestStageOrderWritesAHeldRollFrame(t *testing.T) {
 // Every shape but a standalone limit day order for a stock, one exact
 // option contract or a roll is refused before any byte is written.
 func TestStageOrderRefusesOtherShapes(t *testing.T) {
+	t.Parallel()
 	option := func(c *Contract) { *c = *stageTestOption() }
 	roll := func(c *Contract) { *c = *stageTestRoll() }
 	cases := map[string]func(*Contract, *RawOrder){
@@ -336,6 +341,7 @@ func TestStageOrderRefusesOtherShapes(t *testing.T) {
 // The caller's last authority check runs at the socket: when it fails,
 // nothing is written.
 func TestStageOrderHonoursTheWireGuard(t *testing.T) {
+	t.Parallel()
 	_, connector, socket, _, _ := newQueuedInstructionReconnectFixture(t)
 	binding, _ := connector.CaptureSession()
 	refused := errors.New("authority changed")
@@ -351,6 +357,7 @@ func TestStageOrderHonoursTheWireGuard(t *testing.T) {
 // A broker error for an order that only waits in TWS reaches the caller,
 // marked as staged; an error for an ID nobody staged does not.
 func TestStagedOrderErrorIsDelivered(t *testing.T) {
+	t.Parallel()
 	_, connector, _, _, _ := newQueuedInstructionReconnectFixture(t)
 	binding, ok := connector.CaptureSession()
 	if !ok {
@@ -375,6 +382,7 @@ func TestStagedOrderErrorIsDelivered(t *testing.T) {
 // The guard reads the order ID before the frame is written, and a refused
 // guard leaves no staged ID behind.
 func TestStageOrderGuardSeesTheOrderID(t *testing.T) {
+	t.Parallel()
 	_, connector, _, _, _ := newQueuedInstructionReconnectFixture(t)
 	binding, ok := connector.CaptureSession()
 	if !ok {
@@ -397,6 +405,7 @@ func TestStageOrderGuardSeesTheOrderID(t *testing.T) {
 // No order ID at or under the floor is handed out, whatever TWS names as its
 // next valid ID: a held line of an earlier session keeps its ID to itself.
 func TestOrderIDsStayAboveTheStagedFloor(t *testing.T) {
+	t.Parallel()
 	_, connector, _, _, _ := newQueuedInstructionReconnectFixture(t)
 	binding, ok := connector.CaptureSession()
 	if !ok {

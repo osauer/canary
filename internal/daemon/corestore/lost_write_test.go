@@ -12,6 +12,7 @@ import (
 // write: the store latches fail-closed. A stored revision newer than the
 // caller expected is an ordinary race and leaves the store Ready.
 func TestLostWriteLatchesTheStoreAndOrdinaryConflictDoesNot(t *testing.T) {
+	t.Parallel()
 	f := openRecoveryFixture(t)
 	save := func(expected int64) (StateDocument, error) {
 		return f.store.CompareAndSwapStateDocument(t.Context(), StateDocumentCAS{ScopeKey: "test", Kind: "victim", ExpectedRevision: expected, JSON: []byte(`{}`)})

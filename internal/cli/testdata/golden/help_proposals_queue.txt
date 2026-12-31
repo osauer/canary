@@ -14,19 +14,3 @@ Actions
 
 Run canary proposals queue <action> --help for syntax and flags.
 
-# canary proposals queue --help · COLUMNS=80 · colour on, ESC written as \x1b
-\x1b[1mcanary proposals queue — Prepare, arm, cancel or read an owner-approved order\x1b[0m
-\x1b[1mqueue\x1b[0m
-
-Usage: \x1b[36mcanary proposals queue <action> [flags]\x1b[0m
-
-\x1b[1mActions\x1b[0m
-  \x1b[36mprepare           \x1b[0mPrepare a private queued-order handoff; no submission
-  \x1b[36marm               \x1b[0mArm an approved queued order or exit plan from standard
-                    input
-  \x1b[36mcancel            \x1b[0mCancel a queued authorisation
-  \x1b[36mlist              \x1b[0mRead queued authorisations
-  \x1b[36mstatus            \x1b[0mRead one queued authorisation
-
-Run canary proposals queue <action> --help for syntax and flags.
-

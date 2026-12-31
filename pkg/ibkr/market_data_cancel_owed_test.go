@@ -35,6 +35,7 @@ func (w *failFirstWriter) Write(p []byte) (int, error) {
 // does not reach the Gateway nobody else can send it: the cancel stays owed
 // and is sent again, as it is for an ordinary release (cd452dc6).
 func TestRetiredSubscriptionOwesItsCancel(t *testing.T) {
+	t.Parallel()
 	c, conn, out, _ := newQuoteFallbackFixture(t)
 	conn.cancelRetryWait = 50 * time.Millisecond
 	conn.optionContractCache[optionContractKey("SYNTH", "SYNTH", "20261218", 100, "C")] = ContractDetailsLite{

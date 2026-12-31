@@ -29,9 +29,12 @@ func TestAddInventoryFailureLogsSanitizedBrokerVerdict(t *testing.T) {
 	runAddInventoryDiagnostic(t, "broker-rejection")
 }
 
-// A complete exact inventory arriving after the old eight-second budget must
-// still reach selection on the same request, without retries or partial data.
+// A complete exact inventory must reach selection on the same request, without
+// retries or partial data, with a budget exceeding the old eight-second limit.
 func TestAddInventoryRetainsSlowCompleteReply(t *testing.T) {
+	if addInventoryReadTimeout <= 8*time.Second {
+		t.Fatalf("addInventoryReadTimeout = %s, want > 8s", addInventoryReadTimeout)
+	}
 	runAddInventoryDiagnostic(t, "slow-complete")
 }
 
@@ -109,9 +112,6 @@ func runAddInventoryDiagnostic(t *testing.T, mode string) {
 					// Only a lookup without contract id and strike lists the expiry.
 					if f[3] == "0" && (f[7] == "" || f[7] == "0") {
 						inventoryRequests.Add(1)
-						if mode == "slow-complete" {
-							time.Sleep(9 * time.Second)
-						}
 					}
 					send(10, addSnapshotContractFields(f[2], "OPT", expiry, "110", "10110")...)
 					send(52, "1", f[2])

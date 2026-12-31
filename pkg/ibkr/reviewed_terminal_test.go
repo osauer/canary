@@ -15,6 +15,7 @@ import (
 // route keys, and narrowed by an explicit ConID; removal restores ordinary
 // behaviour without touching heuristic marks.
 func TestSetReviewedTerminalCoversExactStockKeysOnly(t *testing.T) {
+	t.Parallel()
 	c := NewConnector(&ConnectorConfig{})
 	c.conn.rateLimiter.Stop()
 	c.inactiveMu.Lock()
@@ -64,6 +65,7 @@ func TestSetReviewedTerminalCoversExactStockKeysOnly(t *testing.T) {
 // without wire traffic, and leave unrelated lines alone. Removal lifts the
 // reviewed gate again.
 func TestSetReviewedTerminalDetachesLingeringSubscription(t *testing.T) {
+	t.Parallel()
 	c, conn, out, _ := newQuoteFallbackFixture(t)
 	dead := Contract{ConID: 900201, Symbol: "SYNTHDEAD", SecType: "STK", Exchange: "SMART", Currency: "USD"}
 	live := Contract{ConID: 900301, Symbol: "SYNTHLIVE", SecType: "STK", Exchange: "SMART", Currency: "USD"}
@@ -140,6 +142,7 @@ func TestSetReviewedTerminalDetachesLingeringSubscription(t *testing.T) {
 }
 
 func TestReviewedTerminalExpiresWithoutPositionsRead(t *testing.T) {
+	t.Parallel()
 	c := NewConnector(&ConnectorConfig{})
 	defer c.Stop()
 	expires := time.Now().Add(time.Hour)

@@ -10,6 +10,7 @@ import (
 )
 
 func TestSetupHistoryRefusesUnboundedOrUnresolvedRequests(t *testing.T) {
+	t.Parallel()
 	end := time.Now().Add(-time.Hour)
 	start := end.Add(-SetupBarsMaxSpan)
 	c := Contract{ConID: 17, Symbol: "SYNTH", SecType: "STK", Currency: "USD"}
@@ -32,6 +33,7 @@ func TestSetupHistoryRefusesUnboundedOrUnresolvedRequests(t *testing.T) {
 // The broker answers a duration in trading days, so a five-week request may
 // carry 36 full sessions; a week keeps the chart bound.
 func TestSetupHistoryAcceptsATradingDayPerRequestedDay(t *testing.T) {
+	t.Parallel()
 	if got := setupBarsLimit(36); got < 36*78 {
 		t.Fatalf("a 36-day request accepts %d bars, the broker may send %d", got, 36*78)
 	}
@@ -41,6 +43,7 @@ func TestSetupHistoryAcceptsATradingDayPerRequestedDay(t *testing.T) {
 }
 
 func TestSetupHistoryWirePreservesExactIdentityAndCutoff(t *testing.T) {
+	t.Parallel()
 	c, conn, out, _ := newMissTestConnector(t)
 	c.mu.Lock()
 	c.ready = true
@@ -94,6 +97,7 @@ func TestSetupHistoryWirePreservesExactIdentityAndCutoff(t *testing.T) {
 // only the window. It used to refuse it (series_size_limit), and every
 // watched stock lost its reading.
 func TestSetupHistoryAcceptsTradingDaysAndKeepsTheWindow(t *testing.T) {
+	t.Parallel()
 	c, conn, out, _ := newMissTestConnector(t)
 	c.mu.Lock()
 	c.ready = true

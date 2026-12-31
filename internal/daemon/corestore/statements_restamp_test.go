@@ -16,6 +16,7 @@ import (
 // 452 files. Restamping must cost far less than storing the projection did,
 // and must still land on every file.
 func TestStatementProjectionRestampDoesNotSearchReferencingRows(t *testing.T) {
+	t.Parallel()
 	store, _ := openTestStore(t)
 	ctx := t.Context()
 	base := time.Date(2026, time.January, 2, 12, 0, 0, 0, time.UTC)

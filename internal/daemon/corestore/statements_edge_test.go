@@ -12,6 +12,7 @@ import (
 )
 
 func TestStatementRecordMigrationV6ToV7Candidate(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	plan := currentMigrationPlan()
 	if len(plan) < 7 {
@@ -66,6 +67,7 @@ func TestStatementRecordMigrationV6ToV7Candidate(t *testing.T) {
 }
 
 func TestStatementMetadataMigrationV7ToV8Candidate(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	plan := currentMigrationPlan()
 	dir := privateTempDir(t)
@@ -105,6 +107,7 @@ func TestStatementMetadataMigrationV7ToV8Candidate(t *testing.T) {
 }
 
 func TestStatementRecordProjectionRetainsRestatementsAndRetractsCurrentRows(t *testing.T) {
+	t.Parallel()
 	store, _ := openTestStore(t)
 	ctx := t.Context()
 	generated := time.Date(2026, time.August, 24, 12, 0, 0, 0, time.UTC)
@@ -183,6 +186,7 @@ func TestStatementRecordProjectionRetainsRestatementsAndRetractsCurrentRows(t *t
 }
 
 func TestStatementMetadataProjectionIsCurrentAndVersioned(t *testing.T) {
+	t.Parallel()
 	store, _ := openTestStore(t)
 	ctx := t.Context()
 	generated := time.Date(2026, time.August, 24, 12, 0, 0, 0, time.UTC)
@@ -222,6 +226,7 @@ func TestStatementMetadataProjectionIsCurrentAndVersioned(t *testing.T) {
 }
 
 func TestStatementRecordVersionsAreAppendOnly(t *testing.T) {
+	t.Parallel()
 	store, _ := openTestStore(t)
 	generated := time.Date(2026, time.August, 24, 12, 0, 0, 0, time.UTC)
 	file := StatementFileRecord{FileKey: "flex.xml", SHA256: sha256.Sum256([]byte("statement")), Status: "valid"}
@@ -248,6 +253,7 @@ func TestStatementRecordVersionsAreAppendOnly(t *testing.T) {
 // projection in one transaction; the visible result is the same as a full
 // replacement, including a restated file and a retracted row.
 func TestStatementProjectionRefreshLeavesUnchangedRowsInPlace(t *testing.T) {
+	t.Parallel()
 	store, _ := openTestStore(t)
 	ctx := t.Context()
 	generated := time.Date(2026, time.October, 29, 6, 0, 0, 0, time.UTC)

@@ -28,6 +28,7 @@ func legacyOrderStatusFrame(versioned bool, orderID int, status string, filled, 
 // price as a client id, attributes a fill to the parent's id and a working
 // child to client 0 (a manual TWS order).
 func TestLegacyOrderStatusFrameReadsLastFillPriceAndClientIDAfterParentID(t *testing.T) {
+	t.Parallel()
 	for _, versioned := range []bool{false, true} {
 		frame := legacyOrderStatusFrame(versioned, 41, "Submitted", 3, 7, 100.5, 9001, 40, 100.6, 15, "")
 		ev, ok := ParseOrderLifecycleEvent(frame)

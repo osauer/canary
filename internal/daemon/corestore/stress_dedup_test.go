@@ -99,6 +99,7 @@ func upgradeStressStore(t *testing.T, version int, events []EventInput) (Upgrade
 // it inside an hour. Every change of verdict, the first row of each hour,
 // another account and a payload this build does not know stay.
 func TestStressDecisionDedupKeepsEveryChangeAndEachHour(t *testing.T) {
+	t.Parallel()
 	row := func(at, action, note string) stressRow {
 		return stressRow{at: at, account: "DU1", action: action, severity: "watch", health: "ok", version: 1, note: note}
 	}
@@ -153,6 +154,7 @@ func TestStressDecisionDedupKeepsEveryChangeAndEachHour(t *testing.T) {
 // removes every stress decision itself), upgrade with an empty summary that
 // the backup proof reproduces.
 func TestStressDecisionDedupOnEmptyAndOldStores(t *testing.T) {
+	t.Parallel()
 	repeat := func() []EventInput {
 		r := stressRow{at: "10:00", account: "DU1", action: "watch", severity: "watch", health: "ok", version: 1, note: "old"}
 		first := r.event(t, 0)
@@ -177,6 +179,7 @@ func TestStressDecisionDedupOnEmptyAndOldStores(t *testing.T) {
 // A page of one type's events is an index read: nothing is sorted and no other
 // type's events are visited.
 func TestEventPagesOfOneTypeUseTheTypeIndex(t *testing.T) {
+	t.Parallel()
 	_, _, store := upgradeStressStore(t, stressDecisionDedupMigrationVersion-1, nil)
 	query, args := eventRowsSQL(EventQuery{ScopeKey: "daemon", Type: "stress_decision", AfterEventSeq: 5}, 100)
 	rows, err := store.db.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+query, args...)

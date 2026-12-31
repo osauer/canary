@@ -21,26 +21,3 @@ Bond risk · loss if yields rise one point
   Not in the sums        SYNL: inflation-linked: IBKR prices it on a factored
                          principal
 
-# canary positions · COLUMNS=80 · colour on, ESC written as \x1b
-Bills & bonds
-\x1b[2m  SYMBOL  CLASS  CCY  MATURITY    DAYS   POS    MARK       VALUE\x1b[0m
-  \x1b[2m──────────────────────────────────────────────────────────────\x1b[0m
-  SYNT    bond   USD  2033-09-30  2550    10   99.14  $ 9,914.00
-    \x1b[2m\x1b[0m ISIN / CUSIP SYN000001
-  SYNC    bond   EUR  2035-07-01  3189  5000   94.80  € 4,740.00
-    \x1b[2m\x1b[0m ISIN / CUSIP XS000SYN0000
-  SYNL    bond   EUR  —              —  1000  101.00  € 1,010.00
-    \x1b[2m\x1b[0m ISIN / CUSIP DE000SYN0001
-
-Bond risk · loss if yields rise one point
-\x1b[2m  SYMBOL  ISSUER                CLASS       YIELD  DURATION      DV01     LOSS\x1b[0m
-  \x1b[2m────────────────────────────────────────────────────────────────────────────\x1b[0m
-  SYNT    United States Treas…  government  5.15%      5.8y  5.13 EUR  498 EUR
-  SYNC    Synthetic Energy In…  inv. grade  4.38%      7.1y  3.37 EUR  324 EUR
-  \x1b[2mBonds held            \x1b[0m 14,600 EUR (6.1% of NLV)
-  \x1b[2mOne-point rise costs  \x1b[0m 822 EUR (0.3% of NLV)
-  \x1b[2mNon-government        \x1b[0m 4,740 EUR (2.0% of NLV)
-  \x1b[2mLargest issuer        \x1b[0m United States Treasury, 8,850 EUR (3.7% of NLV)
-  \x1b[2mNot in the sums       \x1b[0m SYNL: inflation-linked: IBKR prices it on a factored
-                         principal
-

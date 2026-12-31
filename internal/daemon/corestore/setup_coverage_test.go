@@ -11,6 +11,7 @@ import (
 )
 
 func TestSetupCoverageKeepsTheNewestThirtySessions(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	if _, err := s.CompareAndSwapStateDocument(t.Context(), StateDocumentCAS{ScopeKey: "fixture", Kind: "unrelated", JSON: json.RawMessage(`{"kept":true}`)}); err != nil {
 		t.Fatal(err)

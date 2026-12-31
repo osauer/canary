@@ -40,6 +40,8 @@ func orderEvent(scope BrokerScope, key, token string, floor int64) OrderEventRec
 }
 
 func TestOpenCreatesPrivateAuthoritativeSchema(t *testing.T) {
+	SetTestFastSync(false)
+	t.Cleanup(func() { SetTestFastSync(true) })
 	s, path := openTestStore(t)
 	info, err := os.Stat(path)
 	if err != nil {
@@ -94,6 +96,7 @@ func TestOpenCreatesPrivateAuthoritativeSchema(t *testing.T) {
 }
 
 func TestCommitObserverTracksDurableHeadAndFailureBlocksStore(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(privateTempDir(t), "daemon.db")
 	var (
 		mu       sync.Mutex
@@ -173,6 +176,7 @@ func TestCommitObserverTracksDurableHeadAndFailureBlocksStore(t *testing.T) {
 }
 
 func TestOpenRefusesCorruptAndFutureWithoutReplacement(t *testing.T) {
+	t.Parallel()
 	t.Run("corrupt", func(t *testing.T) {
 		path := filepath.Join(privateTempDir(t), "daemon.db")
 		original := []byte("not-a-sqlite-database")
@@ -224,6 +228,7 @@ func TestOpenRefusesCorruptAndFutureWithoutReplacement(t *testing.T) {
 }
 
 func TestMigrationChecksumDriftAndFailureRefuse(t *testing.T) {
+	t.Parallel()
 	t.Run("checksum", func(t *testing.T) {
 		s, path := openTestStore(t)
 		s.Close()
@@ -265,6 +270,7 @@ func TestMigrationChecksumDriftAndFailureRefuse(t *testing.T) {
 }
 
 func TestReceiptBoundStateCASCommitsOrRollsBackAsOneMutation(t *testing.T) {
+	t.Parallel()
 	s, _ := openTestStore(t)
 	ctx := t.Context()
 	created, err := s.CompareAndSwapStateDocument(ctx, StateDocumentCAS{
@@ -326,6 +332,7 @@ func TestReceiptBoundStateCASCommitsOrRollsBackAsOneMutation(t *testing.T) {
 }
 
 func TestPreviewTokenSingleWinnerAndMonotonicFloors(t *testing.T) {
+	t.Parallel()
 	s, path := openTestStore(t)
 	ctx := context.Background()
 	scope := testScope("paper-primary")
@@ -418,6 +425,7 @@ func TestPreviewTokenSingleWinnerAndMonotonicFloors(t *testing.T) {
 }
 
 func TestIntegrityForeignKeyRefusalAndHealthLatch(t *testing.T) {
+	t.Parallel()
 	t.Run("foreign key", func(t *testing.T) {
 		s, path := openTestStore(t)
 		s.Close()
@@ -521,6 +529,7 @@ func privateTempDir(t *testing.T) string {
 }
 
 func TestStagePreTransmitModifyCancelAttemptAdmission(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name               string
 		outcomeType        string
@@ -608,6 +617,7 @@ func modifyAdmissionEvent(t *testing.T, scope BrokerScope, orderID int64, eventK
 }
 
 func TestQuiesceForReplacementRecoversCommittedWALAndRejectsUnsafeSidecars(t *testing.T) {
+	t.Parallel()
 	t.Run("committed WAL", func(t *testing.T) {
 		dir := privateTempDir(t)
 		livePath := filepath.Join(dir, "live.db")
@@ -696,6 +706,7 @@ func copyTestFile(t *testing.T, source, destination string) {
 // it, the next commit must truncate the file instead of keeping its high-water
 // size until the daemon restarts.
 func TestWALFileShrinksAfterLargeTransaction(t *testing.T) {
+	t.Parallel()
 	s, path := openTestStore(t)
 	big := []byte(`{"p":"` + strings.Repeat("y", 1<<20) + `"}`)
 	err := s.criticalMutation(t.Context(), func(tx *sql.Tx) error {
@@ -731,6 +742,7 @@ func TestWALFileShrinksAfterLargeTransaction(t *testing.T) {
 // walCheckpointPages pages, so just before that everything since the last copy
 // is in the log alone. A crash at that moment loses none of it.
 func TestACrashWithAFullLogLosesNothing(t *testing.T) {
+	t.Parallel()
 	s, path := openTestStore(t)
 	const docs, size = 28, 1 << 20
 	body := func(i int) []byte {

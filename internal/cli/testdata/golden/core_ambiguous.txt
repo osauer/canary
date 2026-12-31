@@ -20,25 +20,3 @@ Live: the core serves its month's row among the proposals, sent on your
   you confirmed there; a row served while the core holds goes to you alone, and
   the core is never pre-authorised. It is a beta allocation with a drawdown
   filter that you chose, not an edge claim.
-# canary core · COLUMNS=80 · colour on, ESC written as \x1b
-\x1b[1mCore\x1b[0m  \x1b[33m\x1b[1mHOLD\x1b[0m\x1b[0m
-Rule · core-ibcf-v1 · spec s0_core_sleeve 2408d09e6189 · IE00B3ZW0K18 EUR
-Stage · live · reserves 100% of its allocation · spec cited
-Contract · not resolved
-Action · the core holds: buys stop, and a sale the rule wants goes to you for
-  review
-
-\x1b[1mWhy it holds\x1b[0m
-  IBKR lists 2 EUR lines under IE00B3ZW0K18: contract 900001 IBCF on IBIS;
-  contract 900002 IXSE (class EXXT) on LSEETF. None is chosen for you: write the
-  con_id of the core's line into [mandate.core] with a higher policy_version
-Holding · 0 shares (0 EUR) · no price yet
-Mandate · within · risk 3,267 EUR a year of the budget 34,500 EUR
-
-\x1b[1mEvidence\x1b[0m
-  Mandate verdict · 13:59:00 TZ
-Live: the core serves its month's row among the proposals, sent on your
-  confirmation on your device or by Desk's controller under the standing mandate
-  you confirmed there; a row served while the core holds goes to you alone, and
-  the core is never pre-authorised. It is a beta allocation with a drawdown
-  filter that you chose, not an edge claim.

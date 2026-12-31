@@ -13,6 +13,7 @@ import (
 // subscribe is the stream's line, not the brief read's: releasing the brief
 // read must leave it in place.
 func TestBriefQuoteReleaseKeepsAStreamOpenedWhileItSubscribed(t *testing.T) {
+	t.Parallel()
 	c := NewConnector(nil)
 	c.briefQuoteOpenHook = func() {
 		if err := c.SubscribeMarketData(context.Background(), "SPY", nil); err != nil {
@@ -32,6 +33,7 @@ func TestBriefQuoteReleaseKeepsAStreamOpenedWhileItSubscribed(t *testing.T) {
 // Brief reads that come and go beside a streaming subscriber never take its
 // line away while it holds it.
 func TestBriefQuoteReleaseNeverCancelsAHeldStream(t *testing.T) {
+	t.Parallel()
 	c := NewConnector(nil)
 	ctx := context.Background()
 	const rounds = 2000

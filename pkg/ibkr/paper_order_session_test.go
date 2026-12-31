@@ -106,6 +106,7 @@ func assertNoOrderFrame(t *testing.T, sim *twssim.Server, c *ibkr.Connector) {
 // A paper method writes only to a login the broker itself reports as paper:
 // one live account in the list, or no list, refuses it before a byte leaves.
 func TestPaperOrdersRefuseALoginThatIsNotPaper(t *testing.T) {
+	t.Parallel()
 	for name, accounts := range map[string]string{
 		"live login":           "U1234567",
 		"accounts not named":   "",
@@ -137,6 +138,7 @@ func TestPaperOrdersRefuseALoginThatIsNotPaper(t *testing.T) {
 // A paper login takes the order, and the order carries the gate's account
 // whether or not the caller named it.
 func TestPaperOrdersReachAPaperLogin(t *testing.T) {
+	t.Parallel()
 	for name, account := range map[string]string{"account left empty": "", "account named": paperTestAccount} {
 		t.Run(name, func(t *testing.T) {
 			sim, c, gate := paperSession(t, paperTestAccount)
@@ -163,6 +165,7 @@ func TestPaperOrdersReachAPaperLogin(t *testing.T) {
 
 // A cancel reaches a paper login.
 func TestPaperCancelReachesAPaperLogin(t *testing.T) {
+	t.Parallel()
 	sim, c, gate := paperSession(t, paperTestAccount)
 	resting := &ibkr.RawOrder{Action: "BUY", TotalQty: 1, OrderType: "LMT", LmtPrice: 1, TIF: "DAY"}
 	if err := c.SubmitPaperOrder(gate, paperStock(), resting); err != nil {
@@ -185,6 +188,7 @@ func TestPaperCancelReachesAPaperLogin(t *testing.T) {
 
 // An order for another account of the same login is refused, paper or not.
 func TestPaperOrderRefusesAnotherAccount(t *testing.T) {
+	t.Parallel()
 	sim, c, gate := paperSession(t, "DU1234567,DU7654321")
 	for name, account := range map[string]string{"sibling": "DU7654321", "live": "U1234567"} {
 		t.Run(name, func(t *testing.T) {

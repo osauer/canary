@@ -60,6 +60,7 @@ func listingBroker(t *testing.T, c *Connector, conn *Connection, symbol, venue, 
 // that exchange must stay on it; turning it into SMART refused every daily
 // read of SEHK and SGX from v3.33.0 until the fix.
 func TestHistoryStaysOnTheExchangeWhenTheBrokerDoesNotListSMART(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, venue, currency string }{
 		{"Hong Kong", "SEHK", "HKD"},
 		{"Singapore", "SGX", "SGD"},
@@ -85,6 +86,7 @@ func TestHistoryStaysOnTheExchangeWhenTheBrokerDoesNotListSMART(t *testing.T) {
 // exchange: an account without that exchange's own data subscription reads it
 // only that way (Tokyo, seen live), so the broker's list decides, not a region.
 func TestHistoryUsesSMARTWhenTheBrokerListsIt(t *testing.T) {
+	t.Parallel()
 	c, conn, g := histTFixture(t)
 	g.script(listingBroker(t, c, conn, "SYNJ", "TSEJ", "JPY", "SMART,TSEJ,CHIXJ", true))
 
@@ -103,6 +105,7 @@ func TestHistoryUsesSMARTWhenTheBrokerListsIt(t *testing.T) {
 // cached the holding's contract id with no list of routes. That hint must not
 // answer for a read naming the exchange; the read asks the broker.
 func TestHistoryOfAHeldListingAsksTheBrokerBeforeLeavingANamedExchange(t *testing.T) {
+	t.Parallel()
 	c, conn, g := histTFixture(t)
 	c.contractMu.Lock()
 	c.contractCache["SYNH"] = ContractDetailsLite{Symbol: "SYNH", PrimaryExch: "SEHK", ConID: 4243, LocalSymbol: "SYNH"}
@@ -122,6 +125,7 @@ func TestHistoryOfAHeldListingAsksTheBrokerBeforeLeavingANamedExchange(t *testin
 // A US holder's SMART read is untouched: the same kind of hint still routes it
 // with no extra broker request.
 func TestHistoryOfAHeldUSListingStillUsesItsCachedIdentityOnSMART(t *testing.T) {
+	t.Parallel()
 	c, conn, g := histTFixture(t)
 	c.contractMu.Lock()
 	c.contractCache["SYNX"] = ContractDetailsLite{Symbol: "SYNX", PrimaryExch: "NASDAQ", ConID: 4243, LocalSymbol: "SYNX"}
@@ -140,6 +144,7 @@ func TestHistoryOfAHeldUSListingStillUsesItsCachedIdentityOnSMART(t *testing.T) 
 // A wrong currency stays the broker's definition verdict from the details step;
 // nothing about the route change turns it into a history request.
 func TestHistoryOfAWrongCurrencyStopsAtTheDetailsStep(t *testing.T) {
+	t.Parallel()
 	c, _, g := histTFixture(t)
 	g.script(func(fields []string) {
 		if fields[0] == strconv.Itoa(reqContractData) {
@@ -160,6 +165,7 @@ func TestHistoryOfAWrongCurrencyStopsAtTheDetailsStep(t *testing.T) {
 // held-position hint leaves the request as the caller named it, and a resolved
 // listing the broker does not offer on SMART stays on its exchange.
 func TestExplicitQuoteRouteFollowsTheBrokersListOfRoutes(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name         string
 		cached       ContractDetailsLite
@@ -252,6 +258,7 @@ func heldListingBroker(t *testing.T, c *Connector, conn *Connection, symbol, ven
 // Edge. Each one reads on the listing's own exchange in its own currency, by
 // asking the broker once for that contract.
 func TestReadsOfAHeldListingFollowTheBrokerWhenTheCallerSaysSMART(t *testing.T) {
+	t.Parallel()
 	held := Contract{ConID: 4243, Symbol: "SYNH", SecType: "STK", Exchange: "SMART", PrimaryExch: "SEHK", Currency: "HKD"}
 
 	t.Run("daily history", func(t *testing.T) {
@@ -329,6 +336,7 @@ func TestReadsOfAHeldListingFollowTheBrokerWhenTheCallerSaysSMART(t *testing.T) 
 // The broker is asked once per contract, and only about a listing that might
 // refuse SMART: a US dollar stock on a named US exchange costs no extra request.
 func TestListingRouteLookupIsBoundedAndChangesNothingElse(t *testing.T) {
+	t.Parallel()
 	t.Run("asked once", func(t *testing.T) {
 		c, conn, g := histTFixture(t)
 		g.script(heldListingBroker(t, c, conn, "SYNH", "SEHK", "HKD", "SEHK", false))
@@ -423,6 +431,7 @@ func TestListingRouteLookupIsBoundedAndChangesNothingElse(t *testing.T) {
 // The order path resolves and routes through its own calls: a listing SMART
 // reaches keeps the route the caller gave, on the caller's one lookup.
 func TestOrderContractResolutionKeepsTheCallersRoute(t *testing.T) {
+	t.Parallel()
 	c, conn, g := histTFixture(t)
 	g.script(heldListingBroker(t, c, conn, "SYNJ", "TSEJ", "JPY", "SMART,TSEJ", true))
 	binding, ok := c.CaptureSession()
@@ -445,6 +454,7 @@ func TestOrderContractResolutionKeepsTheCallersRoute(t *testing.T) {
 // default) could never reach it. A holding is asked for by its contract id on
 // its own exchange, and the order takes the only route the broker lists.
 func TestOrderOnAListingSMARTDoesNotReachMovesToTheListingsExchange(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, venue, currency string }{
 		{"Hong Kong", "SEHK", "HKD"},
 		{"Singapore", "SGX", "SGD"},
@@ -476,6 +486,7 @@ func TestOrderOnAListingSMARTDoesNotReachMovesToTheListingsExchange(t *testing.T
 // A holding with no primary exchange on its row is asked for by contract id
 // alone, the lookup the read path already uses.
 func TestOrderOnAHoldingWithNoVenueAsksByContractIDAlone(t *testing.T) {
+	t.Parallel()
 	c, conn, g := histTFixture(t)
 	g.script(heldListingBroker(t, c, conn, "SYNH", "SEHK", "HKD", "SEHK", false))
 	binding, _ := c.CaptureSession()
@@ -494,6 +505,7 @@ func TestOrderOnAHoldingWithNoVenueAsksByContractIDAlone(t *testing.T) {
 // contract id to ask by, the currency says where to ask; the broker's list still
 // decides the route.
 func TestOrderBySymbolAsksOnTheCurrencysHomeExchange(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ venue, currency string }{{"SEHK", "HKD"}, {"SGX", "SGD"}} {
 		t.Run(tc.currency, func(t *testing.T) {
 			c, conn, g := histTFixture(t)
@@ -510,6 +522,7 @@ func TestOrderBySymbolAsksOnTheCurrencysHomeExchange(t *testing.T) {
 // Should the broker answer the SMART lookup but leave SMART off its own list,
 // the list still decides: no second request, and no order on a refused route.
 func TestOrderFollowsTheListWhenTheSMARTLookupIsAnswered(t *testing.T) {
+	t.Parallel()
 	c, conn, g := histTFixture(t)
 	g.script(heldListingBroker(t, c, conn, "SYNH", "SEHK", "HKD", "SEHK", true))
 	binding, _ := c.CaptureSession()
@@ -525,6 +538,7 @@ func TestOrderFollowsTheListWhenTheSMARTLookupIsAnswered(t *testing.T) {
 // A listing SMART reaches, and a refusal with nothing else to ask, send exactly
 // what they sent before: the second lookup exists only for a listing that fails.
 func TestOrderLookupsThatWorkedStayAsTheyWere(t *testing.T) {
+	t.Parallel()
 	t.Run("US stock keeps SMART on one lookup", func(t *testing.T) {
 		c, conn, g := histTFixture(t)
 		g.script(heldListingBroker(t, c, conn, "SYNU", "ARCA", "USD", "SMART,ARCA", true))
@@ -571,6 +585,7 @@ func TestOrderLookupsThatWorkedStayAsTheyWere(t *testing.T) {
 // The second lookup's refusal is the broker's verdict too, and a listing in
 // another currency than the order named is no match, on either route.
 func TestOrderSecondLookupFailsClosed(t *testing.T) {
+	t.Parallel()
 	t.Run("refused twice", func(t *testing.T) {
 		c, _, g := histTFixture(t)
 		g.script(func(fields []string) {

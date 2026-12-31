@@ -143,6 +143,7 @@ func requireEligibleHeadWatermarkLatch(t *testing.T, store *Store, floor Authori
 }
 
 func TestObserverFailureLatchIsRecoveryEligible(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name          string
 		failures      int64
@@ -203,6 +204,7 @@ func TestObserverFailureLatchIsRecoveryEligible(t *testing.T) {
 }
 
 func TestObserverFailureRecoveryRefusesOlderOrForeignHead(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		drift func(AuthorityHead) AuthorityHead
@@ -244,6 +246,7 @@ func TestObserverFailureRecoveryRefusesOlderOrForeignHead(t *testing.T) {
 // under load that wait passed the busy timeout and latched writes for a commit
 // that was durable.
 func TestACommitStaysReadyWhileAReaderWaitsForTheConnection(t *testing.T) {
+	t.Parallel()
 	var observed []AuthorityHead
 	store, err := Open(t.Context(), Options{
 		Path:        filepath.Join(privateTempDir(t), "daemon.db"),
@@ -300,6 +303,7 @@ func TestACommitStaysReadyWhileAReaderWaitsForTheConnection(t *testing.T) {
 // database keeps the old head. A watermark ahead of the database would read as
 // a rollback at the next open.
 func TestAFailedCommitPublishesNoHead(t *testing.T) {
+	t.Parallel()
 	var observed []AuthorityHead
 	store, err := Open(t.Context(), Options{
 		Path: filepath.Join(privateTempDir(t), "daemon.db"),
@@ -370,6 +374,7 @@ VALUES (?, 'no-such-scope', 'epoch', 1, 1, 'now')`, make([]byte, 32))
 // only moved a Ready store, and the watermark proof then reopened writes over
 // an outside opener the daemon had seen.
 func TestAPermanentLatchReplacesTheRecoverableOne(t *testing.T) {
+	t.Parallel()
 	f := openRecoveryFixture(t)
 	committed, _ := f.latchByObserverFailure(t, 1)
 	requireEligibleHeadWatermarkLatch(t, f.store, committed)
@@ -394,6 +399,7 @@ func TestAPermanentLatchReplacesTheRecoverableOne(t *testing.T) {
 // recovery proof that holds writeMu. Queued, a broker-evidence commit kept the
 // order frames from IBKR waiting for more than ten minutes.
 func TestALatchedStoreRefusesWritersWithoutWaitingForTheProof(t *testing.T) {
+	t.Parallel()
 	writers := map[string]func(*testing.T, *recoveryFixture) error{
 		"mutation": func(t *testing.T, f *recoveryFixture) error { return f.mutate(t, "blocked") },
 		"checkpoint": func(t *testing.T, f *recoveryFixture) error {

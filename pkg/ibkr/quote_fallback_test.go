@@ -50,6 +50,7 @@ func quoteType(c *Connector, key string, kind int) {
 	c.conn.processMarketDataTypeAtEpoch([]string{"58", "1", fmt.Sprint(id), fmt.Sprint(kind)}, c.conn.BrokerSessionEpoch())
 }
 func TestSharedQuote354RecoversExactRouteAndRetainsDelayedEvidence(t *testing.T) {
+	t.Parallel()
 	c, conn, out, contract := newQuoteFallbackFixture(t)
 	key, err := c.SubscribeMarketDataWithContract(t.Context(), contract, nil)
 	if err != nil {
@@ -110,6 +111,7 @@ func TestSharedQuote354RecoversExactRouteAndRetainsDelayedEvidence(t *testing.T)
 // health turns an empty quote shell that carries a 354 into a not_entitled
 // ibkr:quotes problem, which a possibly transient farm-outage 354 is not.
 func TestShared354DuringFarmImpairmentDisclosesDelayedService(t *testing.T) {
+	t.Parallel()
 	c, _, _, contract := newQuoteFallbackFixture(t)
 	c.dataFarmMu.Lock()
 	c.dataFarms = map[string]DataFarmStatus{dataFarmKey("market", "usfuture"): {Name: "usfuture", Type: "market", Status: "broken"}}
@@ -161,6 +163,7 @@ func TestShared354DuringFarmImpairmentDisclosesDelayedService(t *testing.T) {
 	}
 }
 func TestSharedQuoteFailedDelayedAttemptBacksOff(t *testing.T) {
+	t.Parallel()
 	c, conn, out, contract := newQuoteFallbackFixture(t)
 	key, err := c.SubscribeMarketDataWithContract(t.Context(), contract, nil)
 	if err != nil {
@@ -183,6 +186,7 @@ func TestSharedQuoteFailedDelayedAttemptBacksOff(t *testing.T) {
 	}
 }
 func TestQuoteLiveProbeKeepsOldClockAndCannotMixDelayedPricesIntoLive(t *testing.T) {
+	t.Parallel()
 	c, _, _, contract := newQuoteFallbackFixture(t)
 	key, err := c.SubscribeMarketDataWithContract(t.Context(), contract, nil)
 	if err != nil {
@@ -228,6 +232,7 @@ func TestQuoteLiveProbeKeepsOldClockAndCannotMixDelayedPricesIntoLive(t *testing
 	}
 }
 func TestQuoteFallbackDoesNotReplayExactOrRetiredSubscriptions(t *testing.T) {
+	t.Parallel()
 	c, conn, out, contract := newQuoteFallbackFixture(t)
 	key, err := c.SubscribeMarketDataWithContract(t.Context(), contract, nil)
 	if err != nil {
@@ -251,6 +256,7 @@ func TestQuoteFallbackDoesNotReplayExactOrRetiredSubscriptions(t *testing.T) {
 	}
 }
 func TestQuoteModeOverrideCannotLeakToConcurrentRequest(t *testing.T) {
+	t.Parallel()
 	c, conn, out, contract := newQuoteFallbackFixture(t)
 	origin, _ := c.CaptureSession()
 	var wg sync.WaitGroup
@@ -291,6 +297,7 @@ func TestQuoteModeOverrideCannotLeakToConcurrentRequest(t *testing.T) {
 }
 
 func TestQuoteBackendRecoveryRetainsDelayedMode(t *testing.T) {
+	t.Parallel()
 	c, conn, out, contract := newQuoteFallbackFixture(t)
 	key, err := c.SubscribeMarketDataWithContract(t.Context(), contract, nil)
 	if err != nil {
@@ -327,6 +334,7 @@ func (w *failedQuoteModeWrite) Write(data []byte) (int, error) {
 }
 
 func TestQuoteFailedModeRestoreIsRepairedBeforeNextRequest(t *testing.T) {
+	t.Parallel()
 	_, conn, out, contract := newQuoteFallbackFixture(t)
 	epoch := conn.BrokerSessionEpoch()
 	// Accept only the complete mode-4 frame, then fail before the quote and
@@ -353,6 +361,7 @@ func TestQuoteFailedModeRestoreIsRepairedBeforeNextRequest(t *testing.T) {
 // only for the window after the 354: for up to half an hour the line stayed
 // delayed with no refusal named. The probe now runs when the refusal lifts.
 func TestDelayedLineFromRecordedRefusalReprobesWhenRefusalLifts(t *testing.T) {
+	t.Parallel()
 	c, _, _, contract := newQuoteFallbackFixture(t)
 	key, err := c.SubscribeMarketDataWithContract(t.Context(), contract, nil)
 	if err != nil {

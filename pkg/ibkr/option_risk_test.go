@@ -15,6 +15,7 @@ func exactModelFields(id int, tick, delta, underlying string) []string {
 }
 
 func TestExactOptionRiskReceiptIdentityAndAtomicComponents(t *testing.T) {
+	t.Parallel()
 	conn, c, _, _, _ := newQueuedInstructionReconnectFixture(t)
 	binding, _ := c.CaptureSession()
 	contract := exactQuoteTestContract(900001)
@@ -69,6 +70,7 @@ func TestExactOptionRiskReceiptIdentityAndAtomicComponents(t *testing.T) {
 }
 
 func TestExactOptionRiskRejectsClassConIDAndReconnectCrossTalk(t *testing.T) {
+	t.Parallel()
 	conn, c, _, newSocket, _ := newQueuedInstructionReconnectFixture(t)
 	a, _ := c.CaptureSession()
 	ca := exactQuoteTestContract(900001)
@@ -107,6 +109,7 @@ func TestExactOptionRiskRejectsClassConIDAndReconnectCrossTalk(t *testing.T) {
 }
 
 func TestExactOptionRiskIVIsAtomicAndCallerOwned(t *testing.T) {
+	t.Parallel()
 	conn, c, _, _, _ := newQueuedInstructionReconnectFixture(t)
 	binding, _ := c.CaptureSession()
 	key, err := c.SubscribeMarketDataWithContractForSession(context.Background(), binding, exactQuoteTestContract(900001), nil)

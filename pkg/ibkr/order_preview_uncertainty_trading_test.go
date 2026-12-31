@@ -25,6 +25,7 @@ func previewStatusFrameFor(id, perm, client int, status string) []byte {
 }
 
 func TestModifyPreviewStatusUncertaintyAndRecovery(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"working", "absent", "cancelled_after_working_report"} {
 		t.Run(mode, func(t *testing.T) {
 			conn, connector, socket, gate := inheritedStopFixture(t)
@@ -110,6 +111,7 @@ func TestModifyPreviewStatusUncertaintyAndRecovery(t *testing.T) {
 }
 
 func TestModifyPreviewUncertaintyOldFlightAndEpochControls(t *testing.T) {
+	t.Parallel()
 	conn, connector, _, _ := inheritedStopFixture(t)
 	connector.ensureHandlersRegistered(conn)
 	epoch := conn.BrokerSessionEpoch()
@@ -168,6 +170,7 @@ func TestModifyPreviewUncertaintyOldFlightAndEpochControls(t *testing.T) {
 }
 
 func TestClientZeroLocallyPlacedPreviewRecoversOnlyExactIdentity(t *testing.T) {
+	t.Parallel()
 	conn, c, socket, _ := inheritedStopFixture(t)
 	conn.config.ClientID = 0
 	c.ensureHandlersRegistered(conn)

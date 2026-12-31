@@ -93,8 +93,9 @@ type renderGoldenCase struct {
 }
 
 // TestRenderGolden pins the human-readable output of the desk commands at 80
-// columns with colour off and on, so a silent loss of layout, labels or colour
-// fails the gate instead of shipping. Every value is synthetic.
+// columns in plain text (colour rendering is covered by focused ANSI tests),
+// so a silent loss of layout, figures, labels or states fails the gate instead
+// of shipping. Every value is synthetic.
 func TestRenderGolden(t *testing.T) {
 	t.Setenv("COLUMNS", "80")
 	// The offline status prints the daemon log path; pin it so the render
@@ -105,18 +106,13 @@ func TestRenderGolden(t *testing.T) {
 	for _, tc := range cases {
 		files[tc.name+".txt"] = true
 		t.Run(tc.name, func(t *testing.T) {
-			var doc strings.Builder
-			for _, color := range []bool{false, true} {
-				out := renderGolden(t, tc, color)
-				mode := "colour off"
-				if color {
-					mode = `colour on, ESC written as \x1b`
-				} else if strings.Contains(out, "\x1b") {
-					t.Fatalf("colour-off output carries an escape sequence:\n%s", out)
-				}
-				fmt.Fprintf(&doc, "# canary %s · COLUMNS=80 · %s\n", strings.Join(tc.argv, " "), mode)
-				doc.WriteString(goldenText(out))
+			out := renderGolden(t, tc, false)
+			if strings.Contains(out, "\x1b") {
+				t.Fatalf("colour-off output carries an escape sequence:\n%s", out)
 			}
+			var doc strings.Builder
+			fmt.Fprintf(&doc, "# canary %s · COLUMNS=80 · colour off\n", strings.Join(tc.argv, " "))
+			doc.WriteString(goldenText(out))
 			compareGolden(t, filepath.Join(goldenDir, tc.name+".txt"), doc.String())
 		})
 	}

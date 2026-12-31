@@ -12,6 +12,7 @@ import (
 )
 
 func TestSetupOptionResolutionPreservesBrokerUnderlyingAndRejectsMismatch(t *testing.T) {
+	t.Parallel()
 	f := contractDetailsWakeupFrame(41, "SYNTH", "OPT", "71")
 	f[4], f[6], f[7], f[10], f[15], f[19] = "20261120", "100", "C", "SYNTH 261120C00100000", "100", "17"
 	d, ok := parseContractDetailsLite(f, 41, maxClientVersion)
@@ -47,6 +48,7 @@ func TestSetupOptionResolutionPreservesBrokerUnderlyingAndRejectsMismatch(t *tes
 }
 
 func TestSetupOptionsWirePinsUnderlyingAndRequiresCompleteResponse(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"complete", "cancel", "overflow"} {
 		t.Run(mode, func(t *testing.T) {
 			c, conn, out, _ := newMissTestConnector(t)
@@ -117,6 +119,7 @@ func TestSetupOptionsWirePinsUnderlyingAndRequiresCompleteResponse(t *testing.T)
 }
 
 func TestSetupOptionParameterBoundsBeforeCrossProduct(t *testing.T) {
+	t.Parallel()
 	frame := func(expiries, strikes int) []string {
 		out := []string{"75", "41", "SMART", "17", "SYNTH", "100", strconv.Itoa(expiries)}
 		for range expiries {

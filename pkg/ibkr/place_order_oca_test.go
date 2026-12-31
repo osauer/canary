@@ -20,6 +20,7 @@ func ocaTestOrder() IBKROrder {
 // ocaGroup=27, ocaType=30) and read back from the broker's openOrder, which
 // uses the same field numbers; an order without one reads none.
 func TestPlaceOrderProtoCarriesOCAMembership(t *testing.T) {
+	t.Parallel()
 	order := ocaTestOrder()
 	order.OcaGroup, order.OcaType = "canary-oca-ord-prot", OcaTypeReduceWithBlock
 	raw, err := encodePlaceOrderProtoBody(&order)
@@ -44,6 +45,7 @@ func TestPlaceOrderProtoCarriesOCAMembership(t *testing.T) {
 // Half a membership never reaches the wire: a type without a group, or a
 // group with no type or one IBKR does not define.
 func TestPlaceOrderProtoRefusesHalfAnOCAMembership(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		group string

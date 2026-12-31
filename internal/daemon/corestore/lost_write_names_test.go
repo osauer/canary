@@ -25,6 +25,7 @@ func openObservedStore(t *testing.T) *Store {
 // commit would otherwise reuse so that the watermark agrees again: the store
 // says so before anything is written on top, with both figures.
 func TestAuthorityHeadThatWentBackLatches(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := openObservedStore(t)
 	first, err := s.CompareAndSwapStateDocument(ctx, StateDocumentCAS{ScopeKey: "daemon", Kind: "one", JSON: []byte(`{"n":1}`)})
@@ -50,6 +51,7 @@ func TestAuthorityHeadThatWentBackLatches(t *testing.T) {
 }
 
 func TestAuthorityHeadMovingForwardDoesNotLatch(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := openObservedStore(t)
 	rev := int64(0)
@@ -68,6 +70,7 @@ func TestAuthorityHeadMovingForwardDoesNotLatch(t *testing.T) {
 // The log has to say which document lost its write: naming only the
 // revisions left the document to be found from the file.
 func TestLostWriteNamesTheDocument(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := openObservedStore(t)
 	first, err := s.CompareAndSwapStateDocument(ctx, StateDocumentCAS{ScopeKey: "daemon", Kind: "one", JSON: []byte(`{}`)})

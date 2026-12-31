@@ -9,6 +9,7 @@ import (
 )
 
 func TestFrontFutureRollCutoffIsolationAndAge(t *testing.T) {
+	t.Parallel()
 	for _, hedgeFirst := range []bool{true, false} {
 		t.Run(map[bool]string{true: "hedge first", false: "ordinary first"}[hedgeFirst], func(t *testing.T) {
 			c := frontFutureTestConnector(t)

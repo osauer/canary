@@ -52,6 +52,7 @@ func syntheticExecDetailsFrame(c *Connection, reqID int, execID string, clientID
 }
 
 func TestFetchExecutionsCollectsItsAnswerAndKeepsLiveFillsOnTheLifecyclePath(t *testing.T) {
+	t.Parallel()
 	c := readyBrokerEvidenceTestConnector(t)
 	conn := c.conn
 	setServerVersionReady(conn, maxClientVersion)
@@ -141,6 +142,7 @@ func TestFetchExecutionsCollectsItsAnswerAndKeepsLiveFillsOnTheLifecyclePath(t *
 }
 
 func TestFetchExecutionsReportsAnIncompleteAnswerAtTheDeadline(t *testing.T) {
+	t.Parallel()
 	c := readyBrokerEvidenceTestConnector(t)
 	conn := c.conn
 	setServerVersionReady(conn, maxClientVersion)
@@ -164,6 +166,7 @@ func TestFetchExecutionsReportsAnIncompleteAnswerAtTheDeadline(t *testing.T) {
 }
 
 func TestFetchExecutionsRefusesWithoutAReadyConnector(t *testing.T) {
+	t.Parallel()
 	c := NewConnector(&ConnectorConfig{})
 	t.Cleanup(c.conn.rateLimiter.Stop)
 	if _, err := c.FetchExecutions(context.Background(), "DU1234567", time.Second); err != ErrIBKRUnavailable {
@@ -172,6 +175,7 @@ func TestFetchExecutionsRefusesWithoutAReadyConnector(t *testing.T) {
 }
 
 func TestExecDetailsEndRequestIDReadsBothEncodings(t *testing.T) {
+	t.Parallel()
 	if got := execDetailsEndRequestID([]string{"55", "1", "42"}); got != 42 {
 		t.Fatalf("legacy request id = %d, want 42", got)
 	}
@@ -196,6 +200,7 @@ func TestExecDetailsEndRequestIDReadsBothEncodings(t *testing.T) {
 // for input string: 'MART'" once a minute on the executions poll, the request
 // after it lost). Below 200 the frame still ends at side.
 func TestFetchExecutionsFrameEndsWhereTheServerVersionSays(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		version   int
 		lastNDays int

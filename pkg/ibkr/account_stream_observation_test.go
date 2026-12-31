@@ -30,6 +30,7 @@ func feedStreamValue(c *Connection, account, key, value, currency string) {
 }
 
 func TestPassiveStreamObservationPreservesScopeAndReceiptClocks(t *testing.T) {
+	t.Parallel()
 	c, binding, account := streamObservationFixture(t)
 	feedStreamValue(c.conn, account, "CashBalance", "0", "USD")
 	feedStreamValue(c.conn, account, "SettledCash", "1122334455", "EUR")
@@ -71,6 +72,7 @@ func TestPassiveStreamObservationPreservesScopeAndReceiptClocks(t *testing.T) {
 }
 
 func TestPassiveStreamObservationEpochResetAndInvalidValues(t *testing.T) {
+	t.Parallel()
 	c, binding, account := streamObservationFixture(t)
 	for i, value := range []string{"NaN", "+Inf", "not-money", fmt.Sprint(math.MaxFloat64), "0"} {
 		feedStreamValue(c.conn, account, "CashBalance", value, fmt.Sprintf("%cAA", 'A'+i))
@@ -110,6 +112,7 @@ func TestPassiveStreamObservationEpochResetAndInvalidValues(t *testing.T) {
 }
 
 func TestPassiveStreamObservationSubscriptionResetAndBoundedRows(t *testing.T) {
+	t.Parallel()
 	c, binding, account := streamObservationFixture(t)
 	for i := range 200 {
 		feedStreamValue(c.conn, account, "CashBalance", "0", fmt.Sprintf("%c%cA", 'A'+i/26, 'A'+i%26))

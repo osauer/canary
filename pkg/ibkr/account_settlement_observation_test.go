@@ -66,6 +66,7 @@ func settlementConnectorFixture(t *testing.T) (*Connector, *Connection, *settlem
 }
 
 func TestAccountSettlementCompletedRequestAndCancellation(t *testing.T) {
+	t.Parallel()
 	c, conn, wire := settlementConnectorFixture(t)
 	done := make(chan *RawAccountSummary, 1)
 	failures := make(chan error, 1)
@@ -129,6 +130,7 @@ func TestAccountSettlementCompletedRequestAndCancellation(t *testing.T) {
 }
 
 func TestAccountSettlementNoReceiptOnIncompleteOrChangedSession(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"timeout", "cancel", "scope_conflict", "reconnect"} {
 		t.Run(mode, func(t *testing.T) {
 			c, conn, wire := settlementConnectorFixture(t)
@@ -185,6 +187,7 @@ func TestAccountSettlementNoReceiptOnIncompleteOrChangedSession(t *testing.T) {
 }
 
 func TestAccountSettlementRowScopeAndBound(t *testing.T) {
+	t.Parallel()
 	var observation AccountSettlementObservation
 	for _, row := range []struct {
 		account, tag, ccy string
@@ -222,6 +225,7 @@ func TestAccountSettlementRowScopeAndBound(t *testing.T) {
 }
 
 func TestAccountSettlementUnsetIsUnavailableWithGenuineCash(t *testing.T) {
+	t.Parallel()
 	for _, prefix := range []string{"$LEDGER:", "$LEDGER-"} {
 		for _, value := range []string{strconv.FormatFloat(math.MaxFloat64, 'g', -1, 64), "NaN", "+Inf", "-Inf", "bad"} {
 			raw := map[string]string{prefix + "CashBalance_EUR": "12000", prefix + "SettledCash_EUR": value}

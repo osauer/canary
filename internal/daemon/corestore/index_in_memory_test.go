@@ -32,6 +32,7 @@ import (
 // lock this process holds on it, SQLite's included. WriteAt never truncates,
 // so the mapped region stays valid.
 func TestStaleIndexImageCannotRollTheStoreBack(t *testing.T) {
+	t.Parallel()
 	f := openRecoveryFixture(t)
 	if err := f.mutate(t, "first"); err != nil {
 		t.Fatal(err)
@@ -143,7 +144,9 @@ func TestCorestoreOutsideOpenerHelper(t *testing.T) {
 		}
 		os.Exit(0) // no Close: the earlier build stopped without folding its log
 	}
-	t.Skip("helper process only")
+	if os.Getenv("CANARY_TEST_CORESTORE_OUTSIDE") == "" && os.Getenv("CANARY_TEST_CORESTORE_CRASH") == "" && os.Getenv("CANARY_TEST_CORESTORE_OLD_BUILD") == "" {
+		t.Skip("helper process only")
+	}
 }
 
 func outsideOpenResult(dsn string) string {
@@ -203,6 +206,7 @@ func createdAndClosed(t *testing.T) string {
 // with commits the main file lacks and the index file beside it. The store
 // reads every commit and removes the index file, which it no longer uses.
 func TestFirstOpenAfterAnEarlierBuildReadsItsLogAndDropsItsIndexFile(t *testing.T) {
+	t.Parallel()
 	path := createdAndClosed(t)
 	lines := runHelper(t, "CANARY_TEST_CORESTORE_OLD_BUILD="+path)
 	if len(lines) != 1 {
@@ -234,6 +238,7 @@ func TestFirstOpenAfterAnEarlierBuildReadsItsLogAndDropsItsIndexFile(t *testing.
 // authority open: the store refuses to open and names it, and leaves the
 // file alone.
 func TestOpenRefusesWhileAnotherProcessHoldsTheIndexFile(t *testing.T) {
+	t.Parallel()
 	path := createdAndClosed(t)
 	cmd := exec.Command(os.Args[0], "-test.run=^TestCorestoreOutsideOpenerHelper$")
 	cmd.Env = append(os.Environ(), "CANARY_TEST_CORESTORE_OLD_BUILD="+path, "CANARY_TEST_CORESTORE_HOLD=1")
@@ -275,6 +280,7 @@ func TestOpenRefusesWhileAnotherProcessHoldsTheIndexFile(t *testing.T) {
 // read-write. The store stays ready with its head intact, and the refused
 // opener leaves no index file behind.
 func TestOutsideOpenerIsRefusedAndTheStoreKeepsItsHead(t *testing.T) {
+	t.Parallel()
 	f := openRecoveryFixture(t)
 	for i := range 3 {
 		if err := f.mutate(t, fmt.Sprintf("k%d", i)); err != nil {
@@ -312,6 +318,7 @@ func TestOutsideOpenerIsRefusedAndTheStoreKeepsItsHead(t *testing.T) {
 // A daemon that dies without closing leaves a log and no index. The next
 // open rebuilds the index from the log and reads every commit.
 func TestStoreLeftWithoutCloseReopensAtItsNewestHead(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(privateTempDir(t), "daemon.db")
 	lines := runHelper(t, "CANARY_TEST_CORESTORE_CRASH="+path, "CANARY_TEST_CORESTORE_COMMITS=5")
 	if len(lines) != 1 {
@@ -395,6 +402,7 @@ func driverConnOf(t *testing.T, s *Store) any {
 // driver then reports it unusable and the pool opens another on the next
 // call. That is the store's own reopen, not an outside opener.
 func TestCancelledReadReopensTheConnectionAndTheStoreKeepsItsFile(t *testing.T) {
+	t.Parallel()
 	f := openRecoveryFixture(t)
 	if err := f.mutate(t, "before"); err != nil {
 		t.Fatal(err)
@@ -417,6 +425,7 @@ func TestCancelledReadReopensTheConnectionAndTheStoreKeepsItsFile(t *testing.T) 
 // an exclusive connection folds and deletes the log, and the next call opens
 // a new connection with a new log.
 func TestBadConnectionReopensAndTheStoreKeepsItsFile(t *testing.T) {
+	t.Parallel()
 	f := openRecoveryFixture(t)
 	if err := f.mutate(t, "before"); err != nil {
 		t.Fatal(err)
@@ -444,6 +453,7 @@ func TestBadConnectionReopensAndTheStoreKeepsItsFile(t *testing.T) {
 // that opens the file in that gap holds it, and the store's next write fails
 // closed instead of sharing the file.
 func TestOpenerInTheReopenGapMakesTheNextWriteFailClosed(t *testing.T) {
+	t.Parallel()
 	rec := &healthRecorder{t: t}
 	path := filepath.Join(privateTempDir(t), "daemon.db")
 	store, err := Open(t.Context(), Options{Path: path, BusyTimeout: 100 * time.Millisecond, CommitObserver: func(AuthorityHead) error { return nil }, HealthObserver: rec.observe})
@@ -502,6 +512,7 @@ func TestOpenerInTheReopenGapMakesTheNextWriteFailClosed(t *testing.T) {
 // connection pinned outside the pool would run the reader inside the
 // transaction instead.
 func TestReaderWaitsForAnOpenWriteTransaction(t *testing.T) {
+	t.Parallel()
 	f := openRecoveryFixture(t)
 	before := f.head(t)
 	tx, err := f.store.db.BeginTx(t.Context(), nil)
@@ -532,6 +543,7 @@ func TestReaderWaitsForAnOpenWriteTransaction(t *testing.T) {
 // The proof that the index is private names what it found: an index file,
 // or a path it could not inspect.
 func TestIndexProofNamesWhatItFound(t *testing.T) {
+	t.Parallel()
 	dir := privateTempDir(t)
 	path := filepath.Join(dir, "daemon.db")
 	if err := requireIndexInMemory(path); err != nil {

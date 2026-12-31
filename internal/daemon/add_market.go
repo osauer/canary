@@ -278,6 +278,8 @@ func (s *Server) addDiscoveryRows(ctx context.Context, m addMarketRead, expiries
 	return rows, spent
 }
 
+const addInventoryReadTimeout = 30 * time.Second
+
 // addHorizonRow finds one horizon's contract. A horizon without an eligible
 // expiry, or whose inventory could not be read, answers with why.
 func (s *Server) addHorizonRow(ctx context.Context, m addMarketRead, h policyfiles.AddHorizon, expiries []rpc.SetupOptionExpiry, spot *float64, stockIV float64) (row rpc.AddCallCandidate, timing string) {
@@ -295,7 +297,7 @@ func (s *Server) addHorizonRow(ctx context.Context, m addMarketRead, h policyfil
 			}
 			// Too few listed strikes resolved for this expiry: take the
 			// broker's complete inventory, slower but exhaustive.
-			return m.c.FetchSetupExpiryOptions(ctx, m.binding, m.under, date, m.side.Right, 30*time.Second)
+			return m.c.FetchSetupExpiryOptions(ctx, m.binding, m.under, date, m.side.Right, addInventoryReadTimeout)
 		}
 		quote := func(round context.Context, call ibkr.ResolvedOrderContract) rpc.AddCallCandidate {
 			return s.addResolvedCallForSession(round, m.side, m.c, m.binding, m.under, call, m.class.Of(call))

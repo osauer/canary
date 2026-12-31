@@ -18,6 +18,7 @@ import (
 // a breadth read sent at 23:45:00.0, just before TWS's restart, held the
 // breadth refresh open until 23:47:00.
 func TestHistoryReadEndsWithItsSession(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		end  func(*Connector, *Connection)
@@ -63,6 +64,7 @@ func TestHistoryReadEndsWithItsSession(t *testing.T) {
 }
 
 func TestOutboundSessionEndedIsUnavailable(t *testing.T) {
+	t.Parallel()
 	if !errors.Is(errOutboundSessionEnded, ErrIBKRUnavailable) {
 		t.Fatalf("errOutboundSessionEnded (%v) must match ErrIBKRUnavailable", errOutboundSessionEnded)
 	}
@@ -71,6 +73,7 @@ func TestOutboundSessionEndedIsUnavailable(t *testing.T) {
 // A request still queued, or not answered, when the session ends is an
 // unavailable connection, and never proof that a send was not written.
 func TestAStoppedRateLimiterIsUnavailable(t *testing.T) {
+	t.Parallel()
 	rl := NewRateLimiter(t.Context())
 	started, release := make(chan struct{}), make(chan struct{})
 	result := make(chan error, 1)

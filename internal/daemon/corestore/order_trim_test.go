@@ -12,6 +12,7 @@ import (
 // Only waiting orders' answers can be trimmed, a refused batch changes nothing,
 // and afterwards the guards stand and the store opens.
 func TestTrimOrderAnswersDeletesOnlyWaitingAnswers(t *testing.T) {
+	t.Parallel()
 	store, path := openTestStore(t)
 	waiting, filled := map[string]any{"status": "PreSubmitted"}, map[string]any{"status": "Filled"}
 	seqs, err := store.AppendOrderEvents(t.Context(), []OrderEventRecord{

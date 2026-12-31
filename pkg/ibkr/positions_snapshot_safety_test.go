@@ -84,6 +84,7 @@ func positionsAnswer(t *testing.T, answer <-chan positionsRefreshResult) positio
 }
 
 func TestRefreshPositionsCorrelatesRepeatedCompletedSnapshots(t *testing.T) {
+	t.Parallel()
 	for _, version := range []int{102, 103, 202, maxClientVersion, 207} {
 		t.Run(strconv.Itoa(version), func(t *testing.T) {
 			c, conn, wire, binding := positionsRefreshFixture(t, version)
@@ -130,6 +131,7 @@ func TestRefreshPositionsCorrelatesRepeatedCompletedSnapshots(t *testing.T) {
 }
 
 func TestRefreshPositionsTimeoutCancelsAndIgnoresLateResponse(t *testing.T) {
+	t.Parallel()
 	c, conn, wire, binding := positionsRefreshFixture(t, maxClientVersion)
 	first := startPositionsRefresh(c, t.Context(), binding, 30*time.Millisecond)
 	id := positionsRequestID(t, positionsFrames(t, conn, wire, 1)[0])
@@ -159,6 +161,7 @@ func TestRefreshPositionsTimeoutCancelsAndIgnoresLateResponse(t *testing.T) {
 }
 
 func TestRefreshPositionsRejectsInvalidEvidence(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"foreign account", "model", "NaN", "malformed", "malformed end", "canceled", "session replaced", "epoch changed", "account changed"} {
 		t.Run(mode, func(t *testing.T) {
 			c, conn, wire, binding := positionsRefreshFixture(t, maxClientVersion)
@@ -200,6 +203,7 @@ func TestRefreshPositionsRejectsInvalidEvidence(t *testing.T) {
 }
 
 func TestRefreshPositionsRejectsCanceledOrRetiredSessionBeforeSend(t *testing.T) {
+	t.Parallel()
 	c, conn, wire, binding := positionsRefreshFixture(t, maxClientVersion)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -222,6 +226,7 @@ func (positionsCancelFailure) Write([]byte) (int, error) {
 }
 
 func TestRefreshPositionsUnconfirmedCancelBlocksFurtherSubscriptions(t *testing.T) {
+	t.Parallel()
 	c, conn, wire, binding := positionsRefreshFixture(t, maxClientVersion)
 	answer := startPositionsRefresh(c, t.Context(), binding, time.Second)
 	id := positionsRequestID(t, positionsFrames(t, conn, wire, 1)[0])
@@ -247,6 +252,7 @@ func TestRefreshPositionsUnconfirmedCancelBlocksFurtherSubscriptions(t *testing.
 // of the next request. Until it has gone out nothing new is subscribed, and one
 // late cancel does not refuse every snapshot until a reconnect.
 func TestRefreshPositionsSendsAnUnconfirmedCancelAgain(t *testing.T) {
+	t.Parallel()
 	c, conn, wire, binding := positionsRefreshFixture(t, maxClientVersion)
 	conn.publicationBarrier = &sync.RWMutex{}
 	answer := startPositionsRefresh(c, t.Context(), binding, 50*time.Millisecond)
@@ -281,6 +287,7 @@ func TestRefreshPositionsSendsAnUnconfirmedCancelAgain(t *testing.T) {
 // with an open circuit, on a session that lives on. The cancel is owed as a late
 // one is, also when it is refused again, and goes out before the next request.
 func TestRefreshPositionsSendsACancelThePacingRefusedAgain(t *testing.T) {
+	t.Parallel()
 	c, conn, wire, binding := positionsRefreshFixture(t, maxClientVersion)
 	answer := startPositionsRefresh(c, t.Context(), binding, time.Second)
 	id := positionsRequestID(t, positionsFrames(t, conn, wire, 1)[0])
@@ -315,6 +322,7 @@ func TestRefreshPositionsSendsACancelThePacingRefusedAgain(t *testing.T) {
 // several plans at once, and on a day with fills on held contracts each needs a
 // snapshot, so all but one card read "another positions snapshot is in progress".
 func TestPositionsSnapshotWaitsForTheOneInProgress(t *testing.T) {
+	t.Parallel()
 	c := &Connector{}
 	if err := c.lockPositionsRefresh(t.Context(), time.Second); err != nil {
 		t.Fatal(err)
@@ -346,6 +354,7 @@ func TestPositionsSnapshotWaitsForTheOneInProgress(t *testing.T) {
 // Two readers each get their own subscription, one after the other, never two
 // on the wire at once.
 func TestRefreshPositionsOverlapRunsInTurn(t *testing.T) {
+	t.Parallel()
 	c, conn, wire, binding := positionsRefreshFixture(t, maxClientVersion)
 	first := startPositionsRefresh(c, t.Context(), binding, 2*time.Second)
 	firstID := positionsRequestID(t, positionsFrames(t, conn, wire, 1)[0])
@@ -369,6 +378,7 @@ func TestRefreshPositionsOverlapRunsInTurn(t *testing.T) {
 
 // The wait is bounded by the caller's own budget and deadline.
 func TestPositionsSnapshotWaitIsBounded(t *testing.T) {
+	t.Parallel()
 	c := &Connector{}
 	c.positionsRefreshMu.Lock()
 	defer c.positionsRefreshMu.Unlock()
