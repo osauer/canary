@@ -88,7 +88,10 @@ Against `declared_risk_capital`, rows generate only while the drawdown brake is
 engaged (set `basis = "rulebook"` without the two percentages to measure
 against Rulebook net liquidation value, NLV, caps continuously). Whole-contract trims cut per-line
 breaches first, then rank lines by open Rulebook breaches relieved, extrinsic
-time value and unrealised loss up to `max_order_notional` per order.
+time value and unrealised loss up to `max_order_notional` per order. While the
+Rulebook has no current result to rank by, for example just after a restart or
+a fill, the sales the ranking chooses are held (`budget_sizing_held`): nobody
+can preview or send them until the next check, and a veto window keeps running.
 
 ### Forced reduction
 

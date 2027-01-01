@@ -219,7 +219,11 @@ func (s *Server) publishCanonicalRulebookResult(ctx context.Context, result *rpc
 	committed, err := s.withCheckedBrokerEvidence(daemonBrokerEvidenceBinding{
 		scope: binding.scope, connector: binding.connector, connectorEpoch: binding.connectorEpoch, broker: binding.broker,
 	}, func() error { return commit(result) })
-	return committed && err == nil
+	if !committed || err != nil {
+		return false
+	}
+	s.engines.tradeProposals.kickIfBudgetHeld()
+	return true
 }
 
 // terminalEvidenceStatus reports the terminal-evidence authority rules 6-8

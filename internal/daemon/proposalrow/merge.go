@@ -114,15 +114,15 @@ func SecFamily(secType string) string {
 
 // sameContractMergeable reports a row that takes part in the merge: an
 // unblocked, non-shadow, single-contract order. Reviews, multi-leg units,
-// blocked rows and a held mandate row (nobody may send it until a verdict
-// confirms it, so it must not stand for another row) stay as they are. Rule
+// blocked rows and a held mandate or budget row (nobody may send it until its
+// sizing is confirmed, so it must not stand for another row) stay as they are. Rule
 // 12's trim of index protection passes here and joins only as the carrier of
 // its group (hedgeTrimCarries).
 func sameContractMergeable(p rpc.TradeProposal) bool {
 	if p.State != rpc.TradeProposalStateGenerated || len(p.Blockers) > 0 || p.Shadow || p.Unit != nil || p.Quantity <= 0 {
 		return false
 	}
-	if p.Mandate != nil && p.Mandate.Held {
+	if p.Mandate != nil && p.Mandate.Held || p.Budget != nil && p.Budget.Held {
 		return false
 	}
 	// A strategy row served for the owner's review (the entry holds; the

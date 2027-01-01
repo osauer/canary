@@ -32,8 +32,8 @@ import (
 // rule holds a due record of the current scope while a hand order placed
 // after the record was created, or modified since, is still working at the
 // broker; the record fires as soon as that order fills or is cancelled, on
-// its original window. A held mandate row (no verdict confirms its sizing)
-// holds its record the same way. The mandate batch goes in rank order, a row
+// its original window. A held mandate or budget row (nothing confirms its
+// sizing) holds its record the same way. The mandate batch goes in rank order, a row
 // waiting at most one window for a better-ranked row on its clock; a refusal
 // of one row never holds the others.
 func (e *proposalEngine) submitDueAutomatic(ctx context.Context) {
@@ -74,8 +74,8 @@ func (e *proposalEngine) submitDueAutomatic(ctx context.Context) {
 			}
 		}
 		if prop, ok := served[automaticRecordKey(rec.Key, rec.Revision)]; ok {
-			if len(mandateHeldBlockers(prop)) > 0 {
-				e.holdAutomatic(ctx, rec, automaticHoldMandateVerdict)
+			if hold := sizingHeldRefusal(sizingHeldBlockers(prop)); hold != "" {
+				e.holdAutomatic(ctx, rec, hold)
 				continue
 			}
 			if at := e.automaticSessionDue(prop, now); at.After(now) {
@@ -534,13 +534,13 @@ func (e *proposalEngine) submitAutomatic(ctx context.Context, rec automaticSubmi
 				r.Reason = automaticRetryPlaced
 			}
 			return []automaticSubmissionEvent{{At: finish, Type: automaticEventSubmitted, Key: r.Key, Revision: r.Revision, Bucket: r.Bucket, State: r.State, AccountID: r.AccountID, AccountMode: r.AccountMode, OrderRef: r.OrderRef, Origin: rpc.OrderOriginDaemonPreAuthorised}}
-		case err == nil && !staged && mandateHeldRefusal(res.Blockers):
-			// The revalidated mandate row is held (its verdict cannot be
-			// confirmed): nothing was sent, and the record keeps waiting on
-			// its original window, as under the settling rule.
+		case err == nil && !staged && sizingHeldRefusal(res.Blockers) != "":
+			// The revalidated row is held (its sizing cannot be confirmed):
+			// nothing was sent, and the record keeps waiting on its original
+			// window, as under the settling rule.
 			held = true
-			r.HeldAt, r.HoldReason = finish, automaticHoldMandateVerdict
-			if !rec.HeldAt.IsZero() && rec.HoldReason == automaticHoldMandateVerdict {
+			r.HeldAt, r.HoldReason = finish, sizingHeldRefusal(res.Blockers)
+			if !rec.HeldAt.IsZero() && rec.HoldReason == r.HoldReason {
 				r.HeldAt = rec.HeldAt
 			}
 			return []automaticSubmissionEvent{{At: finish, Type: automaticEventHeld, Key: r.Key, Revision: r.Revision, Bucket: r.Bucket, State: r.State, AccountID: r.AccountID, AccountMode: r.AccountMode, SubmitAt: r.SubmitAt, Reason: r.HoldReason}}

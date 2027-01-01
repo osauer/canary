@@ -64,7 +64,7 @@ func TestMandateReductionWaitsForTheHandWhenNotPreAuthorised(t *testing.T) {
 	if a := served.Automatic; a == nil || a.PreAuthorised || a.Bucket != rpc.PreAuthorisedBucketMandateReduction || a.State != "" {
 		t.Fatalf("served automatic = %+v", a)
 	}
-	if !served.AutomaticEligible() || len(mandateHeldBlockers(served)) != 0 {
+	if !served.AutomaticEligible() || len(sizingHeldBlockers(served)) != 0 {
 		t.Fatalf("an unheld row is not open to the owner's hand: %+v", served)
 	}
 }

@@ -48,7 +48,7 @@ func (e *proposalEngine) stepMandateCut(ctx context.Context, rec automaticSubmis
 	case !wanted:
 		e.noteMandateCutRests(ctx, current, "the breach's row for this line is no longer served, so the order keeps its limit", false)
 		return "", nil
-	case len(mandateHeldBlockers(prop)) > 0:
+	case len(sizingHeldBlockers(prop)) > 0:
 		return "", errors.New("the mandate verdict cannot be confirmed right now")
 	case e.automaticSessionDue(prop, now).After(now):
 		return "", errors.New("the session is closed or inside its opening offset")

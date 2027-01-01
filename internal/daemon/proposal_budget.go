@@ -43,9 +43,11 @@ func (e *proposalEngine) budgetGovernorInput(acct *rpc.AccountResult, now time.T
 	rulebook, rulebookStatus := server.activeRulebookPolicy()
 	in := premiumbudget.Input{Rulebook: rulebook, RulebookStatus: rulebookStatus}
 	if server != nil {
-		// The Rulebook's own current verdict, exactly as the stress read
-		// takes it: bound to this broker scope and policy, never re-measured.
-		in.Rules, _ = server.cachedRulebookResult(server.currentRulebookBinding(), rulesPreviewTTL, server.orderNow().UTC())
+		// The Rulebook's own current verdict, bound to this broker scope,
+		// book and policy, never re-measured. An order frame takes nothing
+		// from it: no rule reads an order.
+		in.Rules, _ = server.cachedRulebookResultWhere(sameRulebookBook, server.currentRulebookBinding(), rulesPreviewTTL, server.orderNow().UTC())
+		in.RulesPending = server.rulebookEnabled() && !premiumbudget.RulesRank(in.Rules)
 	}
 	if acct != nil && stateio.AccountDataCurrent(acct.Authority) && acct.AccountID == acct.Authority.Scope.AccountID &&
 		acct.Authority.Fields != nil && acct.Authority.Fields.BaseCurrency && normCcy(acct.BaseCurrency) != "" {
@@ -146,6 +148,9 @@ func (e *proposalEngine) budgetReductionProposals(policy policyfiles.Protection,
 		input.Locked = func(conID int) bool { return locksErr != nil || resolved.Locked(conID) }
 	}
 	out, st := premiumbudget.Rows(proposalrow.Inputs{Policy: policy, Status: status, Acct: acct, Pos: pos, Sources: sources, MarketEvents: marketEvents, Scope: scope, Now: now}, input, budgetOrderGate)
+	if input.RulesPending && slices.ContainsFunc(out, func(p rpc.TradeProposal) bool { return p.Budget != nil && p.Budget.ContractsTotal > 0 }) {
+		out = e.budgetHeldRows(proposalrow.Inputs{Policy: policy, Status: status, Acct: acct, Pos: pos, Sources: sources, MarketEvents: marketEvents, Scope: scope, Now: now}, input, &st)
+	}
 	if locksErr != nil {
 		st.Reason = strings.TrimSpace(st.Reason + " The locked holdings list cannot be confirmed; budget reductions are held.")
 	}
@@ -186,4 +191,112 @@ func (e *proposalEngine) budgetHoldingLockBlockers(ctx context.Context, p rpc.Tr
 		return []rpc.TradingBlocker{{Code: "holding_locked", Message: "This holding is locked; the budget sweep cannot sell it.", Action: "Unlock it first, or reduce it on its own."}}
 	}
 	return nil
+}
+
+// budgetSizingHeldCode refuses a held budget sale at preview and submit.
+const budgetSizingHeldCode = "budget_sizing_held"
+
+// budgetRankingWhy is the hold while no Rulebook result ranks the lines.
+const budgetRankingWhy = "waiting for the Rulebook check that decides which line to sell first"
+
+// automaticHoldBudgetRanking is the hold the scheduler records on a due
+// record whose budget row is held.
+const automaticHoldBudgetRanking = "held: this budget sale cannot be confirmed right now; it is placed once a fresh check confirms it, or withdrawn once it no longer applies, without a new veto window"
+
+func budgetHeldBlocker(why string) rpc.TradingBlocker {
+	return rpc.TradingBlocker{Code: budgetSizingHeldCode,
+		Message: "this budget sale cannot be confirmed right now: " + why,
+		Action:  "Wait for the check to finish (about a minute), then refresh; the sale returns, changes or is withdrawn."}
+}
+
+// budgetHeldRows is the governor's answer while the book is over its total
+// and no Rulebook result ranks the lines. A ranking without one names other
+// lines and sizes, so none is made: the standing rows are carried forward,
+// unsent, with their keys and quantities (so their revision and veto window
+// stand), and a new check is asked for. A row whose position moved is dropped.
+// It fails closed: with no result the sale keeps waiting, and the status says
+// so.
+func (e *proposalEngine) budgetHeldRows(in proposalrow.Inputs, input premiumbudget.Input, st *rpc.TradeProposalBudgetStatus) []rpc.TradeProposal {
+	st.Held, st.HoldReason = true, budgetRankingWhy
+	st.Candidates, st.Plan, st.RankingWithoutRulebook = nil, nil, false
+	st.Reason = strings.TrimSpace(st.Reason + " Budget sales are held: " + budgetRankingWhy + ".")
+	if e == nil {
+		return nil
+	}
+	if e.server != nil {
+		e.server.rules.requestRefresh()
+	}
+	e.mu.Lock()
+	standing := proposalrow.CloneSnapshot(e.snapshot)
+	e.mu.Unlock()
+	if standing.Kind == "" || !sameBrokerScope(stateio.RecordScope(standing.Broker, standing.AccountID, standing.AccountMode), in.Scope) {
+		return nil
+	}
+	note := "held: " + budgetRankingWhy + "; not sent, by the daemon or by hand, until it is done; the veto window keeps running"
+	var out []rpc.TradeProposal
+	for _, prev := range standing.Proposals {
+		if prev.Bucket != rpc.TradeProposalBucketBudgetReduction || prev.Budget == nil || prev.Contract.ConID <= 0 || prev.Shadow != st.Shadow {
+			continue
+		}
+		at := slices.IndexFunc(in.Pos.Options, func(row rpc.PositionView) bool { return row.ConID == prev.Contract.ConID })
+		if at < 0 || in.Pos.Options[at].Quantity != prev.PositionQuantity || input.Locked != nil && input.Locked(prev.Contract.ConID) {
+			continue
+		}
+		row := in.Pos.Options[at]
+		p := proposalrow.New(in.Policy, in.Status, in.Sources, in.Now, prev.Bucket, row, prev.Action, prev.Quantity, prev.PositionEffect, prev.Reason)
+		p.Budget, p.Score, p.Shadow, p.NeverSkipVeto = prev.Budget, prev.Score, prev.Shadow, prev.NeverSkipVeto
+		p.Budget.Held, p.Budget.HoldReason = true, budgetRankingWhy
+		p.Details = append(slices.DeleteFunc(prev.Details, func(d string) bool { return strings.HasPrefix(d, "held: ") }), note)
+		if len(prev.Blockers) > 0 {
+			// A row that was blocked anyway gets no automatic record by being
+			// held.
+			proposalrow.BlockBy(&p, budgetHeldBlocker(budgetRankingWhy))
+		}
+		proposalrow.AddPositionContext(&p, row, in.Acct)
+		proposalrow.ApplyMarketEvents(&p, in.MarketEvents)
+		out = append(out, p)
+	}
+	return out
+}
+
+// holdBudgetBehindMandate holds a budget sale smaller than the mandate's
+// standing sale of the same contract while no verdict measures the book: the
+// larger sale covered it, and a restart or a fill must not offer the smaller
+// one in its place. Once a verdict reads, even one that cannot judge the book,
+// the budget sale stands on its own again, so a mandate that stays
+// unmeasurable never stops a reduction to budget.
+func holdBudgetBehindMandate(rows []rpc.TradeProposal) {
+	standing := map[string]int{}
+	for _, p := range rows {
+		if p.Mandate != nil && p.Mandate.Held && p.Mandate.HoldReason == mandateNoVerdictWhy {
+			standing[proposalrow.ContractSide(p)] = p.Quantity
+		}
+	}
+	for i := range rows {
+		p := &rows[i]
+		larger := standing[proposalrow.ContractSide(*p)]
+		if p.Bucket != rpc.TradeProposalBucketBudgetReduction || p.Budget == nil || p.Budget.Held || p.Quantity >= larger {
+			continue
+		}
+		why := fmt.Sprintf("the mandate asked to sell %d of this contract, and its next reading has not come yet", larger)
+		p.Budget.Held, p.Budget.HoldReason = true, why
+		p.Details = append(p.Details, "held: "+why)
+		// Blocked, as it was behind the larger sale: it starts no veto window.
+		proposalrow.BlockBy(p, budgetHeldBlocker(why))
+	}
+}
+
+// kickIfBudgetHeld refreshes the proposals at once when the reading a held
+// budget sale waits for has arrived.
+func (e *proposalEngine) kickIfBudgetHeld() {
+	if e == nil {
+		return
+	}
+	e.mu.Lock()
+	held := e.snapshot.BudgetReduction != nil && e.snapshot.BudgetReduction.Held ||
+		slices.ContainsFunc(e.snapshot.Proposals, func(p rpc.TradeProposal) bool { return p.Budget != nil && p.Budget.Held })
+	e.mu.Unlock()
+	if held {
+		e.Kick()
+	}
 }

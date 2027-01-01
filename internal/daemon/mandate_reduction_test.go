@@ -551,7 +551,7 @@ func TestMandateReductionUnknownHoldsStandingRows(t *testing.T) {
 			if slices.Equal(proposalrow.RevisionTerms(row), proposalrow.RevisionTerms(prev)) == false {
 				t.Fatalf("%s: holding changed the revision terms %v → %v", name, proposalrow.RevisionTerms(prev), proposalrow.RevisionTerms(row))
 			}
-			if b := mandateHeldBlockers(row); len(b) != 1 || b[0].Code != mandateSizingHeldCode {
+			if b := sizingHeldBlockers(row); len(b) != 1 || b[0].Code != mandateSizingHeldCode {
 				t.Fatalf("%s: held blockers %+v", name, b)
 			}
 		}

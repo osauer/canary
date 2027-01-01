@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## Unreleased
+
+### Fixed
+
+- Canary could offer, and accept, a budget sale of the wrong option while the Rulebook had no current result. This happened after a restart, and for up to a minute after any order. Such a sale is now held until the next check, so it cannot be previewed or sent, and then comes back, changes or goes away. The check now starts at once, and an order no longer makes the last result count as missing. A sale of a line that is over its own limit is not held.
+- After a restart or a fill, Canary could offer a smaller budget sale in place of a larger forced reduction of the same option that was waiting for its next reading. The smaller sale now waits too, until that reading has come.
+
 ## v5.2.0 — 2026-12-31 14:05 CET
 
 ### What's new

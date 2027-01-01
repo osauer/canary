@@ -418,7 +418,7 @@ func (e *proposalEngine) automaticPendingNotices(scope stateio.BrokerScope) []al
 			switch rec.HoldReason {
 			case automaticHoldUnavailable, automaticHoldRetryEvidence:
 				notice.Hold = alertshadow.AutomaticNoticeHoldUnverified
-			case automaticHoldMandateVerdict:
+			case automaticHoldMandateVerdict, automaticHoldBudgetRanking:
 				notice.Hold = alertshadow.AutomaticNoticeHoldMandate
 			default:
 				notice.Hold = alertshadow.AutomaticNoticeHoldHandOrder

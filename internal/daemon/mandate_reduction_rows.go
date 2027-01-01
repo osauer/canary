@@ -209,11 +209,15 @@ func (e *proposalEngine) mandateReductionRow(policy policyfiles.Protection, stat
 	return p
 }
 
-// mandateHeldBlockers is the preview and submit refusal of a held row: the
-// verdict it was sized on cannot be confirmed right now, so nobody sends it,
-// the daemon or a hand. The row itself stays unblocked, so its automatic
-// record and veto window stand; the scheduler holds it (submitDueAutomatic).
-func mandateHeldBlockers(p rpc.TradeProposal) []rpc.TradingBlocker {
+// sizingHeldBlockers is the preview and submit refusal of a held row: what it
+// was sized on, a mandate verdict or the budget's ranking, cannot be confirmed
+// right now, so nobody sends it, the daemon or a hand. The row itself stays
+// unblocked, so its automatic record and veto window stand; the scheduler
+// holds it (submitDueAutomatic).
+func sizingHeldBlockers(p rpc.TradeProposal) []rpc.TradingBlocker {
+	if p.Budget != nil && p.Budget.Held {
+		return []rpc.TradingBlocker{budgetHeldBlocker(p.Budget.HoldReason)}
+	}
 	if p.Mandate == nil || !p.Mandate.Held {
 		return nil
 	}
@@ -222,10 +226,16 @@ func mandateHeldBlockers(p rpc.TradeProposal) []rpc.TradingBlocker {
 		Action:  "Wait for a fresh verdict (`canary mandate --refresh`); the row is sent, or withdrawn, once one reads."}}
 }
 
-// mandateHeldRefusal reports a submission refused only because its mandate
-// row is held: the record keeps waiting instead of failing.
-func mandateHeldRefusal(blockers []rpc.TradingBlocker) bool {
-	return len(blockers) > 0 && !slices.ContainsFunc(blockers, func(b rpc.TradingBlocker) bool { return b.Code != mandateSizingHeldCode })
+// sizingHeldRefusal is the hold of a submission refused only because its row
+// is held, "" for any other refusal: the record keeps waiting instead of
+// failing.
+func sizingHeldRefusal(blockers []rpc.TradingBlocker) string {
+	for code, hold := range map[string]string{mandateSizingHeldCode: automaticHoldMandateVerdict, budgetSizingHeldCode: automaticHoldBudgetRanking} {
+		if len(blockers) > 0 && !slices.ContainsFunc(blockers, func(b rpc.TradingBlocker) bool { return b.Code != code }) {
+			return hold
+		}
+	}
+	return ""
 }
 
 // prioritizeMandateRecords orders the mandate batch's records among their

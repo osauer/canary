@@ -23,7 +23,7 @@ import (
 // cuts land, then ratcheted down to the reduced footprint.
 const (
 	maxTrackedGoTestFiles = 1488
-	maxTrackedGoTestLOC   = 272105
+	maxTrackedGoTestLOC   = 272473
 	maxTrackedGoldenLOC   = 5378
 	minRegressionSpine    = 32
 )
