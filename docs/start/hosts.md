@@ -1,4 +1,4 @@
-# Connect an MCP host
+# Connect Interactive Brokers (TWS / IB Gateway) to Claude Desktop and MCP hosts
 
 Updated: 2026-12-30 08:56 CET
 
@@ -63,20 +63,23 @@ claude mcp add canary -- /ABSOLUTE/PATH/TO/canary mcp
 
 ## Cursor, Zed and any other stdio host
 
-With Node 20+, `@osauer/canary-mcp` downloads the standard binary, verifies its
+With Node 20+, `@osauer/ibkr-mcp` (or `@osauer/canary-mcp`) downloads the standard binary, verifies its
 Ed25519-signed release checksum and caches it on macOS, Linux and WSL (it never
 installs `canary-trading` or modifies `PATH`):
 
 ```json
 {
   "mcpServers": {
-    "canary": {
+    "ibkr": {
       "command": "npx",
-      "args": ["-y", "@osauer/canary-mcp"]
+      "args": ["-y", "@osauer/ibkr-mcp"]
     }
   }
 }
 ```
+
+`@osauer/ibkr-mcp` is a thin launcher for `@osauer/canary-mcp`; either package
+name works identically in Claude Desktop, Claude Code, Cursor, and Zed.
 
 If the host cannot find `npx`, supply the absolute path from `which npx`. To
 run an installed `canary` binary without Node, supply its absolute path from
