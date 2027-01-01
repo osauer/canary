@@ -51,6 +51,10 @@ type Input struct {
 	// policy, nil when none is current. The ranking reads from it which open
 	// rules each line offends; the governor never re-measures them.
 	Rules *rpc.RulesResult
+	// RulesPending says the Rulebook is on but no result ranks the lines yet:
+	// the sales the total pass chooses are held. It stays false while the
+	// Rulebook is switched off, when the ranking reads time value and loss.
+	RulesPending bool
 	// OrderCapBase and MaxOptionContracts are the [order_limits] caps in
 	// force, zero while they are incomplete: the governor sizes an order
 	// with the order gate's own test (budgetGate).
@@ -352,6 +356,29 @@ func lineUnitAtRisk(line measuredLine) float64 {
 var reliefRules = []string{
 	risk.RuleSingleNameExposure, risk.RuleOptionLinePremium, risk.RuleExtrinsicBudget, risk.RuleExpiryRunway,
 	risk.RuleExitDiscipline, risk.RuleDeltaSwing, risk.RuleLossBudget,
+}
+
+// RulesRank reports whether a result can rank the lines: at least one of the
+// rules the ranking reads was measured, or none of them is in use. A result
+// judged before the account or the positions arrived has them all unknown.
+func RulesRank(rules *rpc.RulesResult) bool {
+	if rules == nil || len(rules.Rules) == 0 {
+		return false
+	}
+	unknown := false
+	for _, r := range rules.Rules {
+		if !slices.Contains(reliefRules, r.ID) {
+			continue
+		}
+		switch r.Status {
+		case risk.RuleStatusUnknown:
+			unknown = true
+		case risk.RuleStatusNotEvaluated:
+		default:
+			return true
+		}
+	}
+	return !unknown
 }
 
 // annotateLines reads what the ranking needs for every measured line:

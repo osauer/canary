@@ -438,3 +438,157 @@ func anyStrings(v any) []string {
 	}
 	return out
 }
+
+// budgetHoldRows is one generation of the governor on the plan book.
+func budgetHoldRows(e *proposalEngine, input premiumbudget.Input, pos *rpc.PositionsResult) ([]rpc.TradeProposal, *rpc.TradeProposalBudgetStatus) {
+	return e.budgetReductionProposals(budgetPlanPolicy(rpc.BudgetReductionModeActive, 1e9), rpc.ProtectionPolicyStatus{}, input, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, optionExitTestTime())
+}
+
+// Without a result to rank by, no line is chosen: the standing sales stay as
+// they were, refused, and only while their position stands. The next result
+// frees them.
+func TestBudgetSalesWaitForTheRulebookRanking(t *testing.T) {
+	e := &proposalEngine{}
+	ranked, _ := budgetHoldRows(e, budgetPlanInput(), budgetPlanBook())
+	ranked[1].Blockers = []rpc.TradingBlocker{{Code: "covered_by_proposal"}}
+	e.snapshot = rpc.TradeProposalSnapshot{Kind: rpc.TradeProposalSnapshotKind, Proposals: ranked}
+
+	pending := budgetPlanInput()
+	pending.Rules, pending.RulesPending = nil, true
+	held, st := budgetHoldRows(e, pending, budgetPlanBook())
+	if !st.Held || st.Rows != 2 || len(st.Candidates) != 0 || len(st.Plan) != 0 || !strings.Contains(st.Reason, "held: waiting for the Rulebook") {
+		t.Fatalf("status = %+v", st)
+	}
+	for i, row := range held {
+		if row.Key != ranked[i].Key || row.Quantity != ranked[i].Quantity || row.Reason != ranked[i].Reason {
+			t.Fatalf("held row %d is not the standing one: %+v", i, row)
+		}
+		if b := sizingHeldBlockers(row); len(b) != 1 || b[0].Code != budgetSizingHeldCode {
+			t.Fatalf("a held sale is not refused: %+v", b)
+		}
+	}
+	// The free row keeps its automatic record; the covered one starts none.
+	if len(held[0].Blockers) != 0 || len(held[1].Blockers) == 0 {
+		t.Fatalf("blockers = %+v, %+v", held[0].Blockers, held[1].Blockers)
+	}
+	if ranked[0].Budget.Held {
+		t.Fatal("holding a row changed the served snapshot")
+	}
+
+	moved := budgetPlanBook()
+	moved.Options[slices.IndexFunc(moved.Options, func(r rpc.PositionView) bool { return r.ConID == 701 })].Quantity--
+	if rows, _ := budgetHoldRows(e, pending, moved); len(rows) != 1 || rows[0].Contract.ConID != 702 {
+		t.Fatalf("a sale of a changed position stood: %+v", rows)
+	}
+	if rows, st := budgetHoldRows(&proposalEngine{}, pending, budgetPlanBook()); len(rows) != 0 || !st.Held {
+		t.Fatalf("a sale was chosen without a ranking: %+v", rows)
+	}
+
+	e.snapshot.Proposals = held
+	freed, st := budgetHoldRows(e, budgetPlanInput(), budgetPlanBook())
+	if st.Held || len(freed) != 2 || len(sizingHeldBlockers(freed[0])) != 0 || freed[0].Quantity != ranked[0].Quantity {
+		t.Fatalf("the result did not free the sales: %+v %+v", st, freed)
+	}
+}
+
+// A line over its own limit is sold whatever the ranking says, so it does not
+// wait; neither does any sale while the Rulebook is switched off.
+func TestBudgetSalesThatNeedNoRankingDoNotWait(t *testing.T) {
+	perLine := budgetPlanInput()
+	perLine.NLVBase = new(100000.0) // 32% at risk, under the 35% act level
+	perLine.Rulebook.OptionLineActPct = 6
+	perLine.Rules, perLine.RulesPending = nil, true
+	rows, st := budgetHoldRows(&proposalEngine{}, perLine, budgetPlanBook())
+	if st.Held || len(rows) != 4 || len(sizingHeldBlockers(rows[0])) != 0 {
+		t.Fatalf("per-line sales: held %v rows %+v", st.Held, rows)
+	}
+	off := budgetPlanInput()
+	off.Rules = nil
+	if rows, st := budgetHoldRows(&proposalEngine{}, off, budgetPlanBook()); st.Held || !st.RankingWithoutRulebook || len(rows) != 2 {
+		t.Fatalf("Rulebook off: %+v", st)
+	}
+}
+
+// A result judged before the account or the positions arrived knows none of
+// the ranking's rules and ranks nothing.
+func TestBudgetRankingNeedsAMeasuredRule(t *testing.T) {
+	result := func(statuses ...string) *rpc.RulesResult {
+		ids := []string{risk.RuleOptionLinePremium, risk.RuleExitDiscipline}
+		r := &rpc.RulesResult{Rules: []risk.RuleRow{{ID: risk.RuleCashSellOnly, Status: risk.RuleStatusPass}}}
+		for i, s := range statuses {
+			r.Rules = append(r.Rules, risk.RuleRow{ID: ids[i], Status: s})
+		}
+		return r
+	}
+	for name, tc := range map[string]struct {
+		rules *rpc.RulesResult
+		want  bool
+	}{
+		"none":         {nil, false},
+		"empty":        {&rpc.RulesResult{}, false},
+		"all unknown":  {result(risk.RuleStatusUnknown, risk.RuleStatusUnknown), false},
+		"one measured": {result(risk.RuleStatusUnknown, risk.RuleStatusPass), true},
+		"none in use":  {result(risk.RuleStatusNotEvaluated, risk.RuleStatusNotEvaluated), true},
+	} {
+		if got := premiumbudget.RulesRank(tc.rules); got != tc.want {
+			t.Errorf("%s: %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+// The smaller budget sale waits with the mandate's only while no verdict
+// measures the book: a verdict that cannot judge it frees the budget sale.
+func TestBudgetSaleWaitsBehindAnUnreadMandateOnly(t *testing.T) {
+	rows := func(mandateQty, budgetQty int, held bool, why string) rpc.TradeProposal {
+		contract := rpc.ContractParams{ConID: 701}
+		out := []rpc.TradeProposal{
+			{Bucket: rpc.TradeProposalBucketBudgetReduction, Action: rpc.OrderActionSell, Contract: contract, Quantity: budgetQty, Budget: &rpc.TradeProposalBudget{}},
+			{Bucket: rpc.TradeProposalBucketMandateReduction, Action: rpc.OrderActionSell, Contract: contract, Quantity: mandateQty, Mandate: &rpc.TradeProposalMandate{Held: held, HoldReason: why}},
+		}
+		holdBudgetBehindMandate(out)
+		return out[0]
+	}
+	for name, tc := range map[string]struct {
+		row  rpc.TradeProposal
+		want bool
+	}{
+		"smaller, no verdict":      {rows(16, 10, true, mandateNoVerdictWhy), true},
+		"as large, no verdict":     {rows(16, 16, true, mandateNoVerdictWhy), false},
+		"smaller, unknown verdict": {rows(16, 10, true, "daily history for SYN is stale"), false},
+		"smaller, measured":        {rows(16, 10, false, ""), false},
+	} {
+		if got := len(sizingHeldBlockers(tc.row)) > 0; got != tc.want || got != (len(tc.row.Blockers) > 0) {
+			t.Errorf("%s: held %v blockers %v, want %v", name, got, tc.row.Blockers, tc.want)
+		}
+	}
+}
+
+// A held budget sale keeps its automatic record and its window, is never
+// attempted, and goes without a new window once it is confirmed.
+func TestBudgetHeldSaleHoldsItsRecord(t *testing.T) {
+	t.Parallel()
+	rig := newAutomaticTestRig(t, strings.Replace(automaticMandateAuthority, rpc.PreAuthorisedBucketMandateReduction, rpc.PreAuthorisedBucketBudgetReduction, 1))
+	prop := rig.mandateProposal(automaticTestStockRow(), 40, 1, 1)
+	prop.Bucket, prop.Mandate, prop.Budget = rpc.TradeProposalBucketBudgetReduction, nil, &rpc.TradeProposalBudget{}
+	held := prop
+	held.Budget = &rpc.TradeProposalBudget{Held: true, HoldReason: budgetRankingWhy}
+	revision := rig.install(prop)
+	rig.cycle()
+	rec := rig.record(prop.Key, revision)
+	rig.notice(rec)
+	due := rec.SubmitAt
+	if again := rig.install(held); again != revision {
+		t.Fatalf("holding the row changed its revision: %s → %s", revision, again)
+	}
+	rig.advance(31 * time.Minute)
+	rig.cycle()
+	rec = rig.record(prop.Key, revision)
+	if rig.revalidations != 0 || !rec.waiting() || rec.HoldReason != automaticHoldBudgetRanking || !rec.SubmitAt.Equal(due) {
+		t.Fatalf("held: attempts %d record %+v", rig.revalidations, rec)
+	}
+	rig.install(prop)
+	rig.cycle()
+	if rig.revalidations != 1 {
+		t.Fatalf("attempts after the hold = %d, want 1", rig.revalidations)
+	}
+}

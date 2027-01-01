@@ -54,6 +54,7 @@ func (e *proposalEngine) generateBookWithStrategies(ctx context.Context, policy 
 		out = append(out, rows...)
 		mandateStatus = st
 	}
+	holdBudgetBehindMandate(out)
 	// The core sleeve's monthly row needs no bucket table either: it runs
 	// whenever the constitution carries [mandate.core] and the core is live
 	// (core_rebalance.go).

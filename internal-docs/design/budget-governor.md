@@ -105,10 +105,29 @@ whole contracts in this order, on both bases:
 
 1. Rulebook rules relieved, most first. These are the open watch or act rows
    of rules 1, 2, 4, 5, 13, 16 and 18 on which the line or its issuer is a
-   measured offender, read from the Rulebook result the daemon holds. Without
-   such a result the status says `ranking_without_rulebook`.
+   measured offender, read from the Rulebook result the daemon holds. An
+   order message takes nothing from that result; a changed book does. With
+   the Rulebook switched off the ranking starts at step 2, and the status
+   says `ranking_without_rulebook`.
 2. Time-value share, highest first; unknown last.
 3. Unrealised loss, largest first; then line value; then contract id.
+
+Held sales fail closed:
+
+- While the Rulebook is on and no result ranks the lines (after a start, a
+  fill or a lost session), the total pass chooses no line. The standing rows
+  stay, held: preview and every submission refuse them
+  (`budget_sizing_held`), and their veto windows keep running. The governor
+  asks for a new check, and its arrival refreshes the rows. A result whose
+  ranking rules are all unknown counts as none.
+- A sale that only the per-line pass asks for needs no ranking and is not
+  held.
+- A budget sale smaller than the mandate's held sale of the same contract is
+  held with it while no verdict measures the book. A verdict that reads
+  `unknown` releases it, so an unmeasurable mandate never stops a reduction
+  to budget.
+- The mandate's own measured sale is never held for a missing Rulebook
+  result. It can stand alone until the larger budget sale returns.
 
 Each order is limited further:
 

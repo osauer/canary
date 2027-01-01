@@ -56,7 +56,7 @@ func (e *proposalEngine) preview(ctx context.Context, p rpc.TradeProposalPreview
 		return rpc.TradeProposalPreviewResult{Proposal: prop, Blockers: blockers, AsOf: now}, nil
 	}
 	// A held mandate row waits for a fresh verdict; nobody previews it.
-	if blockers := mandateHeldBlockers(prop); len(blockers) > 0 {
+	if blockers := sizingHeldBlockers(prop); len(blockers) > 0 {
 		e.appendBlocked(prop, prop.Key, prop.Revision, blockers, nil)
 		return rpc.TradeProposalPreviewResult{Proposal: prop, Blockers: blockers, AsOf: now}, nil
 	}
@@ -261,7 +261,7 @@ func (e *proposalEngine) submit(ctx context.Context, p rpc.TradeProposalSubmitPa
 	}
 	// A held mandate row is sent by nobody until a fresh verdict confirms
 	// its sizing; the scheduler holds its record instead (submitDueAutomatic).
-	if blockers := mandateHeldBlockers(prop); len(blockers) > 0 {
+	if blockers := sizingHeldBlockers(prop); len(blockers) > 0 {
 		e.appendBlocked(prop, prop.Key, prop.Revision, blockers, nil)
 		return rpc.TradeProposalSubmitResult{Proposal: prop, Blockers: blockers, AsOf: now}, nil
 	}

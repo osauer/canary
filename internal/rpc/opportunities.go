@@ -648,6 +648,11 @@ type TradeProposalBudgetStatus struct {
 	Candidates             []TradeProposalBudgetCandidate `json:"candidates,omitempty"`
 	Plan                   []TradeProposalBudgetPlanOrder `json:"plan,omitempty"`
 	RankingWithoutRulebook bool                           `json:"ranking_without_rulebook,omitempty"`
+	// Held says the total is over budget while the Rulebook result that ranks
+	// the lines is missing: no line is chosen, the standing rows wait unsent,
+	// and HoldReason says why.
+	Held       bool   `json:"held,omitempty"`
+	HoldReason string `json:"hold_reason,omitempty"`
 }
 
 // The review states rulebook_review reports under basis rulebook: an owner
@@ -977,6 +982,10 @@ type TradeProposalBudget struct {
 	ContractsTotal    int      `json:"contracts_total,omitempty"`
 	UnrealizedPnLBase *float64 `json:"unrealized_pnl_base,omitempty"`
 	BaseCurrency      string   `json:"base_currency,omitempty"`
+	// Held says the sale cannot be confirmed right now, for HoldReason:
+	// preview and every submission refuse the row until it can.
+	Held       bool   `json:"held,omitempty"`
+	HoldReason string `json:"hold_reason,omitempty"`
 }
 
 // OptionHedge role evidence values. Measured means the Rulebook's whole-book

@@ -410,7 +410,9 @@ func (s *Server) evaluateMandate(ctx context.Context, refreshAccount bool) *rpc.
 		}
 		res.Exposure = nil
 		res.Gate = s.mandateGateView(res, now)
+		return res
 	}
+	s.engines.tradeProposals.kickIfBudgetHeld()
 	return res
 }
 

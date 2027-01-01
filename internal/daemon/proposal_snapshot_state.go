@@ -281,7 +281,7 @@ func proposalCounts(proposals []rpc.TradeProposal, baseCurrency string) rpc.Trad
 	thetaBaseOK, riskBaseOK := true, true
 	for _, p := range proposals {
 		// A held mandate row waits for a verdict; nobody can act on it yet.
-		if p.AutomaticEligible() && len(mandateHeldBlockers(p)) == 0 {
+		if p.AutomaticEligible() && len(sizingHeldBlockers(p)) == 0 {
 			out.Actionable++
 		}
 		if p.CoveredBy != "" {

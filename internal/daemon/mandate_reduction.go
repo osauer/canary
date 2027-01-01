@@ -70,6 +70,10 @@ const (
 // mandateSizingHeldCode is the preview and submit refusal of a held row.
 const mandateSizingHeldCode = "mandate_sizing_held"
 
+// mandateNoVerdictWhy is the hold of a batch no verdict measures: after a
+// start, or after a fill changed the book, until the next reading.
+const mandateNoVerdictWhy = "no mandate verdict has been measured for the policy in force yet"
+
 // automaticHoldMandateVerdict is the hold the scheduler records on a due
 // mandate record whose row is held: the verdict cannot confirm the sizing.
 const automaticHoldMandateVerdict = "held: the mandate verdict this reduction was sized on cannot be confirmed right now; it is placed once a fresh verdict confirms the sizing, or withdrawn once the risk is back within budget, without a new veto window"
@@ -236,7 +240,7 @@ func (e *proposalEngine) mandateReductionProposals(policy policyfiles.Protection
 	}
 	res := in.Result
 	if res == nil || res.Verdict == nil || in.Input == nil {
-		return r.hold(rpc.MandateReductionNoVerdict, "no mandate verdict has been measured for the policy in force yet")
+		return r.hold(rpc.MandateReductionNoVerdict, mandateNoVerdictWhy)
 	}
 	r.readVerdict(res)
 	v := r.v

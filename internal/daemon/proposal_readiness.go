@@ -329,7 +329,7 @@ func (e *proposalEngine) decorateReadiness(snap *rpc.TradeProposalSnapshot) {
 	shared := slices.Concat(snap.Blockers, snap.Trading.Blockers)
 	for i := range snap.Proposals {
 		prop := &snap.Proposals[i]
-		prop.Readiness = e.classifyReadiness(*prop, slices.Concat(prop.Blockers, mandateHeldBlockers(*prop), shared), true, sessions)
+		prop.Readiness = e.classifyReadiness(*prop, slices.Concat(prop.Blockers, sizingHeldBlockers(*prop), shared), true, sessions)
 	}
 }
 

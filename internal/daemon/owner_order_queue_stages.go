@@ -86,7 +86,7 @@ func (e *proposalEngine) ownerQueueOrder(ctx context.Context, r *ownerQueueRun, 
 		return shadowProposalBlockers(prop), nil
 	}
 	// A held mandate row waits for a verdict; nobody queues it either.
-	if blockers := mandateHeldBlockers(prop); len(blockers) > 0 {
+	if blockers := sizingHeldBlockers(prop); len(blockers) > 0 {
 		return blockers, nil
 	}
 	// The core's row is sent in session at the live mid, inside its

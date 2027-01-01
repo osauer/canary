@@ -65,6 +65,18 @@ func (s *Server) runRulebookCanonicalRefreshLoop(ctx context.Context) {
 	}
 }
 
+// requestRefresh wakes the refresh loop, which evaluates when its result no
+// longer rests on the current book and otherwise keeps its minute.
+func (r *rulesRuntime) requestRefresh() {
+	r.rulesMu.Lock()
+	wake := r.refreshWakeLocked()
+	r.rulesMu.Unlock()
+	select {
+	case wake <- struct{}{}:
+	default:
+	}
+}
+
 func (s *Server) refreshRulebookCanonicalCache(ctx context.Context) bool {
 	return s.refreshRulebookCanonicalCacheWith(ctx, s.evaluateRulesModeLocked)
 }
