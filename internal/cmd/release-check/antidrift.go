@@ -81,6 +81,7 @@ var (
 	readmeSafetyHeadRE  = regexp.MustCompile(`(?m)^## Safety(?:[ \t]|$)`)
 
 	releaseMergeSubjectRE = regexp.MustCompile(`^Merge release/[0-9]+\.x: v[0-9]+\.[0-9]+\.[0-9]+$`)
+	pullRequestMergeRefRE = regexp.MustCompile(`^refs/pull/[0-9]+/merge$`)
 	commitSubjectAreaRE   = regexp.MustCompile(`^([a-z][a-z0-9]*(?:/[a-z0-9_-]+)?): (.+)$`)
 	coAuthoredByRE        = regexp.MustCompile(`^Co-Authored-By: [^<>]+ <[^<>@\s]+@[^<>@\s]+>$`)
 	conflictMarkerLineRE  = regexp.MustCompile(`^#[ \t]*Conflicts:$`)
@@ -437,7 +438,9 @@ func isLineWrapExempt(line string) bool {
 }
 
 // cmdCommitGraph verifies linear commit topology, message conformance, and unique commit subjects
-// for all commits added since commitHistoryBaselineSHA (or --since <rev>).
+// for all commits added since commitHistoryBaselineSHA (or --since <rev>). On a pull request GitHub
+// checks out a temporary merge of the branch into its base; that one commit never lands and is left
+// out, while every commit on both sides of it is checked.
 func cmdCommitGraph(args []string, stdout io.Writer) (int, error) {
 	baseline := commitHistoryBaselineSHA
 	for i := 0; i < len(args); i++ {
@@ -463,6 +466,9 @@ func cmdCommitGraph(args []string, stdout io.Writer) (int, error) {
 		return 1, err
 	}
 	revs := nonEmptyLines(revsOut)
+	if pullRequestMergeRefRE.MatchString(os.Getenv("GITHUB_REF")) {
+		revs = slices.DeleteFunc(revs, func(sha string) bool { return sha == os.Getenv("GITHUB_SHA") })
+	}
 	seenSubjects := map[string]string{}
 	for _, sha := range revs {
 		parentsOut, err := execCmd(root, "git", "show", "-s", "--format=%P", sha)

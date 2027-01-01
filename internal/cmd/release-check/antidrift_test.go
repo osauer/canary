@@ -5,7 +5,7 @@ package main
 
 import (
 	"fmt"
-	"os"
+	"io"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -24,11 +24,7 @@ func TestValidateCommitMessage(t *testing.T) {
 		}
 	}
 
-	bad := []struct {
-		name string
-		msg  string
-		want string
-	}{
+	bad := []struct{ name, msg, want string }{
 		{"empty", "\n\n", "empty"},
 		{"local-merge", "Merge branch 'split6-reduce' into main\n", "local branch merge"},
 		{"conflicts-comment", "daemon: guard unlocked reads in regimecore\n\n# Conflicts:\n#\tinternal/daemon/foo.go\n", "Conflicts:"},
@@ -55,24 +51,15 @@ func TestCheckChangelogAntiDrift(t *testing.T) {
 		t.Fatalf("expected clean Unreleased changelog to pass, got: %v", err)
 	}
 
-	invertedMajor := canonicalChangelogPreamble + "\n\n## v5.0.0 — 2026-12-24 13:30 CET\n\n### What's new\n\n- Version 5.\n\n## v4.6.4 — 2026-12-26 07:10 CET\n\n### Fixed\n\n- Safety fix.\n"
-	if err := checkChangelogAntiDrift([]byte(invertedMajor), true); err == nil || !strings.Contains(err.Error(), "dated earlier") {
-		t.Errorf("expected inverted v5.0.0/v4.6.4 timestamp to fail, got: %v", err)
-	}
-
-	invertedSameMajor := canonicalChangelogPreamble + "\n\n## v4.6.3 — 2026-12-24 07:19 CET\n\n### Fixed\n\n- A.\n\n## v4.6.2 — 2026-12-25 10:15 CET\n\n### Fixed\n\n- B.\n"
-	if err := checkChangelogAntiDrift([]byte(invertedSameMajor), true); err == nil || !strings.Contains(err.Error(), "dated newer") {
-		t.Errorf("expected non-monotonic v4 timestamps to fail, got: %v", err)
-	}
-
-	internalLeak := canonicalChangelogPreamble + "\n\n## Unreleased\n\n### Changed\n\n- Extracted internal/daemon/stateio under c.mu.RLock().\n"
-	if err := checkChangelogAntiDrift([]byte(internalLeak), true); err == nil || !strings.Contains(err.Error(), "leaks internal") {
-		t.Errorf("expected internal Go path leak to fail in Unreleased, got: %v", err)
-	}
-
-	oversized := cleanUnreleased + strings.Repeat("x", maxChangelogPublicBytes)
-	if err := checkChangelogAntiDrift([]byte(oversized), true); err == nil || !strings.Contains(err.Error(), "bytes") {
-		t.Errorf("expected oversized CHANGELOG.md to fail size cap, got: %v", err)
+	for _, tc := range []struct{ name, text, want string }{
+		{"v5 dated before v4", canonicalChangelogPreamble + "\n\n## v5.0.0 — 2026-12-24 13:30 CET\n\n### What's new\n\n- Version 5.\n\n## v4.6.4 — 2026-12-26 07:10 CET\n\n### Fixed\n\n- Safety fix.\n", "dated earlier"},
+		{"v4 dates out of order", canonicalChangelogPreamble + "\n\n## v4.6.3 — 2026-12-24 07:19 CET\n\n### Fixed\n\n- A.\n\n## v4.6.2 — 2026-12-25 10:15 CET\n\n### Fixed\n\n- B.\n", "dated newer"},
+		{"internal path in Unreleased", canonicalChangelogPreamble + "\n\n## Unreleased\n\n### Changed\n\n- Extracted internal/daemon/stateio under c.mu.RLock().\n", "leaks internal"},
+		{"over the size ceiling", cleanUnreleased + strings.Repeat("x", maxChangelogPublicBytes), "bytes"},
+	} {
+		if err := checkChangelogAntiDrift([]byte(tc.text), true); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: got err=%v, want substring %q", tc.name, err, tc.want)
+		}
 	}
 }
 
@@ -80,18 +67,14 @@ func TestValidateREADME(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "README.md")
 
-	if err := os.WriteFile(p, []byte("# Canary\n\nbrew install osauer/tap/canary\n\n## Safety\n\nRead-only by default.\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := validateREADME(p); err != nil {
-		t.Fatalf("clean README failed: %v", err)
-	}
-
-	if err := os.WriteFile(p, []byte("# Canary\n\ncurl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh\n\n## Safety\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := validateREADME(p); err == nil || !strings.Contains(err.Error(), "pipes an HTTP URL") {
-		t.Errorf("expected pipe-to-sh to fail, got: %v", err)
+	for _, tc := range []struct{ install, want string }{
+		{"brew install osauer/tap/canary", "<nil>"},
+		{"curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh", "pipes an HTTP URL"},
+	} {
+		writeTestFile(t, p, "# Canary\n\n"+tc.install+"\n\n## Safety\n\nRead-only by default.\n")
+		if err := validateREADME(p); !strings.Contains(fmt.Sprint(err), tc.want) {
+			t.Errorf("%s: err = %v, want %q", tc.install, err, tc.want)
+		}
 	}
 }
 
@@ -99,22 +82,7 @@ func TestValidateREADME(t *testing.T) {
 // in the daemon root fails.
 func TestRepoLayoutSizesInformAndTheRootCeilingFails(t *testing.T) {
 	root := t.TempDir()
-	write := func(name, text string) {
-		t.Helper()
-		path := filepath.Join(root, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	git := func(args ...string) {
-		t.Helper()
-		if out, err := execCmd(root, "git", args...); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
+	write := func(name, text string) { writeTestFile(t, filepath.Join(root, filepath.FromSlash(name)), text) }
 	sizes := func() string {
 		t.Helper()
 		got, err := checkRepoLayout(root)
@@ -127,12 +95,12 @@ func TestRepoLayoutSizesInformAndTheRootCeilingFails(t *testing.T) {
 		}
 		return b.String()
 	}
-	git("init", "-q")
+	initGitRepo(t, root)
 	write("README.md", "# Canary\n\n## Safety\n")
 	write("Makefile", "all:\n")
 	write("scripts/a.sh", "")
 	write("internal/daemon/server.go", "package daemon\n")
-	git("add", "-A")
+	gitRun(t, root, "add", "-A")
 	if got := sizes(); strings.Contains(got, "ABOVE") || strings.Count(got, "\n") != 4 {
 		t.Errorf("a small repository prints:\n%s", got)
 	}
@@ -146,16 +114,50 @@ func TestRepoLayoutSizesInformAndTheRootCeilingFails(t *testing.T) {
 	for i := range maxDaemonRootProdFiles - 1 {
 		write(fmt.Sprintf("internal/daemon/f%d.go", i), "package daemon\n")
 	}
-	git("add", "-A")
+	gitRun(t, root, "add", "-A")
 	if got := sizes(); strings.Count(got, "ABOVE") != 4 || !strings.Contains(got, "internal/daemon/server.go: 2051 (usual size: up to 2050) ABOVE") {
 		t.Errorf("a large repository prints:\n%s", got)
 	}
 
 	write("internal/daemon/one_more.go", "package daemon\n")
-	git("add", "-A")
+	gitRun(t, root, "add", "-A")
 	if _, err := checkRepoLayout(root); err == nil || !strings.Contains(err.Error(), "306 non-test .go files") {
 		t.Errorf("one file too many in the daemon root: err = %v", err)
 	}
+}
+
+// GitHub's temporary merge for a pull request passes; the same merge anywhere
+// else, and a merge inside the pull request, do not.
+func TestCommitGraphLeavesOutOnlyThePullRequestMerge(t *testing.T) {
+	t.Chdir(t.TempDir())
+	initGitRepo(t, ".")
+	commit := func(subject string) string {
+		t.Helper()
+		gitRun(t, ".", "-c", "core.hooksPath=/dev/null", "commit", "-q", "--allow-empty", "-m", subject)
+		sha, err := execCmd("", "git", "rev-parse", "HEAD")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(sha)
+	}
+	base := commit("daemon: base of the history")
+	check := func(ref, sha, want string) {
+		t.Helper()
+		t.Setenv("GITHUB_REF", ref)
+		t.Setenv("GITHUB_SHA", sha)
+		if _, err := cmdCommitGraph([]string{"--since", base}, io.Discard); !strings.Contains(fmt.Sprint(err), want) {
+			t.Errorf("%s: err = %v, want %q", ref, err, want)
+		}
+	}
+	gitRun(t, ".", "checkout", "-q", "-b", "topic")
+	commit("daemon: change on the topic branch")
+	gitRun(t, ".", "checkout", "-q", "-b", "trunk", base)
+	commit("daemon: change on the main branch")
+	gitRun(t, ".", "merge", "-q", "--no-ff", "--no-commit", "topic")
+	merge := commit("Merge topic into main")
+	check("refs/pull/1/merge", merge, "<nil>")
+	check("refs/heads/main", merge, "non-linear merge commit")
+	check("refs/pull/1/merge", commit("daemon: change after the merge"), "non-linear merge commit")
 }
 
 func TestFindPrunableWorktrees(t *testing.T) {

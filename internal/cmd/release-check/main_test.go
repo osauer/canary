@@ -93,25 +93,17 @@ func TestCheckPayloadInventory(t *testing.T) {
 	for _, target := range canonicalReleaseTargets {
 		for _, prefix := range []string{"canary-", "canary-trading-"} {
 			name := prefix + ver + "-" + target + ".tar.gz"
-			if err := os.WriteFile(filepath.Join(dist, name), []byte("ok"), 0o644); err != nil {
-				t.Fatal(err)
-			}
+			writeTestFile(t, filepath.Join(dist, name), "ok")
 			sumLines = append(sumLines, "deadbeef  "+name)
 		}
 	}
 	for _, name := range []string{"canary-" + ver + ".mcpb", "canary.mcpb"} {
-		if err := os.WriteFile(filepath.Join(dist, name), []byte("ok"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		writeTestFile(t, filepath.Join(dist, name), "ok")
 		sumLines = append(sumLines, "deadbeef  "+name)
 	}
-	if err := os.WriteFile(filepath.Join(dist, "SHA256SUMS"), []byte(strings.Join(sumLines, "\n")+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeTestFile(t, filepath.Join(dist, "SHA256SUMS"), strings.Join(sumLines, "\n")+"\n")
 	for _, sig := range []string{"SHA256SUMS.asc", "SHA256SUMS.ed25519"} {
-		if err := os.WriteFile(filepath.Join(dist, sig), []byte("sig"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		writeTestFile(t, filepath.Join(dist, sig), "sig")
 	}
 	if err := checkPayloadInventory(ver, dist); err != nil {
 		t.Fatalf("valid inventory failed: %v", err)
@@ -128,9 +120,7 @@ func TestCheckChangelogEntry(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "CHANGELOG.md")
 	valid := canonicalChangelogPreamble + "\n\n## v4.0.3 — 2026-12-20 20:00 CET\n\n### What's new\n\n- This release could not wait: safety.\n- Cleaner release checks.\n\n### Changed\n\n- Consolidated scripts.\n"
-	if err := os.WriteFile(path, []byte(valid), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeTestFile(t, path, valid)
 	if err := checkChangelogEntry(path, "v4.0.3", false, "2026-12-20"); err != nil {
 		t.Fatalf("valid changelog failed: %v", err)
 	}
@@ -141,9 +131,7 @@ func TestCheckChangelogEntry(t *testing.T) {
 		t.Errorf("historical mode rejected past date: %v", err)
 	}
 	dup := valid + "\n### Changed\n\n- Repeated.\n"
-	if err := os.WriteFile(path, []byte(dup), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeTestFile(t, path, dup)
 	if err := checkChangelogEntry(path, "v4.0.3", false, "2026-12-20"); err == nil {
 		t.Error("duplicate section heading unexpectedly passed")
 	}
@@ -151,16 +139,7 @@ func TestCheckChangelogEntry(t *testing.T) {
 
 func TestCheckSiteSync(t *testing.T) {
 	root := t.TempDir()
-	for _, rel := range []string{"site/.well-known/mcp", ".github/ISSUE_TEMPLATE"} {
-		if err := os.MkdirAll(filepath.Join(root, rel), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write := func(rel, body string) {
-		if err := os.WriteFile(filepath.Join(root, rel), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
+	write := func(rel, body string) { writeTestFile(t, filepath.Join(root, rel), body) }
 	write("site/mcp-server.json", `{"version": "4.0.3"}`)
 	write("site/.well-known/mcp/server-card.json", `{"serverInfo": {"version": "4.0.3"}}`)
 	write(".github/ISSUE_TEMPLATE/bug_report.yml", `placeholder: "v4.0.3"`)
@@ -296,5 +275,16 @@ func TestCheckSourceImportGroups(t *testing.T) {
 		if gotOK := reason == ""; gotOK != tc.ok {
 			t.Errorf("%s: ok=%v (reason=%q), want %v", tc.name, gotOK, reason, tc.ok)
 		}
+	}
+}
+
+// writeTestFile writes a file and the directories above it.
+func writeTestFile(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
