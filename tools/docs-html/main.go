@@ -137,6 +137,9 @@ var pages = []pageSpec{
 			"site/interactive-brokers-mcp-server/index.html",
 			"site/claude-desktop-interactive-brokers/index.html",
 			"site/connect-claude-to-ibkr/index.html",
+			"site/ibkr-mcp/index.html",
+			"site/read-only-mcp-server/index.html",
+			"site/best-ibkr-mcp-server-claude-code/index.html",
 		},
 	},
 	{
