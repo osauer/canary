@@ -61,7 +61,7 @@ update independently. Without the plugin, register the stdio server directly:
 claude mcp add canary -- /ABSOLUTE/PATH/TO/canary mcp
 ```
 
-## Cursor, Zed and any other stdio host
+## Cursor, Zed, Gemini CLI and any other stdio host
 
 With Node 20+, `@osauer/ibkr-mcp` (or `@osauer/canary-mcp`) downloads the standard binary, verifies its
 Ed25519-signed release checksum and caches it on macOS, Linux and WSL (it never
@@ -78,8 +78,14 @@ installs `canary-trading` or modifies `PATH`):
 }
 ```
 
+For Gemini CLI, register the same launcher directly:
+
+```sh
+gemini mcp add ibkr npx -y @osauer/ibkr-mcp
+```
+
 `@osauer/ibkr-mcp` is a thin launcher for `@osauer/canary-mcp`; either package
-name works identically in Claude Desktop, Claude Code, Cursor, and Zed.
+name works identically in Claude Desktop, Claude Code, Gemini CLI, Cursor, and Zed.
 
 If the host cannot find `npx`, supply the absolute path from `which npx`. To
 run an installed `canary` binary without Node, supply its absolute path from
